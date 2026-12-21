@@ -2,6 +2,33 @@ import XCTest
 import PolyGeometry
 
 final class PolyGeometryTests: XCTestCase {
+    func testParallelDisplayPreservesEveryCornerAcrossUnevenSlices() throws {
+        var uuid = testUUID
+        let mesh = try XCTUnwrap(pg_mesh_create_sinusoid_grid(&uuid, 67, 71, 5, 3, 0.1, 421))
+        defer { pg_mesh_release(mesh) }
+        let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+        defer { pg_display_mesh_release(display) }
+        let count = pg_display_mesh_vertex_count(display)
+        XCTAssertGreaterThan(count, 16_384)
+        XCTAssertNotEqual(count % 16, 0)
+        let vertices = try XCTUnwrap(pg_display_mesh_vertices(display))
+        for _ in 0..<3 {
+            let next = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+            defer { pg_display_mesh_release(next) }
+            guard pg_display_mesh_vertex_count(next) == count else { return XCTFail("Missing corners") }
+            let other = try XCTUnwrap(pg_display_mesh_vertices(next))
+            for i in 0..<count {
+                let a = vertices[i], b = other[i]
+                guard a.vertexID == b.vertexID, a.faceID == b.faceID, a.faceID != 0,
+                      a.normal.x == b.normal.x, a.normal.y == b.normal.y, a.normal.z == b.normal.z,
+                      a.tangent.x == b.tangent.x, a.tangent.y == b.tangent.y,
+                      a.tangent.z == b.tangent.z, a.tangent.w == b.tangent.w else {
+                    return XCTFail("Display changed at corner \(i)")
+                }
+            }
+        }
+    }
+
     func testSurfaceColliderDisplacesWaterBesideItWithoutAColumnAboveIt() {
         var step = PGFluidStep()
         step.resolution = 16

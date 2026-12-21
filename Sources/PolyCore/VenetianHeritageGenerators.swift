@@ -6,7 +6,37 @@ import simd
 /// - `grandBellCampanile`: Monumental Piazza San Marco Venetian brick bell tower with fluted pilasters, 4-arch marble belfry loggia, bronze bell & pyramidal copper spire.
 public enum VenetianHeritageGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addFrustumY(centerBottom: SIMD3<Double>, rBottom: Double, rTop: Double, height: Double, sides: Int, slot: UInt32) {
+            let n = max(4, sides)
+            let base = positions.count
+            for i in 0..<n {
+                let a = Double(i) / Double(n) * 2.0 * .pi + (n == 4 ? .pi * 0.25 : 0.0)
+                positions.append(centerBottom + SIMD3(cos(a) * rBottom, 0, sin(a) * rBottom))
+            }
+            for i in 0..<n {
+                let a = Double(i) / Double(n) * 2.0 * .pi + (n == 4 ? .pi * 0.25 : 0.0)
+                positions.append(centerBottom + SIMD3(cos(a) * rTop, height, sin(a) * rTop))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + next, base + n + next, base + n + i])
+                faceSlots.append(slot)
+            }
+            if rBottom > 1e-4 {
+                faces.append((0..<n).reversed().map { base + $0 })
+                faceSlots.append(slot)
+            }
+            if rTop > 1e-4 {
+                faces.append((0..<n).map { base + n + $0 })
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. Venetian Gothic Palazzo (3 material slots: 0=fresco stucco, 1=Istrian marble arches/trim, 2=glowing salon windows)
 

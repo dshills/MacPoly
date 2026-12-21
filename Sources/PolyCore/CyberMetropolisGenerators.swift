@@ -6,7 +6,11 @@ import simd
 /// - `holoBillboardTower`: Towering cyberpunk steel-truss communications pylon with cantilevered holographic neon billboards, radar dishes & warning beacon.
 public enum CyberMetropolisGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, FrustumYBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+    }
 
     // MARK: - 1. Cyber Maglev Monorail Train & Guideway (3 material slots: 0=aerospace hull/track, 1=panoramic glass, 2=neon maglev strips)
 

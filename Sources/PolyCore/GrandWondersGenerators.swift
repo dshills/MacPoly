@@ -5,7 +5,139 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum GrandWondersGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, CylinderAlongBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addBox(
+            center: SIMD3<Double>,
+            size: SIMD3<Double>,
+            yaw: Double = 0.0,
+            pitch: Double = 0.0,
+            roll: Double = 0.0,
+            slot: UInt32
+        ) {
+            let hx = max(size.x * 0.5, 1e-4)
+            let hy = max(size.y * 0.5, 1e-4)
+            let hz = max(size.z * 0.5, 1e-4)
+            let local: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            let cy = cos(yaw), sy = sin(yaw)
+            let cp = cos(pitch), sp = sin(pitch)
+            let cr = cos(roll), sr = sin(roll)
+            let base = positions.count
+            for p in local {
+                let rx = p.x * cr - p.y * sr
+                let ry = p.x * sr + p.y * cr
+                let rz = p.z
+                let px = rx
+                let py = ry * cp - rz * sp
+                let pz = ry * sp + rz * cp
+                positions.append(center + SIMD3(px * cy + pz * sy, py, -px * sy + pz * cy))
+            }
+            for q in [[0,3,2,1],[4,5,6,7],[0,1,5,4],[3,7,6,2],[0,4,7,3],[1,2,6,5]] {
+                faces.append(q.map { base + $0 })
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addFrustumY(
+            centerBottom: SIMD3<Double>,
+            radiusBottom: Double,
+            radiusTop: Double,
+            height: Double,
+            sides: Int = 16,
+            slot: UInt32
+        ) {
+            let n = max(3, sides)
+            let rb = max(radiusBottom, 1e-4)
+            let rt = max(radiusTop, 1e-4)
+            let h = max(height, 1e-4)
+            let base = positions.count
+            for i in 0..<n {
+                let a = (Double(i) / Double(n)) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rb, 0.0, sin(a) * rb))
+            }
+            for i in 0..<n {
+                let a = (Double(i) / Double(n)) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rt, h, sin(a) * rt))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + n + i, base + n + next, base + next])
+                faceSlots.append(slot)
+            }
+            faces.append((0..<n).map { base + $0 })
+            faceSlots.append(slot)
+            faces.append((0..<n).reversed().map { base + n + $0 })
+            faceSlots.append(slot)
+        }
+
+        mutating func addSphere(center: SIMD3<Double>, radius: Double, rings: Int = 7, sectors: Int = 12, slot: UInt32) {
+            let r = max(radius, 1e-4)
+            let nR = max(4, rings)
+            let nS = max(6, sectors)
+            let base = positions.count
+            let topIdx = base
+            positions.append(center + SIMD3(0, r, 0))
+            for ri in 1..<nR {
+                let phi = (Double(ri) / Double(nR)) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                for si in 0..<nS {
+                    let th = (Double(si) / Double(nS)) * 2.0 * .pi
+                    positions.append(center + SIMD3(cos(th) * sp * r, cp * r, sin(th) * sp * r))
+                }
+            }
+            let botIdx = positions.count
+            positions.append(center + SIMD3(0, -r, 0))
+            for si in 0..<nS {
+                let next = (si + 1) % nS
+                faces.append([topIdx, base + 1 + next, base + 1 + si])
+                faceSlots.append(slot)
+            }
+            for ri in 0..<(nR - 2) {
+                let row0 = base + 1 + ri * nS
+                let row1 = row0 + nS
+                for si in 0..<nS {
+                    let next = (si + 1) % nS
+                    faces.append([row0 + si, row0 + next, row1 + next, row1 + si])
+                    faceSlots.append(slot)
+                }
+            }
+            let lastRow = base + 1 + (nR - 2) * nS
+            for si in 0..<nS {
+                let next = (si + 1) % nS
+                faces.append([botIdx, lastRow + si, lastRow + next])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addOnionDome(centerBottom: SIMD3<Double>, baseRadius: Double, height: Double, sides: Int = 18, domeSlot: UInt32, finialSlot: UInt32) {
+            let profile: [(t: Double, r: Double)] = [
+                (0.00, 0.84),
+                (0.16, 1.02),
+                (0.36, 1.06),
+                (0.56, 0.94),
+                (0.74, 0.66),
+                (0.88, 0.34),
+                (1.00, 0.08)
+            ]
+            for i in 0..<(profile.count - 1) {
+                let y0 = profile[i].t * height
+                let y1 = profile[i + 1].t * height
+                let r0 = profile[i].r * baseRadius
+                let r1 = profile[i + 1].r * baseRadius
+                addFrustumY(centerBottom: centerBottom + SIMD3(0, y0, 0), radiusBottom: r0, radiusTop: r1, height: max(y1 - y0, 0.03), sides: sides, slot: domeSlot)
+            }
+            // Gilded lotus kalasha spire finial!
+            let fBase = centerBottom + SIMD3(0, height - 0.02, 0)
+            addCylinderAlong(from: fBase, to: fBase + SIMD3(0, height * 0.34, 0), radiusA: baseRadius * 0.07, radiusB: baseRadius * 0.014, sides: 8, slot: finialSlot)
+            addSphere(center: fBase + SIMD3(0, height * 0.14, 0), radius: baseRadius * 0.10, rings: 5, sectors: 10, slot: finialSlot)
+        }
+    }
 
     // MARK: - 1. Monumental Mughal White-Marble Taj Mahal Onion-Dome Mausoleum
 

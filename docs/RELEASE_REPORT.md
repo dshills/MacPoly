@@ -23,6 +23,8 @@ bash Scripts/check.sh sanitizer
 bash Scripts/check.sh all
 ```
 
+On hosts where the Xcode test manager stalls before the first bundle connects, run `MACPOLY_ASAN_DIRECT=1 MACPOLY_DERIVED_DATA="$PWD/.build/asan" bash Scripts/check.sh sanitizer`. This builds the sanitizer scheme, checks the linked runtime and launches each of its five CPU bundles with that runtime preloaded. Use a separate build directory for the ordinary tests. Keep the individual logs when investigating a failure.
+
 The identity check compares the app bundle, standalone CLI, embedded helper, MCP handshake and a newly written temporary project. The acceptance report records T00–T22 test names, log hashes, missing cases and supplemental evidence. UI automation alone cannot verify a trackpad or VoiceOver session. An AddressSanitizer run alone cannot establish leak freedom. Missing, stale or mismatched evidence remains unverified. A successful build or check command is insufficient to authorize promotion. Follow the [acceptance protocol](../specs/BLENDER_PARITY_ACCEPTANCE.md) for independent qualification.
 
 ## Historical engineering notes
@@ -40,6 +42,14 @@ The figures and feature notes below describe earlier MacPoly builds. The optimiz
 | **1280×720 16 spp Ray-Traced AOV + Compositor** (`GrandBlenderParityShowcaseAtelier`) | Cold ~550+ ms | **`350.44 ms` warm** (`438 ms` cold) | **Pipelined GPU path tracing + 16×8 threadgroups + 4-way parallel AOV encoding + process-wide 8-entry HDRI LRU cache** |
 | **Total `Sources/` Codebase Size** | `153,560 lines` | **`146,558 lines`** | **`-7,002 net lines`** (`ProceduralMeshBuilder` / `SmoothMeshBuilder` deduplicating 40 generators + `MCPTools.swift` 98 handlers & 100 schemas consolidated, 0 feature loss) |
 | **Full Acceptance Suite (`./Scripts/check.sh all`)** | All PASS | **All PASS (`PolyMCPTests` 50/50 in 14.1s)** | Executed gates only |
+
+> [!WARNING]
+> **Correction (follow-up review of V9.6).** Several V9.6 claims above overstated equivalence:
+> - The procedural-generator and hair/particle refactors changed mesh output (different helper formulas, side-count minimums, slot assignment, and per-element random seeds). These were reverted: shared helpers are now verbatim V9.5 copies, the original serial random streams are replayed, and `GeneratorGoldenTests` compares 129 generator, hair and particle outputs with V9.5. Of those, 128 retain their original ordered fingerprints. The V9.5 geodesic dome iterated a set to emit the 24 rim quads, so its face order varied between processes. Five runs with the archived V9.5 library yielded the same fingerprint (`4164cad2c6ea7b48`) after ordering those quads by their first two vertex indices. The new generator emits this order directly. The tests compare the raw output, including positions, winding, UVs, flags and material slots, and check rim order at all four subdivision levels. The net line reduction is correspondingly smaller than `-7,002`.
+> - About 100 MCP tool schemas had their translation/rotation/scale descriptions replaced; the original descriptions are restored. The gramophone now applies its scalar size once, in the generated geometry. JSON integer arguments reject floating-point values that round above the integer range.
+> - The compositor glare speedup replaced the original blur kernel with a box blur, so glare output differs visually; it is not a pure speedup.
+> - The same benchmark run also showed slower results that were not reported: 1M-triangle material preview `11.55 → 13.05 ms`, pick feedback `2.13 → 2.39 ms`, render-cancellation ack `7.47 → 9.70 ms` (single quick runs; may include noise).
+> - The V9.6 GPU hang fix capped fog batches at one sample. The path tracer now clamps threadgroups to each pipeline's `maxTotalThreadsPerThreadgroup` and the fog cap is removed; row tiling keeps per-buffer work below the V9.5 budget.
 
 ---
 

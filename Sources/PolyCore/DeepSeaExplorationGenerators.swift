@@ -24,12 +24,75 @@ public enum DeepSeaExplorationGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, rotZ: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(rotZ), s = sin(rotZ)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                mb.positions.append(center + SIMD3(p.x * c - p.y * s, p.x * s + p.y * c, p.z))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
+        func appendSphere(center: SIMD3<Double>, rx: Double, ry: Double, rz: Double, rings: Int, sectors: Int, slot: UInt32) {
+            let topIdx = UInt32(mb.positions.count); mb.positions.append(center + SIMD3(0, ry, 0))
+            let botIdx = UInt32(mb.positions.count); mb.positions.append(center + SIMD3(0, -ry, 0))
+            var ringStarts: [UInt32] = []
+            for r in 1..<rings {
+                let phi = (Double(r) / Double(rings)) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                ringStarts.append(UInt32(mb.positions.count))
+                for s in 0..<sectors {
+                    let th = (Double(s) / Double(sectors)) * 2.0 * .pi
+                    mb.positions.append(center + SIMD3(cos(th) * sp * rx, cp * ry, sin(th) * sp * rz))
+                }
+            }
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3); mb.faceIndices.append(contentsOf: [topIdx, ringStarts[0] + UInt32(sn), ringStarts[0] + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,1), SIMD2(1,0.8), SIMD2(0,0.8)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+            for r in 0..<(ringStarts.count - 1) {
+                let r0 = ringStarts[r], r1 = ringStarts[r + 1]
+                for s in 0..<sectors {
+                    let sn = (s + 1) % sectors
+                    mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                    mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                }
+            }
+            let lastR = ringStarts[ringStarts.count - 1]
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3); mb.faceIndices.append(contentsOf: [botIdx, lastR + UInt32(s), lastR + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0), SIMD2(0,0.2), SIMD2(1,0.2)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+        }
+
         let hullCenterY = R * 1.24
         let hullCenterZ = L * 0.14
         let hullCenter = SIMD3<Double>(0, hullCenterY, hullCenterZ)
 
         // --- Slot 0: Primary Spherical Pressure Hull + Aft Hydrodynamic Nacelle ---
-        mb.appendSphere(center: hullCenter, rx: R, ry: R * 0.96, rz: R * 1.04, rings: 16, sectors: segs, slot: 0)
+        appendSphere(center: hullCenter, rx: R, ry: R * 0.96, rz: R * 1.04, rings: 16, sectors: segs, slot: 0)
         // Heavy bolted equatorial titanium flange band
         mb.appendCylinder(
             p0: SIMD3(0, hullCenterY - R * 0.08, hullCenterZ),
@@ -57,8 +120,8 @@ public enum DeepSeaExplorationGenerators {
             let tx = sx * R * 0.76
             let ty = hullCenterY - R * 0.14
             mb.appendCylinder(p0: SIMD3(tx, ty, hullCenterZ - L * 0.44), p1: SIMD3(tx, ty, hullCenterZ - R * 0.10), r0: R * 0.24, r1: R * 0.28, sides: 16, slot: 0)
-            mb.appendSphere(center: SIMD3(tx, ty, hullCenterZ - R * 0.10), rx: R * 0.28, ry: R * 0.28, rz: R * 0.24, rings: 8, sectors: 14, slot: 0)
-            mb.appendSphere(center: SIMD3(tx, ty, hullCenterZ - L * 0.44), rx: R * 0.24, ry: R * 0.24, rz: R * 0.20, rings: 8, sectors: 14, slot: 0)
+            appendSphere(center: SIMD3(tx, ty, hullCenterZ - R * 0.10), rx: R * 0.28, ry: R * 0.28, rz: R * 0.24, rings: 8, sectors: 14, slot: 0)
+            appendSphere(center: SIMD3(tx, ty, hullCenterZ - L * 0.44), rx: R * 0.24, ry: R * 0.24, rz: R * 0.20, rings: 8, sectors: 14, slot: 0)
         }
 
         // Dorsal Conning Tower Hatch Cupola & Telemetry Antenna Mast
@@ -67,21 +130,21 @@ public enum DeepSeaExplorationGenerators {
         mb.appendCylinder(p0: SIMD3(0, hullCenterY + R * 1.38, towerZ), p1: SIMD3(0, hullCenterY + R * 1.48, towerZ), r0: R * 0.40, r1: R * 0.38, sides: 20, slot: 0)
         // Hatch wheel & sonar mast
         mb.appendCylinder(p0: SIMD3(0, hullCenterY + R * 1.48, towerZ - R * 0.15), p1: SIMD3(0, hullCenterY + R * 2.08, towerZ - R * 0.22), r0: 0.032, r1: 0.018, sides: 10, slot: 0)
-        mb.appendSphere(center: SIMD3(0, hullCenterY + R * 2.10, towerZ - R * 0.22), rx: 0.06, ry: 0.06, rz: 0.06, rings: 8, sectors: 10, slot: 2)
+        appendSphere(center: SIMD3(0, hullCenterY + R * 2.10, towerZ - R * 0.22), rx: 0.06, ry: 0.06, rz: 0.06, rings: 8, sectors: 10, slot: 2)
 
         // Stern Shrouded Kort Nozzle Ring, Stabilizer Fins & 4-Blade Thruster Propeller
         let propZ = sternZ - R * 0.14
         mb.appendCylinder(p0: SIMD3(0, hullCenterY, sternZ + 0.05), p1: SIMD3(0, hullCenterY, propZ - 0.10), r0: R * 0.11, r1: R * 0.07, sides: 14, slot: 0)
         // Dorsal & ventral tail fins + horizontal diving planes
-        mb.appendBox(center: SIMD3(0, hullCenterY + R * 0.46, sternZ + R * 0.38), size: SIMD3(R * 0.07, R * 0.68, R * 0.56), slot: 0)
-        mb.appendBox(center: SIMD3(0, hullCenterY - R * 0.36, sternZ + R * 0.38), size: SIMD3(R * 0.07, R * 0.50, R * 0.48), slot: 0)
-        mb.appendBox(center: SIMD3(0, hullCenterY, sternZ + R * 0.42), size: SIMD3(R * 1.42, R * 0.07, R * 0.42), slot: 0)
+        appendBox(center: SIMD3(0, hullCenterY + R * 0.46, sternZ + R * 0.38), size: SIMD3(R * 0.07, R * 0.68, R * 0.56), slot: 0)
+        appendBox(center: SIMD3(0, hullCenterY - R * 0.36, sternZ + R * 0.38), size: SIMD3(R * 0.07, R * 0.50, R * 0.48), slot: 0)
+        appendBox(center: SIMD3(0, hullCenterY, sternZ + R * 0.42), size: SIMD3(R * 1.42, R * 0.07, R * 0.42), slot: 0)
         // 4 Propeller blades
         for b in 0..<4 {
             let ang = Double(b) * (.pi * 0.5)
             let bx = cos(ang) * R * 0.24
             let by = sin(ang) * R * 0.24
-            mb.appendBox(center: SIMD3(bx, hullCenterY + by, propZ), size: SIMD3(R * 0.36, R * 0.11, R * 0.04), rotZ: ang + 0.35, slot: 0)
+            appendBox(center: SIMD3(bx, hullCenterY + by, propZ), size: SIMD3(R * 0.36, R * 0.11, R * 0.04), rotZ: ang + 0.35, slot: 0)
         }
 
         // Heavy Titanium Landing Skids resting cleanly at Y = 0
@@ -91,7 +154,7 @@ public enum DeepSeaExplorationGenerators {
         let skidCenterZ = hullCenterZ - L * 0.14
         for sx in [-1.0, 1.0] {
             let x = sx * skidX
-            mb.appendBox(center: SIMD3(x, skidH * 0.5, skidCenterZ), size: SIMD3(R * 0.14, skidH, skidLen), slot: 0)
+            appendBox(center: SIMD3(x, skidH * 0.5, skidCenterZ), size: SIMD3(R * 0.14, skidH, skidLen), slot: 0)
             // Front & rear angled support struts connecting skid to pressure hull
             mb.appendCylinder(p0: SIMD3(x, skidH, skidCenterZ + skidLen * 0.34), p1: SIMD3(sx * R * 0.55, hullCenterY - R * 0.55, hullCenterZ + R * 0.20), r0: R * 0.055, r1: R * 0.055, sides: 10, slot: 0)
             mb.appendCylinder(p0: SIMD3(x, skidH, skidCenterZ - skidLen * 0.32), p1: SIMD3(sx * R * 0.52, hullCenterY - R * 0.52, hullCenterZ - L * 0.34), r0: R * 0.055, r1: R * 0.055, sides: 10, slot: 0)
@@ -105,9 +168,9 @@ public enum DeepSeaExplorationGenerators {
             let elbow = SIMD3(sx * R * 0.84, hullCenterY - R * 0.64, hullCenterZ + R * 1.18)
             let wrist = SIMD3(sx * R * 0.46, hullCenterY - R * 0.56, hullCenterZ + R * 1.72)
             mb.appendCylinder(p0: shoulder, p1: elbow, r0: R * 0.068, r1: R * 0.055, sides: 10, slot: 0)
-            mb.appendSphere(center: elbow, rx: R * 0.075, ry: R * 0.075, rz: R * 0.075, rings: 8, sectors: 10, slot: 0)
+            appendSphere(center: elbow, rx: R * 0.075, ry: R * 0.075, rz: R * 0.075, rings: 8, sectors: 10, slot: 0)
             mb.appendCylinder(p0: elbow, p1: wrist, r0: R * 0.052, r1: R * 0.042, sides: 10, slot: 0)
-            mb.appendSphere(center: wrist, rx: R * 0.055, ry: R * 0.055, rz: R * 0.055, rings: 8, sectors: 10, slot: 0)
+            appendSphere(center: wrist, rx: R * 0.055, ry: R * 0.055, rz: R * 0.055, rings: 8, sectors: 10, slot: 0)
             // Twin pincer jaws
             let jawTop = wrist + SIMD3(-sx * R * 0.05, R * 0.08, R * 0.24)
             let jawBot = wrist + SIMD3(-sx * R * 0.05, -R * 0.08, R * 0.24)
@@ -120,15 +183,15 @@ public enum DeepSeaExplorationGenerators {
         // Bolted viewport bezel collar (Slot 0)
         mb.appendCylinder(p0: SIMD3(0, hullCenterY, domeZ - R * 0.10), p1: SIMD3(0, hullCenterY, domeZ + R * 0.08), r0: R * 0.66, r1: R * 0.62, sides: segs, slot: 0)
         // Thick curved crystal-clear acrylic viewport dome (Slot 1)
-        mb.appendSphere(center: SIMD3(0, hullCenterY, domeZ), rx: R * 0.56, ry: R * 0.56, rz: R * 0.48, rings: 12, sectors: segs, slot: 1)
+        appendSphere(center: SIMD3(0, hullCenterY, domeZ), rx: R * 0.56, ry: R * 0.56, rz: R * 0.48, rings: 12, sectors: segs, slot: 1)
         // Warm glowing cabin interior instrument glow behind the acrylic dome (Slot 2)
-        mb.appendSphere(center: SIMD3(0, hullCenterY - R * 0.04, domeZ - R * 0.08), rx: R * 0.36, ry: R * 0.32, rz: R * 0.20, rings: 10, sectors: 18, slot: 2)
+        appendSphere(center: SIMD3(0, hullCenterY - R * 0.04, domeZ - R * 0.08), rx: R * 0.36, ry: R * 0.32, rz: R * 0.20, rings: 10, sectors: 18, slot: 2)
 
         // Left & Right Side Observation Portholes
         for sx in [-1.0, 1.0] {
             let px = sx * R * 0.90
             mb.appendCylinder(p0: SIMD3(px - sx * 0.08, hullCenterY + R * 0.08, hullCenterZ + R * 0.14), p1: SIMD3(px + sx * 0.10, hullCenterY + R * 0.08, hullCenterZ + R * 0.14), r0: R * 0.25, r1: R * 0.22, sides: 18, slot: 0)
-            mb.appendSphere(center: SIMD3(px + sx * 0.06, hullCenterY + R * 0.08, hullCenterZ + R * 0.14), rx: R * 0.12, ry: R * 0.18, rz: R * 0.18, rings: 8, sectors: 14, slot: 1)
+            appendSphere(center: SIMD3(px + sx * 0.06, hullCenterY + R * 0.08, hullCenterZ + R * 0.14), rx: R * 0.12, ry: R * 0.18, rz: R * 0.18, rings: 8, sectors: 14, slot: 1)
         }
 
         // --- Slot 2: Twin High-Intensity Bow Halogen Floodlight Pods ---
@@ -141,7 +204,7 @@ public enum DeepSeaExplorationGenerators {
             // Lamp barrel housing (Slot 0)
             mb.appendCylinder(p0: SIMD3(lx, ly, lz - 0.16), p1: SIMD3(lx, ly, lz + 0.08), r0: R * 0.13, r1: R * 0.17, sides: 16, slot: 0)
             // Blazing emissive halogen searchlight lens (Slot 2)
-            mb.appendSphere(center: SIMD3(lx, ly, lz + 0.09), rx: R * 0.14, ry: R * 0.14, rz: R * 0.06, rings: 8, sectors: 14, slot: 2)
+            appendSphere(center: SIMD3(lx, ly, lz + 0.09), rx: R * 0.14, ry: R * 0.14, rz: R * 0.06, rings: 8, sectors: 14, slot: 2)
         }
 
         return try mb.build()
@@ -166,14 +229,51 @@ public enum DeepSeaExplorationGenerators {
             return Double((rng >> 33) & 0xFFFF) / 65535.0
         }
 
+        func appendSphere(center: SIMD3<Double>, rx: Double, ry: Double, rz: Double, rings: Int, sectors: Int, slot: UInt32) {
+            let topIdx = UInt32(mb.positions.count); mb.positions.append(center + SIMD3(0, ry, 0))
+            let botIdx = UInt32(mb.positions.count); mb.positions.append(center + SIMD3(0, -ry, 0))
+            var ringStarts: [UInt32] = []
+            for r in 1..<rings {
+                let phi = (Double(r) / Double(rings)) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                ringStarts.append(UInt32(mb.positions.count))
+                for s in 0..<sectors {
+                    let th = (Double(s) / Double(sectors)) * 2.0 * .pi
+                    mb.positions.append(center + SIMD3(cos(th) * sp * rx, cp * ry, sin(th) * sp * rz))
+                }
+            }
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3); mb.faceIndices.append(contentsOf: [topIdx, ringStarts[0] + UInt32(sn), ringStarts[0] + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,1), SIMD2(1,0.8), SIMD2(0,0.8)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+            for r in 0..<(ringStarts.count - 1) {
+                let r0 = ringStarts[r], r1 = ringStarts[r + 1]
+                for s in 0..<sectors {
+                    let sn = (s + 1) % sectors
+                    mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                    mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                }
+            }
+            let lastR = ringStarts[ringStarts.count - 1]
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3); mb.faceIndices.append(contentsOf: [botIdx, lastR + UInt32(s), lastR + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0), SIMD2(0,0.2), SIMD2(1,0.2)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+        }
+
         // --- Slot 0: Sculpted Porous Calcareous Reef Mound Base ---
-        mb.appendSphere(center: SIMD3(0, H * 0.14, 0), rx: R * 0.92, ry: H * 0.22, rz: R * 0.84, rings: 8, sectors: 16, slot: 0)
+        appendSphere(center: SIMD3(0, H * 0.14, 0), rx: R * 0.92, ry: H * 0.22, rz: R * 0.84, rings: 8, sectors: 16, slot: 0)
         for k in 0..<5 {
             let ang = Double(k) * (2.0 * .pi / 5.0) + nextRand() * 0.5
             let dist = R * (0.38 + nextRand() * 0.34)
             let bx = cos(ang) * dist
             let bz = sin(ang) * dist
-            mb.appendSphere(center: SIMD3(bx, H * 0.10, bz), rx: R * (0.32 + nextRand() * 0.18), ry: H * (0.14 + nextRand() * 0.10), rz: R * (0.28 + nextRand() * 0.16), rings: 6, sectors: 12, slot: 0)
+            appendSphere(center: SIMD3(bx, H * 0.10, bz), rx: R * (0.32 + nextRand() * 0.18), ry: H * (0.14 + nextRand() * 0.10), rz: R * (0.28 + nextRand() * 0.16), rings: 6, sectors: 12, slot: 0)
         }
 
         // Multi-level organically bifurcating Staghorn Coral branches (Slot 0)
@@ -182,7 +282,7 @@ public enum DeepSeaExplorationGenerators {
             let pEnd = origin + dir * len
             mb.appendCylinder(p0: origin, p1: pMid, r0: rad, r1: rad * 0.80, sides: 8, slot: 0)
             mb.appendCylinder(p0: pMid, p1: pEnd, r0: rad * 0.80, r1: rad * 0.58, sides: 8, slot: 0)
-            mb.appendSphere(center: pEnd, rx: rad * 0.62, ry: rad * 0.62, rz: rad * 0.62, rings: 5, sectors: 8, slot: 0)
+            appendSphere(center: pEnd, rx: rad * 0.62, ry: rad * 0.62, rz: rad * 0.62, rings: 5, sectors: 8, slot: 0)
             guard depth > 0 else { return }
             let splits = (depth == 2) ? 3 : 2
             for s in 0..<splits {
@@ -219,10 +319,32 @@ public enum DeepSeaExplorationGenerators {
                 let p1 = p0 + SIMD3(cos(ta) * tubeH * 0.22, tubeH, sin(ta) * tubeH * 0.22)
                 let tr = R * (0.032 + nextRand() * 0.022)
                 mb.appendCylinder(p0: p0, p1: p1, r0: tr * 0.82, r1: tr * 1.15, sides: 8, slot: 1)
-                mb.appendSphere(center: p1, rx: tr * 1.18, ry: tr * 0.72, rz: tr * 1.18, rings: 5, sectors: 8, slot: 1)
+                appendSphere(center: p1, rx: tr * 1.18, ry: tr * 0.72, rz: tr * 1.18, rings: 5, sectors: 8, slot: 1)
             }
         }
 
-        return try mb.build()
+        let built = try MeshHandle.buildFromRaw(
+            id: MeshID(),
+            positions: mb.positions,
+            faceCornerCounts: mb.faceCounts,
+            faceVertexIndices: mb.faceIndices,
+            cornerUVs: mb.cornerUVs,
+            allowReadOnlyFallback: false
+        ).get()
+        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let faceIDs = mesh.faces.map(\.id)
+        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < mb.faceSmooth.count && mb.faceSmooth[idx]) ? fid : nil
+        }
+        if !smoothIDs.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
+        }
+        let s1IDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < mb.faceSlots.count && mb.faceSlots[idx] == 1) ? fid : nil
+        }
+        if !s1IDs.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs: s1IDs, materialSlot: 1).get().mesh
+        }
+        return mesh
     }
 }

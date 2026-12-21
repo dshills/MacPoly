@@ -6,7 +6,47 @@ import simd
 /// - `sakuraCherryTree`: Sculptural gnarled Japanese weeping cherry blossom tree with spreading boughs & lush cloud-like pink sakura canopy clusters.
 public enum JapaneseGardenGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addSphere(center: SIMD3<Double>, rx: Double, ry: Double, rz: Double, rings: Int = 6, sectors: Int = 10, slot: UInt32) {
+            let base = positions.count
+            let topIdx = base
+            positions.append(center + SIMD3(0, ry, 0))
+            for ri in 1..<rings {
+                let phi = Double(ri) / Double(rings) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                for si in 0..<sectors {
+                    let th = Double(si) / Double(sectors) * 2.0 * .pi
+                    positions.append(center + SIMD3(cos(th) * sp * rx, cp * ry, sin(th) * sp * rz))
+                }
+            }
+            let botIdx = positions.count
+            positions.append(center + SIMD3(0, -ry, 0))
+            for si in 0..<sectors {
+                let next = (si + 1) % sectors
+                faces.append([topIdx, base + 1 + next, base + 1 + si])
+                faceSlots.append(slot)
+            }
+            for ri in 0..<(rings - 2) {
+                let row0 = base + 1 + ri * sectors
+                let row1 = row0 + sectors
+                for si in 0..<sectors {
+                    let next = (si + 1) % sectors
+                    faces.append([row0 + si, row0 + next, row1 + next, row1 + si])
+                    faceSlots.append(slot)
+                }
+            }
+            let lastRow = base + 1 + (rings - 2) * sectors
+            for si in 0..<sectors {
+                let next = (si + 1) % sectors
+                faces.append([botIdx, lastRow + si, lastRow + next])
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. Kyoto Lakeside Zen Teahouse (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens)
 

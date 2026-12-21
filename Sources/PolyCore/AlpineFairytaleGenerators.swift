@@ -6,7 +6,125 @@ import simd
 /// - `snowyPineTree`: Tiered Alpine conifer pine with tapered cedar trunk, scalloped downward-sweeping evergreen needle skirts & glistening snow-laden upper bough caps.
 public enum AlpineFairytaleGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addPrismGableRoof(center: SIMD3<Double>, width: Double, depth: Double, ridgeHeight: Double, slot: UInt32) {
+            let hx = width * 0.5
+            let hz = depth * 0.5
+            let y0 = center.y
+            let y1 = center.y + ridgeHeight
+            let b = positions.count
+            positions.append(contentsOf: [
+                SIMD3(center.x - hx, y0, center.z - hz), // 0 back-left
+                SIMD3(center.x + hx, y0, center.z - hz), // 1 back-right
+                SIMD3(center.x + hx, y0, center.z + hz), // 2 front-right
+                SIMD3(center.x - hx, y0, center.z + hz), // 3 front-left
+                SIMD3(center.x - hx, y1, center.z),      // 4 left ridge
+                SIMD3(center.x + hx, y1, center.z)       // 5 right ridge
+            ])
+            faces.append(contentsOf: [
+                [b+3, b+2, b+5, b+4], // front slope
+                [b+1, b+0, b+4, b+5], // back slope
+                [b+0, b+3, b+4],      // left gable
+                [b+2, b+1, b+5],      // right gable
+                [b+0, b+1, b+2, b+3]  // bottom
+            ])
+            for _ in 0..<5 { faceSlots.append(slot) }
+        }
+
+        mutating func addCylinder(center: SIMD3<Double>, yBottom: Double, yTop: Double, rBottom: Double, rTop: Double, sides: Int, slot: UInt32, capTop: Bool = true, capBottom: Bool = true) {
+            let n = max(6, sides)
+            let base = positions.count
+            for i in 0..<n {
+                let ang = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(SIMD3(center.x + cos(ang) * rBottom, yBottom, center.z + sin(ang) * rBottom))
+            }
+            for i in 0..<n {
+                let ang = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(SIMD3(center.x + cos(ang) * rTop, yTop, center.z + sin(ang) * rTop))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + next, base + n + next, base + n + i])
+                faceSlots.append(slot)
+            }
+            if capBottom && rBottom > 1e-4 {
+                let cIdx = positions.count
+                positions.append(SIMD3(center.x, yBottom, center.z))
+                for i in 0..<n {
+                    let next = (i + 1) % n
+                    faces.append([cIdx, base + next, base + i])
+                    faceSlots.append(slot)
+                }
+            }
+            if capTop && rTop > 1e-4 {
+                let cIdx = positions.count
+                positions.append(SIMD3(center.x, yTop, center.z))
+                for i in 0..<n {
+                    let next = (i + 1) % n
+                    faces.append([cIdx, base + n + i, base + n + next])
+                    faceSlots.append(slot)
+                }
+            }
+        }
+
+        mutating func addConeSpire(center: SIMD3<Double>, yBase: Double, height: Double, radius: Double, sides: Int, slot: UInt32) {
+            let n = max(8, sides)
+            let base = positions.count
+            for i in 0..<n {
+                let ang = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(SIMD3(center.x + cos(ang) * radius, yBase, center.z + sin(ang) * radius))
+            }
+            let tip = positions.count
+            positions.append(SIMD3(center.x, yBase + height, center.z))
+            let botCenter = positions.count
+            positions.append(SIMD3(center.x, yBase, center.z))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + next, tip])
+                faceSlots.append(slot)
+                faces.append([botCenter, base + next, base + i])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addScallopedSkirt(center: SIMD3<Double>, yTop: Double, yBottom: Double, rTop: Double, rBottomOuter: Double, rBottomInner: Double, lobes: Int, phaseOffset: Double, slot: UInt32) {
+            let count = max(6, lobes) * 2
+            let base = positions.count
+            for i in 0..<count {
+                let ang = Double(i) / Double(count) * 2.0 * .pi + phaseOffset
+                positions.append(SIMD3(center.x + cos(ang) * rTop, yTop, center.z + sin(ang) * rTop))
+            }
+            for i in 0..<count {
+                let ang = Double(i) / Double(count) * 2.0 * .pi + phaseOffset
+                let r = (i % 2 == 0) ? rBottomOuter : rBottomInner
+                let droop = (i % 2 == 0) ? -0.06 : 0.04
+                positions.append(SIMD3(center.x + cos(ang) * r, yBottom + droop, center.z + sin(ang) * r))
+            }
+            for i in 0..<count {
+                let next = (i + 1) % count
+                faces.append([base + i, base + next, base + count + next, base + count + i])
+                faceSlots.append(slot)
+            }
+            let topCenter = positions.count
+            positions.append(SIMD3(center.x, yTop, center.z))
+            for i in 0..<count {
+                let next = (i + 1) % count
+                faces.append([topCenter, base + next, base + i])
+                faceSlots.append(slot)
+            }
+            let botCenter = positions.count
+            positions.append(SIMD3(center.x, yBottom + 0.08, center.z))
+            for i in 0..<count {
+                let next = (i + 1) % count
+                faces.append([botCenter, base + count + i, base + count + next])
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     /// Neuschwanstein-inspired Bavarian Alpine Fairytale Castle (material slots: 0=stone, 1=slateRoof, 2=gold, 3=windowGlow).
     public static func fairytaleCastleSpire(scale: Double = 1.0) throws -> MeshHandle {

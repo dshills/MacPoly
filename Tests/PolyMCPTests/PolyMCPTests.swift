@@ -91,6 +91,71 @@ final class PolyMCPTests: XCTestCase {
 
     // MARK: - 1. Protocol Handshake, Tools, Resources, Prompts & Error Handling
 
+    func testIntegerArgumentsRejectRoundedOverflow() {
+        // The upper bounds round to the next power of two as Double.
+        XCTAssertNil(JSONValue.double(Double(Int.max)).intValue)
+        XCTAssertNil(JSONValue.double(Double(UInt64.max)).uint64Value)
+        XCTAssertEqual(JSONValue.double(Double(Int.min)).intValue, Int.min)
+        XCTAssertEqual(JSONValue.string(String(UInt64.max)).uint64Value, UInt64.max)
+        XCTAssertNil(JSONValue.double(-1).uint64Value)
+        XCTAssertNil(JSONValue.double(1.5).intValue)
+    }
+
+    func testV95ProceduralTransformSchemas() throws {
+        // The procedural tools have distinct origins, units and scale types.
+        func properties(_ name: String) throws -> JSONValue {
+            let tool = try XCTUnwrap(MCPToolRegistry.allSchemas.first { $0.name == name })
+            return try XCTUnwrap(tool.inputSchema["properties"])
+        }
+        let empty = try properties("object_add_empty")
+        XCTAssertEqual(empty["scale"]?["description"], .string("Scale [sx,sy,sz] or uniform scalar."))
+        for name in ["object_add_gear", "object_add_helix", "object_add_spiral_staircase", "object_add_procedural_tree"] {
+            let p = try properties(name)
+            XCTAssertEqual(p["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."), name)
+            XCTAssertEqual(p["rotationDegrees"], MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."), name)
+            XCTAssertEqual(p["scale"], MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."), name)
+        }
+        let dome = try properties("object_add_geodesic_dome")
+        XCTAssertEqual(dome["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z]."))
+        XCTAssertNil(dome["scale"])
+        let lamp = try properties("object_add_pendant_lamp")
+        XCTAssertEqual(lamp["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z] of shade bottom rim."))
+        let gramophone = try properties("object_add_gramophone")
+        XCTAssertEqual(gramophone["scale"]?["type"], .string("number"))
+        let tower = try properties("object_add_eiffel_tower")
+        XCTAssertEqual(tower["scale"], MCPSchemaBuilder.vec3("Scale [x, y, z]."))
+    }
+
+    func testProceduralMeshScaleSlotsAndUndo() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let initial = await host.readSnapshot()
+        let brass = try XCTUnwrap(initial.materials.values.first)
+        let tool = "object_add_gramophone"
+        var args: [String: JSONValue] = [
+            "scale": .double(2), "translation": .array([.int(1), .int(2), .int(3)]),
+            "brassMaterial": .string("missing material")
+        ]
+        let refused = try await callTool(server: server, name: tool, arguments: args)
+        XCTAssertTrue(refused.isError)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.revision, initial.revision)
+        args["brassMaterial"] = .string(brass.id.uuidString)
+        let result = try await callTool(server: server, name: tool, arguments: args)
+        XCTAssertFalse(result.isError)
+        XCTAssertNotNil(result.parsedText?["history"])
+        let snapshot = await host.readSnapshot()
+        let object = try XCTUnwrap(snapshot.objects.values.first { $0.id.uuidString == result.parsedText?["objectID"]?.stringValue })
+        let mesh = try XCTUnwrap(object.kind.meshData)
+        XCTAssertEqual(mesh.materialSlots, [nil, brass.id, nil])
+        XCTAssertEqual(object.transform.translation, [1, 2, 3])
+        XCTAssertEqual(object.transform.scale, [1, 1, 1])
+        let expected = try AncientCivilizationsGenerators.vintageGramophone(scale: 2)
+        XCTAssertEqual(snapshot.meshes[mesh.meshID]?.bounds, expected.bounds)
+        let restored = try await host.undo().snapshot
+        XCTAssertEqual(restored.semanticHash(), initial.semanticHash())
+    }
+
     func testIndividualExtrudeUsesSeparateCapsAndUndo() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)

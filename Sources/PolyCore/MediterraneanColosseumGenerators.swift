@@ -6,7 +6,36 @@ import simd
 /// - `polynesianOverwaterBungalow`: Bora Bora / Maldives crystal-lagoon overwater resort villa raised on hardwood pilings with cantilevered sun deck, steep woven palm-thatch hipped roof & glowing warm interior.
 public enum TropicalClassicalGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, VerticalCylinderBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addHippedThatchRoof(center: SIMD3<Double>, width: Double, depth: Double, ridgeLen: Double, height: Double, slot: UInt32) {
+            let hx = width * 0.5
+            let hz = depth * 0.5
+            let hr = min(hx * 0.72, ridgeLen * 0.5)
+            let y0 = center.y
+            let y1 = center.y + height
+            let b = positions.count
+            positions.append(contentsOf: [
+                SIMD3(center.x - hx, y0, center.z - hz), // 0 back-left
+                SIMD3(center.x + hx, y0, center.z - hz), // 1 back-right
+                SIMD3(center.x + hx, y0, center.z + hz), // 2 front-right
+                SIMD3(center.x - hx, y0, center.z + hz), // 3 front-left
+                SIMD3(center.x - hr, y1, center.z),      // 4 left ridge
+                SIMD3(center.x + hr, y1, center.z)       // 5 right ridge
+            ])
+            faces.append(contentsOf: [
+                [b+3, b+2, b+5, b+4], // front slope
+                [b+1, b+0, b+4, b+5], // back slope
+                [b+0, b+3, b+4],      // left hip
+                [b+2, b+1, b+5],      // right hip
+                [b+0, b+1, b+2, b+3]  // soffit bottom
+            ])
+            for _ in 0..<5 { faceSlots.append(slot) }
+        }
+    }
 
     /// Monumental Triple-Bay Roman Triumphal Arch (material slots: 0=marbleStone, 1=goldLeafAccent, 2=lanternGlow).
     public static func romanTriumphalArch(width: Double = 11.5, height: Double = 9.2) throws -> MeshHandle {

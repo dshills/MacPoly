@@ -23,7 +23,7 @@ struct TraceBatchFailure: LocalizedError {
 
     // Preserve the Metal domain and code through the acceleration build.
     // A discarded command previously lost both in a generic error string.
-    static func checkBuild(completed: Bool, error: Error?, stage: String) throws {
+    static func checkBuild(completed: Bool, error: (any Error)?, stage: String) throws {
         guard !completed else { return }
         let detail = error?.localizedDescription ?? "Command did not complete"
         throw TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
@@ -741,8 +741,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Keep at most two batches in flight. When cancelled, drain the
         // outstanding write before releasing the buffers and their leases.
         let pixelCount = max(width * height, 1)
-        let hasVolumetricFog = frameUniforms.fogColorAndDensity.w > 1e-5
-        let maxBatch = hasVolumetricFog ? 1 : 4
+        let maxBatch = 4
         // A successful command buffer can still have lost primary hits. Pass
         // exports record up to 32 accepted-surface bits per pixel and check
         // them before any AOV, checkpoint or denoised image can be published.
@@ -1820,7 +1819,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
 
-        let tg = MTLSize(width: 16, height: 8, depth: 1)
+        let tg = Self.tileThreadgroupSize(for: pathTracePipeline)
         let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, verifySamples))
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
@@ -1876,7 +1875,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             encoder.setTexture(aovDepth, index: 3)
             encoder.setTexture(currentOutput, index: 4)
 
-            let tg = MTLSize(width: 16, height: 8, depth: 1)
+            let tg = Self.tileThreadgroupSize(for: denoisePipeline)
             let grid = MTLSize(width: width, height: height, depth: 1)
             encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
             encoder.endEncoding()
@@ -1930,7 +1929,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setTexture(linearBeauty, index: 0)
         encoder.setTexture(outputSRGB, index: 1)
 
-        let tg = MTLSize(width: 16, height: 8, depth: 1)
+        let tg = Self.tileThreadgroupSize(for: resolvePipeline)
         let grid = MTLSize(width: outputSRGB.width, height: outputSRGB.height, depth: 1)
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
@@ -2011,12 +2010,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let depthRO = depthFloats
         let beautyRO = linearFloatRGBA
 
-        final class AOVResultsBox: @unchecked Sendable {
-            var results: [Result<Data, Error>] = Array(repeating: .failure(PolyMetalError.imageEncodingFailed("AOV not computed")), count: 4)
-        }
-        let box = AOVResultsBox()
-
-        DispatchQueue.concurrentPerform(iterations: 4) { idx in
+        let encoded: [Result<Data, any Error>] = ParallelWork.map(count: 4) { idx in
             switch idx {
             case 0:
                 // 1. Albedo AOV PNG (linear -> sRGB 8-bit)
@@ -2028,7 +2022,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     albedoRGBA8[b + 2] = Self.linearToSRGBUInt8(Float(albedoRO[b + 2]))
                     albedoRGBA8[b + 3] = 255
                 }
-                box.results[0] = Result {
+                return Result {
                     try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: albedoRGBA8, width: width, height: height, transparentBackground: false)
                 }
             case 1:
@@ -2049,7 +2043,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     }
                     normalRGBA8[b + 3] = 255
                 }
-                box.results[1] = Result {
+                return Result {
                     try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: normalRGBA8, width: width, height: height, transparentBackground: false)
                 }
             case 2:
@@ -2080,7 +2074,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     depthRGBA8[b + 2] = g
                     depthRGBA8[b + 3] = 255
                 }
-                box.results[2] = Result {
+                return Result {
                     try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: depthRGBA8, width: width, height: height, transparentBackground: false)
                 }
             default:
@@ -2106,18 +2100,31 @@ public final class MetalPathTracer: @unchecked Sendable {
                     cleaned[b + 2] = bl
                     cleaned[b + 3] = a
                 }
-                box.results[3] = Result {
+                return Result {
                     try Self.encodeLinearHDR32FloatTIFF(floatRGBA: cleaned, width: width, height: height)
                 }
             }
         }
 
         return PathTraceAOVBundle(
-            albedoPNG: try box.results[0].get(),
-            normalPNG: try box.results[1].get(),
-            depthPNG: try box.results[2].get(),
-            linearHDRTIFF: try box.results[3].get()
+            albedoPNG: try encoded[0].get(),
+            normalPNG: try encoded[1].get(),
+            depthPNG: try encoded[2].get(),
+            linearHDRTIFF: try encoded[3].get()
         )
+    }
+
+    /// Register-heavy kernels can report a different thread limit for each pipeline.
+    static func tileThreadgroupSize(for pipeline: any MTLComputePipelineState) -> MTLSize {
+        tileThreadgroupSize(maxThreads: pipeline.maxTotalThreadsPerThreadgroup,
+                            executionWidth: pipeline.threadExecutionWidth)
+    }
+
+    static func tileThreadgroupSize(maxThreads: Int, executionWidth: Int) -> MTLSize {
+        if maxThreads >= 128 { return MTLSize(width: 16, height: 8, depth: 1) }
+        if maxThreads >= 64 { return MTLSize(width: 8, height: 8, depth: 1) }
+        let width = max(1, min(executionWidth, maxThreads))
+        return MTLSize(width: width, height: max(1, maxThreads / width), depth: 1)
     }
 
     public static func encodeLinearHDR32FloatTIFF(

@@ -26,6 +26,36 @@ public enum PalaceAtelierGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, tiltZ: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(tiltZ), s = sin(tiltZ)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                let rx = p.x * c - p.y * s
+                let ry = p.x * s + p.y * c
+                mb.positions.append(center + SIMD3(rx, ry, p.z))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs)
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // --- Slot 0: Carved Walnut Cabinet Frame ---
         let plinthH = H * 0.065
         let crownH = H * 0.085
@@ -34,37 +64,37 @@ public enum PalaceAtelierGenerators {
         let shelfThick = max(0.032, H * 0.014)
 
         // Stepped plinth base
-        mb.appendBox(center: SIMD3(0, plinthH * 0.40, 0.015), size: SIMD3(W * 1.03, plinthH * 0.80, D * 1.06), slot: 0)
-        mb.appendBox(center: SIMD3(0, plinthH * 0.90, 0.008), size: SIMD3(W * 1.005, plinthH * 0.22, D * 1.02), slot: 0)
+        appendBox(center: SIMD3(0, plinthH * 0.40, 0.015), size: SIMD3(W * 1.03, plinthH * 0.80, D * 1.06), slot: 0)
+        appendBox(center: SIMD3(0, plinthH * 0.90, 0.008), size: SIMD3(W * 1.005, plinthH * 0.22, D * 1.02), slot: 0)
 
         // Full solid back panel
         let bodyH = H - plinthH - crownH
         let bodyMidY = plinthH + bodyH * 0.5
-        mb.appendBox(center: SIMD3(0, bodyMidY, -D * 0.5 + backThick * 0.5), size: SIMD3(W - sideW * 0.4, bodyH + 0.01, backThick), slot: 0)
+        appendBox(center: SIMD3(0, bodyMidY, -D * 0.5 + backThick * 0.5), size: SIMD3(W - sideW * 0.4, bodyH + 0.01, backThick), slot: 0)
 
         // Left & right side walls + fluted front pilasters with base/capital moldings
         for sx in [-1.0, 1.0] {
             let xSide = sx * (W * 0.5 - sideW * 0.5)
-            mb.appendBox(center: SIMD3(xSide, bodyMidY, 0), size: SIMD3(sideW, bodyH, D), slot: 0)
+            appendBox(center: SIMD3(xSide, bodyMidY, 0), size: SIMD3(sideW, bodyH, D), slot: 0)
             // Raised fluted pilaster front
-            mb.appendBox(center: SIMD3(xSide, bodyMidY, D * 0.5 + 0.014), size: SIMD3(sideW * 0.86, bodyH * 0.96, 0.032), slot: 0)
+            appendBox(center: SIMD3(xSide, bodyMidY, D * 0.5 + 0.014), size: SIMD3(sideW * 0.86, bodyH * 0.96, 0.032), slot: 0)
             // Capital & base trim blocks
-            mb.appendBox(center: SIMD3(xSide, plinthH + 0.045, D * 0.5 + 0.022), size: SIMD3(sideW * 1.05, 0.09, 0.045), slot: 0)
-            mb.appendBox(center: SIMD3(xSide, H - crownH - 0.055, D * 0.5 + 0.024), size: SIMD3(sideW * 1.08, 0.11, 0.050), slot: 0)
+            appendBox(center: SIMD3(xSide, plinthH + 0.045, D * 0.5 + 0.022), size: SIMD3(sideW * 1.05, 0.09, 0.045), slot: 0)
+            appendBox(center: SIMD3(xSide, H - crownH - 0.055, D * 0.5 + 0.024), size: SIMD3(sideW * 1.08, 0.11, 0.050), slot: 0)
         }
         // Center vertical divider stiles if wide (>= 2.1m)
         let hasCenterStile = W >= 2.1
         let centerStileW = sideW * 0.72
         if hasCenterStile {
-            mb.appendBox(center: SIMD3(0, bodyMidY, -0.01), size: SIMD3(centerStileW, bodyH, D * 0.92), slot: 0)
-            mb.appendBox(center: SIMD3(0, bodyMidY, D * 0.5 + 0.008), size: SIMD3(centerStileW * 0.85, bodyH * 0.96, 0.022), slot: 0)
+            appendBox(center: SIMD3(0, bodyMidY, -0.01), size: SIMD3(centerStileW, bodyH, D * 0.92), slot: 0)
+            appendBox(center: SIMD3(0, bodyMidY, D * 0.5 + 0.008), size: SIMD3(centerStileW * 0.85, bodyH * 0.96, 0.022), slot: 0)
         }
 
         // Stepped overhanging Versailles crown cornice
         let crownY0 = H - crownH
-        mb.appendBox(center: SIMD3(0, crownY0 + crownH * 0.22, 0.016), size: SIMD3(W * 1.02, crownH * 0.44, D * 1.06), slot: 0)
-        mb.appendBox(center: SIMD3(0, crownY0 + crownH * 0.58, 0.034), size: SIMD3(W * 1.06, crownH * 0.30, D * 1.13), slot: 0)
-        mb.appendBox(center: SIMD3(0, crownY0 + crownH * 0.86, 0.048), size: SIMD3(W * 1.09, crownH * 0.28, D * 1.18), slot: 0)
+        appendBox(center: SIMD3(0, crownY0 + crownH * 0.22, 0.016), size: SIMD3(W * 1.02, crownH * 0.44, D * 1.06), slot: 0)
+        appendBox(center: SIMD3(0, crownY0 + crownH * 0.58, 0.034), size: SIMD3(W * 1.06, crownH * 0.30, D * 1.13), slot: 0)
+        appendBox(center: SIMD3(0, crownY0 + crownH * 0.86, 0.048), size: SIMD3(W * 1.09, crownH * 0.28, D * 1.18), slot: 0)
 
         // Horizontal shelves + populated leather-bound books (Slot 1)
         let innerW = W - 2.0 * sideW
@@ -86,7 +116,7 @@ public enum PalaceAtelierGenerators {
         for t in 0..<shelfCount {
             let shelfTopY = plinthH + Double(t) * tierSpan + shelfThick
             if t > 0 {
-                mb.appendBox(center: SIMD3(0, shelfTopY - shelfThick * 0.5, shelfZ), size: SIMD3(innerW + 0.01, shelfThick, shelfD), slot: 0)
+                appendBox(center: SIMD3(0, shelfTopY - shelfThick * 0.5, shelfZ), size: SIMD3(innerW + 0.01, shelfThick, shelfD), slot: 0)
             }
             let clearH = tierSpan - shelfThick - 0.025
             for (bayIdx, bay) in bays.enumerated() {
@@ -104,11 +134,11 @@ public enum PalaceAtelierGenerators {
                     let zOffset = shelfZ + (shelfD * 0.5 - bDepth * 0.5) - 0.022 - nextRand() * 0.025
                     let xCenter = cursor + bThick * 0.5
                     let yCenter = shelfTopY + bHeight * 0.5
-                    mb.appendBox(center: SIMD3(xCenter, yCenter, zOffset), size: SIMD3(bThick * 0.94, bHeight, bDepth), slot: 1)
+                    appendBox(center: SIMD3(xCenter, yCenter, zOffset), size: SIMD3(bThick * 0.94, bHeight, bDepth), slot: 1)
                     // Raised gold-stamped spine bands on taller folios
                     if bHeight > clearH * 0.76 && bThick > 0.036 {
                         for frac in [0.24, 0.76] {
-                            mb.appendBox(
+                            appendBox(
                                 center: SIMD3(xCenter, shelfTopY + bHeight * frac, zOffset + bDepth * 0.5 + 0.003),
                                 size: SIMD3(bThick * 0.88, 0.008, 0.006),
                                 slot: 2
@@ -125,15 +155,15 @@ public enum PalaceAtelierGenerators {
                         let sh = 0.036 + nextRand() * 0.014
                         let sw = 0.20 - Double(k) * 0.014
                         let sd = shelfD * 0.70
-                        mb.appendBox(center: SIMD3(bayEnd - 0.12, stackY + sh * 0.5, shelfZ + 0.01), size: SIMD3(sw, sh, sd), slot: 1)
+                        appendBox(center: SIMD3(bayEnd - 0.12, stackY + sh * 0.5, shelfZ + 0.01), size: SIMD3(sw, sh, sd), slot: 1)
                         stackY += sh + 0.001
                     }
                 } else if cursor + 0.09 < bayEnd {
                     let bH = clearH * 0.74
                     let bD = shelfD * 0.72
-                    mb.appendBox(center: SIMD3(cursor + 0.055, shelfTopY + bH * 0.48, shelfZ + 0.02), size: SIMD3(0.032, bH, bD), tiltZ: -0.22, slot: 1)
+                    appendBox(center: SIMD3(cursor + 0.055, shelfTopY + bH * 0.48, shelfZ + 0.02), size: SIMD3(0.032, bH, bD), tiltZ: -0.22, slot: 1)
                     // Brass L-bookend
-                    mb.appendBox(center: SIMD3(bayEnd - 0.03, shelfTopY + 0.055, shelfZ + 0.03), size: SIMD3(0.045, 0.11, 0.11), slot: 2)
+                    appendBox(center: SIMD3(bayEnd - 0.03, shelfTopY + 0.055, shelfZ + 0.03), size: SIMD3(0.045, 0.11, 0.11), slot: 2)
                 }
             }
         }
@@ -165,7 +195,7 @@ public enum PalaceAtelierGenerators {
             let frac = Double(r) / Double(rungCount + 1)
             let ry = 0.04 + frac * (railY - 0.14)
             let rz = footZ + frac * (railZ - footZ)
-            mb.appendBox(center: SIMD3(ladX, ry, rz), size: SIMD3(ladW - 0.015, 0.018, 0.046), slot: 2)
+            appendBox(center: SIMD3(ladX, ry, rz), size: SIMD3(ladW - 0.015, 0.018, 0.046), slot: 2)
         }
 
         return try mb.build()
@@ -186,6 +216,78 @@ public enum PalaceAtelierGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, rotY: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(rotY), s = sin(rotY)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                let rx = p.x * c + p.z * s
+                let rz = -p.x * s + p.z * c
+                mb.positions.append(center + SIMD3(rx, p.y, rz))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs)
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
+        func appendSphere(center: SIMD3<Double>, rx: Double, ry: Double, rz: Double, rings: Int, sectors: Int, slot: UInt32) {
+            let topIdx = UInt32(mb.positions.count)
+            mb.positions.append(center + SIMD3(0, ry, 0))
+            let botIdx = UInt32(mb.positions.count)
+            mb.positions.append(center + SIMD3(0, -ry, 0))
+            var ringStarts: [UInt32] = []
+            for r in 1..<rings {
+                let phi = (Double(r) / Double(rings)) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                ringStarts.append(UInt32(mb.positions.count))
+                for s in 0..<sectors {
+                    let th = (Double(s) / Double(sectors)) * 2.0 * .pi
+                    mb.positions.append(center + SIMD3(cos(th) * sp * rx, cp * ry, sin(th) * sp * rz))
+                }
+            }
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [topIdx, ringStarts[0] + UInt32(sn), ringStarts[0] + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,1), SIMD2(1,0.8), SIMD2(0,0.8)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+            for r in 0..<(ringStarts.count - 1) {
+                let r0 = ringStarts[r], r1 = ringStarts[r + 1]
+                for s in 0..<sectors {
+                    let sn = (s + 1) % sectors
+                    mb.faceCounts.append(4)
+                    mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                    mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                }
+            }
+            let lastR = ringStarts[ringStarts.count - 1]
+            for s in 0..<sectors {
+                let sn = (s + 1) % sectors
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [botIdx, lastR + UInt32(s), lastR + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0), SIMD2(0,0.2), SIMD2(1,0.2)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+            }
+        }
+
         // Proportions
         let hearthH = 0.085
         let mantelY = H * 0.56
@@ -195,17 +297,17 @@ public enum PalaceAtelierGenerators {
 
         // --- Slot 0: Sculpted Carrara Marble Surround ---
         // Extended stepped hearth slab
-        mb.appendBox(center: SIMD3(0, hearthH * 0.5, D * 0.24), size: SIMD3(W * 1.16, hearthH, D * 1.48), slot: 0)
+        appendBox(center: SIMD3(0, hearthH * 0.5, D * 0.24), size: SIMD3(W * 1.16, hearthH, D * 1.48), slot: 0)
 
         // Left & right marble jambs with fluted Ionic columns
         let jambBodyH = mantelY - hearthH - H * 0.075
         let jambMidY = hearthH + jambBodyH * 0.5
         for sx in [-1.0, 1.0] {
             let xJ = sx * (fireW * 0.5 + jambW * 0.5)
-            mb.appendBox(center: SIMD3(xJ, jambMidY, 0), size: SIMD3(jambW, jambBodyH, D), slot: 0)
+            appendBox(center: SIMD3(xJ, jambMidY, 0), size: SIMD3(jambW, jambBodyH, D), slot: 0)
             // Plinth & capital blocks
-            mb.appendBox(center: SIMD3(xJ, hearthH + 0.075, D * 0.5 + 0.03), size: SIMD3(jambW * 0.96, 0.15, 0.12), slot: 0)
-            mb.appendBox(center: SIMD3(xJ, hearthH + jambBodyH - 0.075, D * 0.5 + 0.035), size: SIMD3(jambW * 1.02, 0.15, 0.13), slot: 0)
+            appendBox(center: SIMD3(xJ, hearthH + 0.075, D * 0.5 + 0.03), size: SIMD3(jambW * 0.96, 0.15, 0.12), slot: 0)
+            appendBox(center: SIMD3(xJ, hearthH + jambBodyH - 0.075, D * 0.5 + 0.035), size: SIMD3(jambW * 1.02, 0.15, 0.13), slot: 0)
             // Engaged marble column on front of each jamb
             let colR = min(jambW * 0.28, 0.11)
             mb.appendCylinder(
@@ -218,47 +320,47 @@ public enum PalaceAtelierGenerators {
         // Carved marble lintel frieze + raised keystone medallion
         let lintelH = (mantelY - H * 0.055) - (hearthH + fireH)
         let lintelMidY = hearthH + fireH + lintelH * 0.5
-        mb.appendBox(center: SIMD3(0, lintelMidY, 0.015), size: SIMD3(W * 1.01, lintelH, D * 1.04), slot: 0)
+        appendBox(center: SIMD3(0, lintelMidY, 0.015), size: SIMD3(W * 1.01, lintelH, D * 1.04), slot: 0)
         // Raised carved trapezoidal keystone
-        mb.appendBox(center: SIMD3(0, lintelMidY, D * 0.5 + 0.042), size: SIMD3(fireW * 0.18, lintelH * 0.88, 0.065), slot: 0)
+        appendBox(center: SIMD3(0, lintelMidY, D * 0.5 + 0.042), size: SIMD3(fireW * 0.18, lintelH * 0.88, 0.065), slot: 0)
         // Recessed frieze side tablets
         for sx in [-1.0, 1.0] {
-            mb.appendBox(center: SIMD3(sx * fireW * 0.30, lintelMidY, D * 0.5 + 0.030), size: SIMD3(fireW * 0.32, lintelH * 0.52, 0.035), slot: 0)
+            appendBox(center: SIMD3(sx * fireW * 0.30, lintelMidY, D * 0.5 + 0.030), size: SIMD3(fireW * 0.32, lintelH * 0.52, 0.035), slot: 0)
         }
 
         // Deeply overhanging stepped mantelshelf
         let shelfH = H * 0.058
-        mb.appendBox(center: SIMD3(0, mantelY - shelfH * 0.65, 0.055), size: SIMD3(W * 1.07, shelfH * 0.55, D * 1.15), slot: 0)
-        mb.appendBox(center: SIMD3(0, mantelY - shelfH * 0.15, 0.085), size: SIMD3(W * 1.13, shelfH * 0.55, D * 1.24), slot: 0)
+        appendBox(center: SIMD3(0, mantelY - shelfH * 0.65, 0.055), size: SIMD3(W * 1.07, shelfH * 0.55, D * 1.15), slot: 0)
+        appendBox(center: SIMD3(0, mantelY - shelfH * 0.15, 0.085), size: SIMD3(W * 1.13, shelfH * 0.55, D * 1.24), slot: 0)
 
         // Overmantel chimney breast & framed portrait/mirror surround above mantelshelf
         let overH = H - mantelY
         let overMidY = mantelY + overH * 0.5
         let overW = W * 0.90
         let overD = D * 0.72
-        mb.appendBox(center: SIMD3(0, overMidY, -D * 0.5 + overD * 0.5), size: SIMD3(overW, overH, overD), slot: 0)
+        appendBox(center: SIMD3(0, overMidY, -D * 0.5 + overD * 0.5), size: SIMD3(overW, overH, overD), slot: 0)
         // Raised decorative frame rails on front of overmantel
         let frameZ = -D * 0.5 + overD + 0.025
         let frameT = 0.085
-        mb.appendBox(center: SIMD3(0, mantelY + overH - frameT * 0.5, frameZ), size: SIMD3(overW * 0.82, frameT, 0.055), slot: 0)
-        mb.appendBox(center: SIMD3(0, mantelY + frameT * 0.6, frameZ), size: SIMD3(overW * 0.82, frameT, 0.055), slot: 0)
+        appendBox(center: SIMD3(0, mantelY + overH - frameT * 0.5, frameZ), size: SIMD3(overW * 0.82, frameT, 0.055), slot: 0)
+        appendBox(center: SIMD3(0, mantelY + frameT * 0.6, frameZ), size: SIMD3(overW * 0.82, frameT, 0.055), slot: 0)
         for sx in [-1.0, 1.0] {
-            mb.appendBox(center: SIMD3(sx * (overW * 0.41 - frameT * 0.5), overMidY, frameZ), size: SIMD3(frameT, overH * 0.92, 0.055), slot: 0)
+            appendBox(center: SIMD3(sx * (overW * 0.41 - frameT * 0.5), overMidY, frameZ), size: SIMD3(frameT, overH * 0.92, 0.055), slot: 0)
         }
         // Top chimney cornice cap
-        mb.appendBox(center: SIMD3(0, H - 0.04, -D * 0.5 + overD * 0.5 + 0.03), size: SIMD3(overW * 1.06, 0.085, overD * 1.12), slot: 0)
+        appendBox(center: SIMD3(0, H - 0.04, -D * 0.5 + overD * 0.5 + 0.03), size: SIMD3(overW * 1.06, 0.085, overD * 1.12), slot: 0)
 
         // --- Slot 1: Cast-Iron Fireback, Grate, Twin Andirons & Hearth Firewood ---
         let boxBackZ = -D * 0.5 + 0.06
-        mb.appendBox(center: SIMD3(0, hearthH + fireH * 0.5, boxBackZ), size: SIMD3(fireW + 0.06, fireH + 0.04, 0.08), slot: 1)
+        appendBox(center: SIMD3(0, hearthH + fireH * 0.5, boxBackZ), size: SIMD3(fireW + 0.06, fireH + 0.04, 0.08), slot: 1)
         // Firebox ceiling hood
-        mb.appendBox(center: SIMD3(0, hearthH + fireH + 0.015, -0.02), size: SIMD3(fireW + 0.06, 0.05, D * 0.85), slot: 1)
+        appendBox(center: SIMD3(0, hearthH + fireH + 0.015, -0.02), size: SIMD3(fireW + 0.06, 0.05, D * 0.85), slot: 1)
         // Forged iron basket grate
         let grateW = fireW * 0.68
         let grateD = D * 0.50
         let grateY = hearthH + 0.11
         let grateZ = 0.03
-        mb.appendBox(center: SIMD3(0, grateY, grateZ), size: SIMD3(grateW, 0.026, grateD), slot: 1)
+        appendBox(center: SIMD3(0, grateY, grateZ), size: SIMD3(grateW, 0.026, grateD), slot: 1)
         for k in 0..<7 {
             let fx = -grateW * 0.46 + (Double(k) / 6.0) * grateW * 0.92
             mb.appendCylinder(p0: SIMD3(fx, grateY, grateZ + grateD * 0.5), p1: SIMD3(fx, grateY + 0.15, grateZ + grateD * 0.5 + 0.025), r0: 0.011, r1: 0.009, sides: 8, slot: 1)
@@ -268,7 +370,7 @@ public enum PalaceAtelierGenerators {
             let ax = sx * (grateW * 0.54)
             let az = grateZ + grateD * 0.5 + 0.09
             mb.appendCylinder(p0: SIMD3(ax, hearthH, az), p1: SIMD3(ax, hearthH + 0.34, az), r0: 0.028, r1: 0.020, sides: 12, slot: 1)
-            mb.appendSphere(center: SIMD3(ax, hearthH + 0.38, az), rx: 0.046, ry: 0.046, rz: 0.046, rings: 8, sectors: 12, slot: 1)
+            appendSphere(center: SIMD3(ax, hearthH + 0.38, az), rx: 0.046, ry: 0.046, rz: 0.046, rings: 8, sectors: 12, slot: 1)
             // Horizontal bar back into firebox
             mb.appendCylinder(p0: SIMD3(ax, hearthH + 0.10, az), p1: SIMD3(ax, hearthH + 0.10, boxBackZ + 0.08), r0: 0.018, r1: 0.018, sides: 8, slot: 1)
         }
@@ -278,7 +380,7 @@ public enum PalaceAtelierGenerators {
         mb.appendCylinder(p0: SIMD3(-grateW * 0.28, grateY + 0.14, grateZ - 0.04), p1: SIMD3(grateW * 0.26, grateY + 0.19, grateZ + 0.06), r0: 0.048, r1: 0.044, sides: 10, slot: 1)
 
         // --- Slot 2: Blazing Glowing Ember Bed & Sculpted Fire Tongues ---
-        mb.appendSphere(center: SIMD3(0, grateY + 0.05, grateZ), rx: grateW * 0.38, ry: 0.055, rz: grateD * 0.34, rings: 8, sectors: 14, slot: 2)
+        appendSphere(center: SIMD3(0, grateY + 0.05, grateZ), rx: grateW * 0.38, ry: 0.055, rz: grateD * 0.34, rings: 8, sectors: 14, slot: 2)
         let tongues: [(Double, Double, Double, Double, Double)] = [
             ( 0.00, 0.00, 0.10, 0.40,  0.03),
             (-0.14, 0.02, 0.08, 0.30, -0.04),

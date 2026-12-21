@@ -6,7 +6,37 @@ import simd
 /// - `romanAqueduct`: Monumental two-tier Pont-du-Gard Roman stone aqueduct with arched piers, cornice ledges & upper water channel.
 public enum PastoralWondersGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addFrustumY(centerBottom: SIMD3<Double>, rBottom: Double, rTop: Double, height: Double, sides: Int, slot: UInt32, capBottom: Bool = true, capTop: Bool = true) {
+            let n = max(5, sides)
+            let base = positions.count
+            for i in 0..<n {
+                let a = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rBottom, 0, sin(a) * rBottom))
+            }
+            for i in 0..<n {
+                let a = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rTop, height, sin(a) * rTop))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + next, base + n + next, base + n + i])
+                faceSlots.append(slot)
+            }
+            if capBottom && rBottom > 1e-4 {
+                faces.append((0..<n).reversed().map { base + $0 })
+                faceSlots.append(slot)
+            }
+            if capTop && rTop > 1e-4 {
+                faces.append((0..<n).map { base + n + $0 })
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. Dutch Tulip Flower Bed (3 material slots: 0=rich soil/edging, 1=emerald stems/leaves, 2=tulip petals)
 

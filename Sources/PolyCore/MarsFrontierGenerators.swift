@@ -7,7 +7,95 @@ public enum MarsFrontierGenerators {
 
     // MARK: - Shared Watertight Geometry Builders
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, CylinderAlongBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addBox(
+            center: SIMD3<Double>,
+            size: SIMD3<Double>,
+            yaw: Double = 0.0,
+            pitch: Double = 0.0,
+            roll: Double = 0.0,
+            slot: UInt32
+        ) {
+            let hx = max(size.x * 0.5, 1e-4)
+            let hy = max(size.y * 0.5, 1e-4)
+            let hz = max(size.z * 0.5, 1e-4)
+            let local: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            let cy = cos(yaw), sy = sin(yaw)
+            let cp = cos(pitch), sp = sin(pitch)
+            let cr = cos(roll), sr = sin(roll)
+            let base = positions.count
+            for p in local {
+                // Roll (Z) -> Pitch (X) -> Yaw (Y)
+                let rx = p.x * cr - p.y * sr
+                let ry = p.x * sr + p.y * cr
+                let rz = p.z
+                let px = rx
+                let py = ry * cp - rz * sp
+                let pz = ry * sp + rz * cp
+                let fx = px * cy + pz * sy
+                let fy = py
+                let fz = -px * sy + pz * cy
+                positions.append(center + SIMD3(fx, fy, fz))
+            }
+            let quads = [
+                [0, 3, 2, 1], // -Z
+                [4, 5, 6, 7], // +Z
+                [0, 1, 5, 4], // -Y
+                [3, 7, 6, 2], // +Y
+                [0, 4, 7, 3], // -X
+                [1, 2, 6, 5]  // +X
+            ]
+            for q in quads {
+                faces.append(q.map { base + $0 })
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addFrustumY(
+            centerBottom: SIMD3<Double>,
+            radiusBottom: Double,
+            radiusTop: Double,
+            height: Double,
+            sides: Int = 12,
+            phaseOffset: Double = 0.0,
+            slot: UInt32
+        ) {
+            let n = max(3, sides)
+            let rb = max(radiusBottom, 1e-4)
+            let rt = max(radiusTop, 1e-4)
+            let h = max(height, 1e-4)
+            let base = positions.count
+            for i in 0..<n {
+                let a = phaseOffset + (Double(i) / Double(n)) * 2.0 * .pi
+                let ca = cos(a), sa = sin(a)
+                positions.append(centerBottom + SIMD3(ca * rb, 0.0, sa * rb))
+            }
+            for i in 0..<n {
+                let a = phaseOffset + (Double(i) / Double(n)) * 2.0 * .pi
+                let ca = cos(a), sa = sin(a)
+                positions.append(centerBottom + SIMD3(ca * rt, h, sa * rt))
+            }
+            // Side quads (outward CCW viewed from outside)
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + n + i, base + n + next, base + next])
+                faceSlots.append(slot)
+            }
+            // Bottom cap (-Y)
+            faces.append((0..<n).map { base + $0 })
+            faceSlots.append(slot)
+            // Top cap (+Y)
+            faces.append((0..<n).reversed().map { base + n + $0 })
+            faceSlots.append(slot)
+        }
+    }
 
     // MARK: - 1. Pressurized Martian Colony Geodesic Habitat Dome
 

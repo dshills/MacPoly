@@ -6,7 +6,11 @@ import simd
 /// - `crystalAstralPortal`: Monumental stepped obsidian Stargate/astral portal ring with 9 gilded chevrons & swirling quantum aurora energy vortex disc.
 public enum MythicLandmarkGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, FrustumYBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+    }
 
     // MARK: - 1. Iconic Parisian Eiffel Tower (3 material slots: 0=wrought iron lattice, 1=gilded deck trim, 2=champagne beacon lights)
 
@@ -137,10 +141,13 @@ public enum MythicLandmarkGenerators {
                 pIn0 + dz, pOut0 + dz, pOut1 + dz, pIn1 + dz,
                 pIn0 - dz, pOut0 - dz, pOut1 - dz, pIn1 - dz
             ])
-            b.addQuad(base+0, base+1, base+2, base+3, slot: 0) // front
-            b.addQuad(base+7, base+6, base+5, base+4, slot: 0) // back
-            b.addQuad(base+1, base+5, base+6, base+2, slot: 0) // outer rim
-            b.addQuad(base+3, base+7, base+4, base+0, slot: 0) // inner rim
+            b.faces.append(contentsOf: [
+                [base+0, base+1, base+2, base+3], // front
+                [base+7, base+6, base+5, base+4], // back
+                [base+1, base+5, base+6, base+2], // outer rim
+                [base+3, base+7, base+4, base+0]  // inner rim
+            ])
+            for _ in 0..<4 { b.faceSlots.append(0) }
         }
 
         // 9 Ornate Gilded Chevron Locking Housings + Luminous Energy Crystals around the ring (slot 1 + slot 2)
@@ -168,8 +175,10 @@ public enum MythicLandmarkGenerators {
         }
         for i in 0..<segs {
             let next = (i + 1) % segs
-            b.addTri(centerFront, ringStart + i * 2, ringStart + next * 2, slot: 2)
-            b.addTri(centerBack, ringStart + next * 2 + 1, ringStart + i * 2 + 1, slot: 2)
+            b.faces.append([centerFront, ringStart + i * 2, ringStart + next * 2])
+            b.faceSlots.append(2)
+            b.faces.append([centerBack, ringStart + next * 2 + 1, ringStart + i * 2 + 1])
+            b.faceSlots.append(2)
         }
 
         return try b.build()

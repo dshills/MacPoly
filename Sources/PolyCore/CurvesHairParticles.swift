@@ -43,6 +43,38 @@ private struct DeterministicRNG {
     mutating func nextSigned() -> Double {
         nextUnitDouble() * 2.0 - 1.0
     }
+
+    /// Draws the exact serial V9.5 random stream up front so per-element geometry can run in parallel
+    /// while staying bit-identical to the original single-threaded generator.
+    static func predraw(seed: UInt64, count: Int, pattern: (Int) -> [Bool]) -> (draws: [Double], offsets: [Int]) {
+        var rng = DeterministicRNG(seed: seed)
+        var draws: [Double] = []
+        var offsets: [Int] = []
+        offsets.reserveCapacity(count)
+        for i in 0..<count {
+            offsets.append(draws.count)
+            for signed in pattern(i) {
+                draws.append(signed ? rng.nextSigned() : rng.nextUnitDouble())
+            }
+        }
+        return (draws, offsets)
+    }
+}
+
+/// Replays pre-drawn values in the order the generator originally consumed them.
+private struct DrawCursor {
+    let draws: [Double]
+    var index: Int
+
+    mutating func nextUnitDouble() -> Double {
+        defer { index += 1 }
+        return draws[index]
+    }
+
+    mutating func nextSigned() -> Double {
+        defer { index += 1 }
+        return draws[index]
+    }
 }
 
 // MARK: - 1. First-Class 3D Catmull-Rom / Bezier Spline Curves
@@ -332,6 +364,9 @@ public enum HairStrandBuilder {
         let sinRing: [Double] = (0..<sides).map { sin(2.0 * .pi * Double($0) / Double(sides)) }
         let trisRO = tris
         let totalAreaRO = totalArea
+        // Per strand (V9.5 order): targetA, r1, r2, length, bend tA, bend tB, phase, curl frequency.
+        let strandPattern = [false, false, false, false, true, true, false, false]
+        let (strandDraws, _) = DeterministicRNG.predraw(seed: seed, count: safeCount) { _ in strandPattern }
 
         struct StrandWriteHandles: @unchecked Sendable {
             let pos: UnsafeMutablePointer<SIMD3<Double>>
@@ -351,7 +386,7 @@ public enum HairStrandBuilder {
                             uvs: uvBuf.baseAddress!
                         )
                         let buildStrand: @Sendable (Int) -> Void = { strandIdx in
-                            var rng = DeterministicRNG(seed: seed ^ (UInt64(strandIdx + 1) &* 0x9E3779B97F4A7C15))
+                            var rng = DrawCursor(draws: strandDraws, index: strandIdx * strandPattern.count)
                             let targetA = rng.nextUnitDouble() * totalAreaRO
                             var lo = 0, hi = trisRO.count - 1
                             while lo < hi {
@@ -374,9 +409,8 @@ public enum HairStrandBuilder {
                             let curlFreq = 4.5 + rng.nextUnitDouble() * 3.0
 
                             let vBase = strandIdx * vertsPerStrand
-                            let invSegs = 1.0 / Double(safeSegs)
                             for s in 0..<safeSegs {
-                                let f = Double(s) * invSegs
+                                let f = Double(s) / Double(safeSegs)
                                 let droop = SIMD3<Double>(0, -safeGrav * strandLen * f * f, 0)
                                 let wave = (tA * cos(f * curlFreq + phase) + tB * sin(f * curlFreq + phase)) * (curl * strandLen * f)
                                 let lean = bendDir * (0.14 * strandLen * f * f)
@@ -494,6 +528,16 @@ public enum ParticleEmitterBuilder {
         var faceIndices = [UInt32](repeating: 0, count: safeCount * 24)
         var cornerUVs = [SIMD2<Float>](repeating: .zero, count: safeCount * 24)
 
+        // Per particle (V9.5 order): phase, azimuth, cone, speed, 3 signed spawn offsets, then preset extras.
+        let presetExtras: [Bool]
+        switch preset {
+        case .snow: presetExtras = [false]
+        case .fireflies: presetExtras = [false, false]
+        case .fountain, .sparks, .embers: presetExtras = []
+        }
+        let particlePattern = [false, false, false, false, true, true, true] + presetExtras
+        let (particleDraws, particleOffsets) = DeterministicRNG.predraw(seed: seed, count: safeCount) { _ in particlePattern }
+
         struct ParticleWriteHandles: @unchecked Sendable {
             let pos: UnsafeMutablePointer<SIMD3<Double>>
             let fIdx: UnsafeMutablePointer<UInt32>
@@ -505,7 +549,7 @@ public enum ParticleEmitterBuilder {
                 cornerUVs.withUnsafeMutableBufferPointer { uvBuf in
                     let h = ParticleWriteHandles(pos: posBuf.baseAddress!, fIdx: fiBuf.baseAddress!, uvs: uvBuf.baseAddress!)
                     let buildParticle: @Sendable (Int) -> Void = { i in
-                        var rng = DeterministicRNG(seed: seed ^ (UInt64(i + 1) &* 0x9E3779B97F4A7C15))
+                        var rng = DrawCursor(draws: particleDraws, index: particleOffsets[i])
                         let phaseOffset = (Double(i) / Double(safeCount) + rng.nextUnitDouble() * 0.08) * safeLife
                         var age = (timeSeconds + phaseOffset).truncatingRemainder(dividingBy: safeLife)
                         if age < 0 { age += safeLife }

@@ -25,6 +25,69 @@ public enum GoldenAgeAtelierGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, rotZ: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(rotZ), s = sin(rotZ)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                mb.positions.append(center + SIMD3(p.x * c - p.y * s, p.x * s + p.y * c, p.z))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
+        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32, scaleY: Double = 1.0) {
+            let axis = p1 - p0
+            let len = simd_length(axis)
+            guard len > 1e-6 else { return }
+            let dir = axis / len
+            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+            let right = simd_normalize(simd_cross(upRef, dir))
+            let fwd = simd_cross(dir, right)
+            let c0 = UInt32(mb.positions.count); mb.positions.append(p0)
+            let c1 = UInt32(mb.positions.count); mb.positions.append(p1)
+            let ring0 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                mb.positions.append(p0 + (right * cos(a) + fwd * sin(a) * scaleY) * r0)
+            }
+            let ring1 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                mb.positions.append(p1 + (right * cos(a) + fwd * sin(a) * scaleY) * r1)
+            }
+            for s in 0..<sides {
+                let sn = (s + 1) % sides
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // --- Slot 0: Sculpted Tapered Fuselage + Tail Empennage ---
         let zNose = L * 0.42
         let zTail = -L * 0.56
@@ -36,22 +99,22 @@ public enum GoldenAgeAtelierGenerators {
             (zTail,            fuseR * 0.24)
         ]
         for i in 0..<(fuseStations.count - 1) {
-            mb.appendCylinder(
+            appendCylinder(
                 p0: SIMD3(0, fuseY, fuseStations[i].0),
                 p1: SIMD3(0, fuseY, fuseStations[i+1].0),
                 r0: fuseStations[i].1, r1: fuseStations[i+1].1, sides: 20, slot: 0
             )
         }
         // Pilot Cockpit Coaming & Windscreen Fairing + Glowing Instrument Dash (Slot 2)
-        mb.appendCylinder(p0: SIMD3(0, fuseY + fuseR * 0.88, -L * 0.06), p1: SIMD3(0, fuseY + fuseR * 1.15, -L * 0.14), r0: fuseR * 0.55, r1: fuseR * 0.28, sides: 14, slot: 0)
-        mb.appendBox(center: SIMD3(0, fuseY + fuseR * 0.85, L * 0.05), size: SIMD3(fuseR * 0.82, fuseR * 0.35, 0.05), slot: 2)
+        appendCylinder(p0: SIMD3(0, fuseY + fuseR * 0.88, -L * 0.06), p1: SIMD3(0, fuseY + fuseR * 1.15, -L * 0.14), r0: fuseR * 0.55, r1: fuseR * 0.28, sides: 14, slot: 0)
+        appendBox(center: SIMD3(0, fuseY + fuseR * 0.85, L * 0.05), size: SIMD3(fuseR * 0.82, fuseR * 0.35, 0.05), slot: 2)
 
         // Vertical Tail Fin & Rudder + Horizontal Stabilizer
         let tailZ = zTail + L * 0.09
-        mb.appendBox(center: SIMD3(0, fuseY + fuseR * 1.15, tailZ), size: SIMD3(0.08, fuseR * 2.1, L * 0.18), slot: 0)
-        mb.appendBox(center: SIMD3(0, fuseY + fuseR * 0.12, tailZ), size: SIMD3(span * 0.34, 0.08, L * 0.16), slot: 0)
+        appendBox(center: SIMD3(0, fuseY + fuseR * 1.15, tailZ), size: SIMD3(0.08, fuseR * 2.1, L * 0.18), slot: 0)
+        appendBox(center: SIMD3(0, fuseY + fuseR * 0.12, tailZ), size: SIMD3(span * 0.34, 0.08, L * 0.16), slot: 0)
         // Rear tail skid touching ground cleanly
-        mb.appendCylinder(p0: SIMD3(0, fuseY - fuseR * 0.2, tailZ), p1: SIMD3(0, 0.04, tailZ - 0.15), r0: 0.032, r1: 0.025, sides: 8, slot: 1)
+        appendCylinder(p0: SIMD3(0, fuseY - fuseR * 0.2, tailZ), p1: SIMD3(0, 0.04, tailZ - 0.15), r0: 0.032, r1: 0.025, sides: 8, slot: 1)
 
         // --- Twin Stacked Biplane Wings (Upper Parasol + Lower Mainplane) & Interplane Struts ---
         let wingChord = L * 0.21
@@ -62,21 +125,21 @@ public enum GoldenAgeAtelierGenerators {
         let upperWingZ = L * 0.16 // Classic slight forward stagger!
 
         // Lower & Upper cambered wings with rounded wingtips
-        mb.appendBox(center: SIMD3(0, lowerWingY, lowerWingZ), size: SIMD3(span * 0.90, wingThick, wingChord * 0.94), slot: 0)
-        mb.appendBox(center: SIMD3(0, upperWingY, upperWingZ), size: SIMD3(span, wingThick, wingChord), slot: 0)
+        appendBox(center: SIMD3(0, lowerWingY, lowerWingZ), size: SIMD3(span * 0.90, wingThick, wingChord * 0.94), slot: 0)
+        appendBox(center: SIMD3(0, upperWingY, upperWingZ), size: SIMD3(span, wingThick, wingChord), slot: 0)
         // Rounded wingtip caps & wingtip navigation beacons (Slot 2)
         for sx in [-1.0, 1.0] {
-            mb.appendCylinder(p0: SIMD3(sx * span * 0.50, upperWingY - wingThick * 0.45, upperWingZ), p1: SIMD3(sx * span * 0.50, upperWingY + wingThick * 0.45, upperWingZ), r0: wingChord * 0.48, r1: wingChord * 0.48, sides: 14, slot: 0)
-            mb.appendCylinder(p0: SIMD3(sx * span * 0.45, lowerWingY - wingThick * 0.45, lowerWingZ), p1: SIMD3(sx * span * 0.45, lowerWingY + wingThick * 0.45, lowerWingZ), r0: wingChord * 0.44, r1: wingChord * 0.44, sides: 14, slot: 0)
+            appendCylinder(p0: SIMD3(sx * span * 0.50, upperWingY - wingThick * 0.45, upperWingZ), p1: SIMD3(sx * span * 0.50, upperWingY + wingThick * 0.45, upperWingZ), r0: wingChord * 0.48, r1: wingChord * 0.48, sides: 14, slot: 0)
+            appendCylinder(p0: SIMD3(sx * span * 0.45, lowerWingY - wingThick * 0.45, lowerWingZ), p1: SIMD3(sx * span * 0.45, lowerWingY + wingThick * 0.45, lowerWingZ), r0: wingChord * 0.44, r1: wingChord * 0.44, sides: 14, slot: 0)
             // Glowing wingtip navigation light pod (Slot 2)
-            mb.appendCylinder(p0: SIMD3(sx * (span * 0.50 + wingChord * 0.44), upperWingY, upperWingZ + wingChord * 0.18), p1: SIMD3(sx * (span * 0.50 + wingChord * 0.52), upperWingY, upperWingZ + wingChord * 0.18), r0: 0.055, r1: 0.042, sides: 10, slot: 2)
+            appendCylinder(p0: SIMD3(sx * (span * 0.50 + wingChord * 0.44), upperWingY, upperWingZ + wingChord * 0.18), p1: SIMD3(sx * (span * 0.50 + wingChord * 0.52), upperWingY, upperWingZ + wingChord * 0.18), r0: 0.055, r1: 0.042, sides: 10, slot: 2)
         }
         // 4 Pairs of Interplane Struts + Center Cabane Struts
         for sx in [-1.0, 1.0] {
             for frac in [0.22, 0.40] {
                 let x = sx * span * frac
                 for dz in [-wingChord * 0.28, wingChord * 0.28] {
-                    mb.appendCylinder(
+                    appendCylinder(
                         p0: SIMD3(x, lowerWingY, lowerWingZ + dz),
                         p1: SIMD3(x, upperWingY, upperWingZ + dz),
                         r0: 0.026, r1: 0.026, sides: 8, slot: 1
@@ -84,37 +147,37 @@ public enum GoldenAgeAtelierGenerators {
                 }
             }
             // Center N-cabane struts from fuselage top to upper wing
-            mb.appendCylinder(p0: SIMD3(sx * fuseR * 0.55, fuseY + fuseR * 0.72, upperWingZ - wingChord * 0.25), p1: SIMD3(sx * fuseR * 0.75, upperWingY, upperWingZ - wingChord * 0.25), r0: 0.026, r1: 0.026, sides: 8, slot: 1)
-            mb.appendCylinder(p0: SIMD3(sx * fuseR * 0.55, fuseY + fuseR * 0.72, upperWingZ + wingChord * 0.25), p1: SIMD3(sx * fuseR * 0.75, upperWingY, upperWingZ + wingChord * 0.25), r0: 0.026, r1: 0.026, sides: 8, slot: 1)
+            appendCylinder(p0: SIMD3(sx * fuseR * 0.55, fuseY + fuseR * 0.72, upperWingZ - wingChord * 0.25), p1: SIMD3(sx * fuseR * 0.75, upperWingY, upperWingZ - wingChord * 0.25), r0: 0.026, r1: 0.026, sides: 8, slot: 1)
+            appendCylinder(p0: SIMD3(sx * fuseR * 0.55, fuseY + fuseR * 0.72, upperWingZ + wingChord * 0.25), p1: SIMD3(sx * fuseR * 0.75, upperWingY, upperWingZ + wingChord * 0.25), r0: 0.026, r1: 0.026, sides: 8, slot: 1)
         }
 
         // --- Slot 1: Brushed-Aluminum Radial Engine Cowling, 7 Cylinders, 2-Blade Propeller & Landing Gear ---
-        mb.appendCylinder(p0: SIMD3(0, fuseY, zNose - L * 0.10), p1: SIMD3(0, fuseY, zNose + L * 0.02), r0: fuseR * 1.04, r1: fuseR * 0.94, sides: 24, slot: 1)
+        appendCylinder(p0: SIMD3(0, fuseY, zNose - L * 0.10), p1: SIMD3(0, fuseY, zNose + L * 0.02), r0: fuseR * 1.04, r1: fuseR * 0.94, sides: 24, slot: 1)
         // 7 Star-arranged radial engine cylinders peeking around the engine cowling!
         for cIdx in 0..<7 {
             let ang = Double(cIdx) * (2.0 * .pi / 7.0)
             let pIn = SIMD3(cos(ang) * fuseR * 0.65, fuseY + sin(ang) * fuseR * 0.65, zNose - L * 0.03)
             let pOut = SIMD3(cos(ang) * fuseR * 1.12, fuseY + sin(ang) * fuseR * 1.12, zNose - L * 0.03)
-            mb.appendCylinder(p0: pIn, p1: pOut, r0: fuseR * 0.16, r1: fuseR * 0.14, sides: 10, slot: 1)
+            appendCylinder(p0: pIn, p1: pOut, r0: fuseR * 0.16, r1: fuseR * 0.14, sides: 10, slot: 1)
         }
         // Polished nose spinner cone & sculpted 2-blade aerobatic propeller
         let propZ = zNose + L * 0.055
-        mb.appendCylinder(p0: SIMD3(0, fuseY, zNose + L * 0.01), p1: SIMD3(0, fuseY, propZ + L * 0.06), r0: fuseR * 0.36, r1: 0.02, sides: 18, slot: 1)
-        mb.appendBox(center: SIMD3(0, fuseY, propZ), size: SIMD3(L * 0.34, fuseR * 0.28, 0.045), rotZ: 0.52, slot: 1)
+        appendCylinder(p0: SIMD3(0, fuseY, zNose + L * 0.01), p1: SIMD3(0, fuseY, propZ + L * 0.06), r0: fuseR * 0.36, r1: 0.02, sides: 18, slot: 1)
+        appendBox(center: SIMD3(0, fuseY, propZ), size: SIMD3(L * 0.34, fuseR * 0.28, 0.045), rotZ: 0.52, slot: 1)
         // Wing-mounted brass landing spotlight (Slot 2)
-        mb.appendCylinder(p0: SIMD3(-span * 0.14, lowerWingY - 0.06, lowerWingZ + wingChord * 0.45), p1: SIMD3(-span * 0.14, lowerWingY - 0.06, lowerWingZ + wingChord * 0.56), r0: 0.085, r1: 0.075, sides: 14, slot: 2)
+        appendCylinder(p0: SIMD3(-span * 0.14, lowerWingY - 0.06, lowerWingZ + wingChord * 0.45), p1: SIMD3(-span * 0.14, lowerWingY - 0.06, lowerWingZ + wingChord * 0.56), r0: 0.085, r1: 0.075, sides: 14, slot: 2)
 
         // Heavy Main Undercarriage V-Struts, Axle & 2 Wide Landing Tires resting strictly at Y = 0
         let gearX = span * 0.115
         let gearZ = L * 0.21
-        mb.appendCylinder(p0: SIMD3(-gearX - 0.12, wheelR, gearZ), p1: SIMD3(gearX + 0.12, wheelR, gearZ), r0: 0.038, r1: 0.038, sides: 10, slot: 1)
+        appendCylinder(p0: SIMD3(-gearX - 0.12, wheelR, gearZ), p1: SIMD3(gearX + 0.12, wheelR, gearZ), r0: 0.038, r1: 0.038, sides: 10, slot: 1)
         for sx in [-1.0, 1.0] {
             let x = sx * gearX
             // V-struts up to fuselage lower longerons
-            mb.appendCylinder(p0: SIMD3(x, wheelR, gearZ), p1: SIMD3(sx * fuseR * 0.55, fuseY - fuseR * 0.60, gearZ + 0.35), r0: 0.034, r1: 0.034, sides: 8, slot: 0)
-            mb.appendCylinder(p0: SIMD3(x, wheelR, gearZ), p1: SIMD3(sx * fuseR * 0.55, fuseY - fuseR * 0.60, gearZ - 0.35), r0: 0.034, r1: 0.034, sides: 8, slot: 0)
+            appendCylinder(p0: SIMD3(x, wheelR, gearZ), p1: SIMD3(sx * fuseR * 0.55, fuseY - fuseR * 0.60, gearZ + 0.35), r0: 0.034, r1: 0.034, sides: 8, slot: 0)
+            appendCylinder(p0: SIMD3(x, wheelR, gearZ), p1: SIMD3(sx * fuseR * 0.55, fuseY - fuseR * 0.60, gearZ - 0.35), r0: 0.034, r1: 0.034, sides: 8, slot: 0)
             // Rubber tire wheel resting strictly on Y = 0
-            mb.appendCylinder(p0: SIMD3(x - 0.08, wheelR, gearZ), p1: SIMD3(x + 0.08, wheelR, gearZ), r0: wheelR, r1: wheelR, sides: 22, slot: 1)
+            appendCylinder(p0: SIMD3(x - 0.08, wheelR, gearZ), p1: SIMD3(x + 0.08, wheelR, gearZ), r0: wheelR, r1: wheelR, sides: 22, slot: 1)
         }
 
         return try mb.build()

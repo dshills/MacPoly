@@ -27,6 +27,7 @@ Subcommands:
 Environment variables:
   MACPOLY_DERIVED_DATA   Derived data path (default: .build/DerivedData)
   MACPOLY_REPORTS_DIR    Reports output directory (default: .build/reports)
+  MACPOLY_ASAN_DIRECT    Set to 1 to launch sanitized CPU bundles directly via XCTest
 EOF
 }
 
@@ -425,6 +426,42 @@ PY
     return "$rc"
 }
 
+# Avoid testmanagerd on hosts where the scheme launch stalls before XCTest
+# connects. Loading ASan only at test-bundle load time misses interceptors.
+run_direct_sanitizer() (
+    set -euo pipefail
+    xcodebuild build-for-testing -project "$PROJECT_PATH" -scheme MacPoly-Sanitizer \
+        -configuration Debug -derivedDataPath "$DERIVED_DATA" \
+        -enableAddressSanitizer YES ARCHS=arm64 ONLY_ACTIVE_ARCH=YES
+    local runner products name bundle runtime result=0 pid
+    local bundles=(PolyGeometryTests PolyCoreTests PolyStorageTests PolyEvaluationTests PolyExchangeTests)
+    local pids=()
+    runner="$(xcrun --find xctest)"
+    products="$DERIVED_DATA/Build/Products/Debug"
+    for name in "${bundles[@]}"; do
+        bundle="$products/$name.xctest"
+        runtime="$bundle/Contents/Frameworks/libclang_rt.asan_osx_dynamic.dylib"
+        if [[ ! -f "$runtime" ]] || ! otool -L "$bundle/Contents/MacOS/$name" | grep -F 'libclang_rt.asan_osx_dynamic.dylib'; then
+            echo "Missing sanitizer instrumentation for $name" >&2
+            exit 1
+        fi
+    done
+    for name in "${bundles[@]}"; do
+        bundle="$products/$name.xctest"
+        runtime="$bundle/Contents/Frameworks/libclang_rt.asan_osx_dynamic.dylib"
+        DYLD_INSERT_LIBRARIES="$runtime" "$runner" "$bundle" > "$LOGS_DIR/asan-$name.log" 2>&1 &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do wait "$pid" || result=1; done
+    for name in "${bundles[@]}"; do
+        local log="$LOGS_DIR/asan-$name.log"
+        cat "$log"
+        grep -Fq "Test Suite '$name.xctest' passed" "$log" || result=1
+        grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures?' "$log" || result=1
+    done
+    exit "$result"
+)
+
 cmd_sanitizer() {
     echo "=== MacPoly Check: sanitizer ==="
     ensure_project
@@ -435,12 +472,16 @@ cmd_sanitizer() {
 
     echo "Building and testing MacPoly-Sanitizer (AddressSanitizer)..."
     set +e
-    xcodebuild test \
-        -project "$PROJECT_PATH" \
-        -scheme MacPoly-Sanitizer \
-        -configuration Debug \
-        -derivedDataPath "$DERIVED_DATA" \
-        ARCHS=arm64 ONLY_ACTIVE_ARCH=YES >"$san_log" 2>&1
+    if [[ "${MACPOLY_ASAN_DIRECT:-0}" == 1 ]]; then
+        run_direct_sanitizer >"$san_log" 2>&1
+    else
+        xcodebuild test \
+            -project "$PROJECT_PATH" \
+            -scheme MacPoly-Sanitizer \
+            -configuration Debug \
+            -derivedDataPath "$DERIVED_DATA" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES >"$san_log" 2>&1
+    fi
     rc=$?
     set -e
 

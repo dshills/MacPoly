@@ -24,6 +24,32 @@ public enum OrbitalAerospaceGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, tiltX: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(tiltX), s = sin(tiltX)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                mb.positions.append(center + SIMD3(p.x, p.y * c - p.z * s, p.y * s + p.z * c))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // --- Slot 0: Octagonal Gold-Kapton MLI Spacecraft Bus & Apogee Thruster ---
         let busBot = busCenterY - bodyH * 0.44
         let busTop = busCenterY + bodyH * 0.44
@@ -89,12 +115,12 @@ public enum OrbitalAerospaceGenerators {
             // 3 Articulated Solar Array Panels per wing (Slot 1 = circuitTrace photovoltaic cells + Slot 0 frame hinges)
             for pIdx in 0..<panelCount {
                 let px = sx * (wingStart + (Double(pIdx) + 0.5) * panelLen)
-                mb.appendBox(center: SIMD3(px, busCenterY, 0), size: SIMD3(panelLen * 0.94, panelH, panelThick), tiltX: wingPitch, slot: 1)
+                appendBox(center: SIMD3(px, busCenterY, 0), size: SIMD3(panelLen * 0.94, panelH, panelThick), tiltX: wingPitch, slot: 1)
                 // Top & bottom aluminum frame edge rails (Slot 0)
                 let frameOffY = cos(wingPitch) * (panelH * 0.5 + 0.022)
                 let frameOffZ = sin(wingPitch) * (panelH * 0.5 + 0.022)
-                mb.appendBox(center: SIMD3(px, busCenterY + frameOffY,  frameOffZ), size: SIMD3(panelLen * 0.96, 0.042, panelThick * 1.25), tiltX: wingPitch, slot: 0)
-                mb.appendBox(center: SIMD3(px, busCenterY - frameOffY, -frameOffZ), size: SIMD3(panelLen * 0.96, 0.042, panelThick * 1.25), tiltX: wingPitch, slot: 0)
+                appendBox(center: SIMD3(px, busCenterY + frameOffY,  frameOffZ), size: SIMD3(panelLen * 0.96, 0.042, panelThick * 1.25), tiltX: wingPitch, slot: 0)
+                appendBox(center: SIMD3(px, busCenterY - frameOffY, -frameOffZ), size: SIMD3(panelLen * 0.96, 0.042, panelThick * 1.25), tiltX: wingPitch, slot: 0)
             }
         }
 
@@ -117,14 +143,40 @@ public enum OrbitalAerospaceGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, tiltX: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(tiltX), s = sin(tiltX)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                mb.positions.append(center + SIMD3(p.x, p.y * c - p.z * s, p.y * s + p.z * c))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // --- Slot 0: Chassis Deck, Gold-Foil Battery Bay, Twin Seats & Deployed High-Gain Dish ---
         let chassisW = W * 0.64
         let chassisL = L * 0.84
-        mb.appendBox(center: SIMD3(0, deckY, 0), size: SIMD3(chassisW, 0.14, chassisL), slot: 0)
+        appendBox(center: SIMD3(0, deckY, 0), size: SIMD3(chassisW, 0.14, chassisL), slot: 0)
         // Forward sloped avionics & twin battery radiator compartment
-        mb.appendBox(center: SIMD3(0, deckY + 0.24, chassisL * 0.34), size: SIMD3(chassisW * 0.86, 0.38, chassisL * 0.26), slot: 0)
+        appendBox(center: SIMD3(0, deckY + 0.24, chassisL * 0.34), size: SIMD3(chassisW * 0.86, 0.38, chassisL * 0.26), slot: 0)
         // Aft geological sample & tool rack pallet
-        mb.appendBox(center: SIMD3(0, deckY + 0.26, -chassisL * 0.36), size: SIMD3(chassisW * 0.90, 0.42, chassisL * 0.22), slot: 0)
+        appendBox(center: SIMD3(0, deckY + 0.26, -chassisL * 0.36), size: SIMD3(chassisW * 0.90, 0.42, chassisL * 0.22), slot: 0)
         // Side safety rails
         for sx in [-1.0, 1.0] {
             let rx = sx * (chassisW * 0.48)
@@ -135,14 +187,14 @@ public enum OrbitalAerospaceGenerators {
         // Twin crew seats side-by-side in mid cockpit
         for sx in [-1.0, 1.0] {
             let seatX = sx * chassisW * 0.24
-            mb.appendBox(center: SIMD3(seatX, deckY + 0.14, -0.05), size: SIMD3(chassisW * 0.38, 0.08, 0.48), slot: 0)
-            mb.appendBox(center: SIMD3(seatX, deckY + 0.46, -0.28), size: SIMD3(chassisW * 0.38, 0.62, 0.08), tiltX: -0.18, slot: 0)
+            appendBox(center: SIMD3(seatX, deckY + 0.14, -0.05), size: SIMD3(chassisW * 0.38, 0.08, 0.48), slot: 0)
+            appendBox(center: SIMD3(seatX, deckY + 0.46, -0.28), size: SIMD3(chassisW * 0.38, 0.62, 0.08), tiltX: -0.18, slot: 0)
             // Footrest floor bar
-            mb.appendBox(center: SIMD3(seatX, deckY + 0.10, 0.38), size: SIMD3(chassisW * 0.34, 0.04, 0.14), tiltX: 0.35, slot: 0)
+            appendBox(center: SIMD3(seatX, deckY + 0.10, 0.38), size: SIMD3(chassisW * 0.34, 0.04, 0.14), tiltX: 0.35, slot: 0)
         }
         // Center control console pedestal + glowing telemetry display (Slot 2)
-        mb.appendBox(center: SIMD3(0, deckY + 0.36, 0.24), size: SIMD3(0.22, 0.42, 0.22), tiltX: -0.22, slot: 0)
-        mb.appendBox(center: SIMD3(0, deckY + 0.56, 0.20), size: SIMD3(0.18, 0.12, 0.04), tiltX: -0.55, slot: 2)
+        appendBox(center: SIMD3(0, deckY + 0.36, 0.24), size: SIMD3(0.22, 0.42, 0.22), tiltX: -0.22, slot: 0)
+        appendBox(center: SIMD3(0, deckY + 0.56, 0.20), size: SIMD3(0.18, 0.12, 0.04), tiltX: -0.55, slot: 2)
         // T-handle lunar drive stick
         mb.appendCylinder(p0: SIMD3(0, deckY + 0.42, 0.12), p1: SIMD3(0, deckY + 0.66, 0.06), r0: 0.016, r1: 0.016, sides: 8, slot: 0)
         mb.appendCylinder(p0: SIMD3(-0.08, deckY + 0.66, 0.06), p1: SIMD3(0.08, deckY + 0.66, 0.06), r0: 0.018, r1: 0.018, sides: 8, slot: 0)
@@ -166,7 +218,7 @@ public enum OrbitalAerospaceGenerators {
         let camMastBase = SIMD3<Double>(-chassisW * 0.34, deckY + 0.42, chassisL * 0.36)
         let camHead = camMastBase + SIMD3(0, 0.76, 0.04)
         mb.appendCylinder(p0: camMastBase, p1: camHead, r0: 0.026, r1: 0.022, sides: 10, slot: 0)
-        mb.appendBox(center: camHead, size: SIMD3(0.28, 0.14, 0.16), slot: 0)
+        appendBox(center: camHead, size: SIMD3(0.28, 0.14, 0.16), slot: 0)
         for ex in [-0.07, 0.07] {
             mb.appendCylinder(p0: camHead + SIMD3(ex, 0, 0.07), p1: camHead + SIMD3(ex, 0, 0.12), r0: 0.040, r1: 0.036, sides: 12, slot: 2)
         }
@@ -203,8 +255,8 @@ public enum OrbitalAerospaceGenerators {
                     r0: wheelR * 0.46, r1: wheelR * 0.46, sides: 16, slot: 0
                 )
                 // Arched dust fender canopy over each wheel (Slot 0)
-                mb.appendBox(center: SIMD3(wx, wheelR * 2.08, wz), size: SIMD3(wheelW * 1.12, 0.036, wheelR * 1.55), slot: 0)
-                mb.appendBox(center: SIMD3(wx, wheelR * 1.94, wz + sz * wheelR * 0.78), size: SIMD3(wheelW * 1.12, 0.036, wheelR * 0.56), tiltX: sz * 0.55, slot: 0)
+                appendBox(center: SIMD3(wx, wheelR * 2.08, wz), size: SIMD3(wheelW * 1.12, 0.036, wheelR * 1.55), slot: 0)
+                appendBox(center: SIMD3(wx, wheelR * 1.94, wz + sz * wheelR * 0.78), size: SIMD3(wheelW * 1.12, 0.036, wheelR * 0.56), tiltX: sz * 0.55, slot: 0)
             }
         }
 

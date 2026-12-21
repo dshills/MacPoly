@@ -6,7 +6,82 @@ import simd
 /// - `alpineCableCar`: Iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic glass bay windows, roof truss, swan-neck steel hanger arm, twin pulley wheels & warm interior glow.
 public enum HimalayanAlpineGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, VerticalCylinderBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addRevolvedProfile(center: SIMD3<Double>, rings: [(y: Double, r: Double)], sides: Int, slot: UInt32) {
+            guard rings.count >= 2 else { return }
+            let n = max(8, sides)
+            let base = positions.count
+            for ring in rings {
+                for i in 0..<n {
+                    let ang = Double(i) / Double(n) * 2.0 * .pi
+                    let rr = max(0.008, ring.r)
+                    positions.append(SIMD3(center.x + cos(ang) * rr, center.y + ring.y, center.z + sin(ang) * rr))
+                }
+            }
+            for r in 0..<(rings.count - 1) {
+                let row0 = base + r * n
+                let row1 = base + (r + 1) * n
+                for i in 0..<n {
+                    let next = (i + 1) % n
+                    faces.append([row0 + i, row0 + next, row1 + next, row1 + i])
+                    faceSlots.append(slot)
+                }
+            }
+            let botC = positions.count
+            positions.append(SIMD3(center.x, center.y + rings[0].y, center.z))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([botC, base + next, base + i])
+                faceSlots.append(slot)
+            }
+            let topRow = base + (rings.count - 1) * n
+            let topC = positions.count
+            positions.append(SIMD3(center.x, center.y + rings[rings.count - 1].y, center.z))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([topC, topRow + i, topRow + next])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addHorizontalWheel(center: SIMD3<Double>, axisZ: Double, radius: Double, thickness: Double, sides: Int = 14, slot: UInt32) {
+            let n = max(8, sides)
+            let base = positions.count
+            let hz = thickness * 0.5
+            for i in 0..<n {
+                let ang = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(SIMD3(center.x + cos(ang) * radius, center.y + sin(ang) * radius, center.z - hz))
+            }
+            for i in 0..<n {
+                let ang = Double(i) / Double(n) * 2.0 * .pi
+                positions.append(SIMD3(center.x + cos(ang) * radius, center.y + sin(ang) * radius, center.z + hz))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + next, base + n + next, base + n + i])
+                faceSlots.append(slot)
+            }
+            let cBack = positions.count
+            positions.append(SIMD3(center.x, center.y, center.z - hz))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([cBack, base + next, base + i])
+                faceSlots.append(slot)
+            }
+            let cFront = positions.count
+            positions.append(SIMD3(center.x, center.y, center.z + hz))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([cFront, base + n + i, base + n + next])
+                faceSlots.append(slot)
+            }
+            _ = axisZ
+        }
+    }
 
     // MARK: - 1. Monumental Himalayan Boudhanath Stupa
 

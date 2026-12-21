@@ -5,7 +5,30 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum AtlantisSanctuaryGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, EulerBoxBuilding, CylinderAlongBuilding, RadialFrustumYBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addOctaCrystal(center: SIMD3<Double>, radius: Double, halfHeight: Double, slot: UInt32) {
+            let r = max(radius, 1e-4)
+            let hh = max(halfHeight, 1e-4)
+            let base = positions.count
+            positions.append(center + SIMD3(0, hh, 0))
+            for i in 0..<6 {
+                let a = (Double(i) / 6.0) * 2.0 * .pi
+                positions.append(center + SIMD3(cos(a) * r, 0, sin(a) * r))
+            }
+            positions.append(center + SIMD3(0, -hh, 0))
+            for i in 0..<6 {
+                let ni = (i + 1) % 6
+                faces.append([base, base + 1 + ni, base + 1 + i])
+                faceSlots.append(slot)
+                faces.append([base + 7, base + 1 + i, base + 1 + ni])
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. Sunken Atlantean Classical Tholos Temple & Crystal Trident Altar
 

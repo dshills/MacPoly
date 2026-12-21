@@ -87,7 +87,7 @@ public enum JazzAgeAtelierGenerators {
         // Chrome center arch keystone medallion over illuminated window
         mb.appendBox(center: SIMD3(0, H - tubeR * 1.2, frontZ + 0.055), size: SIMD3(W * 0.14, W * 0.16, 0.05), slot: 1)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot 1950s Italian Chrome Lever Café Espresso Machine resting on Y = 0, facing +Z.
@@ -163,6 +163,6 @@ public enum JazzAgeAtelierGenerators {
         mb.appendCylinder(p0: SIMD3(W * 0.40, baseH + bodyH * 0.72, frontFaceZ), p1: SIMD3(W * 0.40, baseH + bodyH * 0.72, frontFaceZ + 0.06 * D), r0: 0.036 * W, r1: 0.040 * W, sides: 12, slot: 2)
         mb.appendCylinder(p0: SIMD3(W * 0.40, baseH + bodyH * 0.68, frontFaceZ + 0.04 * D), p1: SIMD3(W * 0.44, baseH + bodyH * 0.24, frontFaceZ + 0.22 * D), r0: 0.010 * W, r1: 0.012 * W, sides: 10, slot: 0)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 }

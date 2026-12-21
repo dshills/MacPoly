@@ -132,7 +132,7 @@ public enum AncientCivilizationsGenerators {
             }
         }
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot 1910s Victor Brass-Horn Phonograph / Gramophone resting on Y = 0, horn facing +Z.
@@ -252,6 +252,6 @@ public enum AncientCivilizationsGenerators {
             mb.faceSlots.append(1); mb.faceSmooth.append(false)
         }
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 }

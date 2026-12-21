@@ -163,7 +163,7 @@ public enum RoyalPavilionGenerators {
         mb.appendCylinder(p0: SIMD3(0, domeBaseY + domeH - 0.04, 0), p1: SIMD3(0, H, 0), r0: R * 0.065, r1: R * 0.010, sides: 12, slot: 1)
         mb.appendCylinder(p0: SIMD3(0, domeBaseY, 0), p1: SIMD3(0, eaveY - 0.55, 0), r0: R * 0.016, r1: R * 0.016, sides: 8, slot: 1)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X.
@@ -276,7 +276,7 @@ public enum RoyalPavilionGenerators {
             )
         }
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight thick seamless studio photography cyclorama L-curve sweep resting on Y = 0, facing +Z.

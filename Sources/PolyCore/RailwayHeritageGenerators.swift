@@ -213,6 +213,28 @@ public enum RailwayHeritageGenerators {
             mb.appendBox(center: SIMD3(tx, H + 0.025, 0.0), size: SIMD3(0.22, 0.05, gauge * 1.38), slot: 1)
         }
 
-        return try mb.build()
+        let built = try MeshHandle.buildFromRaw(
+            id: MeshID(),
+            positions: mb.positions,
+            faceCornerCounts: mb.faceCounts,
+            faceVertexIndices: mb.faceIndices,
+            cornerUVs: mb.cornerUVs,
+            allowReadOnlyFallback: false
+        ).get()
+        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let faceIDs = mesh.faces.map(\.id)
+        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < mb.faceSmooth.count && mb.faceSmooth[idx]) ? fid : nil
+        }
+        if !smoothIDs.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
+        }
+        let slot1IDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < mb.faceSlots.count && mb.faceSlots[idx] == 1) ? fid : nil
+        }
+        if !slot1IDs.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs: slot1IDs, materialSlot: 1).get().mesh
+        }
+        return mesh
     }
 }

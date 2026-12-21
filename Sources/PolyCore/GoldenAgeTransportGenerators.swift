@@ -5,7 +5,66 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum GoldenAgeTransportGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, EulerBoxBuilding, CylinderAlongBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addTorusWheel(
+            center: SIMD3<Double>,
+            majorRadius: Double,
+            minorRadius: Double,
+            majorSegs: Int = 24,
+            minorSegs: Int = 8,
+            slot: UInt32
+        ) {
+            let nM = max(10, majorSegs)
+            let nm = max(5, minorSegs)
+            let base = positions.count
+            for i in 0..<nM {
+                let u = (Double(i) / Double(nM)) * 2.0 * .pi
+                let cu = cos(u), su = sin(u)
+                for j in 0..<nm {
+                    let v = (Double(j) / Double(nm)) * 2.0 * .pi
+                    let cv = cos(v), sv = sin(v)
+                    let rad = majorRadius + minorRadius * cv
+                    positions.append(center + SIMD3(minorRadius * sv, rad * su, rad * cu))
+                }
+            }
+            for i in 0..<nM {
+                let ni = (i + 1) % nM
+                for j in 0..<nm {
+                    let nj = (j + 1) % nm
+                    faces.append([base + i * nm + j, base + ni * nm + j, base + ni * nm + nj, base + i * nm + nj])
+                    faceSlots.append(slot)
+                }
+            }
+        }
+
+        mutating func addGablePrismZ(
+            centerX: Double,
+            baseY: Double,
+            halfWidth: Double,
+            ridgeH: Double,
+            z0: Double,
+            z1: Double,
+            slot: UInt32
+        ) {
+            let base = positions.count
+            positions.append(contentsOf: [
+                SIMD3(centerX - halfWidth, baseY, z0),
+                SIMD3(centerX + halfWidth, baseY, z0),
+                SIMD3(centerX, baseY + ridgeH, z0),
+                SIMD3(centerX - halfWidth, baseY, z1),
+                SIMD3(centerX + halfWidth, baseY, z1),
+                SIMD3(centerX, baseY + ridgeH, z1)
+            ])
+            for f in [[0, 2, 1], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [2, 0, 3, 5]] {
+                faces.append(f.map { base + $0 })
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. 1950s Classic Café Racer Chrome Motorcycle
 

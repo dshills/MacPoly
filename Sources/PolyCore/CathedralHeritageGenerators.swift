@@ -149,7 +149,7 @@ public enum CathedralHeritageGenerators {
             mb.appendBox(center: SIMD3(sign * consoleW * 0.38, baseH * 0.14, benchZ), size: SIMD3(0.06, baseH * 0.28, 0.32), slot: 0)
         }
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0 (center at Y = radius), facing +Z.
@@ -236,6 +236,6 @@ public enum CathedralHeritageGenerators {
             r0: R * 0.87, r1: R * 0.87, sides: 36, slot: 2
         )
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 }

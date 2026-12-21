@@ -80,7 +80,7 @@ public enum CyberpunkMetropolisGenerators {
         // Horizontal tail brake light bar (Slot 2)
         mb.appendBox(center: SIMD3(0, H * 0.72, -halfL * 0.71), size: SIMD3(W * 0.44, H * 0.055, 0.04), slot: 2)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot Neo-Tokyo Cyberpunk Street Ramen & Holographic Kiosk Stall resting on Y = 0, facing +Z.
@@ -152,6 +152,6 @@ public enum CyberpunkMetropolisGenerators {
         // Illuminated interior rear menu board
         mb.appendBox(center: SIMD3(0, counterH + 1.05, -halfD * 0.72), size: SIMD3(W * 0.68, 0.72, 0.04), slot: 2)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 }

@@ -1,5 +1,8 @@
 #include "pg_mesh_internal.hpp"
 #include <cmath>
+#include <exception>
+#include <array>
+#include <memory>
 #include <numeric>
 #include <queue>
 #include <sstream>
@@ -8,6 +11,39 @@
 #endif
 
 using namespace pg;
+
+namespace {
+// Workers only write disjoint ranges. Never unwind through libdispatch. Once
+// all workers have joined, propagate the first failing slice to the C API.
+template <class Function>
+void runDisplayRanges(uint32_t count, uint32_t threshold, Function& function) {
+#if defined(__APPLE__)
+    if (count >= threshold) {
+        constexpr size_t slices = 16;
+        struct Context {
+            Function& work;
+            uint32_t count;
+            std::array<std::exception_ptr, slices> errors;
+        } context{function, count, {}};
+        dispatch_apply_f(slices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+                         &context, [](void* raw, size_t slice) noexcept {
+            auto& ctx = *static_cast<Context*>(raw);
+            const uint64_t n = ctx.count;
+            try {
+                ctx.work(uint32_t(n * slice / slices), uint32_t(n * (slice + 1) / slices));
+            } catch (...) {
+                ctx.errors[slice] = std::current_exception();
+            }
+        });
+        for (const auto& error : context.errors) {
+            if (error) std::rethrow_exception(error);
+        }
+        return;
+    }
+#endif
+    function(0, count);
+}
+} // namespace
 
 // ============================================================================
 // PGMeshOpaque::rebuildTopology
@@ -1745,8 +1781,8 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
     try {
         if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) return nullptr;
         const PGVec2f* renderUV = mesh->layers ? mesh->layers->renderUV() : nullptr;
-        auto* dm = new PGDisplayMeshOpaque();
-        if (mesh->faces.empty()) return dm;
+        auto dm = std::make_unique<PGDisplayMeshOpaque>();
+        if (mesh->faces.empty()) return dm.release();
 
         // 1. Precompute face normals and face areas (O(N) direct cornerVert L1 array lookup + fast triangle path)
         const uint32_t faceCount = static_cast<uint32_t>(mesh->faces.size());
@@ -1812,25 +1848,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
         };
 
-#if defined(__APPLE__)
-        if (faceCount >= 4096) {
-            constexpr size_t kSlices = 16;
-            struct FaceSliceCtx {
-                decltype(&computeFaceRange) fn;
-                uint32_t total;
-            } ctx{&computeFaceRange, faceCount};
-            dispatch_apply_f(kSlices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &ctx, [](void* raw, size_t slice) {
-                auto* c = static_cast<FaceSliceCtx*>(raw);
-                uint32_t start = static_cast<uint32_t>((static_cast<uint64_t>(slice) * c->total) / kSlices);
-                uint32_t end = static_cast<uint32_t>((static_cast<uint64_t>(slice + 1) * c->total) / kSlices);
-                if (start < end) (*c->fn)(start, end);
-            });
-        } else {
-            computeFaceRange(0, faceCount);
-        }
-#else
-        computeFaceRange(0, faceCount);
-#endif
+        runDisplayRanges(faceCount, 4096, computeFaceRange);
         std::vector<PGVec3d> fPts;
         fPts.reserve(8);
 
@@ -2085,25 +2103,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
         };
 
-#if defined(__APPLE__)
-        if (cornerCount >= 16384) {
-            constexpr size_t kSlices = 16;
-            struct VertSliceCtx {
-                decltype(&buildVertexRange) fn;
-                uint32_t total;
-            } ctx{&buildVertexRange, cornerCount};
-            dispatch_apply_f(kSlices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &ctx, [](void* raw, size_t slice) {
-                auto* c = static_cast<VertSliceCtx*>(raw);
-                uint32_t start = static_cast<uint32_t>((static_cast<uint64_t>(slice) * c->total) / kSlices);
-                uint32_t end = static_cast<uint32_t>((static_cast<uint64_t>(slice + 1) * c->total) / kSlices);
-                if (start < end) (*c->fn)(start, end);
-            });
-        } else {
-            buildVertexRange(0, cornerCount);
-        }
-#else
-        buildVertexRange(0, cornerCount);
-#endif
+        runDisplayRanges(cornerCount, 16384, buildVertexRange);
 
         // 6. Emit material-sorted submeshes & pre-reserved triangle index buffer
         size_t totalTriCount = 0;
@@ -2164,7 +2164,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
         }
 
-        return dm;
+        return dm.release();
     } catch (const std::exception& e) {
         handleStdException(e, outDiagnostics);
         return nullptr;

@@ -5,7 +5,47 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum MediterraneanHeritageGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, EulerBoxBuilding, CylinderAlongBuilding, RadialFrustumYBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addTorusWheel(
+            center: SIMD3<Double>,
+            majorRadius: Double,
+            minorRadius: Double,
+            majorSegs: Int = 24,
+            minorSegs: Int = 6,
+            slot: UInt32
+        ) {
+            // Wheel plane in YZ, axle along X
+            let nM = max(10, majorSegs)
+            let nm = max(4, minorSegs)
+            let base = positions.count
+            for i in 0..<nM {
+                let u = (Double(i) / Double(nM)) * 2.0 * .pi
+                let cu = cos(u), su = sin(u)
+                for j in 0..<nm {
+                    let v = (Double(j) / Double(nm)) * 2.0 * .pi
+                    let cv = cos(v), sv = sin(v)
+                    let rad = majorRadius + minorRadius * cv
+                    positions.append(center + SIMD3(minorRadius * sv, rad * su, rad * cu))
+                }
+            }
+            for i in 0..<nM {
+                let ni = (i + 1) % nM
+                for j in 0..<nm {
+                    let nj = (j + 1) % nm
+                    let a = base + i * nm + j
+                    let b = base + ni * nm + j
+                    let c = base + ni * nm + nj
+                    let d = base + i * nm + nj
+                    faces.append([a, b, c, d])
+                    faceSlots.append(slot)
+                }
+            }
+        }
+    }
 
     // MARK: - 1. Sun-Drenched Santorini / Amalfi Mediterranean Domed Villa
 

@@ -22,6 +22,31 @@ public enum VictorianHeritageGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendPyramid(baseCenter: SIMD3<Double>, baseW: Double, topW: Double, height h: Double, slot: UInt32) {
+            let hb = baseW * 0.5, ht = max(0.015, topW * 0.5)
+            let b = UInt32(mb.positions.count)
+            let pts: [SIMD3<Double>] = [
+                baseCenter + SIMD3(-hb, 0, -hb), baseCenter + SIMD3( hb, 0, -hb),
+                baseCenter + SIMD3( hb, 0,  hb), baseCenter + SIMD3(-hb, 0,  hb),
+                baseCenter + SIMD3(-ht, h, -ht), baseCenter + SIMD3( ht, h, -ht),
+                baseCenter + SIMD3( ht, h,  ht), baseCenter + SIMD3(-ht, h,  ht)
+            ]
+            mb.positions.append(contentsOf: pts)
+            let quads: [[UInt32]] = [
+                [b+0, b+1, b+2, b+3], // bottom
+                [b+4, b+7, b+6, b+5], // top
+                [b+0, b+4, b+5, b+1],
+                [b+1, b+5, b+6, b+2],
+                [b+2, b+6, b+7, b+3],
+                [b+3, b+7, b+4, b+0]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // Proportions
         let plinthH = H * 0.08
         let shaftTopY = H * 0.56
@@ -62,12 +87,12 @@ public enum VictorianHeritageGenerators {
                 let px = sx * clockW * 0.48
                 let pz = sz * clockW * 0.48
                 mb.appendBox(center: SIMD3(px, clockTopY + belfryH * 0.42, pz), size: SIMD3(W * 0.16, belfryH * 0.84, W * 0.16), slot: 0)
-                mb.appendPyramid(baseCenter: SIMD3(px, clockTopY + belfryH * 0.84, pz), baseW: W * 0.18, topW: 0.02, height: belfryH * 0.95, slot: 1)
+                appendPyramid(baseCenter: SIMD3(px, clockTopY + belfryH * 0.84, pz), baseW: W * 0.18, topW: 0.02, height: belfryH * 0.95, slot: 1)
             }
         }
         // Soaring 2-Tier Stepped Gothic Pyramidal Roof Spire (Slot 0)
-        mb.appendPyramid(baseCenter: SIMD3(0, belfryTopY, 0), baseW: belfryW * 1.08, topW: belfryW * 0.42, height: spireH * 0.48, slot: 0)
-        mb.appendPyramid(baseCenter: SIMD3(0, belfryTopY + spireH * 0.48, 0), baseW: belfryW * 0.46, topW: 0.04, height: spireH * 0.52, slot: 0)
+        appendPyramid(baseCenter: SIMD3(0, belfryTopY, 0), baseW: belfryW * 1.08, topW: belfryW * 0.42, height: spireH * 0.48, slot: 0)
+        appendPyramid(baseCenter: SIMD3(0, belfryTopY + spireH * 0.48, 0), baseW: belfryW * 0.46, topW: 0.04, height: spireH * 0.52, slot: 0)
         // Golden Spire Finial Pole & Orb (Slot 1)
         let spireTipY = belfryTopY + spireH
         mb.appendCylinder(p0: SIMD3(0, spireTipY - 0.1, 0), p1: SIMD3(0, H, 0), r0: W * 0.028, r1: W * 0.008, sides: 10, slot: 1)

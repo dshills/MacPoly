@@ -22,6 +22,43 @@ public enum SymphonyAtelierGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32, scaleX: Double = 1.0) {
+            let axis = p1 - p0
+            let len = simd_length(axis)
+            guard len > 1e-6 else { return }
+            let dir = axis / len
+            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+            let right = simd_normalize(simd_cross(upRef, dir))
+            let fwd = simd_cross(dir, right)
+            let c0 = UInt32(mb.positions.count); mb.positions.append(p0)
+            let c1 = UInt32(mb.positions.count); mb.positions.append(p1)
+            let ring0 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                mb.positions.append(p0 + (right * cos(a) * scaleX + fwd * sin(a)) * r0)
+            }
+            let ring1 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                mb.positions.append(p1 + (right * cos(a) * scaleX + fwd * sin(a)) * r1)
+            }
+            for s in 0..<sides {
+                let sn = (s + 1) % sides
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // Plane of harp is YZ (pillar at front +Z, soundboard sloping back toward -Z, facing player at -Z)
         let pedH = H * 0.09
         let zPillar = W * 0.42
@@ -30,7 +67,7 @@ public enum SymphonyAtelierGenerators {
 
         // --- Slot 0: Sculpted Pedestal Base, 7 Concert Pedals, Fluted Column & S-Curved Harmonic Neck ---
         // Stepped semicircular/elliptical base pedal box resting on 4 carved feet at Y = 0
-        mb.appendCylinder(p0: SIMD3(0, 0.025, 0.04), p1: SIMD3(0, pedH, 0.04), r0: W * 0.34, r1: W * 0.30, sides: 24, slot: 0, scaleX: 0.72)
+        appendCylinder(p0: SIMD3(0, 0.025, 0.04), p1: SIMD3(0, pedH, 0.04), r0: W * 0.34, r1: W * 0.30, sides: 24, slot: 0, scaleX: 0.72)
         // 4 Sculpted lion-paw feet touching Y = 0
         for (fx, fz) in [(-W * 0.18, W * 0.24), (W * 0.18, W * 0.24), (-W * 0.20, -W * 0.14), (W * 0.20, -W * 0.14)] {
             mb.appendBox(center: SIMD3(fx, 0.02, fz), size: SIMD3(0.065, 0.04, 0.085), slot: 0)
@@ -40,17 +77,17 @@ public enum SymphonyAtelierGenerators {
             let ang = Double(p) * 0.34 + .pi
             let pIn = SIMD3(sin(ang) * W * 0.18, pedH * 0.42, 0.04 + cos(ang) * W * 0.26)
             let pOut = SIMD3(sin(ang) * W * 0.28, pedH * 0.32, 0.04 + cos(ang) * W * 0.39)
-            mb.appendCylinder(p0: pIn, p1: pOut, r0: 0.014, r1: 0.018, sides: 8, slot: 0)
+            appendCylinder(p0: pIn, p1: pOut, r0: 0.014, r1: 0.018, sides: 8, slot: 0)
         }
 
         // Soaring Fluted Classical Front Pillar Column (front +Z)
         let pillarTopY = H * 0.90
         let colR = W * 0.054
-        mb.appendCylinder(p0: SIMD3(0, pedH, zPillar), p1: SIMD3(0, pedH + H * 0.06, zPillar), r0: colR * 1.45, r1: colR * 1.12, sides: 20, slot: 0)
-        mb.appendCylinder(p0: SIMD3(0, pedH + H * 0.06, zPillar), p1: SIMD3(0, pillarTopY - H * 0.06, zPillar), r0: colR * 1.05, r1: colR * 0.92, sides: 20, slot: 0)
+        appendCylinder(p0: SIMD3(0, pedH, zPillar), p1: SIMD3(0, pedH + H * 0.06, zPillar), r0: colR * 1.45, r1: colR * 1.12, sides: 20, slot: 0)
+        appendCylinder(p0: SIMD3(0, pedH + H * 0.06, zPillar), p1: SIMD3(0, pillarTopY - H * 0.06, zPillar), r0: colR * 1.05, r1: colR * 0.92, sides: 20, slot: 0)
         // Baroque Carved Scroll Crown Capital atop the pillar!
-        mb.appendCylinder(p0: SIMD3(0, pillarTopY - H * 0.06, zPillar), p1: SIMD3(0, pillarTopY + H * 0.04, zPillar), r0: colR * 1.05, r1: colR * 1.75, sides: 20, slot: 0)
-        mb.appendCylinder(p0: SIMD3(0, pillarTopY + H * 0.04, zPillar), p1: SIMD3(0, H, zPillar), r0: colR * 1.65, r1: colR * 0.55, sides: 20, slot: 0)
+        appendCylinder(p0: SIMD3(0, pillarTopY - H * 0.06, zPillar), p1: SIMD3(0, pillarTopY + H * 0.04, zPillar), r0: colR * 1.05, r1: colR * 1.75, sides: 20, slot: 0)
+        appendCylinder(p0: SIMD3(0, pillarTopY + H * 0.04, zPillar), p1: SIMD3(0, H, zPillar), r0: colR * 1.65, r1: colR * 0.55, sides: 20, slot: 0)
 
         // Iconic S-Curved Harmonic Neck Arch connecting Pillar Crown (+Z) back to Soundboard Knee (-Z)
         func neckPoint(_ t: Double) -> SIMD3<Double> {
@@ -66,7 +103,7 @@ public enum SymphonyAtelierGenerators {
             let t1 = Double(i + 1) / Double(neckSegs)
             let r0 = W * (0.042 - 0.012 * t0)
             let r1 = W * (0.042 - 0.012 * t1)
-            mb.appendCylinder(p0: neckPoint(t0), p1: neckPoint(t1), r0: r0, r1: r1, sides: 14, slot: 0, scaleX: 0.62)
+            appendCylinder(p0: neckPoint(t0), p1: neckPoint(t1), r0: r0, r1: r1, sides: 14, slot: 0, scaleX: 0.62)
         }
 
         // --- Slot 1: Tapered Acoustic Spruce Soundboard Resonator Body ---
@@ -82,10 +119,10 @@ public enum SymphonyAtelierGenerators {
             // Broad deep resonator at bass bottom tapering gracefully to slender treble top
             let r0 = W * (0.21 * (1.0 - 0.68 * t0))
             let r1 = W * (0.21 * (1.0 - 0.68 * t1))
-            mb.appendCylinder(p0: p0, p1: p1, r0: r0, r1: r1, sides: 16, slot: 1, scaleX: 1.15)
+            appendCylinder(p0: p0, p1: p1, r0: r0, r1: r1, sides: 16, slot: 1, scaleX: 1.15)
         }
         // Center gilded acoustic soundboard string rib (Slot 0)
-        mb.appendCylinder(p0: sbBot + SIMD3(0, 0.05, 0.06), p1: sbTop + SIMD3(0, -0.02, 0.04), r0: 0.022, r1: 0.014, sides: 10, slot: 0)
+        appendCylinder(p0: sbBot + SIMD3(0, 0.05, 0.06), p1: sbTop + SIMD3(0, -0.02, 0.04), r0: 0.022, r1: 0.014, sides: 10, slot: 0)
 
         // --- Slot 2: 24 Taut Shimmering Gold Concert Harp Strings ---
         let stringCount = 24
@@ -96,7 +133,7 @@ public enum SymphonyAtelierGenerators {
             let sbFrac = 0.06 + frac * 0.86
             let pBot = sbBot + (sbTop - sbBot) * sbFrac + SIMD3(0, 0.03, 0.05 * (1.0 - sbFrac))
             let strR = max(0.0028, W * (0.0042 - 0.0016 * frac))
-            mb.appendCylinder(p0: pBot, p1: pTop, r0: strR, r1: strR, sides: 6, slot: 2)
+            appendCylinder(p0: pBot, p1: pTop, r0: strR, r1: strR, sides: 6, slot: 2)
         }
 
         return try mb.build()

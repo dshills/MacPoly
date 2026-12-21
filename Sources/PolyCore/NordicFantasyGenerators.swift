@@ -5,7 +5,43 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum NordicFantasyGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, EulerBoxBuilding, CylinderAlongBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addGablePrismZ(
+            centerX: Double,
+            baseY: Double,
+            halfWidth: Double,
+            ridgeH: Double,
+            z0: Double,
+            z1: Double,
+            slot: UInt32
+        ) {
+            let base = positions.count
+            let pts: [SIMD3<Double>] = [
+                SIMD3(centerX - halfWidth, baseY, z0),
+                SIMD3(centerX + halfWidth, baseY, z0),
+                SIMD3(centerX, baseY + ridgeH, z0),
+                SIMD3(centerX - halfWidth, baseY, z1),
+                SIMD3(centerX + halfWidth, baseY, z1),
+                SIMD3(centerX, baseY + ridgeH, z1)
+            ]
+            positions.append(contentsOf: pts)
+            let polyFaces: [[Int]] = [
+                [0, 2, 1],          // -Z gable triangle
+                [3, 4, 5],          // +Z gable triangle
+                [0, 1, 4, 3],       // bottom soffit
+                [1, 2, 5, 4],       // +X slope
+                [2, 0, 3, 5]        // -X slope
+            ]
+            for f in polyFaces {
+                faces.append(f.map { base + $0 })
+                faceSlots.append(slot)
+            }
+        }
+    }
 
     // MARK: - 1. Norse Dragon-Prow Viking Longship (Drakkar)
 

@@ -6,7 +6,111 @@ import simd
 /// - `fantasyMushroomTree`: Sculpted giant bioluminescent canopy mushroom tree with flared roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & satellite baby mushrooms.
 public enum SilkRoadFantasyGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, VerticalCylinderBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addRevolvedProfile(
+            center: SIMD3<Double>,
+            rings: [(y: Double, r: Double)],
+            sides: Int,
+            fluteCount: Int = 0,
+            fluteAmp: Double = 0.0,
+            slot: UInt32
+        ) {
+            guard rings.count >= 2 else { return }
+            let n = max(8, sides)
+            let base = positions.count
+            for ring in rings {
+                for i in 0..<n {
+                    let ang = Double(i) / Double(n) * 2.0 * .pi
+                    let rib = fluteCount > 0 ? (1.0 + fluteAmp * abs(cos(Double(fluteCount) * ang * 0.5))) : 1.0
+                    let rr = max(0.008, ring.r * rib)
+                    positions.append(SIMD3(center.x + cos(ang) * rr, center.y + ring.y, center.z + sin(ang) * rr))
+                }
+            }
+            for r in 0..<(rings.count - 1) {
+                let row0 = base + r * n
+                let row1 = base + (r + 1) * n
+                for i in 0..<n {
+                    let next = (i + 1) % n
+                    faces.append([row0 + i, row0 + next, row1 + next, row1 + i])
+                    faceSlots.append(slot)
+                }
+            }
+            // Bottom cap (outward normal -Y)
+            let botC = positions.count
+            positions.append(SIMD3(center.x, center.y + rings[0].y, center.z))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([botC, base + next, base + i])
+                faceSlots.append(slot)
+            }
+            // Top cap (outward normal +Y)
+            let topRow = base + (rings.count - 1) * n
+            let topC = positions.count
+            positions.append(SIMD3(center.x, center.y + rings[rings.count - 1].y, center.z))
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([topC, topRow + i, topRow + next])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addCurvedStalk(
+            sections: [(center: SIMD3<Double>, radius: Double)],
+            sides: Int,
+            slot: UInt32
+        ) {
+            guard sections.count >= 2 else { return }
+            let n = max(8, sides)
+            let base = positions.count
+            for s in sections {
+                for i in 0..<n {
+                    let ang = Double(i) / Double(n) * 2.0 * .pi
+                    positions.append(SIMD3(
+                        s.center.x + cos(ang) * s.radius,
+                        s.center.y,
+                        s.center.z + sin(ang) * s.radius
+                    ))
+                }
+            }
+            for k in 0..<(sections.count - 1) {
+                let row0 = base + k * n
+                let row1 = base + (k + 1) * n
+                for i in 0..<n {
+                    let next = (i + 1) % n
+                    faces.append([row0 + i, row0 + next, row1 + next, row1 + i])
+                    faceSlots.append(slot)
+                }
+            }
+            let botC = positions.count
+            positions.append(sections[0].center)
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([botC, base + next, base + i])
+                faceSlots.append(slot)
+            }
+            let topRow = base + (sections.count - 1) * n
+            let topC = positions.count
+            positions.append(sections[sections.count - 1].center)
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([topC, topRow + i, topRow + next])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addSphere(center: SIMD3<Double>, radius: Double, sides: Int = 10, rings: Int = 6, slot: UInt32) {
+            var prof: [(y: Double, r: Double)] = []
+            for k in 1..<rings {
+                let phi = -0.5 * .pi + Double(k) / Double(rings) * .pi
+                prof.append((y: sin(phi) * radius, r: max(0.01, cos(phi) * radius)))
+            }
+            addRevolvedProfile(center: center, rings: prof, sides: sides, slot: slot)
+        }
+    }
 
     // MARK: - 1. Grand Samarkand / Isfahan Timurid Oriental Iwan Palace
 

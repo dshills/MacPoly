@@ -7,6 +7,56 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class PathTraceTileTests: XCTestCase {
+    func testParallelPassOrderAndEmptyInput() {
+        let empty: [Data] = ParallelWork.map(count: 0) { _ in
+            XCTFail("An empty map must not invoke the encoder.")
+            return Data()
+        }
+        XCTAssertTrue(empty.isEmpty)
+        for count in [1, 4, 257] {
+            let actual = ParallelWork.map(count: count) { Data(repeating: UInt8(truncatingIfNeeded: $0), count: $0 + 1) }
+            XCTAssertEqual(actual, (0..<count).map { Data(repeating: UInt8(truncatingIfNeeded: $0), count: $0 + 1) })
+        }
+    }
+
+    func testThreadgroupsRespectPerPipelineLimits() {
+        for limit in [1, 7, 16, 31, 32, 48, 63, 64, 96, 127, 128, 1024] {
+            for width in [8, 16, 32, 64] {
+                let group = MetalPathTracer.tileThreadgroupSize(maxThreads: limit, executionWidth: width)
+                XCTAssertGreaterThan(group.width, 0)
+                XCTAssertGreaterThan(group.height, 0)
+                XCTAssertEqual(group.depth, 1)
+                XCTAssertLessThanOrEqual(group.width * group.height, limit)
+                if limit >= 128 {
+                    XCTAssertEqual(group.width, 16)
+                    XCTAssertEqual(group.height, 8)
+                }
+            }
+        }
+    }
+
+    func testFogBatchesMatchSingleSampleRowsAndParallelPasses() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.atmosphere = .goldenMist
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 97.0 / 73)
+        let settings = PathTracerSettings(samplesPerPixel: 7, maxBounces: 3, enableDenoiser: true, enableAOVExport: true)
+        // Four samples plus a three-sample tail versus single-sample 13-row strips.
+        let batched = try tracer.renderFrame(packet: packet, width: 97, height: 73, settings: settings)
+        let rows = try tracer.renderRows(packet: packet, width: 97, height: 73, settings: settings, pixelBudget: 97 * 13)
+        XCTAssertTrue(batched.rgba8SRGBBytes == rows.rgba8SRGBBytes)
+        let actual = try XCTUnwrap(batched.aovs)
+        let expected = try XCTUnwrap(rows.aovs)
+        XCTAssertEqual(actual.albedoPNG, expected.albedoPNG)
+        XCTAssertEqual(actual.normalPNG, expected.normalPNG)
+        XCTAssertEqual(actual.depthPNG, expected.depthPNG)
+        XCTAssertEqual(actual.linearHDRTIFF, expected.linearHDRTIFF)
+        XCTAssertEqual(Set([actual.albedoPNG, actual.normalPNG, actual.depthPNG]).count, 3)
+    }
+
     func testBatchReplayIsBoundedAndOnlyForTransientFailures() throws {
         let timeout = TraceBatchFailure(cause: NSError(domain: MTLCommandBufferErrorDomain,
             code: Int(MTLCommandBufferError.timeout.rawValue)), message: "timeout")

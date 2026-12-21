@@ -220,7 +220,7 @@ public enum MaritimeFantasyGenerators {
         // Stern navigation beacon
         mb.appendCylinder(p0: SIMD3(0, envY + R * 0.98, finZ0 + finLen * 0.12), p1: SIMD3(0, envY + R * 1.12, finZ0 + finLen * 0.12), r0: R * 0.06, r1: R * 0.06, sides: 10, slot: 2)
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 
     /// Generates a watertight, manifold 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z.
@@ -486,6 +486,6 @@ public enum MaritimeFantasyGenerators {
             }
         }
 
-        return try mb.build()
+        return try mb.buildRequiringNormals()
     }
 }

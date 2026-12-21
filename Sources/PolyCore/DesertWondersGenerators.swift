@@ -6,7 +6,11 @@ import simd
 /// - `desertCaravanTent`: Royal Bedouin / Silk-Road oasis pavilion tent with scalloped tapestry canopy, timber poles, brass finials & glowing hanging lantern.
 public enum DesertWondersGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, FrustumYBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+    }
 
     // MARK: - 1. Petra Al-Khazneh Treasury Facade (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal)
 

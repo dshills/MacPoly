@@ -5,7 +5,142 @@ import simd
 /// Strictly watertight, manifold, outward-wound half-edge meshes resting cleanly on Y = 0.
 public enum MythicRelicGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, EulerBoxBuilding, CylinderAlongBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+
+        mutating func addFrustumY(
+            centerBottom: SIMD3<Double>,
+            radiusBottom: Double,
+            radiusTop: Double,
+            height: Double,
+            sides: Int = 12,
+            slot: UInt32
+        ) {
+            let n = max(3, sides)
+            let rb = max(radiusBottom, 1e-4)
+            let rt = max(radiusTop, 1e-4)
+            let h = max(height, 1e-4)
+            let base = positions.count
+            for i in 0..<n {
+                let a = (Double(i) / Double(n)) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rb, 0.0, sin(a) * rb))
+            }
+            for i in 0..<n {
+                let a = (Double(i) / Double(n)) * 2.0 * .pi
+                positions.append(centerBottom + SIMD3(cos(a) * rt, h, sin(a) * rt))
+            }
+            for i in 0..<n {
+                let next = (i + 1) % n
+                faces.append([base + i, base + n + i, base + n + next, base + next])
+                faceSlots.append(slot)
+            }
+            faces.append((0..<n).map { base + $0 })
+            faceSlots.append(slot)
+            faces.append((0..<n).reversed().map { base + n + $0 })
+            faceSlots.append(slot)
+        }
+
+        mutating func addSphere(
+            center: SIMD3<Double>,
+            radius: Double,
+            rings: Int = 8,
+            sectors: Int = 14,
+            slot: UInt32
+        ) {
+            let r = max(radius, 1e-4)
+            let nR = max(4, rings)
+            let nS = max(6, sectors)
+            let base = positions.count
+            let topIdx = base
+            positions.append(center + SIMD3(0, r, 0))
+            for ri in 1..<nR {
+                let phi = (Double(ri) / Double(nR)) * .pi
+                let sp = sin(phi), cp = cos(phi)
+                for si in 0..<nS {
+                    let th = (Double(si) / Double(nS)) * 2.0 * .pi
+                    positions.append(center + SIMD3(cos(th) * sp * r, cp * r, sin(th) * sp * r))
+                }
+            }
+            let botIdx = positions.count
+            positions.append(center + SIMD3(0, -r, 0))
+
+            // Top cap triangles
+            for si in 0..<nS {
+                let next = (si + 1) % nS
+                faces.append([topIdx, base + 1 + next, base + 1 + si])
+                faceSlots.append(slot)
+            }
+            // Mid quads
+            for ri in 0..<(nR - 2) {
+                let row0 = base + 1 + ri * nS
+                let row1 = row0 + nS
+                for si in 0..<nS {
+                    let next = (si + 1) % nS
+                    faces.append([row0 + si, row0 + next, row1 + next, row1 + si])
+                    faceSlots.append(slot)
+                }
+            }
+            // Bottom cap triangles
+            let lastRow = base + 1 + (nR - 2) * nS
+            for si in 0..<nS {
+                let next = (si + 1) % nS
+                faces.append([botIdx, lastRow + si, lastRow + next])
+                faceSlots.append(slot)
+            }
+        }
+
+        mutating func addTorusRing(
+            center: SIMD3<Double>,
+            majorRadius: Double,
+            minorRadius: Double,
+            majorSegs: Int = 28,
+            minorSegs: Int = 6,
+            yaw: Double = 0.0,
+            pitch: Double = 0.0,
+            roll: Double = 0.0,
+            slot: UInt32
+        ) {
+            let nM = max(8, majorSegs)
+            let nm = max(4, minorSegs)
+            let cy = cos(yaw), sy = sin(yaw)
+            let cp = cos(pitch), sp = sin(pitch)
+            let cr = cos(roll), sr = sin(roll)
+            func xform(_ p: SIMD3<Double>) -> SIMD3<Double> {
+                let rx = p.x * cr - p.y * sr
+                let ry = p.x * sr + p.y * cr
+                let rz = p.z
+                let px = rx
+                let py = ry * cp - rz * sp
+                let pz = ry * sp + rz * cp
+                return center + SIMD3(px * cy + pz * sy, py, -px * sy + pz * cy)
+            }
+            let base = positions.count
+            for i in 0..<nM {
+                let u = (Double(i) / Double(nM)) * 2.0 * .pi
+                let cu = cos(u), su = sin(u)
+                for j in 0..<nm {
+                    let v = (Double(j) / Double(nm)) * 2.0 * .pi
+                    let cv = cos(v), sv = sin(v)
+                    let rad = majorRadius + minorRadius * cv
+                    positions.append(xform(SIMD3(rad * cu, minorRadius * sv, rad * su)))
+                }
+            }
+            for i in 0..<nM {
+                let ni = (i + 1) % nM
+                for j in 0..<nm {
+                    let nj = (j + 1) % nm
+                    let a = base + i * nm + j
+                    let b = base + ni * nm + j
+                    let c = base + ni * nm + nj
+                    let d = base + i * nm + nj
+                    faces.append([a, b, c, d])
+                    faceSlots.append(slot)
+                }
+            }
+        }
+    }
 
     // MARK: - 1. Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery
 

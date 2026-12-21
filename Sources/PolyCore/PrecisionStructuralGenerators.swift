@@ -597,7 +597,9 @@ public enum PrecisionStructuralGenerators {
             cornerUVs.append(contentsOf: tri.map { uvForPos(positions[Int($0)]) })
         }
 
-        // Watertight bottom rim stitching outer boundary edge (e.from -> e.to) to inner rim
+        // Set iteration varies between processes. Emit the rim in the order of its
+        // first two face corners (to, from) so regenerated faces keep stable IDs.
+        boundaryEdges.sort { ($0.to, $0.from) < ($1.to, $1.from) }
         for e in boundaryEdges {
             let oA = UInt32(e.from)
             let oB = UInt32(e.to)

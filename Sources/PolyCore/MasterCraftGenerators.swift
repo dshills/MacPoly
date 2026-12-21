@@ -25,6 +25,71 @@ public enum MasterCraftGenerators {
 
         var mb = SmoothMeshBuilder()
 
+        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, rotZ: Double = 0.0, slot: UInt32) {
+            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
+            let base = UInt32(mb.positions.count)
+            let c = cos(rotZ), s = sin(rotZ)
+            let pts: [SIMD3<Double>] = [
+                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
+                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
+            ]
+            for p in pts {
+                mb.positions.append(center + SIMD3(p.x * c - p.y * s, p.x * s + p.y * c, p.z))
+            }
+            let quads: [[UInt32]] = [
+                [base+0, base+3, base+2, base+1],
+                [base+4, base+5, base+6, base+7],
+                [base+0, base+1, base+5, base+4],
+                [base+3, base+7, base+6, base+2],
+                [base+0, base+4, base+7, base+3],
+                [base+1, base+2, base+6, base+5]
+            ]
+            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
+            for q in quads {
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
+        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32, scaleY: Double = 1.0, scaleZ: Double = 1.0) {
+            let axis = p1 - p0
+            let len = simd_length(axis)
+            guard len > 1e-6 else { return }
+            let dir = axis / len
+            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+            let right = simd_normalize(simd_cross(upRef, dir))
+            let fwd = simd_cross(dir, right)
+            let c0 = UInt32(mb.positions.count); mb.positions.append(p0)
+            let c1 = UInt32(mb.positions.count); mb.positions.append(p1)
+            let ring0 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                let off = (right * cos(a) * scaleZ + fwd * sin(a) * scaleY) * r0
+                mb.positions.append(p0 + off)
+            }
+            let ring1 = UInt32(mb.positions.count)
+            for s in 0..<sides {
+                let a = (Double(s) / Double(sides)) * 2.0 * .pi
+                let off = (right * cos(a) * scaleZ + fwd * sin(a) * scaleY) * r1
+                mb.positions.append(p1 + off)
+            }
+            for s in 0..<sides {
+                let sn = (s + 1) % sides
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+            }
+        }
+
         // Sword centerline along X: hilt on left (-X), tsuba at xTsuba, blade sweeping right (+X) with upward sori curve!
         let xOrigin = -totalLen * 0.5
         let xTsuba = xOrigin + hLen
@@ -96,9 +161,9 @@ public enum MasterCraftGenerators {
         // --- Slot 1: Gilded Bronze Tsuba Handguard, Habaki Collar & Wrapped Tsuka Hilt ---
         let tsubaY = curveY(xTsuba)
         // Habaki brass blade collar right in front of tsuba
-        mb.appendBox(center: SIMD3(xTsuba + 0.019, tsubaY, 0), size: SIMD3(0.032, bladeBaseH * 1.18, bladeHalfThick * 2.9), slot: 1)
+        appendBox(center: SIMD3(xTsuba + 0.019, tsubaY, 0), size: SIMD3(0.032, bladeBaseH * 1.18, bladeHalfThick * 2.9), slot: 1)
         // Sculpted oval Tsuba handguard disc
-        mb.appendCylinder(
+        appendCylinder(
             p0: SIMD3(xTsuba - 0.004, tsubaY, 0),
             p1: SIMD3(xTsuba + 0.005, tsubaY, 0),
             r0: bLen * 0.056, r1: bLen * 0.056, sides: 24, slot: 1, scaleY: 1.08, scaleZ: 0.88
@@ -115,11 +180,11 @@ public enum MasterCraftGenerators {
             let rH = bLen * 0.020
             // Alternating cord-wrapped tsuka core (slot 2 dark lacquer/silk) & gilded menuki/ito bands (slot 1)
             let isFittings = (i == 0 || i == hiltSegs - 1)
-            mb.appendCylinder(p0: p0, p1: p1, r0: rH, r1: rH, sides: 14, slot: isFittings ? 1 : 2, scaleY: 1.24, scaleZ: 0.78)
+            appendCylinder(p0: p0, p1: p1, r0: rH, r1: rH, sides: 14, slot: isFittings ? 1 : 2, scaleY: 1.24, scaleZ: 0.78)
             if !isFittings {
                 // Raised gold diamond cord wrap ring
                 let xm = (x0 + x1) * 0.5
-                mb.appendCylinder(p0: SIMD3(xm - 0.004, curveY(xm), 0), p1: SIMD3(xm + 0.004, curveY(xm), 0), r0: rH * 1.12, r1: rH * 1.12, sides: 14, slot: 1, scaleY: 1.26, scaleZ: 0.82)
+                appendCylinder(p0: SIMD3(xm - 0.004, curveY(xm), 0), p1: SIMD3(xm + 0.004, curveY(xm), 0), r0: rH * 1.12, r1: rH * 1.12, sides: 14, slot: 1, scaleY: 1.26, scaleZ: 0.82)
             }
         }
 
@@ -129,18 +194,18 @@ public enum MasterCraftGenerators {
             let footD = bLen * 0.24
             let uprightX = standW * 0.44
             // Horizontal base tie bar + lower decorative rail
-            mb.appendBox(center: SIMD3(0, 0.022, 0), size: SIMD3(standW * 0.96, 0.036, 0.032), slot: 2)
-            mb.appendBox(center: SIMD3(0, standY * 0.36, 0), size: SIMD3(standW * 0.88, 0.026, 0.024), slot: 2)
+            appendBox(center: SIMD3(0, 0.022, 0), size: SIMD3(standW * 0.96, 0.036, 0.032), slot: 2)
+            appendBox(center: SIMD3(0, standY * 0.36, 0), size: SIMD3(standW * 0.88, 0.026, 0.024), slot: 2)
             // Left & right swept feet + vertical notched stand uprights
             for sx in [-1.0, 1.0] {
                 let x = sx * uprightX
-                mb.appendBox(center: SIMD3(x, 0.016, 0), size: SIMD3(0.044, 0.032, footD), slot: 2)
+                appendBox(center: SIMD3(x, 0.016, 0), size: SIMD3(0.044, 0.032, footD), slot: 2)
                 // Upright pillar reaching up to support both lower saya & upper katana blade
                 let topY = curveY(x) - bladeBaseH * 0.48
-                mb.appendBox(center: SIMD3(x, topY * 0.5 + 0.016, 0), size: SIMD3(0.038, topY - 0.016, 0.030), slot: 2)
+                appendBox(center: SIMD3(x, topY * 0.5 + 0.016, 0), size: SIMD3(0.038, topY - 0.016, 0.030), slot: 2)
                 // Cradle wings around blade
-                mb.appendBox(center: SIMD3(x, topY + 0.012,  0.022), size: SIMD3(0.042, 0.036, 0.014), slot: 2)
-                mb.appendBox(center: SIMD3(x, topY + 0.012, -0.022), size: SIMD3(0.042, 0.036, 0.014), slot: 2)
+                appendBox(center: SIMD3(x, topY + 0.012,  0.022), size: SIMD3(0.042, 0.036, 0.014), slot: 2)
+                appendBox(center: SIMD3(x, topY + 0.012, -0.022), size: SIMD3(0.042, 0.036, 0.014), slot: 2)
             }
             // Matching curved glossy lacquered Saya scabbard resting on the lower tier!
             let sayaYOffset = -standY * 0.44
@@ -153,7 +218,7 @@ public enum MasterCraftGenerators {
                 let p0 = SIMD3(x0, curveY(x0) + sayaYOffset, 0)
                 let p1 = SIMD3(x1, curveY(x1) + sayaYOffset, 0)
                 let isKojiriCap = (i == 0 || i == sayaSegs - 1)
-                mb.appendCylinder(p0: p0, p1: p1, r0: bLen * 0.024, r1: bLen * 0.023, sides: 14, slot: isKojiriCap ? 1 : 2, scaleY: 1.28, scaleZ: 0.68)
+                appendCylinder(p0: p0, p1: p1, r0: bLen * 0.024, r1: bLen * 0.023, sides: 14, slot: isKojiriCap ? 1 : 2, scaleY: 1.28, scaleZ: 0.68)
             }
         }
 

@@ -6,7 +6,11 @@ import simd
 /// - `suspensionRopeBridge`: Authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging main ropes & timber deck slats.
 public enum AndeanSanctuaryGenerators {
 
-    private typealias Builder = ProceduralMeshBuilder
+    private struct Builder: FaceListMeshBuilder, AxisBoxBuilding, FrustumYBuilding, TubeBuilding {
+        var positions: [SIMD3<Double>] = []
+        var faces: [[Int]] = []
+        var faceSlots: [UInt32] = []
+    }
 
     // MARK: - 1. Machu Picchu Inca Temple of the Sun (3 material slots: 0=Inca polygonal masonry, 1=stepped terrace/altar stone, 2=beaten Inca 24k sun-gold)
 
