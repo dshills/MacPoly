@@ -306,3 +306,37 @@ public struct EditorCameraState: Sendable, Equatable {
         }
     }
 }
+
+extension PersistedEditorCamera {
+    var isValidSavedView: Bool {
+        // Allow large scene framing, but reject invalid optics or coordinates
+        // that would overflow camera matrices or lose navigation precision.
+        [targetX, targetY, targetZ, yaw].allSatisfy { abs($0) <= 1e12 } &&
+            abs(pitch) <= EditorCameraState.maxPitch &&
+            (EditorCameraState.minDistance...EditorCameraState.maxDistance).contains(distance) &&
+            (1...10_000).contains(focalLengthMM) && (0.05...1e12).contains(orthoWidth)
+    }
+}
+
+extension EditorCameraState {
+    func savedView() throws -> PersistedEditorCamera {
+        // An active scene camera overrides the editor pose without updating
+        // it. Saving here would silently bookmark a different view.
+        guard activeSceneCameraID == nil else {
+            throw SavedEditorViews.InvalidView("Leave camera view before saving the editor view.")
+        }
+        return persisted
+    }
+}
+
+extension DocumentEditorState {
+    var savedViews: SavedEditorViews { preferences.savedViews(for: snapshot.documentID) }
+
+    func recallSavedView(_ id: UUID) throws {
+        let restored = try savedViews.camera(for: id)
+        stopTurntable()
+        editorCamera = restored
+        persistEditorCamera()
+        reevaluateScene()
+    }
+}

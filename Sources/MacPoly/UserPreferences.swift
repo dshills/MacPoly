@@ -79,6 +79,15 @@ public final class UserPreferences {
     }
 
     private let defaults: UserDefaults
+    @ObservationIgnored private var savedViewsByDocument: [DocumentID: SavedEditorViews] = [:]
+
+    func savedViews(for documentID: DocumentID) -> SavedEditorViews {
+        if let views = savedViewsByDocument[documentID] { return views }
+        let views = SavedEditorViews(documentID: documentID, defaults: defaults)
+        savedViewsByDocument[documentID] = views
+        return views
+    }
+
     public let isIsolated: Bool
     public let commandRegistry: CommandRegistry
 
@@ -277,5 +286,119 @@ public final class UserPreferences {
         showLeftSidebar = true
         showInspector = true
         showTimeline = false
+    }
+}
+
+// MARK: - Local saved views
+
+/// Editor bookmarks belong to a document UUID on this Mac. They never enter
+/// the scene, its undo history or the authored camera list.
+@MainActor
+@Observable
+final class SavedEditorViews {
+    struct Entry: Codable, Identifiable, Equatable {
+        let id: UUID
+        var name: String
+        var camera: PersistedEditorCamera
+        let slot: Int?
+    }
+
+    struct InvalidView: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
+    static let limit = 32
+    static let slots = 1...4
+    private let defaults: UserDefaults
+    private let key: String
+    private(set) var entries: [Entry] = []
+
+    init(documentID: DocumentID, defaults: UserDefaults) {
+        self.defaults = defaults
+        self.key = "macpoly.viewport.savedViews.v1.\(documentID.rawValue.uuidString)"
+        guard let data = defaults.data(forKey: key), data.count <= 65536,
+              let stored = try? JSONDecoder().decode([Entry].self, from: data),
+              (try? Self.validate(stored)) != nil else { return }
+        entries = stored
+    }
+
+    private static func validate(_ views: [Entry]) throws {
+        guard views.count <= limit else {
+            throw InvalidView("This document has \(limit) saved views. Delete a view to add another.")
+        }
+        var ids = Set<UUID>(), names = Set<String>(), usedSlots = Set<Int>()
+        for view in views {
+            guard !view.name.isEmpty, view.name.count <= 64, view.name.utf8.count <= 256,
+                  view.name == view.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  view.name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else {
+                throw InvalidView("Use a single line of 1–64 characters for the view name.")
+            }
+            guard names.insert(view.name.lowercased()).inserted else {
+                throw InvalidView("A view with this name already exists.")
+            }
+            guard ids.insert(view.id).inserted, view.camera.isValidSavedView else {
+                throw InvalidView("This camera is outside the supported viewport range.")
+            }
+            if let slot = view.slot {
+                guard slots.contains(slot), usedSlots.insert(slot).inserted else {
+                    throw InvalidView("This quick slot is unavailable.")
+                }
+            }
+        }
+    }
+
+    private func change(_ edit: (inout [Entry]) throws -> Void) throws {
+        var next = entries
+        try edit(&next)
+        try Self.validate(next)
+        if next.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(try JSONEncoder().encode(next), forKey: key)
+        }
+        entries = next
+    }
+
+    private func index(of id: UUID) throws -> Int {
+        guard let i = entries.firstIndex(where: { $0.id == id }) else {
+            throw InvalidView("This view no longer exists.")
+        }
+        return i
+    }
+
+    func camera(for id: UUID) throws -> EditorCameraState {
+        EditorCameraState(persisted: entries[try index(of: id)].camera)
+    }
+
+    func suggestedName(for slot: Int? = nil) -> String {
+        let names = Set(entries.map { $0.name.lowercased() })
+        if let slot, !names.contains("camera \(slot)") { return "Camera \(slot)" }
+        var number = 1
+        while names.contains("view \(number)") { number += 1 }
+        return "View \(number)"
+    }
+
+    @discardableResult
+    func save(_ camera: EditorCameraState, named name: String, slot: Int? = nil) throws -> UUID {
+        let entry = Entry(id: UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                         camera: try camera.savedView(), slot: slot)
+        try change { $0.append(entry) }
+        return entry.id
+    }
+
+    func update(_ id: UUID, from camera: EditorCameraState) throws {
+        let i = try index(of: id)
+        try change { $0[i].camera = try camera.savedView() }
+    }
+
+    func rename(_ id: UUID, to name: String) throws {
+        let i = try index(of: id)
+        try change { $0[i].name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func delete(_ id: UUID) throws {
+        let i = try index(of: id)
+        try change { $0.remove(at: i) }
     }
 }

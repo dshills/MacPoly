@@ -41,7 +41,8 @@ public struct StudioRootView: View {
     @State private var beautySnapBusy: Bool = false
     @State private var turntableSpinActive: Bool = false
     @State private var turntableSpinTask: Task<Void, Never>? = nil
-    @State private var cameraBookmarks: [Int: EditorCameraState] = [:]
+    @State private var showingSavedViews = false
+    @State private var quickViewError: String?
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -321,6 +322,17 @@ public struct StudioRootView: View {
                 .accessibilityIdentifier("macpoly.toolbar.quickAddButton")
                 .popover(isPresented: $showingQuickAddPopover, arrowEdge: .bottom) {
                     quickAddStudioPopover
+                }
+
+                StudioDirectorPillButton("Views", systemImage: "bookmark", isActive: showingSavedViews) {
+                    showingSavedViews.toggle()
+                }
+                .help("Save and recall editor views for this document")
+                .accessibilityLabel("Saved Views")
+                .accessibilityIdentifier("macpoly.toolbar.savedViews")
+                .popover(isPresented: $showingSavedViews, arrowEdge: .bottom) {
+                    SavedViewsPopover(editor: editorState, recall: recallSavedView)
+                        .id(editorState.snapshot.documentID)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -900,7 +912,7 @@ public struct StudioRootView: View {
             ) {
                 showingLensPopover.toggle()
             }
-            .help("Cinema Lens Rig, Cam 1–4 Bookmarks, Auto Hero Shot & Live Turntable")
+            .help("Camera lens, saved quick views, hero shot and turntable")
             .accessibilityLabel("Camera lens and bookmarks")
             .accessibilityIdentifier("macpoly.toolbar.lensRigButton")
             .popover(isPresented: $showingLensPopover, arrowEdge: .top) {
@@ -1644,6 +1656,62 @@ public struct StudioRootView: View {
         }
     }
 
+    private func recallSavedView(_ id: UUID) throws {
+        try editorState.recallSavedView(id)
+        if turntableSpinActive { toggleLiveTurntableSpin() }
+    }
+
+    private var quickViews: some View {
+        let views = editorState.savedViews
+        let canSave = editorState.editorCamera.activeSceneCameraID == nil
+        return VStack(alignment: .leading, spacing: 5) {
+            Label("Quick Views", systemImage: "bookmark")
+                .font(.caption.weight(.semibold))
+            HStack(spacing: 5) {
+                ForEach(SavedEditorViews.slots, id: \.self) { slot in
+                    let saved = views.entries.first { $0.slot == slot }
+                    VStack(spacing: 3) {
+                        Button("Cam \(slot)") {
+                            do {
+                                quickViewError = nil
+                                if let saved {
+                                    try recallSavedView(saved.id)
+                                } else {
+                                    try views.save(editorState.editorCamera, named: views.suggestedName(for: slot), slot: slot)
+                                }
+                            } catch { quickViewError = error.localizedDescription }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(saved == nil && !canSave)
+                        .help(saved.map { "Recall \($0.name)" } ?? "Save current view in slot \(slot)")
+                        .accessibilityIdentifier("macpoly.savedViews.slot.\(slot)")
+
+                        if let saved {
+                            Button("Update") {
+                                do {
+                                    quickViewError = nil
+                                    try views.update(saved.id, from: editorState.editorCamera)
+                                } catch { quickViewError = error.localizedDescription }
+                            }
+                            .buttonStyle(.link)
+                            .disabled(!canSave)
+                            .accessibilityLabel("Update \(saved.name) in slot \(slot)")
+                        } else {
+                            Text("Empty").foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.caption2)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Text(quickViewError ?? (canSave ? "Manage names and slots in Views." : "Leave camera view to save."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { quickViewError = nil }
+    }
+
     private var cinemaLensPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -1739,38 +1807,7 @@ public struct StudioRootView: View {
 
             Divider()
 
-            // V7.2 1-Click Studio Camera Bookmarks (Slots 1-4: Save current angle or recall instantaneously!)
-            VStack(alignment: .leading, spacing: 5) {
-                Label("Camera Bookmarks (Click = Recall · Save)", systemImage: "bookmark.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 5) {
-                    ForEach(1...4, id: \.self) { slot in
-                        VStack(spacing: 3) {
-                            Button("Cam \(slot)") {
-                                if let saved = cameraBookmarks[slot] {
-                                    editorState.editorCamera = saved
-                                    editorState.reevaluateScene()
-                                } else {
-                                    cameraBookmarks[slot] = editorState.editorCamera
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(cameraBookmarks[slot] != nil ? .accentColor : .secondary)
-                            .controlSize(.mini)
-                            .help(cameraBookmarks[slot] != nil ? "Jump to saved Camera Bookmark \(slot)" : "Save current view into Camera Bookmark \(slot)")
-
-                            Button("Save") {
-                                cameraBookmarks[slot] = editorState.editorCamera
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            }
+            quickViews
 
             Divider()
 
@@ -2840,5 +2877,133 @@ public struct StudioRootView: View {
             .background(Color.secondary.opacity(0.08), in: Capsule())
             .help("Live Scene Statistics (Objects · Visible Faces · Materials)")
             .accessibilityIdentifier("macpoly.status.sceneStats")
+    }
+}
+
+private struct SavedViewsPopover: View {
+    @Bindable var editor: DocumentEditorState
+    let recall: (UUID) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingName: Bool
+    @State private var draft: Draft?
+    @State private var name = ""
+    @State private var error: String?
+
+    private enum Draft { case save, rename(UUID) }
+    private var views: SavedEditorViews { editor.savedViews }
+    private var canCapture: Bool { editor.editorCamera.activeSceneCameraID == nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Saved Views").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Save Current View…", systemImage: "plus") {
+                    begin(.save, name: views.suggestedName())
+                }
+                .disabled(!canCapture || draft != nil || views.entries.count >= SavedEditorViews.limit)
+                .accessibilityIdentifier("macpoly.savedViews.add")
+            }
+            Text("Stored on this Mac for this document. Scene cameras stay unchanged.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !canCapture {
+                Button("Return to Editor View") { editor.toggleActiveSceneCameraView() }
+            } else if views.entries.count >= SavedEditorViews.limit {
+                Text("Delete a view to save another.").font(.caption)
+            }
+            if let draft {
+                HStack {
+                    TextField("View name", text: $name)
+                        .focused($editingName)
+                        .onSubmit { submit(draft) }
+                        .accessibilityIdentifier("macpoly.savedViews.name")
+                    Button("Cancel") { self.draft = nil; error = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save") { submit(draft) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("macpoly.savedViews.save")
+                }
+            }
+            if !views.entries.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(views.entries) { view in entry(view) }
+                    }
+                }
+                .frame(height: min(280, 37 * CGFloat(views.entries.count)))
+                .disabled(draft != nil)
+            } else if draft == nil {
+                Text("Save the current angle and framing to return to it later.").font(.callout)
+            }
+            if let error {
+                Text(error).font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .controlSize(.small)
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    private func entry(_ view: SavedEditorViews.Entry) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                perform { try recall(view.id); dismiss() }
+            } label: {
+                Label(view.name, systemImage: view.camera.isOrthographic ? "cube.transparent" : "cube")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Recall \(view.name)")
+            .accessibilityIdentifier("macpoly.savedViews.recall.\(view.id)")
+            if let slot = view.slot {
+                Text("Cam \(slot)").font(.caption).foregroundStyle(.secondary)
+            }
+            Menu {
+                Button("Rename…") { begin(.rename(view.id), name: view.name) }
+                Button("Update from Current View") {
+                    perform { try views.update(view.id, from: editor.editorCamera) }
+                }
+                .disabled(!canCapture)
+                Divider()
+                Button("Delete Saved View", role: .destructive) {
+                    perform { try views.delete(view.id) }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("Actions for \(view.name)")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func begin(_ draft: Draft, name: String) {
+        self.name = name
+        self.draft = draft
+        error = nil
+        editingName = true
+    }
+
+    private func submit(_ draft: Draft) {
+        perform {
+            switch draft {
+            case .save: try views.save(editor.editorCamera, named: name)
+            case .rename(let id): try views.rename(id, to: name)
+            }
+            self.draft = nil
+        }
+    }
+
+    private func perform(_ operation: () throws -> Void) {
+        error = nil
+        do { try operation() } catch { self.error = error.localizedDescription }
     }
 }

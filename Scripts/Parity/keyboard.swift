@@ -479,6 +479,72 @@ struct KeyboardSmoke {
                     && !NSApp.isActive, "Clear Menu left entries or activated the application")
     }
 
+    static func checkSavedViews(_ source: DocumentSnapshot) throws {
+        guard UserPreferences.shared.isIsolated else { throw Failure("Saved-view checks require isolated preferences") }
+        let editor = DocumentEditorState(initialSnapshot: source)
+        let before = editor.snapshot
+        let selection = editor.selection
+        let initialCamera = editor.editorCamera
+        let views = editor.savedViews
+        let id = try views.save(initialCamera, named: "  Inspection  ", slot: 2)
+        try require(views.entries.first?.name == "Inspection", "Saved view name was not trimmed")
+        let moved = EditorCameraState(target: SIMD3(1, 2, 3), yaw: 2, pitch: 0.25,
+                                      distance: 5, isOrthographic: true, focalLengthMM: 50, orthoWidth: 4)
+        try views.update(id, from: moved)
+        try views.rename(id, to: "Detail")
+        try require(editor.editorCamera == initialCamera, "Saving changed the editor camera")
+        let reopened = DocumentEditorState(initialSnapshot: source)
+        try require(reopened.savedViews.entries.first?.slot == 2, "Lost quick slot")
+        reopened.editorCamera.activeSceneCameraID = ObjectID()
+        try reopened.recallSavedView(id)
+        try require(reopened.editorCamera == moved && reopened.editorCamera.activeSceneCameraID == nil,
+                    "Recall did not restore the editor view independently of the old camera")
+        try require(reopened.snapshot == before && reopened.selection == selection && !reopened.canUndo &&
+                    editor.snapshot == before && !editor.canUndo, "Saved views edited the document")
+        var copy = source
+        copy.documentID = DocumentID()
+        let other = DocumentEditorState(initialSnapshot: copy)
+        try require(other.savedViews.entries.isEmpty, "Saved views leaked between document UUIDs")
+
+        func reject(_ action: () throws -> Void) throws {
+            do { try action(); throw Failure("Invalid view mutation was accepted") }
+            catch is SavedEditorViews.InvalidView {}
+        }
+        try reject { try other.recallSavedView(id) }
+        try reject { try views.save(moved, named: "detail") }
+        try reject { try views.rename(id, to: " \n ") }
+        try reject { try views.rename(id, to: String(repeating: "x", count: 65)) }
+        try reject { try views.save(moved, named: "Occupied", slot: 2) }
+        try reject { try views.save(moved, named: "Outside", slot: 5) }
+        var invalid = moved
+        invalid.distance = .infinity
+        try reject { try views.update(id, from: invalid) }
+        invalid = moved
+        invalid.activeSceneCameraID = source.renderSettings.activeCameraID
+        try reject { try views.save(invalid, named: "Authored camera") }
+        let restored = try views.camera(for: id)
+        try require(restored == moved && views.entries.count == 1, "Invalid edit changed the saved views")
+        try views.delete(id)
+        try reject { try editor.recallSavedView(id) }
+        try require(reopened.savedViews.entries.isEmpty, "Deleted view still available")
+        editor.preferences.lastEditorCamera = initialCamera.persisted
+
+        let suite = "com.macpoly.MacPoly.views-test.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure("Missing isolated defaults suite") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stored = SavedEditorViews(documentID: source.documentID, defaults: defaults)
+        for i in 1...SavedEditorViews.limit { try stored.save(moved, named: "View \(i)") }
+        try reject { try stored.save(moved, named: "Overflow") }
+        let reload = SavedEditorViews(documentID: source.documentID, defaults: defaults)
+        try require(reload.entries == stored.entries, "Preferences did not restore named views from disk")
+        let key = "macpoly.viewport.savedViews.v1.\(source.documentID.rawValue.uuidString)"
+        var malformed = stored.entries
+        malformed[0].camera.orthoWidth = -1
+        defaults.set(try JSONEncoder().encode(malformed), forKey: key)
+        try require(SavedEditorViews(documentID: source.documentID, defaults: defaults).entries.isEmpty,
+                    "Malformed camera settings were restored")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -498,6 +564,7 @@ struct KeyboardSmoke {
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
         try checkOpenRecent(launchDelegate)
+        try checkSavedViews(scene)
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)

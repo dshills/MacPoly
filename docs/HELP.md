@@ -74,6 +74,12 @@ Select a mesh and open the **Object** inspector. Choose **Local** or **World** a
 
 Use **Frame Selection** to work on one part. **Fit All** includes the whole visible set, even large studio floors. Both commands sit next to projection and axis controls in the upper-right corner.
 
+### Save a viewpoint
+
+Choose **Views → Save Current View** in the editing toolbar. Give the view a unique name. Use the menu beside a saved view to rename, update or delete it. The four quick slots in **Lens** share the same list. Save up to 32 views per document on this Mac. Copies with the same document ID share this list.
+
+Return to editor view before saving a viewpoint. Recalling a view restores your framing, projection and lens without editing shot cameras or adding an undo step.
+
 ### Preview the shot
 
 Select **Render** to frame the scene through the shot camera at the output aspect ratio. Finish any active modeling preview first. Select the camera, clip and frame in Render Studio. **Viewport Preview** changes how the shot is displayed. **Output → Engine** determines how the file will render.
