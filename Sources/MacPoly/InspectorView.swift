@@ -132,14 +132,18 @@ public struct InspectorView: View {
                         if let obj = editorState.activeObject {
                             objectHeaderSection(obj)
                             transformSection(obj)
-                            objectConstraintsSection(obj)
-                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
-
                             switch obj.kind {
                             case .mesh(let mData):
-                                sharedMeshSection(obj: obj, meshData: mData)
-                                geometryNodesSection(obj: obj, meshData: mData)
                                 modifierStackSection(obj: obj, meshData: mData)
+                                sharedMeshSection(obj: obj, meshData: mData)
+                                if mData.geometryGraph != nil {
+                                    geometryNodesSection(obj: obj, meshData: mData)
+                                } else {
+                                    DisclosureGroup("Geometry Nodes") {
+                                        geometryNodesSection(obj: obj, meshData: mData)
+                                    }
+                                    .id(obj.id)
+                                }
                                 GroomInspector(editor: editorState, host: obj.id).id(obj.id)
                                 advancedModelingSection(obj: obj)
                                 shapeKeysSection(obj: obj, meshData: mData)
@@ -150,6 +154,8 @@ public struct InspectorView: View {
                             case .empty:
                                 EmptyView()
                             }
+                            objectConstraintsSection(obj)
+                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "cursorarrow.click.2")
@@ -210,6 +216,7 @@ public struct InspectorView: View {
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
 
@@ -405,11 +412,7 @@ public struct InspectorView: View {
                     .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
                 }
 
-                if obj.constraints.isEmpty {
-                    Text("No live constraints. Add Track To, Copy Location, or Orbit Around to drive animation procedurally.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
+                if !obj.constraints.isEmpty {
                     ForEach(obj.constraints) { c in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
@@ -589,46 +592,52 @@ public struct InspectorView: View {
 
     private func transformSection(_ obj: SceneObject) -> some View {
         StudioSectionCard("Transform", systemImage: "move.3d", tint: .accentColor) {
-            Picker("Space", selection: $useWorldTransformFields) {
-                Text("Local").tag(false)
-                Text("World").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.mini)
-            .frame(width: 102)
-            .accessibilityIdentifier("macpoly.inspector.transformSpace")
-        } content: {
             VStack(alignment: .leading, spacing: 8) {
+                Picker("Transform space", selection: $useWorldTransformFields) {
+                    Text("Local").tag(false)
+                    Text("World").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Transform space")
+                .accessibilityIdentifier("macpoly.inspector.transformSpace")
+
                 vectorRow(label: "Position (\(editorState.snapshot.displayUnit.symbol))", x: $txText, y: $tyText, z: $tzText, onCommit: commitTransformFields)
                 vectorRow(label: "Rotation (°)", x: $rxText, y: $ryText, z: $rzText, onCommit: commitTransformFields)
                 vectorRow(label: "Scale", x: $sxText, y: $syText, z: $szText, onCommit: commitTransformFields)
 
                 if case .mesh = obj.kind {
-                    HStack(spacing: 5) {
-                        Button("Apply Scale") {
-                            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        Button("Apply Rot") {
-                            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        Button("Center Origin") {
-                            let b = editorState.evaluatedBounds([obj.id])
-                            if b.isValid {
-                                _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: b.center))
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) { transformActions(obj) }
+                        VStack(alignment: .leading, spacing: 5) { transformActions(obj) }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                     .padding(.top, 2)
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.transform")
+    }
+
+    @ViewBuilder
+    private func transformActions(_ obj: SceneObject) -> some View {
+        Button("Apply Scale") {
+            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
+        }
+        Button("Apply Rot") {
+            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
+        }
+        .accessibilityLabel("Apply rotation")
+        Button("Center Origin") {
+            let bounds = editorState.evaluatedBounds([obj.id])
+            if bounds.isValid {
+                _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: bounds.center))
+            }
+        }
     }
 
     private func vectorRow(
@@ -643,17 +652,18 @@ public struct InspectorView: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
             HStack(spacing: 5) {
-                axisField("X", text: x, color: AppleStudioPalette.axisX, onCommit: onCommit)
-                axisField("Y", text: y, color: AppleStudioPalette.axisY, onCommit: onCommit)
-                axisField("Z", text: z, color: AppleStudioPalette.axisZ, onCommit: onCommit)
+                axisField(label, "X", text: x, color: AppleStudioPalette.axisX, onCommit: onCommit)
+                axisField(label, "Y", text: y, color: AppleStudioPalette.axisY, onCommit: onCommit)
+                axisField(label, "Z", text: z, color: AppleStudioPalette.axisZ, onCommit: onCommit)
             }
         }
     }
 
-    private func axisField(_ axis: String, text: Binding<String>, color: Color, onCommit: @escaping () -> Void) -> some View {
+    private func axisField(_ property: String, _ axis: String, text: Binding<String>, color: Color, onCommit: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
             StudioAxisTag(axis, color: color)
             TextField(axis, text: text)
+                .accessibilityLabel("\(property) \(axis)")
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, design: .monospaced))
                 .onSubmit { onCommit() }
@@ -941,11 +951,7 @@ public struct InspectorView: View {
                     .accessibilityIdentifier("macpoly.inspector.addModifier")
                 }
 
-                if meshData.modifiers.isEmpty {
-                    Text("No modifiers. Add Mirror, Array, Bevel, Solidify, or Subdivide.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
+                if !meshData.modifiers.isEmpty {
                     ForEach(Array(meshData.modifiers.enumerated()), id: \.element.id) { idx, mod in
                         modifierCard(
                             obj: obj,
@@ -958,6 +964,7 @@ public struct InspectorView: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.modifiers")
     }
 

@@ -50,6 +50,23 @@ final class MacPolyUITests: XCTestCase {
     }
 
     @MainActor
+    func testTransformSpaceUsesItsOwnRowAboveModifiers() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let picker = window.descendants(matching: .any).matching(identifier: "macpoly.inspector.transformSpace").firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertLessThan(picker.frame.height, 40, "Transform space should occupy one row.")
+        let heading = window.staticTexts["Transform"].firstMatch
+        XCTAssertTrue(heading.exists)
+        XCTAssertGreaterThan(picker.frame.minY, heading.frame.maxY)
+        let modifiers = window.descendants(matching: .any).matching(identifier: "macpoly.inspector.addModifier").firstMatch
+        XCTAssertTrue(modifiers.exists)
+        XCTAssertGreaterThan(modifiers.frame.minY, picker.frame.maxY)
+        XCTAssertTrue(modifiers.isHittable)
+    }
+
+    @MainActor
     func testCurrentPoseExportMenusOpenPreflightBeforeDestinationPicker() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }
