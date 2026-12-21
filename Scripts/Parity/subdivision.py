@@ -140,7 +140,7 @@ def main():
         binary = temp / "subdivision"
         flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if args.sanitize else ["-O3"]
         sources = [geo / 'src' / (name + '.cpp') for name in
-                   ('pg_mesh_core', 'pg_primitives', 'pg_modifiers', 'pg_modeling')]
+                   ('pg_mesh_core', 'pg_mesh_layers', 'pg_primitives', 'pg_modifiers', 'pg_modeling', 'pg_edge_route')]
         subprocess.run(['xcrun', 'clang++', '-std=c++20', *flags, '-I', geo / 'include', '-I', geo / 'src',
                         script.with_suffix('.cpp'), *sources, '-o', binary], check=True)
         path = temp / 'cases.jsonl'

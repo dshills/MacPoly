@@ -192,9 +192,10 @@ struct Player {
             if !result.isCommitted { throw Failure("Could not commit \(command): \(result)") }
         }
         let first = try packet()
-        guard let data = scene.objects[guide]?.kind.meshData, case .curve(var curve) = scene.geometrySources[data.meshID],
-              let stack = scene.objects[grip]?.kind.meshData?.modifiers, stack.count == 2,
-              var pivot = scene.objects[hinge]?.transform else { throw Failure("Missing editable drivers") }
+        let reopened = history.committedSnapshot
+        guard let data = reopened.objects[guide]?.kind.meshData, case .curve(var curve) = reopened.geometrySources[data.meshID],
+              let stack = reopened.objects[grip]?.kind.meshData?.modifiers, stack.count == 2,
+              var pivot = reopened.objects[hinge]?.transform else { throw Failure("Missing editable drivers") }
         curve.bevelRadius = 0.105
         try change(.reviseGeometry(objectID: guide, source: .curve(curve)))
         let moved = try packet()
@@ -208,6 +209,14 @@ struct Player {
         try change(.updateModifier(objectID: grip, modifier: disabled))
         let baked = try content(packet(), grip)
         try change(.applyModifiersThrough(objectID: grip, modifierID: stack[1].id, evaluatedMesh: baked.clone(withNewID: MeshID())))
+        let applied = history.committedSnapshot
+        let appliedGrip = try content(packet(), grip)
+        _ = try history.undo().get()
+        _ = try history.redo().get()
+        guard history.committedSnapshot.objects[grip] == applied.objects[grip],
+              try content(packet(), grip).contentHashHex == appliedGrip.contentHashHex else {
+            throw Failure("Redo did not restore the applied grip")
+        }
         for _ in 0..<3 { _ = try history.undo().get() }
         let after = try content(packet(), grip)
         let report = try after.inspect().get()
@@ -220,7 +229,8 @@ struct Player {
         try change(.setTransform(objectID: hinge, transform: pivot))
         _ = try PackageWriter().write(snapshot: history.committedSnapshot, to: url)
         let restored = try PackageReader().read(at: url).snapshot
-        guard !restored.isReadOnly, restored.objects[grip]?.kind.meshData?.modifiers == stack,
+        guard !restored.isReadOnly, restored.objects[hinge]?.transform == pivot,
+              restored.objects[grip]?.kind.meshData?.modifiers == stack,
               restored.geometrySources[data.meshID] == .curve(curve) else { throw Failure("Reopen lost a driver") }
         let reference = SceneEvaluator(mode: .reference).evaluate(snapshot: restored, frame: 0, quality: .full)
         guard !reference.hasBlockingErrors, try content(reference, grip).contentHashHex == after.contentHashHex else {
@@ -230,6 +240,7 @@ struct Player {
     }
 }
 
+#if !ARTIST_CASE
 @main enum Enclosure {
     static func main() {
         do {
@@ -245,3 +256,4 @@ struct Player {
         }
     }
 }
+#endif

@@ -118,7 +118,7 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 
 | Shortcut | Action |
 | --- | --- |
-| `E` | **Extrude** selected face region |
+| `E` | Extrude a face region, or extend a selected open boundary in Edge mode |
 | `I` | **Inset** selected planar face region |
 | `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
@@ -126,6 +126,13 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
 | `Shift-D` | Duplicate object (independent mesh copy) |
 | `Option-D` | Duplicate Linked (shares base mesh data) |
+
+In Edit mode, press Return to apply a preview or Escape to cancel it. Each applied operation is one undo step, including multi-object edits.
+
+- **Boundary extrusion** works on edges with one incident face. Press `E`, choose an axis with `X`, `Y` or `Z`, and enter a distance such as `12mm`. Shared endpoints stay connected. A move parallel to an edge would collapse a wall and is refused.
+- **Mesh → Knife Between Edges** cuts between two selected edges. For a multi-face cut, choose endpoints with an unambiguous path across the surface. Drag horizontally to move the first cut point and vertically to move the active one, or enter the two fractions in the inspector.
+- **Mesh → Vertex Slide** moves each selected vertex toward an unselected neighbor. Cycle neighbors with `[` and `]`. **Edge Slide** accepts multiple independent strips of quads. Slide factors stop short of merging the endpoints.
+- **Bevel** accepts lengths in meters, centimeters or millimeters. Drag in the viewport to adjust the width and press `[` or `]` to change the number of segments. Shift slows dragging. For knife and slide previews, hold Control during a drag to snap to tenths.
 
 ### Animation & History
 

@@ -49,6 +49,7 @@ public enum StudioTool: String, CaseIterable, Sendable, Identifiable {
 }
 
 public enum ModalTransformKind: String, Sendable, Equatable {
+    case extrudeEdges = "Extrude Boundary Edges"
     case move = "Move"
     case rotate = "Rotate"
     case scale = "Scale"
@@ -73,6 +74,7 @@ public enum ModalToolSession: Sendable, Equatable {
     case loopCut(objectID: ObjectID, startEdgeID: UInt64, cutCount: Int, slide: Double)
     case knife(first: Double, active: Double)
     case slide(factor: Double)
+    case vertexSlide(factor: Double, neighbor: Int, count: Int)
 
     public var title: String {
         switch self {
@@ -83,6 +85,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .loopCut: return "Loop Cut & Slide"
         case .knife: return "Knife Between Edges"
         case .slide: return "Edge Slide"
+        case .vertexSlide: return "Vertex Slide"
         }
     }
 
@@ -200,6 +203,7 @@ public final class DocumentEditorState {
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
+    public private(set) var bevelInput = ""
     public private(set) var modalSession: ModalToolSession?
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
@@ -694,7 +698,7 @@ public final class DocumentEditorState {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
-                case .move: effectiveTool = .translate
+                case .move, .extrudeEdges: effectiveTool = .translate
                 case .rotate: effectiveTool = .rotate
                 case .scale: effectiveTool = .scale
                 }
@@ -1827,6 +1831,7 @@ public final class DocumentEditorState {
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
 
     private func resetEditInput() {
+        bevelInput = ""
         editPreviewError = nil
         snapScene = nil
         snapNormal = nil
@@ -1914,6 +1919,24 @@ public final class DocumentEditorState {
             reportTransientError("Editing is disabled until a valid Metal device is available.")
             return
         }
+        if kind == .extrudeEdges {
+            guard selection.mode == .edit, selection.domain == .edge,
+                  selection.componentCount(in: .edge) > 0 else {
+                reportTransientError("Select boundary edges in Edit mode.")
+                return
+            }
+            do {
+                for id in selection.selectedObjectIDs {
+                    let ids = selection.components(for: id).edges
+                    guard !ids.isEmpty, let key = snapshot.objects[id]?.kind.meshData?.meshID,
+                          let mesh = snapshot.meshes[key] else { continue }
+                    try mesh.requireBoundaryEdges(ids)
+                }
+            } catch {
+                reportTransientError(error.localizedDescription)
+                return
+            }
+        }
         if selection.mode == .object {
             guard !selection.selectedObjectIDs.isEmpty else {
                 reportTransientError("Select at least one object to \(kind.rawValue.lowercased()).")
@@ -1955,7 +1978,9 @@ public final class DocumentEditorState {
                 return
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
-            guard case .success = history.beginPreview(label: "\(kind.rawValue) Components") else { return }
+            let label = kind == .extrudeEdges ? kind.rawValue : "\(kind.rawValue) Components"
+            guard case .success = history.beginPreview(label: label) else { return }
+            if kind == .extrudeEdges { editPreviewError = "Move the boundary edges before applying." }
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
                 kind: kind,
@@ -2003,7 +2028,7 @@ public final class DocumentEditorState {
             text.append(char)
         }
         let parsed: Double?
-        if kind == .move {
+        if kind == .move || kind == .extrudeEdges {
             parsed = LengthUnit.parse(text, defaultUnit: snapshot.displayUnit)
         } else {
             parsed = Double(text.trimmingCharacters(in: .whitespaces))
@@ -2042,7 +2067,7 @@ public final class DocumentEditorState {
         var effectiveScalar = scalarDelta
         activeSnapMarker = nil
 
-        if kind == .move {
+        if kind == .move || kind == .extrudeEdges {
             guard let delta = translation(delta: worldDelta, pivot: pivot, cursor: cursorScreen,
                                           viewport: SIMD2(Double(viewportSize.width), Double(viewportSize.height)),
                                           constraint: axis, basis: constraintBasisMatrix()) else { return }
@@ -2097,7 +2122,7 @@ public final class DocumentEditorState {
             return
         }
         if !text.isEmpty {
-            let parsed = kind == .move ? LengthUnit.parse(text, defaultUnit: snapshot.displayUnit) : Double(text)
+            let parsed = (kind == .move || kind == .extrudeEdges) ? LengthUnit.parse(text, defaultUnit: snapshot.displayUnit) : Double(text)
             guard let parsed, parsed.isFinite else {
                 editPreviewError = "Enter a complete numeric value."
                 return
@@ -2110,6 +2135,7 @@ public final class DocumentEditorState {
             for (oid, baseT) in baseTransforms {
                 var t = baseT
                 switch kind {
+                case .extrudeEdges: return
                 case .move:
                     let inverse = baseSnap.objects[oid]?.parentID.map { baseSnap.worldMatrix(objectID: $0).inverse }
                     let shift = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
@@ -2144,6 +2170,12 @@ public final class DocumentEditorState {
         } else if selection.mode == .edit {
             let motion: MeshEditTransform.Motion
             switch kind {
+            case .extrudeEdges:
+                let requested = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
+                let offset = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
+                                                             constraint: axis, basis: constraintBasisMatrix())
+                previewMeshEdit(.extrudeEdges(worldDelta: offset))
+                return
             case .move: motion = .move(deltaVector)
             case .rotate: motion = .rotate(degrees: deltaValue, axis: editorCamera.forwardVector)
             case .scale: motion = .scale(SIMD3(repeating: deltaValue))
@@ -2230,7 +2262,28 @@ public final class DocumentEditorState {
         updateBevelPreview(width: initialWidth, segments: segments)
     }
 
+    public func typeBevelWidth(_ character: Character) {
+        guard case .bevel(_, _, _, let segments) = modalSession else { return }
+        var text = bevelInput
+        if character == "\u{7F}" {
+            if !text.isEmpty { text.removeLast() }
+        } else if text.count < 32 {
+            text.append(character)
+        }
+        guard let width = LengthUnit.parse(text, defaultUnit: snapshot.displayUnit), width > 1e-9 else {
+            bevelInput = text
+            editPreviewError = "Enter a positive bevel width or drag to adjust it."
+            statusBannerMessage = editPreviewError
+            history.invalidatePreviewResult(for: history.request)
+            reevaluateScene()
+            return
+        }
+        updateBevelPreview(width: width, segments: segments)
+        bevelInput = text
+    }
+
     public func updateBevelPreview(width: Double, segments: Int) {
+        bevelInput = ""
         guard case .bevel(let oid, let edgeIDs, _, _) = modalSession else { return }
         let clampedSegs = min(max(segments, 1), 8)
         modalSession = .bevel(objectID: oid, edgeIDs: edgeIDs, width: width, segments: clampedSegs)
@@ -2241,7 +2294,7 @@ public final class DocumentEditorState {
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0,
               selection.selectedObjectIDs.allSatisfy({ [0, 2].contains(selection.components(for: $0).edges.count) }) else {
-            reportTransientError("Select two edges on one face per mesh before starting a knife cut.")
+            reportTransientError("Select two edges on each mesh with a unique route across the surface.")
             return
         }
         guard case .success = history.beginPreview(label: "Knife Between Edges") else { return }
@@ -2255,10 +2308,39 @@ public final class DocumentEditorState {
         previewMeshEdit(.knife(firstFraction: first, secondFraction: active))
     }
 
+    public func beginVertexSlidePreview() {
+        guard !hasActivePreview, selection.mode == .edit, selection.domain == .vertex,
+              selection.componentCount(in: .vertex) > 0 else {
+            reportTransientError("Select vertices in Edit mode.")
+            return
+        }
+        var choices = Int.max
+        for id in selection.selectedObjectIDs {
+            let selected = selection.components(for: id).vertices
+            guard !selected.isEmpty, let key = snapshot.objects[id]?.kind.meshData?.meshID,
+                  let mesh = snapshot.meshes[key] else { continue }
+            choices = min(choices, mesh.slideNeighborCount(vertexIDs: selected))
+        }
+        guard choices > 0 && choices < Int.max else {
+            reportTransientError("Leave at least one adjacent vertex unselected for each moving vertex.")
+            return
+        }
+        guard case .success = history.beginPreview(label: "Vertex Slide") else { return }
+        modalSession = .vertexSlide(factor: 0.25, neighbor: 0, count: choices)
+        updateVertexSlidePreview(factor: 0.25, neighbor: 0)
+    }
+
+    public func updateVertexSlidePreview(factor: Double, neighbor: Int) {
+        guard case .vertexSlide(_, _, let count) = modalSession else { return }
+        let index = min(count - 1, max(0, neighbor))
+        modalSession = .vertexSlide(factor: factor, neighbor: index, count: count)
+        previewMeshEdit(.vertexSlide(factor: factor, neighborIndex: index))
+    }
+
     public func beginEdgeSlidePreview() {
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0 else {
-            reportTransientError("Select an edge or a connected strip of edges first.")
+            reportTransientError("Select one or more unbranched edge strips first.")
             return
         }
         guard case .success = history.beginPreview(label: "Edge Slide") else { return }
@@ -4027,6 +4109,7 @@ public final class DocumentEditorState {
         case "transform.rotate": beginModalTransform(.rotate)
         case "transform.scale": beginModalTransform(.scale)
         case "model.extrude": beginExtrudePreview()
+        case "model.extrudeEdges": beginModalTransform(.extrudeEdges)
         case "model.extrudeIndividual": beginExtrudePreview(individual: true)
         case "model.inset": beginInsetPreview()
         case "model.bevel": beginBevelPreview()
@@ -4034,6 +4117,7 @@ public final class DocumentEditorState {
         case "model.connect": applyMeshOperation(.connect, label: "Connect Vertices")
         case "model.knife": beginKnifePreview()
         case "model.slide": beginEdgeSlidePreview()
+        case "model.vertexSlide": beginVertexSlidePreview()
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
         case "model.gridFill": showGridFill()
         case "model.bridge": applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
@@ -4205,6 +4289,7 @@ public final class DocumentEditorState {
 
     private func toolForTransformKind(_ kind: ModalTransformKind) -> StudioTool {
         switch kind {
+        case .extrudeEdges: return .extrude
         case .move: return .move
         case .rotate: return .rotate
         case .scale: return .scale

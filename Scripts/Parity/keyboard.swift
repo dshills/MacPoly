@@ -345,6 +345,58 @@ struct KeyboardSmoke {
         controller.selectMeshTopology(try command("Non-Manifold"))
         try require(state.selection.totalComponentCount == 0 && !state.canUndo &&
                     state.committedSnapshot.semanticHash() == initial.semanticHash(),"Cube selection or undo failed")
+        guard let oid = state.selection.activeObjectID, let cube = state.activeMeshHandle else {
+            throw Failure("Missing edit cage")
+        }
+        func select(_ domain: ComponentDomain, _ ids: [UInt64]) {
+            var selection = state.selection
+            var group = MeshComponentSelection()
+            group[domain] = Set(ids)
+            group.active = ids.last
+            selection.domain = domain
+            selection.setComponents(group, for: oid)
+            state.setSelectionDirectly(selection)
+        }
+        select(.edge, cube.edges.map(\.id))
+        controller.meshBevel(try command("Bevel Edges"))
+        for c in "2c" { state.typeBevelWidth(c) }
+        try require(!state.commitModalSession(), "Incomplete dimension committed a stale bevel")
+        state.typeBevelWidth("m")
+        guard case .bevel(_, _, let width, _) = state.modalSession else { throw Failure("Missing bevel preview") }
+        try require(abs(width - 0.02) < 1e-9 && state.commitModalSession(), "Failed to bevel by 2 cm")
+        _ = try state.performUndoThrowing()
+        try require(state.committedSnapshot.semanticHash() == initial.semanticHash(), "Bevel undo failed")
+
+        let strip = try MeshHandle.buildFromRaw(id: cube.meshID,
+            positions: [[0,0,0],[1,0,0],[2,0,0],[0,1,0],[1,1,0],[2,1,0]],
+            faceCornerCounts: [4,4], faceVertexIndices: [0,1,4,3,1,2,5,4]).get().mesh
+        try require(state.commit(.replaceMesh(meshID: cube.meshID, newMesh: strip, label: "Strip", newSelection: nil)),
+                    "Could not create a strip")
+        // These are separate user actions. Let AppKit close its automatic
+        // event group before invoking the next tool and undo.
+        pump()
+        let base = state.committedSnapshot.semanticHash()
+        select(.edge, [strip.corners[3].edgeID, strip.corners[5].edgeID])
+        controller.meshKnife(try command("Knife Between Edges"))
+        state.updateKnifePreview(first: 0.25, active: 0.6)
+        try require(state.commitModalSession() && state.activeMeshHandle?.faceCount == 4,
+                    "Knife did not cross both quads")
+        _ = try state.performUndoThrowing()
+        try require(state.committedSnapshot.semanticHash() == base, "Knife undo changed the strip")
+        select(.vertex, [strip.vertices[0].id])
+        controller.meshVertexSlide(try command("Vertex Slide"))
+        state.updateVertexSlidePreview(factor: 0.4, neighbor: 1)
+        try require(state.commitModalSession() && state.selection.totalComponentCount == 1, "Slide failed")
+        _ = try state.performUndoThrowing()
+        select(.edge, [strip.corners[0].edgeID, strip.corners[4].edgeID])
+        controller.meshExtrudeEdges(try command("Extrude Boundary Edges and Move (E)"))
+        state.setModalAxisConstraint(.axis(.z))
+        for c in "12mm" { state.appendModalNumericCharacter(c) }
+        try require(state.commitModalSession(), "Boundary extrusion failed \(state.statusBannerMessage ?? "no status")")
+        try require(state.activeMeshHandle?.vertexCount == 9 && state.selection.totalComponentCount == 2,
+                    "Extruded \(state.activeMeshHandle?.vertexCount ?? 0) vertices with \(state.selection.totalComponentCount) selected")
+        _ = try state.performUndoThrowing()
+        try require(state.committedSnapshot.semanticHash() == base, "Modeling undo changed the strip")
         try require(!NSApp.isActive,"Modeling smoke activated application")
     }
 
@@ -425,7 +477,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

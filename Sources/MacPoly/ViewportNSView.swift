@@ -30,7 +30,7 @@ public final class ViewportMTKView: MTKView {
         case orbit
         case pan
         case boxSelect(start: NSPoint, current: NSPoint)
-        case modalDrag(start: NSPoint)
+        case modalDrag(start: NSPoint, original: ModalToolSession)
         case gizmoDrag
         case sculpt
         case texturePaint
@@ -327,6 +327,11 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // A preview owns the selection until it is applied or cancelled.
+        if let original = editorState.modalSession {
+            dragMode = .modalDrag(start: pt, original: original)
+            return
+        }
         guard let token = selectionContext() else {
             dragMode = .none
             renderer.requestRedraw()
@@ -420,8 +425,32 @@ public final class ViewportMTKView: MTKView {
             )
             onSelectionBoxChanged?(rect)
 
-        case .modalDrag:
-            handleModalPointerMove(to: pt)
+        case .modalDrag(let start, let original):
+            guard editorState.modalSession != nil else { return }
+            let dx = Double(pt.x - start.x)
+            let dy = Double(pt.y - start.y)
+            // Measure from mouse-down so snapping accumulates small movements.
+            // Hold Shift for precision or Control to snap to a tenth.
+            let fine = event.modifierFlags.contains(.shift)
+            let snap = event.modifierFlags.contains(.control)
+            let scale = fine ? 0.0005 : 0.005
+            func adjusted(_ base: Double, _ pixels: Double, _ lower: Double) -> Double {
+                let value = base + pixels * scale
+                return min(0.999, max(lower, snap ? (value * 10).rounded() / 10 : value))
+            }
+            switch original {
+            case .bevel(_, _, let width, let segments):
+                let change = dx * editorState.editorCamera.distance * (fine ? 0.00005 : 0.0005)
+                editorState.updateBevelPreview(width: max(0.00001, width + change), segments: segments)
+            case .knife(let first, let active):
+                editorState.updateKnifePreview(first: adjusted(first, dx, 0.001),
+                                               active: adjusted(active, dy, 0.001))
+            case .vertexSlide(let factor, let neighbor, _):
+                editorState.updateVertexSlidePreview(factor: adjusted(factor, dx, 0), neighbor: neighbor)
+            case .slide(let factor):
+                editorState.updateEdgeSlidePreview(factor: adjusted(factor, dx, -0.999))
+            default: handleModalPointerMove(to: pt)
+            }
 
         case .gizmoDrag:
             continueGizmoDrag(to: pt)
@@ -625,6 +654,23 @@ public final class ViewportMTKView: MTKView {
                 editorState.cancelModalSession()
                 return
             }
+            if case .bevel(_, _, let width, let segments) = editorState.modalSession {
+                if chars == "[" || chars == "]" {
+                    editorState.updateBevelPreview(width: width, segments: segments + (chars == "]" ? 1 : -1))
+                    return
+                }
+                if keyCode == 51 { editorState.typeBevelWidth("\u{7F}"); return }
+                if let c = chars.first, "0123456789.cm".contains(c), !mods.contains(.command) {
+                    editorState.typeBevelWidth(c)
+                }
+                return
+            }
+            if case .vertexSlide(let factor, let neighbor, let count) = editorState.modalSession,
+               chars == "[" || chars == "]" {
+                let next = (neighbor + (chars == "]" ? 1 : count - 1)) % count
+                editorState.updateVertexSlidePreview(factor: factor, neighbor: next)
+                return
+            }
             if case .transform = editorState.modalSession {
                 if chars == "x" && mods.isEmpty {
                     editorState.setModalAxisConstraint(.axis(.x)); return
@@ -710,7 +756,11 @@ public final class ViewportMTKView: MTKView {
             case "s": editorState.beginModalTransform(.scale); return
             case "e":
                 if editorState.selection.mode == .edit {
-                    editorState.beginExtrudePreview()
+                    if editorState.selection.domain == .edge {
+                        editorState.beginModalTransform(.extrudeEdges)
+                    } else {
+                        editorState.beginExtrudePreview()
+                    }
                 } else {
                     editorState.setActiveGizmoTool(.rotate)
                 }
@@ -924,7 +974,7 @@ public final class ViewportMTKView: MTKView {
         let worldDelta = editorState.editorCamera.rightVector * (dx * scale) - editorState.editorCamera.upVector * (dy * scale)
         let scalarDelta: Double
         switch kind {
-        case .move: scalarDelta = simd_length(worldDelta)
+        case .move, .extrudeEdges: scalarDelta = simd_length(worldDelta)
         case .rotate: scalarDelta = dx * 0.5
         case .scale: scalarDelta = dx * 0.005
         }
@@ -1067,7 +1117,11 @@ public final class ViewportMTKView: MTKView {
                 case "1": editorState.closePieMenu(); editorState.setComponentDomain(.vertex); return true
                 case "2": editorState.closePieMenu(); editorState.setComponentDomain(.edge); return true
                 case "3": editorState.closePieMenu(); editorState.setComponentDomain(.face); return true
-                case "e": editorState.closePieMenu(); editorState.beginExtrudePreview(); return true
+                case "e":
+                    editorState.closePieMenu()
+                    if editorState.selection.domain == .edge { editorState.beginModalTransform(.extrudeEdges) }
+                    else { editorState.beginExtrudePreview() }
+                    return true
                 case "i": editorState.closePieMenu(); editorState.beginInsetPreview(); return true
                 default: break
                 }

@@ -147,6 +147,102 @@ extension EdgeRouteTests {
         XCTAssertEqual(Set(out.corners.map(\.id)).count, out.cornerCount)
     }
 
+    func testKnifeSplitsBothEndpointNeighborsAndInterpolatesSeams() throws {
+        let base = try strip(4)
+        let ends = [try edge(base, 1, 6), try edge(base, 3, 8)]
+        let middle = try edge(base, 2, 7)
+        var map = try XCTUnwrap(base.uvCoordinates())
+        for i in 8..<16 { map[i].x += 10 }
+        let mesh = try base.setEdgeFlags(edgeIDs: ends + [middle], setFlags: seam | sharp).get().mesh
+            .addingUVLayer(name: "Paint", coordinates: map).activatingUVLayer(0)
+            .addingColorLayer(name: "Color", colors: map.map { [$0.x / 16, $0.y, 0, 1] })
+        for order in [ends, Array(ends.reversed())] {
+            let y: [Double] = [0.25, 0.625]
+            let fractions = try order.enumerated().map { i, id -> Double in
+                let e = try XCTUnwrap(mesh.findEdge(id: id))
+                return try XCTUnwrap(mesh.findVertex(id: e.v0)).position.y == 0 ? y[i] : 1 - y[i]
+            }
+            let cut = try mesh.cutFace(domain: .edge, firstID: order[0], secondID: order[1],
+                firstFraction: fractions[0], secondFraction: fractions[1]).get()
+            let out = cut.mesh
+            XCTAssertTrue(out.validate().isValid)
+            XCTAssertEqual(cut.remap.createdVertices.count, 3)
+            XCTAssertEqual(cut.remap.createdFaces.count, 2)
+            XCTAssertEqual(cut.remap.createdEdges.count, 5)
+            XCTAssertEqual(cut.remap.selectedResult.count, 2)
+            XCTAssertEqual(out.faces.map(\.cornerCount), [5,4,4,4,4,5])
+            XCTAssertEqual(out.edges.filter { $0.flags == seam | sharp }.count, 6)
+            XCTAssertTrue(Set(mesh.corners.map(\.id)).isSubset(of: Set(out.corners.map(\.id))))
+            let vertices = try cut.remap.createdVertices.map { try XCTUnwrap(out.findVertex(id: $0)) }
+            XCTAssertEqual(vertices.map { $0.position.x }, order == ends ? [1,3,2] : [3,1,2])
+            XCTAssertEqual(vertices.map { $0.position.y }, [y[0], y[1], 0.4375])
+            let paint = try XCTUnwrap(out.uvLayers.first { $0.name == "Paint" })
+            let uv = try XCTUnwrap(out.uvCoordinates(layerID: paint.id))
+            let color = try XCTUnwrap(out.cornerColors())
+            let indices = out.corners.indices.filter { out.corners[$0].vertexID == vertices[2].id }
+            XCTAssertEqual(indices.map { uv[$0].x }.sorted(), [2,2,12,12])
+            for i in indices {
+                XCTAssertEqual(color[i], [uv[i].x / 16, 0.4375, 0, 1])
+                XCTAssertEqual(out.corners[i].splitNormal.z, 1)
+            }
+        }
+    }
+
+    func testKnifeUsesExistingVertexAndRejectsDisconnectedOrCollinearCuts() throws {
+        let base = try strip(2)
+        let mesh = try MeshHandle.buildFromRaw(positions: [[0,0,0],[1,0,0],[2,0,0],
+            [0,1,0],[1,1,0],[2,1,0],[1,0.5,0]], faceCornerCounts: [5,5],
+            faceVertexIndices: [0,1,6,4,3,1,2,5,4,6]).get().mesh
+        let result = try mesh.cutFace(domain: .edge, firstID: edge(mesh, 0, 3), secondID: edge(mesh, 2, 5)).get()
+        XCTAssertEqual(result.remap.createdVertices.count, 2)
+        XCTAssertEqual(result.remap.selectedResult.count, 2)
+        XCTAssertTrue(result.mesh.validate().isValid)
+        XCTAssertThrowsError(try mesh.cutFace(domain: .edge, firstID: edge(mesh, 0, 1), secondID: edge(mesh, 1, 2)).get())
+        let islands = try base.join(secondary: base, secondaryToPrimary: Transform(translation: [3,0,0]).matrix).get().mesh
+        let original = islands.contentHashHex
+        let first = try edge(islands, 0, 3), last = try edge(islands, 8, 11)
+        XCTAssertThrowsError(try islands.cutFace(domain: .edge, firstID: first, secondID: last).get())
+        XCTAssertThrowsError(try islands.cutFace(domain: .edge, firstID: first, secondID: .max).get())
+        XCTAssertEqual(islands.contentHashHex, original)
+    }
+
+    @MainActor
+    func testKnifePreviewActiveEndpointSelectionAndUndo() throws {
+        let mesh = try strip(3)
+        var snapshot = DocumentSnapshot.makeEmpty()
+        let obj = SceneObject(name: "Strip", collectionID: snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        snapshot.meshes[mesh.meshID] = mesh
+        snapshot.objects[obj.id] = obj
+        snapshot.objectOrder.append(obj.id)
+        snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(obj.id)
+        var selection = SelectionState(domain: .edge, selectedObjectIDs: [obj.id], activeObjectID: obj.id)
+        try selection.beginMeshEditing(in: snapshot)
+        var group = MeshComponentSelection()
+        group.edges = [try edge(mesh, 0, 4), try edge(mesh, 3, 7)]
+        group.active = group.edges.min()
+        selection.setComponents(group, for: obj.id)
+        let history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection)
+        let op = MeshEditOperation.knife(firstFraction: 0.25, secondFraction: 0.6)
+        try history.beginPreview(label: "Knife").get()
+        let edit = try op.preview(in: history)
+        XCTAssertEqual(history.committedSnapshot, snapshot)
+        XCTAssertEqual(edit.selection.totalComponentCount, 3)
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        let out = try XCTUnwrap(history.committedSnapshot.meshes[mesh.meshID])
+        let active = try XCTUnwrap(mesh.findEdge(id: XCTUnwrap(group.active)))
+        let a = try XCTUnwrap(mesh.findVertex(id: active.v0)).position
+        let b = try XCTUnwrap(mesh.findVertex(id: active.v1)).position
+        let selected = try XCTUnwrap(edit.remaps[obj.id]?.createdVertices[1])
+        let point = try XCTUnwrap(out.findVertex(id: selected)).position
+        XCTAssertEqual(point.x, a.x)
+        XCTAssertEqual(point.y, a.y + 0.6 * (b.y - a.y), accuracy: 1e-12)
+        XCTAssertEqual(try history.undo().get(), "Knife")
+        XCTAssertEqual(history.currentSelection, selection)
+        XCTAssertEqual(history.committedSnapshot, snapshot)
+        XCTAssertEqual(try history.redo().get(), "Knife")
+        XCTAssertEqual(history.currentSelection, edit.selection)
+    }
+
     func testPathRejectsCrossingAndDisconnectedWaypoints() throws {
         let base = try strip(1)
         let islands = try base.join(secondary: base, secondaryToPrimary: Transform(translation: [2,0,0]).matrix).get().mesh

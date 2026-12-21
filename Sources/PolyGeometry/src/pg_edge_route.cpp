@@ -221,18 +221,28 @@ struct Arc {
 
 // Intersect each face with a plane through the endpoints and the averaged
 // surface normal. Only a unique, forward-moving section can be committed.
-std::vector<Arc> section(const PGMeshOpaque& mesh, uint32_t start, uint32_t finish,
+std::vector<Arc> section(const PGMeshOpaque& mesh, uint64_t start, uint64_t finish,
                          const std::vector<PGVec3d>& normals, std::unordered_map<uint64_t, double>& crossings) {
-    const auto origin = mesh.vertices[start].position;
-    const auto delta = sub(mesh.vertices[finish].position, origin);
-    const auto vertexID = mesh.vertices[start].id;
+    const uint64_t offset = mesh.vertices.size();
+    const PGDomain domain = start < offset ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE;
+    const auto startID = start < offset ? mesh.vertices[start].id : mesh.edges[start - offset].id;
+    auto endpoint = [&](uint64_t token) -> std::pair<PGVec3d, PGVec3d> {
+        if (token < offset) return {mesh.vertices[token].position, normals[token]};
+        const auto& e = mesh.edges[token - offset];
+        const auto a = mesh.vertIndex.at(e.v0), b = mesh.vertIndex.at(e.v1);
+        const double t = crossings.at(token);
+        return {lerp(mesh.vertices[a].position, mesh.vertices[b].position, t),
+                normalize(lerp(normals[a], normals[b], t))};
+    };
+    const auto [origin, startNormal] = endpoint(start);
+    const auto [destination, endNormal] = endpoint(finish);
+    const auto delta = sub(destination, origin);
     const auto axis = normalize(delta);
-    const auto side = normalize(cross(axis, add(normals[start], normals[finish])));
+    const auto side = normalize(cross(axis, add(startNormal, endNormal)));
     const double extent = length(delta);
     if (lengthSq(side) < 0.5)
-        throw Reject{PG_DOMAIN_VERTEX, vertexID, "Cannot determine the cutting plane. Choose intermediate vertices"};
+        throw Reject{domain, startID, "Cannot determine the cutting plane. Choose different endpoints"};
     const double tolerance = extent * 1e-10;
-    const uint64_t offset = mesh.vertices.size();
     std::vector<double> distances(offset);
     std::unordered_map<uint64_t, double> progress;
     for (uint32_t i = 0; i < offset; ++i) {
@@ -254,10 +264,13 @@ std::vector<Arc> section(const PGMeshOpaque& mesh, uint32_t start, uint32_t fini
         const double x = distances[a], y = distances[b];
         if (x == 0 && y == 0) connect(a, b, kInvalidIdx, e.id);
         if ((x < 0 && y > 0) || (x > 0 && y < 0)) {
-            const double t = x / (x - y);
-            crossings.emplace(offset + ei, t);
+            // Endpoint fractions come directly from the preview, measured from
+            // the stored v0. Do not round-trip those through the plane equation.
+            const double t = crossings.emplace(offset + ei, x / (x - y)).first->second;
             const auto hit = lerp(mesh.vertices[a].position, mesh.vertices[b].position, t);
             progress.emplace(offset + ei, dot(sub(hit, origin), axis));
+        } else if (crossings.contains(offset + ei)) {
+            throw Reject{PG_DOMAIN_EDGE, e.id, "The knife must cross each endpoint edge away from its vertices"};
         }
     }
     for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
@@ -295,7 +308,7 @@ std::vector<Arc> section(const PGMeshOpaque& mesh, uint32_t start, uint32_t fini
         }
     }
     if (paths[start] != 1)
-        throw Reject{PG_DOMAIN_VERTEX, vertexID, "No unique forward surface path. Choose another waypoint"};
+        throw Reject{domain, startID, "No unique forward surface path. Choose different endpoints"};
     std::vector<Arc> route;
     for (uint64_t at = start; at != finish;) {
         route.push_back(arcs[next.at(at)]);
@@ -362,50 +375,67 @@ void divide(Editor& edit, uint32_t face, const Cut& cut) {
     throw Reject{PG_DOMAIN_FACE, edit.src.faces[face].id, "Ordered cuts cross inside one face"};
 }
 
-void connectPath(Editor& edit, const uint64_t* ids, size_t count) {
+void connectPath(Editor& edit, const uint64_t* ids, size_t count, const double* fractions = nullptr) {
     auto& src = edit.src;
+    const uint64_t offset = src.vertices.size();
+    const auto domain = fractions ? PG_DOMAIN_EDGE : PG_DOMAIN_VERTEX;
     if (count < 2) throw Reject{PG_DOMAIN_VERTEX, 0, "Choose at least two vertices", PG_ERR_INVALID_ARGUMENT};
     if (count > 256 || (src.corners.size() + src.edges.size() + src.vertices.size()) > 64000000 / (count - 1))
-        throw Reject{PG_DOMAIN_VERTEX, 0, "Path exceeds the edit budget. Connect fewer vertices at once", PG_ERR_LIMIT_EXCEEDED};
-    std::vector<uint32_t> endpoints;
+        throw Reject{domain, 0, "Path exceeds the edit budget. Connect fewer vertices at once", PG_ERR_LIMIT_EXCEEDED};
+    std::vector<uint64_t> endpoints;
+    const auto& index = fractions ? src.edgeIndex : src.vertIndex;
     std::unordered_set<uint64_t> unique;
     for (size_t k = 0; k < count; ++k) {
-        auto it = src.vertIndex.find(ids[k]);
-        if (it == src.vertIndex.end() || !unique.insert(ids[k]).second)
-            throw Reject{PG_DOMAIN_VERTEX, ids[k], "Choose distinct vertices on the current mesh", PG_ERR_INVALID_ARGUMENT};
-        endpoints.push_back(it->second);
+        auto it = index.find(ids[k]);
+        if (it == index.end() || !unique.insert(ids[k]).second)
+            throw Reject{domain, ids[k], "Choose distinct endpoints on the current mesh", PG_ERR_INVALID_ARGUMENT};
+        endpoints.push_back((fractions ? offset : 0) + it->second);
     }
 
     const auto normals = computeVertexNormals(src);
     std::unordered_map<uint64_t, Split> splits;
     std::unordered_map<uint32_t, std::vector<Cut>> cuts;
-    std::unordered_set<uint64_t> visited{ids[0]}, traversed;
-    const uint64_t offset = src.vertices.size();
+    std::unordered_set<uint64_t> visited, traversed;
+    auto splitEdge = [&](uint64_t token, double t) {
+        const auto ei = token - offset;
+        const auto& edge = src.edges[ei];
+        if (splits.contains(edge.id) || traversed.contains(edge.id))
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "The path crosses the same edge twice"};
+        const auto& a = src.vertices[src.vertIndex.at(edge.v0)];
+        const auto& b = src.vertices[src.vertIndex.at(edge.v1)];
+        const auto vertex = edit.allocate();
+        const auto second = edit.allocate();
+        const float mask = static_cast<float>(a.mask + t * (b.mask - a.mask));
+        edit.dst->vertices.push_back({vertex, lerp(a.position, b.position, t), mask});
+        edit.dst->edges[ei].v1 = vertex;
+        edit.dst->edges.push_back({second, vertex, edge.v1, edge.flags});
+        splits[edge.id] = {vertex, second, t};
+        edit.remap.createdVertices.push_back(vertex);
+        edit.remap.createdEdges.push_back(second);
+        // Both incident faces need a new corner, including the face just
+        // outside a knife endpoint where there is no new diagonal.
+        for (auto ci : src.edgeCorners[ei]) cuts.try_emplace(src.cornerFace[ci]);
+        return vertex;
+    };
     for (size_t leg = 1; leg < count; ++leg) {
         std::unordered_map<uint64_t, double> crossings;
+        if (fractions) {
+            crossings.emplace(endpoints[0], fractions[0]);
+            crossings.emplace(endpoints[1], fractions[1]);
+        }
         auto route = section(src, endpoints[leg - 1], endpoints[leg], normals, crossings);
-        uint64_t from = ids[leg - 1];
+        // Keep both endpoint vertices first in the remap, in selection order.
+        uint64_t from = fractions ? splitEdge(endpoints[0], fractions[0]) : ids[leg - 1];
+        const uint64_t finish = fractions ? splitEdge(endpoints[1], fractions[1]) : ids[leg];
+        if (leg == 1) visited.insert(from);
         for (const Arc& step : route) {
             uint64_t to;
-            if (step.to < offset) {
+            if (step.to == endpoints[leg]) {
+                to = finish;
+            } else if (step.to < offset) {
                 to = src.vertices[step.to].id;
             } else {
-                const auto ei = step.to - offset;
-                const auto& edge = src.edges[ei];
-                if (splits.contains(edge.id) || traversed.contains(edge.id))
-                    throw Reject{PG_DOMAIN_EDGE, edge.id, "The path crosses the same edge twice"};
-                const auto& a = src.vertices[src.vertIndex.at(edge.v0)];
-                const auto& b = src.vertices[src.vertIndex.at(edge.v1)];
-                const double t = crossings.at(step.to);
-                to = edit.allocate();
-                const uint64_t second = edit.allocate();
-                const float mask = static_cast<float>(a.mask + t * (b.mask - a.mask));
-                edit.dst->vertices.push_back({to, lerp(a.position, b.position, t), mask});
-                edit.dst->edges[ei].v1 = to;
-                edit.dst->edges.push_back({second, to, edge.v1, edge.flags});
-                splits[edge.id] = {to, second, t};
-                edit.remap.createdVertices.push_back(to);
-                edit.remap.createdEdges.push_back(second);
+                to = splitEdge(step.to, crossings.at(step.to));
             }
             if (!visited.insert(to).second)
                 throw Reject{PG_DOMAIN_VERTEX, to, "The path would visit a vertex twice"};
@@ -487,5 +517,14 @@ PGStatus pg_mesh_connect_path(PGMeshRef mesh, const uint64_t* vertexIDs, size_t 
     PGMeshRef* outMesh, PGRemapTable* remap, PGDiagnosticList* diagnostics) {
     return perform(mesh, vertexIDs, count, outMesh, remap, diagnostics, [&](Editor& edit) {
         connectPath(edit, vertexIDs, count);
+    });
+}
+
+PGStatus pg::cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID, double firstFraction,
+    double secondFraction, PGMeshRef* outMesh, PGRemapTable* remap, PGDiagnosticList* diagnostics) {
+    const uint64_t edges[] = {firstID, secondID};
+    const double fractions[] = {firstFraction, secondFraction};
+    return perform(mesh, edges, 2, outMesh, remap, diagnostics, [&](Editor& edit) {
+        connectPath(edit, edges, 2, fractions);
     });
 }

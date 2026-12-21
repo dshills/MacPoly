@@ -381,7 +381,7 @@ public struct ViewportContainerView: View {
             let valStr: String
             if !text.isEmpty {
                 valStr = text
-            } else if kind == .move {
+            } else if kind == .move || kind == .extrudeEdges {
                 valStr = unit.format(value)
             } else if kind == .rotate {
                 valStr = String(format: "%.1f°", value)
@@ -395,9 +395,12 @@ public struct ViewportContainerView: View {
         case .inset(_, let faces, let thick, let depth):
             return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
-            return "\(edges.count) edge(s) · Width: \(unit.format(width)) · Segments: \(segs)"
+            let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
+            return "\(edges.count) edge(s) · Width \(value) · [ \(segs) segments ]"
         case .knife(let first, let active):
             return String(format: "First %.3f · Active %.3f", first, active)
+        case .vertexSlide(let factor, let neighbor, let count):
+            return String(format: "Slide %.3f · Neighbor %d of %d · [ ] to switch", factor, neighbor + 1, count)
         case .slide(let factor):
             return String(format: "Slide %.3f", factor)
         case .loopCut(_, _, let cuts, let slide):

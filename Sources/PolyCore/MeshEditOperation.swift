@@ -121,6 +121,8 @@ public enum MeshShadingAction: String, CaseIterable, Sendable {
 /// value never feeds the last provisional mesh back through an edit.
 public enum MeshEditOperation: Sendable {
     case transform(MeshEditTransform)
+    case extrudeEdges(worldDelta: SIMD3<Double>)
+    case vertexSlide(factor: Double, neighborIndex: Int)
     case extrude(distance: Double, individual: Bool = false)
     case inset(thickness: Double, depth: Double)
     case bevel(width: Double, segments: UInt32)
@@ -178,6 +180,12 @@ public enum MeshEditOperation: Sendable {
             }
             input = action.domain
             result = nil
+        case .extrudeEdges:
+            guard selection.domain == .edge else { throw PolyCoreError.invalidOperation("Select boundary edges first.") }
+            input = .edge; result = .edge
+        case .vertexSlide:
+            guard selection.domain == .vertex else { throw PolyCoreError.invalidOperation("Select vertices first.") }
+            input = .vertex; result = .vertex
         case .extrude, .inset: input = .face; result = .face
         case .gridFill:
             guard selection.domain == .edge else { throw PolyCoreError.invalidOperation("Select a boundary in Edge mode.") }
@@ -237,6 +245,14 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.transformVertices(vertexIDs: vertices, transform: local, pivot: .zero,
                     proportional: request.proportionalRadius != nil,
                     proportionalRadius: request.proportionalRadius ?? 0, falloff: request.falloff).get()
+            case .extrudeEdges(let delta):
+                let inverse = (worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)).inverse
+                guard inverse.isFinite && delta.isFinite else {
+                    throw PolyCoreError.invalidOperation("Choose a finite offset and a nonsingular object transform.")
+                }
+                output = try mesh.extrudeBoundaryEdges(edgeIDs: ids, delta: inverse.transformDirection(delta)).get()
+            case .vertexSlide(let factor, let index):
+                output = try mesh.slideVertices(vertexIDs: ids, factor: factor, neighborIndex: index)
             case .extrude(let distance, let individual):
                 if individual {
                     output = try mesh.extrudeIndividualFaces(faceIDs: ids, distance: distance).get()
@@ -272,7 +288,7 @@ public enum MeshEditOperation: Sendable {
                     firstID: reversed ? ids[1] : ids[0], secondID: reversed ? ids[0] : ids[1],
                     firstFraction: first, secondFraction: second).get()
             case .slide(let factor):
-                output = try mesh.slideEdges(edgeIDs: ids, factor: factor).get()
+                output = try mesh.slideEdgeStrips(edgeIDs: ids, factor: factor)
             case .fill:
                 output = try mesh.fillLoop(edgeIDs: ids).get()
             case .gridFill(let span, let offset, let simple):
@@ -366,7 +382,10 @@ public enum MeshEditOperation: Sendable {
                 default: candidates = output.remap.selectedResult
                 }
                 after[result] = Set(candidates.filter { output.mesh.containsComponent($0, in: result) })
-                if case .extrude(_, true) = self, let active = components.active, after.faces.contains(active) {
+                if case .extrudeEdges = self, let edge = components.active,
+                   let copy = output.remap.edgeRemaps[edge], after.edges.contains(copy) {
+                    after.active = copy
+                } else if let active = components.active, after[result].contains(active) {
                     after.active = active
                 } else {
                     after.active = after[result].min()

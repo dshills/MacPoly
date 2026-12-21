@@ -465,6 +465,21 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.register(CommandDescriptor(
+            id: "model.extrudeEdges",
+            title: "Extrude Boundary Edges and Move",
+            category: "Modeling",
+            tooltip: "Extend open boundaries with a connected strip. Move freely, constrain an axis or enter a distance.",
+            scope: .editMode,
+            menuPath: "Mesh > Extrude Boundary Edges and Move"
+        )) { ctx in
+            if case .disabled(let reason) = requireEditable(ctx) { return .disabled(reason: reason) }
+            guard ctx.mode == .edit, ctx.selection.domain == .edge, ctx.selection.componentCount(in: .edge) > 0 else {
+                return .disabled(reason: "Select boundary edges in Edit mode.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
             id: "model.extrudeIndividual",
             title: "Extrude Individual Faces",
             category: "Modeling",
@@ -556,6 +571,7 @@ public final class CommandRegistry: @unchecked Sendable {
             ("model.loopCut", "Loop Cut", .edge),
             ("model.knife", "Knife Between Edges", .edge),
             ("model.slide", "Edge Slide", .edge),
+            ("model.vertexSlide", "Vertex Slide", .vertex),
             ("model.connect", "Connect Vertices", .vertex),
             ("model.fill", "Fill Boundary Loop", .edge),
             ("model.gridFill", "Grid Fill", .edge),

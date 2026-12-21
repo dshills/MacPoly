@@ -272,15 +272,13 @@ public struct InspectorView: View {
                             .font(.caption.monospacedDigit())
                     }
                 case .bevel(_, _, let width, let segs):
-                    HStack {
-                        Text("Width")
-                        Slider(value: Binding(
-                            get: { width },
-                            set: { editorState.updateBevelPreview(width: $0, segments: segs) }
-                        ), in: 0.002...0.5)
-                        Text(editorState.snapshot.displayUnit.format(width))
-                            .font(.caption.monospacedDigit())
+                    let unit = editorState.snapshot.displayUnit
+                    editFactor("Width (\(unit.symbol))", unit.fromMeters(width),
+                               range: unit.fromMeters(0.00001)...unit.fromMeters(max(0.5, width))) {
+                        editorState.updateBevelPreview(width: unit.toMeters($0), segments: segs)
                     }
+                    Text("Drag in the viewport or type a width such as 2mm. Use [ and ] to change segments.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Stepper("Segments: \(segs)", value: Binding(
                         get: { segs },
                         set: { editorState.updateBevelPreview(width: width, segments: $0) }
@@ -288,6 +286,14 @@ public struct InspectorView: View {
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
+                case .vertexSlide(let factor, let neighbor, let count):
+                    Stepper("Neighbor \(neighbor + 1) of \(count)", value: Binding(
+                        get: { neighbor },
+                        set: { editorState.updateVertexSlidePreview(factor: factor, neighbor: $0) }
+                    ), in: 0...(count - 1))
+                    editFactor("Factor", factor, range: 0...0.999) {
+                        editorState.updateVertexSlidePreview(factor: $0, neighbor: neighbor)
+                    }
                 case .slide(let factor):
                     editFactor("Factor", factor, range: -0.999...0.999) { editorState.updateEdgeSlidePreview(factor: $0) }
                 case .loopCut(_, _, let cuts, let slide):
@@ -303,6 +309,10 @@ public struct InspectorView: View {
                         ), in: -0.9...0.9)
                     }
                 case .transform(let kind, _, let text, let val, _, _, _, _, _, _):
+                    if kind == .extrudeEdges {
+                        Text("Move across the selected boundary. Press X, Y or Z and type a signed distance.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("Axis: \(session.axisConstraintLabel ?? "Free")")
                         .font(.caption)
                     Text("Value: \(text.isEmpty ? String(format: "%.3f", val) : text) (\(kind.rawValue))")

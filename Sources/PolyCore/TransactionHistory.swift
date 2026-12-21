@@ -294,7 +294,7 @@ public final class TransactionHistory: @unchecked Sendable {
 
     /// Rejecting the latest sample must not leave an earlier numerical value
     /// available for commit. Keep the base capture alive for the next update.
-    func invalidatePreviewResult(for token: HistoryRequest) {
+    public func invalidatePreviewResult(for token: HistoryRequest) {
         guard accepts(token), var session = previewSession else { return }
         reports?.cancelPreview()
         session.latestOutcome = nil

@@ -1723,6 +1723,9 @@ PGStatus pg_mesh_cut_face(
             if (target != kInvalidIdx) return reject("Choose endpoints that belong to exactly one common face.");
             target = fi;
         }
+        if (target == kInvalidIdx && knife)
+            return cutEdgePath(mesh, firstID, secondID, firstFraction, secondFraction,
+                               outMesh, outRemap, outDiagnostics);
         if (target == kInvalidIdx) return reject("Both endpoints must lie on one face.");
         auto edges = collectPreservedEdges(*mesh);
         if (!knife && edges.count(EdgeKey(firstID, secondID))) return reject("The vertices already share an edge.");
@@ -1848,12 +1851,17 @@ PGStatus pg_mesh_slide_edges(
             incident[e.v0].push_back(it->second);
             incident[e.v1].push_back(it->second);
         }
-        // Orient the entire chain once so changing the sign consistently
-        // chooses the opposing strip, even when stored edge directions differ.
-        uint64_t at = incident.begin()->first;
+        // Start each open chain at its largest endpoint ID, then start each
+        // remaining loop at its smallest ID. These are the original single-
+        // strip orientations and are independent of input order.
+        std::vector<uint64_t> starts;
+        starts.reserve(incident.size());
+        for (auto it = incident.rbegin(); it != incident.rend(); ++it) {
+            if (it->second.size() == 1) starts.push_back(it->first);
+        }
         for (auto& [v, edges] : incident) {
             if (edges.size() > 2) return reject("An edge slide cannot branch.");
-            if (edges.size() == 1) at = v;
+            if (edges.size() == 2) starts.push_back(v);
             std::sort(edges.begin(), edges.end());
         }
         std::map<uint64_t, uint64_t> rails;
@@ -1861,10 +1869,18 @@ PGStatus pg_mesh_slide_edges(
             if (incident.count(to)) return false;
             return rails.emplace(v, to).first->second == to;
         };
+        // Resolve all rails before moving any vertex. No strip may use
+        // another strip's moving vertex as a target.
+        auto start = starts.begin();
+        uint64_t at = *start++;
         while (!unused.empty()) {
             const auto& options = incident.at(at);
             auto edge = std::find_if(options.begin(), options.end(), [&](uint32_t e) { return unused.count(e); });
-            if (edge == options.end()) return reject("Slide one connected chain per mesh.");
+            if (edge == options.end()) {
+                if (start == starts.end()) return reject("Could not resolve the selected slide strips.");
+                at = *start++;
+                continue;
+            }
             unused.erase(*edge);
             const auto& e = mesh->edges[*edge];
             const auto corners = mesh->edgeCorners[*edge];

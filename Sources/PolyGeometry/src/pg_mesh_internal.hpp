@@ -654,6 +654,11 @@ bool meshHasSplitNormals(const PGMeshOpaque& mesh);
 // Recompute smooth vertex normals (used by solidify, sculpt, etc.)
 std::vector<PGVec3d> computeVertexNormals(const PGMeshOpaque& mesh);
 
+// Knife endpoints on distinct faces use the same section solver as ordered vertex paths.
+PGStatus cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID,
+                     double firstFraction, double secondFraction, PGMeshRef* outMesh,
+                     PGRemapTable* outRemap, PGDiagnosticList* diagnostics);
+
 // Affine matrices assembled via inverse(sourceWorld) * targetWorld can
 // accumulate roundoff in their final row. Reject genuine perspective.
 inline bool normalizeAffineRow(PGMat4d& m) {

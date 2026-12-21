@@ -251,6 +251,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Face Domain (3)", action: #selector(StudioWindowController.domainFace(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Extrude Region (E)", action: #selector(StudioWindowController.meshExtrude(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Extrude Boundary Edges and Move (E)", action: #selector(StudioWindowController.meshExtrudeEdges(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Extrude Individual Faces", action: #selector(StudioWindowController.meshExtrudeIndividual(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inset Faces (I)", action: #selector(StudioWindowController.meshInset(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bevel Edges", action: #selector(StudioWindowController.meshBevel(_:)), keyEquivalent: "b")
@@ -271,6 +272,7 @@ public enum MainMenuBuilder {
         }
         menu.addItem(withTitle: "Connect Vertices", action: #selector(StudioWindowController.meshConnect(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Knife Between Edges", action: #selector(StudioWindowController.meshKnife(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Vertex Slide", action: #selector(StudioWindowController.meshVertexSlide(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Edge Slide", action: #selector(StudioWindowController.meshSlide(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bridge Edge Loops", action: #selector(StudioWindowController.meshBridgeLoops(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Fill Boundary Loop", action: #selector(StudioWindowController.meshFillLoop(_:)), keyEquivalent: "")

@@ -149,7 +149,7 @@ def run(geometry, blender, output, seed=421):
         raise ValueError("Missing Blender observations")
     drivers = [HERE/"geometry_probe.cpp", HERE/"geometry.py", worker]
     kernel = [geometry/"src"/f"pg_{name}.cpp" for name in
-              ("mesh_core", "mesh_layers", "modeling", "modifiers", "mpmesh", "primitives", "selection", "uv")]
+              ("mesh_core", "mesh_layers", "modeling", "edge_route", "modifiers", "mpmesh", "primitives", "selection", "uv")]
     files = [*drivers, *kernel, *(geometry/"src").glob("*.hpp"), *(geometry/"include").glob("*.h")]
     sources = fingerprint(files)
     binary = output/"geometry-probe"

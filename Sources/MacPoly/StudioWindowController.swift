@@ -92,6 +92,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
 
+        if menuItem.action == #selector(meshVertexSlide(_:)) {
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.vertexSlide", context: state.currentCommandContext).isEnabled
+        }
+        if menuItem.action == #selector(meshExtrudeEdges(_:)) {
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.extrudeEdges", context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshExtrudeIndividual(_:)) {
             return state.selection.componentCount(in: .face) > 0 && state.selection.mode == .edit &&
                 state.isMetalAvailable && !state.hasActivePreview
@@ -675,6 +681,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func domainVertex(_ sender: Any?) { state.setComponentDomain(.vertex) }
     @objc public func domainEdge(_ sender: Any?) { state.setComponentDomain(.edge) }
     @objc public func domainFace(_ sender: Any?) { state.setComponentDomain(.face) }
+    @objc public func meshExtrudeEdges(_ sender: Any?) { state.beginModalTransform(.extrudeEdges) }
     @objc public func meshExtrudeIndividual(_ sender: Any?) { state.beginExtrudePreview(individual: true) }
     @objc public func meshExtrude(_ sender: Any?) { state.beginExtrudePreview() }
     @objc public func meshInset(_ sender: Any?) { state.beginInsetPreview() }
@@ -699,6 +706,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func meshKnife(_ sender: Any?) { state.beginKnifePreview() }
+    @objc public func meshVertexSlide(_ sender: Any?) { state.beginVertexSlidePreview() }
     @objc public func meshSlide(_ sender: Any?) { state.beginEdgeSlidePreview() }
 
     @objc public func meshGridFill(_ sender: Any?) {

@@ -586,6 +586,13 @@ PGStatus pg_mesh_apply_transform(
     PGDiagnosticList* outDiagnostics
 );
 
+// Duplicate selected boundary edges and move the connected copies together.
+// Only the outer displaced edges are selected in the result.
+PGStatus pg_mesh_extrude_boundary_edges(
+    PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, PGVec3d delta,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+);
+
 // Extrude each selected face along its local normal. Returned selection
 // contains stable cap IDs. Input face IDs must be distinct and present.
 PGStatus pg_mesh_extrude_individual(

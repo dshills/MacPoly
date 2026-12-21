@@ -1098,6 +1098,38 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
+    /// Reject interior edges before entering the modal movement tool. The
+    /// kernel repeats these checks against the exact mesh being edited.
+    public func requireBoundaryEdges(_ ids: Set<UInt64>) throws {
+        var pending = ids
+        for loop in corners where ids.contains(loop.edgeID) {
+            guard pending.remove(loop.edgeID) != nil else {
+                throw PolyCoreError.invalidOperation("Deselect interior edges. Extrude only open boundaries.")
+            }
+        }
+        guard pending.isEmpty, !ids.isEmpty else {
+            throw PolyCoreError.invalidOperation("Select boundary edges with exactly one incident face.")
+        }
+    }
+
+    public func extrudeBoundaryEdges(edgeIDs: [UInt64], delta: SIMD3<Double>) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var list = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&list)
+        }
+        let status = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_extrude_boundary_edges(rawRef, $0.baseAddress, $0.count, delta.pgVec3d, &outMesh, &remap, &list)
+        }
+        let diagnostics = extractDiagnostics(list)
+        guard status == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(status, diagnostics: diagnostics, fallback: "Edge extrusion failed"))
+        }
+        return .success(.init(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diagnostics))
+    }
+
     /// Each cap follows its own face normal. Its face and loop IDs stay stable.
     public func extrudeIndividualFaces(faceIDs: [UInt64], distance: Double) -> Result<MeshEditResult, PolyCoreError> {
         var outMesh: PGMeshRef?
