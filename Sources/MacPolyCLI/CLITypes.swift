@@ -396,6 +396,7 @@ internal struct ExportResultPayload: Sendable, Codable, Equatable {
     let exportedClips: Int
     let approvedLosses: [String]
     let informationalConversions: [String]
+    let motionPathChanges: [GLBMotionPathChange]?
 
     init(
         format: String,
@@ -405,7 +406,8 @@ internal struct ExportResultPayload: Sendable, Codable, Equatable {
         exportedMaterials: Int,
         exportedClips: Int,
         approvedLosses: [String],
-        informationalConversions: [String]
+        informationalConversions: [String],
+        motionPathChanges: [GLBMotionPathChange]? = nil
     ) {
         self.kind = "export"
         self.format = format
@@ -416,6 +418,7 @@ internal struct ExportResultPayload: Sendable, Codable, Equatable {
         self.exportedClips = max(0, exportedClips)
         self.approvedLosses = approvedLosses.sorted()
         self.informationalConversions = informationalConversions
+        self.motionPathChanges = motionPathChanges
     }
 }
 

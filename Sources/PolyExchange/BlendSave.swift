@@ -1,6 +1,7 @@
 import simd
 import Foundation
 import PolyCore
+import PolyGeometry
 
 public struct BlendSaveReport: Codable, Sendable {
     public let format: String
@@ -236,15 +237,15 @@ struct BlendSavePlan {
                     errors.insert("Keep mesh coordinates within ten million meters.")
                 }
                 let uv = mesh.uvLayers
-                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge"])
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","uv_seam"])
                 if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
                     !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
                 }) {
                     errors.insert("Use up to eight uniquely named UV sets. Avoid internal attribute names.")
                 }
                 if !mesh.colorLayers.isEmpty || mesh.vertices.contains(where:{$0.mask != 0}) ||
-                    mesh.corners.contains(where:{$0.flags != 0}) || mesh.edges.contains(where:{$0.flags & ~UInt32(1) != 0}) {
-                    losses.insert("Pins, unmapped flags, split normals, seam and crease flags, color layers and sculpt masks stay in MacPoly.")
+                    mesh.corners.contains(where:{$0.flags & ~UInt32(PG_CORNER_UV_PINNED.rawValue) != 0}) {
+                    losses.insert("Unmapped flags, split normals, color layers and sculpt masks stay in MacPoly.")
                 }
                 polygons += mesh.faceCount
                 slotsByMesh[data.meshID] = data.materialSlots

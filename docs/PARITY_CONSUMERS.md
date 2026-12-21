@@ -111,3 +111,28 @@ The GLBs had zero Khronos warnings or errors. The pivot runs also passed the ori
 ### Integrated replay after the P16 freeze
 
 The Release export extension was tested against both 5.3.0 and 5.3.1. Both runs reproduced the two ordinary Godot default failures before the pivot exports passed every sampled reader. Tests also exercised refusal without destination replacement. Enabling the option changes node paths. Existing code or rigs that depend on those paths should continue to use the ordinary profile and verify their import rates.
+
+## Choosing a Godot delivery
+
+**Keep node paths.** In the GLB export sheet choose Original paths. Export an embedded GLB and use the 240 Hz converter to make a new, self-contained Godot scene. The sheet can reveal the bundled Python script in Finder. Leave its GDScript companion beside it. With Python 3 and Godot installed, run this from the project checkout or substitute the full path to the bundled script.
+
+```sh
+python3 Scripts/Parity/godot_import.py Orbit.glb Orbit.scn
+```
+
+Use `--godot /path/to/Godot` for another installation. Open the resulting `.scn` directly in Godot. The script uses a temporary project and checks the packed scene after reopening it. A failed conversion leaves the destination untouched. External image and buffer references are rejected. The high-frequency bake increases the number of keys. Check your own clips, especially if your importer renames nodes.
+
+**Use the default 30 Hz GLB loader.** Choose Godot 30 Hz pivots in the sheet, pass `--motion-pivots` to `macpoly export`, or set `motionPivots` to true in MCP `export_glb`. The preflight lists each changed root. The CLI JSON and MCP response include `motionPathChanges` with the MacPoly object UUID and the original and exported path components. For each descendant replace only the matching prefix and keep the remaining components. For example, `Tower/Panel` becomes `Tower_MotionPivot/Tower/Panel` when the exported prefix is `["Tower_MotionPivot", "Tower"]`. Use the reported names because a name conflict can add a suffix.
+
+Ordinary GLB export stays unchanged. Extra translation keys alone cannot force a 30 Hz loader to retain a curved trajectory between its samples. The two delivery options above solve different constraints for supported clips. Ordinary Orbit and Follow Path GLBs still exceed the 0.1 mm limit with the default loader.
+
+Run the pivot check above first, then check relocation of all three ordinary scenes in fresh Godot projects with no original GLBs present.
+
+```sh
+python3 Scripts/Parity/godot_replay.py --input .build/parity/check-pivots/ordinary/exports \
+    --output .build/parity/check-native-scenes
+```
+
+### Artist replay
+
+The Debug CLI and MCP produced identical pivot GLBs on both paths, including the same root mapping. Blender 5.3.0, Godot 4.8 at both rates and the Khronos validator passed the pivot examples. In the [native-scene replay](milestones/Artist-Godot.json), the original hierarchy survived across 5,824 poses. Worst Tower error was 0.040334 mm on Orbit and 0.013589 mm on Follow Path. The sample Windmill GLB has also been regenerated with the current exporter. Its old sparse rotation keys were accurate at six-frame intervals but produced up to 35.42 mm of Tip error on intermediate integer frames in Blender. The dense copy measured below 0.004 mm on every frame from 0 through 48.

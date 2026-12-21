@@ -1056,12 +1056,21 @@ public enum GLBExporter {
         }
 
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
-        let report = ExchangeConversionReport(
+        var report = ExchangeConversionReport(
             losses: losses,
             informationalNotes: informationalNotes,
             warnings: warnings,
             errors: errors
         )
+        if !pivots.isEmpty && !report.isBlocked {
+            // RigidMotionPivot accepts only roots. Use the actual allocated
+            // names so collisions match both ordinary and pivot GLB files.
+            report.motionPathChanges = orderedExportIDs.compactMap { id in
+                guard let parent = pivots[id], let child = nodes[id] else { return nil }
+                return GLBMotionPathChange(objectID: id, originalPath: [child.uniqueName],
+                                           exportedPath: [parent.name, child.uniqueName])
+            }
+        }
 
         return ExportPlan(
             snapshot: prepared,

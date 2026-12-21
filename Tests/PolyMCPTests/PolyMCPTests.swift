@@ -508,6 +508,86 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(openRes.parsedText?["semanticHash"]?.stringValue, beforeUndoHash)
     }
 
+    func testGLBMotionPivotsAreOptionalAndReportChangedPaths() async throws {
+        let schema = try XCTUnwrap(MCPToolRegistry.allSchemas.first { $0.name == "export_glb" })
+        XCTAssertEqual(schema.inputSchema["properties"]?["motionPivots"]?["type"], .string("boolean"))
+        XCTAssertEqual(schema.inputSchema["required"], .array([.string("outputPath")]))
+
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.name == "Cube" }?.id)
+        let clip = AnimationClip(name: "Orbit", endFrame: 24)
+        scene.clips[clip.id] = clip
+        scene.renderSettings.activeClipID = clip.id
+        scene.objects[cube]?.constraints = [ObjectConstraint(kind: .orbitAround(
+            targetObjectID: nil, radius: 2, speedDegreesPerSecond: 90, axis: .z, phaseDegrees: 0))]
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let server = MacPolyMCPServer(host: host)
+        let url = try makeTempDir().appendingPathComponent("orbit.glb")
+        var args: [String: JSONValue] = ["outputPath": .string(url.path), "allowLoss": .array([.string("all")])]
+        let ordinary = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertFalse(ordinary.isError)
+        XCTAssertNil(ordinary.parsedText?["motionPathChanges"])
+        let original = try Data(contentsOf: url)
+        let pivotName = Data("Cube_MotionPivot".utf8)
+        XCTAssertNil(original.range(of: pivotName))
+
+        args["motionPivots"] = .bool(true)
+        args.removeValue(forKey: "allowLoss")
+        let unapproved = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertEqual(unapproved.parsedText?["code"], .string("UNAPPROVED_EXCHANGE_LOSS"))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+
+        args["allowLoss"] = .array([.string("all")])
+        let pivoted = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertFalse(pivoted.isError, "\(pivoted.parsedText ?? .null)")
+        XCTAssertEqual(pivoted.parsedText?["motionPathChanges"], .array([.object([
+            "objectID": .string(cube.uuidString),
+            "originalPath": .array([.string("Cube")]),
+            "exportedPath": .array([.string("Cube_MotionPivot"), .string("Cube")])
+        ])]))
+        XCTAssertNotNil(try Data(contentsOf: url).range(of: pivotName))
+
+        args["motionPivots"] = .bool(false)
+        let disabled = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertFalse(disabled.isError)
+        XCTAssertNil(disabled.parsedText?["motionPathChanges"])
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.objects, scene.objects)
+    }
+
+    func testGLBMotionPivotErrorsPreserveDestination() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
+        let url = try makeTempDir().appendingPathComponent("existing.glb")
+        let sentinel = Data("Keep destination".utf8)
+        try sentinel.write(to: url)
+        var args: [String: JSONValue] = ["outputPath": .string(url.path), "allowLoss": .array([.string("all")])]
+        for invalid in [JSONValue.string("true"), .int(1), .null, .object([:]), .array([])] {
+            args["motionPivots"] = invalid
+            let refused = try await callTool(server: server, name: "export_glb", arguments: args)
+            XCTAssertTrue(refused.isError)
+            XCTAssertEqual(refused.parsedText?["code"], .string("INVALID_PARAM"))
+            XCTAssertEqual(try Data(contentsOf: url), sentinel)
+        }
+
+        // A static scene has no supported motion, even with every loss approved.
+        args["motionPivots"] = .bool(true)
+        let blocked = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertTrue(blocked.isError)
+        XCTAssertEqual(blocked.parsedText?["code"], .string("EXCHANGE_BLOCKED"))
+        XCTAssertEqual(try Data(contentsOf: url), sentinel)
+
+        args["motionPivots"] = .bool(false)
+        args["overwrite"] = .string("false")
+        let malformed = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertEqual(malformed.parsedText?["code"], .string("INVALID_PARAM"))
+        XCTAssertEqual(try Data(contentsOf: url), sentinel)
+        args["overwrite"] = .bool(false)
+        let exists = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertEqual(exists.parsedText?["code"], .string("FILE_EXISTS"))
+        XCTAssertEqual(try Data(contentsOf: url), sentinel)
+    }
+
     // MARK: - 3. Hierarchy, Modeling, Sculpt, UV, Modifiers & Animation Tools
 
     func testAdditionalModelingSculptUVAnimationAndMovieTools() async throws {

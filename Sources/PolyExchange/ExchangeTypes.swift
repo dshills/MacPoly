@@ -32,7 +32,16 @@ public struct ExchangeLossItem: Sendable, Hashable, Codable {
 
 // MARK: - Conversion Report
 
+/// A prefix substitution in the GLB copy. Descendants retain the rest of
+/// their path. Components are separate because node names can contain '/'.
+public struct GLBMotionPathChange: Sendable, Hashable, Codable {
+    public let objectID: ObjectID
+    public let originalPath: [String]
+    public let exportedPath: [String]
+}
+
 public struct ExchangeConversionReport: Sendable, Hashable, Codable {
+    public var motionPathChanges: [GLBMotionPathChange]?
     public var losses: [ExchangeLossItem]
     public var informationalNotes: [String]
     public var warnings: [DiagnosticItem]

@@ -486,6 +486,13 @@ final class PolyExchangeTests: XCTestCase {
             let before = try GLBExporter.exportGLB(snapshot: doc, options: ordinary).data
             let (data, report) = try GLBExporter.exportGLB(snapshot: doc, options: options)
             XCTAssertTrue(report.informationalNotes.contains { $0.contains("Tower_MotionPivot") })
+            let changes = try XCTUnwrap(report.motionPathChanges)
+            XCTAssertEqual(changes.count, 1)
+            XCTAssertEqual(changes.first?.objectID, tower)
+            XCTAssertEqual(changes.first?.originalPath, ["Tower"])
+            XCTAssertEqual(changes.first?.exportedPath, ["Tower_MotionPivot", "Tower"])
+            XCTAssertEqual(GLBExporter.preflightGLBExport(snapshot: doc, options: options).motionPathChanges, changes)
+            XCTAssertNil(GLBExporter.preflightGLBExport(snapshot: doc, options: ordinary).motionPathChanges)
             XCTAssertEqual(before, try GLBExporter.exportGLB(snapshot: doc, options: ordinary).data)
             XCTAssertEqual(doc.objects[tower]?.constraints.first?.kind, kind)
             let file = try parseAndValidateGLBIndependently(data)

@@ -635,6 +635,7 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
+                    "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -6995,9 +6996,13 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
+        for key in ["motionPivots", "overwrite"] {
+            if let value = args[key], value.boolValue == nil {
+                throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
+            }
+        }
         let overwrite = args["overwrite"]?.boolValue ?? true
         if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
             throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
@@ -7005,17 +7010,32 @@ internal struct MCPToolRegistry: Sendable {
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
-        let options = GLBExportOptions(approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        let options = GLBExportOptions(
+            approvedLosses: approvedLosses,
+            evaluator: renderEngine.evaluator,
+            useMotionPivots: args["motionPivots"]?.boolValue ?? false
+        )
+        let snapshot = await host.readSnapshot()
         let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
-        return .json(.object([
+        var result: [String: JSONValue] = [
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
             "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
-        ]))
+        ]
+        if let changes = report.motionPathChanges {
+            result["motionPathChanges"] = .array(changes.map { change in
+                .object([
+                    "objectID": .string(change.objectID.uuidString),
+                    "originalPath": .array(change.originalPath.map(JSONValue.string)),
+                    "exportedPath": .array(change.exportedPath.map(JSONValue.string))
+                ])
+            })
+        }
+        return .json(.object(result))
     }
 
     private func handleExportOBJ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

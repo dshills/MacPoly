@@ -85,11 +85,25 @@ public struct ExchangeSheetContainerView: View {
                 Toggle("Include Viewport-Hidden Render-Enabled Objects", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
                 if !currentPose {
-                    Toggle("Add rigid motion pivots for 30 Hz import", isOn: $useMotionPivots)
+                    Picker("Motion hierarchy", selection: $useMotionPivots) {
+                        Text("Original paths").tag(false)
+                        Text("Godot 30 Hz pivots").tag(true)
+                    }
+                        .pickerStyle(.segmented)
                         .onChange(of: useMotionPivots) { _, _ in runPreflight() }
                         .accessibilityIdentifier("macpoly.exchange.motionPivots")
-                    Text("Adds parent nodes in the GLB copy for supported orbits and quadratic paths. This changes node paths and local keys.")
+                    Text(useMotionPivots
+                        ? "Adds parents and changes local keys for supported orbits and quadratic paths. Update any paths that start with a root shown below."
+                        : "Keeps the original hierarchy. For curved motion in Godot, bake at 240 Hz and check the result.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if !useMotionPivots, let importer = Bundle.main.url(forResource: "godot_import", withExtension: "py") {
+                        Button("Show Godot 240 Hz conversion script in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([importer])
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help("Run python3 godot_import.py Input.glb Output.scn with Godot installed. Keep godot_import.gd beside the script.")
+                    }
                 }
             }
 
@@ -266,6 +280,12 @@ public struct ExchangeSheetContainerView: View {
                         }
                     }
 
+                    if let changes = preflightReport.motionPathChanges {
+                        ForEach(changes, id: \.objectID) { change in
+                            Text("\(change.originalPath.joined(separator: " / ")) → \(change.exportedPath.joined(separator: " / "))")
+                                .font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
                     if !preflightReport.isBlocked && preflightReport.losses.isEmpty {
                         Label("No lossy conversions detected.", systemImage: "checkmark.circle.fill")
                             .font(.caption)

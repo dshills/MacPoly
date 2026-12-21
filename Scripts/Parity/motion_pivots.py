@@ -52,6 +52,16 @@ def compare(args):
         write_json(exports / (case + "-glb.json"), result)
         if digest(target) != result["outputs"][0]["sha256"] or "Added rigid parent" not in str(result["result"]["informationalConversions"]):
             raise ValueError("Missing pivot disclosure or GLB output mismatch")
+        tower = motion.scene_objects(package)["Tower"]
+        mapping = [dict(objectID=tower["id"].lower(), originalPath=["Tower"],
+                        exportedPath=["Tower_MotionPivot", "Tower"])]
+        if result["result"].get("motionPathChanges") != mapping:
+            raise ValueError("Missing or incorrect root path mapping")
+        rpc_target = root / (case + "-mcp.glb")
+        rpc, = motion.mcp(cli, package, [("export_glb", dict(outputPath=str(rpc_target),
+                          allowLoss=["lighting"], motionPivots=True, overwrite=False))])
+        if rpc.get("motionPathChanges") != mapping or digest(target) != digest(rpc_target):
+            raise ValueError("CLI and MCP motion exports differ")
         if consumers.schedule(target) != consumers.schedule(baseline / "exports" / target.name):
             raise ValueError("Export changed sampling schedule")
         replay = root / (case + "-replay.glb")

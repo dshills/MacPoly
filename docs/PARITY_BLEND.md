@@ -19,9 +19,9 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | Authored data | What the new file contains |
 | --- | --- |
 | Objects | One local scene and collection, empties, parenting, shared meshes with equal slot counts and object-specific material overrides, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
-| Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, up to eight UV sets including active and render links, face slot indices. A single enabled boundary-preserving Catmull–Clark modifier per mesh object can remain live with separate viewport and render levels from 0 to 6. Surface rules may differ. |
+| Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, binary creases, up to eight UV sets including pins and independent active and render links, face slot indices. A single enabled boundary-preserving Catmull–Clark modifier per mesh object can remain live with separate viewport and render levels from 0 to 6. Surface rules may differ. |
 | Appearance | Named viewport materials with RGBA, metallic and roughness. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
-| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, edge flags, sculpt masks, pinned or unmapped flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
+| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
 | Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
 | Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
@@ -140,7 +140,7 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Storage | Uncompressed, gzip and Zstandard. | 256 MiB source, 512 MiB expanded, 500,000 blocks, 250,000 controls. Copy output must fit the 256 MiB reader budget. |
 | Objects | Shared mesh data, local XYZ or quaternion transforms, supported parent inverses, metres, right-handed Y up | Shear, delta transforms, linked object hierarchies and unsupported rotations can block conversion. |
 | Cameras and lights | Active scene camera, perspective and orthographic projection, clip planes, point, sun, spot and rectangular or square area lamps | Panorama, custom projection, disk and ellipse shapes block conversion. See the [optics profile](#camera-and-lamp-round-trips) for framing and energy limits. |
-| Meshes | Direct position and polygon arrays, material slots, up to eight UV sets, live Catmull–Clark levels 0–6 | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
+| Meshes | Direct position and polygon arrays, material slots, sharp edges, seams, binary creases, up to eight UV sets and their pins, live Catmull–Clark levels 0–6 | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
 | Scenes | Active scene, names and shared object membership grouped into native collections | Per-scene frame ranges, layer restrictions and original nested collection structure remain in Blender. |
 | Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
 | Motion | A shared integer-rate timeline for local object actions with location, scale and sampled rotation. Constant, linear and weighted cubic location and scale controls survive conversion. | Bake unsupported enabled channels, constraints, NLA, drivers, parent inverses and layered or multi-slot actions before conversion. |
@@ -226,11 +226,13 @@ Blender 5.3.0 and 5.3.1 reported a maximum absolute matrix component discrepancy
 
 The [first replay](milestones/Iris-Initial.json) through Blender 5.3.1 had 1.71% linear RGB error and display SSIM 0.99624. The importer at that point omitted per-face smoothing.
 
-### Face and edge shading
+### Editable edge marks and UV pins
 
-The reader preserves Blender’s per-face smooth state and linked sharp edges. A missing `sharp_face` attribute means smooth. Uniform and array Boolean storage are supported. Sharp edges follow the corner-to-edge table, so changing the order of the edge buffer leaves a mark on the correct edge. The writer emits explicit face flags and a sharp edge attribute on marked meshes. Seams, creases and authored split normals have separate semantics and remain outside this profile.
+The reader preserves Blender’s per-face smooth state and linked sharp edges. A missing `sharp_face` attribute means smooth. Uniform and array Boolean storage are supported. Sharp edges, UV seams and creases follow the corner-to-edge table. Changing the order of the edge buffer keeps each mark on the intended edge. The writer emits each attribute independently, so an edge can carry any combination of the three.
 
-Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. Both verified all 18 faces and 36 edges after native conversion and export.
+MacPoly represents edge creases as on or off. A fractional Blender crease stops conversion. To preserve the original, resolve fractional weights to 0 or 1 in a separate copy before converting. UV pin masks belong to individual maps, including inactive maps. Active and render map choices can differ. Custom split normals remain outside this profile.
+
+Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. The probe checks all 18 faces and 36 edges after native conversion and export. Its mixed mesh carries overlapping edge marks, different pins in two UV sets and separate edit and render maps.
 
 The [second Iris replay](milestones/Iris-Shading.json) reused the same compressed Blender file, original EXR and sample settings. Debug and Release both reduced the relative RGB error from 1.71% to 0.39%. Display SSIM rose to 0.99997 and 99.98% of pixels were within two display levels in every channel. Alpha and silhouette disagreement stayed zero.
 

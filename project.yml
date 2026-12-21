@@ -228,6 +228,10 @@ targets:
           - "Resources/**"
       - path: Sources/MacPoly/Resources/AppIcon.icns
         buildPhase: resources
+      - path: Scripts/Parity/godot_import.py
+        buildPhase: resources
+      - path: Scripts/Parity/godot_import.gd
+        buildPhase: resources
       - path: Sources/PolyMetal/Shaders
         buildPhase: resources
         type: folder

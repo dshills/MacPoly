@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyGeometry
 @testable import PolyExchange
 import XCTest
 
@@ -41,6 +42,54 @@ final class BlendSaveTests: XCTestCase {
         XCTAssertEqual(result.faces.map { $0.flags & 1 },input.faces.map { $0.flags & 1 })
         XCTAssertEqual(sharpPairs(result),sharpPairs(input))
         XCTAssertEqual(sharpPairs(result).count,2)
+    }
+
+    func testMarkedEdgesAndUVPinsStayAttachedToTheirMaps() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.meshes.values.first)
+        let pin = UInt32(PG_CORNER_UV_PINNED.rawValue)
+        let seam = UInt32(PG_EDGE_SEAM.rawValue), crease = UInt32(PG_EDGE_CREASE.rawValue)
+        let first = try base.setEdgeFlags(edgeIDs:[base.edges[0].id,base.edges[3].id],setFlags:seam).get().mesh
+        let second = try first.setEdgeFlags(edgeIDs:[base.edges[3].id,base.edges[6].id],setFlags:crease).get().mesh
+        let uv = try XCTUnwrap(second.uvCoordinates())
+        let pinned = try second.uvSetPins(cornerIDs:[second.corners[0].id],pinned:true).get().mesh
+        let added = try pinned.addingUVLayer(name:"Decal",coordinates:uv)
+        let decal = try XCTUnwrap(added.uvLayers.first { $0.name == "Decal" })
+        let mesh = try added.activatingUVLayer(decal.id).settingRenderUVLayer(0)
+            .uvSetPins(cornerIDs:[added.corners[2].id,added.corners[3].id],pinned:true).get().mesh
+        doc.meshes[mesh.meshID] = mesh
+        let url = try scratch().appendingPathComponent("Marked.blend")
+        let report = try BlendSave.write(snapshot:doc,to:url,acceptLosses:true)
+        XCTAssertFalse(report.losses.contains { $0.contains("Pins") || $0.contains("seam") || $0.contains("crease") })
+        let project = try BlendProject(from:url)
+        let out = try XCTUnwrap(project.convert(acceptLosses:true).meshes.values.first)
+        func marks(_ m:MeshHandle) -> [[Int]:UInt32] {
+            let index = Dictionary(uniqueKeysWithValues:m.vertices.enumerated().map { ($0.element.id,$0.offset) })
+            return Dictionary(uniqueKeysWithValues:m.edges.map { ([index[$0.v0]!,index[$0.v1]!].sorted(),$0.flags) })
+        }
+        XCTAssertEqual(marks(mesh),marks(out))
+        XCTAssertEqual(out.uvLayers,mesh.uvLayers)
+        XCTAssertEqual(out.corners.indices.filter { out.corners[$0].flags & pin != 0 },[2,3])
+        let original = try out.activatingUVLayer(0)
+        XCTAssertEqual(original.corners.indices.filter { original.corners[$0].flags & pin != 0 },[0])
+
+        // Fractional weights cannot be represented by the native binary bit.
+        let a = project.archive
+        let record = try a.record(XCTUnwrap(a.blocks.first { $0.code == "ME" }))
+        let attributes = try record.nested("attribute_storage").target("dna_attributes")
+        var data = a.data
+        for i in 0..<attributes.count {
+            let item = try a.record(attributes,i)
+            let n = try item.target("name")
+            if try a.string(n.start,n.length) == "crease_edge" {
+                let d = try a.record(item.target("data")).target("data")
+                data.replaceSubrange(d.start..<(d.start+4),with:[0,0,0,63])
+            }
+        }
+        let fractional = try BlendProject(source:url,data:data)
+        XCTAssertThrowsError(try fractional.convert(acceptLosses:true)) { error in
+            XCTAssertTrue(String(describing:error).contains("fractional"))
+        }
     }
 
     func testFreshSceneExclusiveWriteReadAndEdit() throws {

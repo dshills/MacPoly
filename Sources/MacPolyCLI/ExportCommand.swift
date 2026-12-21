@@ -280,7 +280,8 @@ internal enum ExportCommand {
             exportedMaterials: counts.materials,
             exportedClips: counts.clips,
             approvedLosses: appliedLosses,
-            informationalConversions: report.informationalNotes
+            informationalConversions: report.informationalNotes,
+            motionPathChanges: report.motionPathChanges
         )
 
         let envelope = CLIEnvelope(
@@ -295,7 +296,9 @@ internal enum ExportCommand {
         )
 
         CLIIO.emitEnvelope(envelope, jsonMode: options.json) {
-            let note = options.useMotionPivots ? "\nRigid motion pivots changed node paths and local transforms in this GLB." : ""
+            let note = (report.motionPathChanges ?? []).map { change in
+                "\nChanged GLB root and local keys: \(change.originalPath.joined(separator: " / ")) → \(change.exportedPath.joined(separator: " / "))"
+            }.joined()
             return "EXPORTED \(options.format.rawValue.uppercased()): \(options.outputPath) (\(exportData.count) bytes, sha256=\(sha256), objects=\(counts.objects), meshes=\(counts.meshes), materials=\(counts.materials), clips=\(counts.clips))\(note)"
         }
         return .ok

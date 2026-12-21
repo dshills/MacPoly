@@ -1,0 +1,166 @@
+{
+    "FollowPath": {
+        "delivery": {
+            "bakeFPS": 240.0,
+            "clips": {
+                "AnimationPlayer/Turn": {
+                    "keys": {
+                        "0:Tower:1": 481,
+                        "1:Rotor:2": 481
+                    },
+                    "length": 2.0
+                }
+            },
+            "paths": {
+                ".": "Node3D",
+                "AnimationPlayer": "AnimationPlayer",
+                "Roof": "MeshInstance3D/1",
+                "Rotor": "Node3D",
+                "Rotor/Blade_0": "MeshInstance3D/1",
+                "Rotor/Blade_1": "MeshInstance3D/1",
+                "Rotor/Blade_2": "MeshInstance3D/1",
+                "Rotor/Blade_3": "MeshInstance3D/1",
+                "Rotor/Hub": "MeshInstance3D/1",
+                "Rotor/Tip": "Node3D",
+                "Rotor/TipMarker": "MeshInstance3D/1",
+                "ShotCamera": "Camera3D",
+                "StoneBase": "MeshInstance3D/1",
+                "Tower": "MeshInstance3D/1"
+            },
+            "root": "Windmill",
+            "sceneSHA256": "fec4906932085ba76102a040473d5c6761f1fe5628357763fb45fe798ffe7b22",
+            "sourceSHA256": "2021dbcc6f5b212ebb292c741a5f8fbc245f70e1b9173d8399b61af8cb0f6477",
+            "version": "4.8-stable (official)"
+        },
+        "sampleCount": 1920,
+        "status": "pass",
+        "version": "4.8-stable (official)",
+        "worst": {
+            "rotorDegrees": {
+                "error": 3.083056905897141e-05,
+                "frame": 31.378880637032644
+            },
+            "scale": {
+                "error": 5.960464477539063e-08,
+                "frame": 0.07453416287899017
+            },
+            "tipMM": {
+                "error": 0.0009593014076621382,
+                "frame": 31.378880637032644
+            },
+            "towerMM": {
+                "error": 0.0135886444891246,
+                "frame": 38.37499952316284
+            }
+        }
+    },
+    "Orbit": {
+        "delivery": {
+            "bakeFPS": 240.0,
+            "clips": {
+                "AnimationPlayer/Turn": {
+                    "keys": {
+                        "0:Tower:1": 481,
+                        "1:Rotor:2": 481
+                    },
+                    "length": 2.0
+                }
+            },
+            "paths": {
+                ".": "Node3D",
+                "AnimationPlayer": "AnimationPlayer",
+                "Roof": "MeshInstance3D/1",
+                "Rotor": "Node3D",
+                "Rotor/Blade_0": "MeshInstance3D/1",
+                "Rotor/Blade_1": "MeshInstance3D/1",
+                "Rotor/Blade_2": "MeshInstance3D/1",
+                "Rotor/Blade_3": "MeshInstance3D/1",
+                "Rotor/Hub": "MeshInstance3D/1",
+                "Rotor/Tip": "Node3D",
+                "Rotor/TipMarker": "MeshInstance3D/1",
+                "ShotCamera": "Camera3D",
+                "StoneBase": "MeshInstance3D/1",
+                "Tower": "MeshInstance3D/1"
+            },
+            "root": "Windmill",
+            "sceneSHA256": "1c0a4c1d911c655fa12bcc28a3a7bc917bf8aabc1ccc10493d6f01aa118111a1",
+            "sourceSHA256": "88a87e49eb75463386807364334ce3e0f36f03ecfef4a05b0272f117fdf49276",
+            "version": "4.8-stable (official)"
+        },
+        "sampleCount": 3072,
+        "status": "pass",
+        "version": "4.8-stable (official)",
+        "worst": {
+            "rotorDegrees": {
+                "error": 3.083056905897141e-05,
+                "frame": 31.378880637032644
+            },
+            "scale": {
+                "error": 5.960464477539063e-08,
+                "frame": 0.07453416287899017
+            },
+            "tipMM": {
+                "error": 0.0009593014076621382,
+                "frame": 31.378880637032644
+            },
+            "towerMM": {
+                "error": 0.04033374962705686,
+                "frame": 31.25
+            }
+        }
+    },
+    "Windmill": {
+        "delivery": {
+            "bakeFPS": 240.0,
+            "clips": {
+                "AnimationPlayer/Turn": {
+                    "keys": {
+                        "0:Rotor:2": 481
+                    },
+                    "length": 2.0
+                }
+            },
+            "paths": {
+                ".": "Node3D",
+                "AnimationPlayer": "AnimationPlayer",
+                "Roof": "MeshInstance3D/1",
+                "Rotor": "Node3D",
+                "Rotor/Blade_0": "MeshInstance3D/1",
+                "Rotor/Blade_1": "MeshInstance3D/1",
+                "Rotor/Blade_2": "MeshInstance3D/1",
+                "Rotor/Blade_3": "MeshInstance3D/1",
+                "Rotor/Hub": "MeshInstance3D/1",
+                "Rotor/Tip": "Node3D",
+                "Rotor/TipMarker": "MeshInstance3D/1",
+                "ShotCamera": "Camera3D",
+                "StoneBase": "MeshInstance3D/1",
+                "Tower": "MeshInstance3D/1"
+            },
+            "root": "Windmill",
+            "sceneSHA256": "72731e461b7f23981e53da96da2b443b8cb8159a25b1fa2e0bc62a80c5f5cd8d",
+            "sourceSHA256": "9c13fc7ba059cc26e493d5c42da1c2f5dcfa3e1e7320b4ec0eef74eaa8b600da",
+            "version": "4.8-stable (official)"
+        },
+        "sampleCount": 832,
+        "status": "pass",
+        "version": "4.8-stable (official)",
+        "worst": {
+            "rotorDegrees": {
+                "error": 3.083056905897141e-05,
+                "frame": 31.378880637032644
+            },
+            "scale": {
+                "error": 5.960464477539063e-08,
+                "frame": 0.07453416287899017
+            },
+            "tipMM": {
+                "error": 0.0009593014076621382,
+                "frame": 31.378880637032644
+            },
+            "towerMM": {
+                "error": 0.0,
+                "frame": 0
+            }
+        }
+    }
+}

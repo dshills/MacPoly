@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyGeometry
 
 extension BlendWriter {
     func mesh(_ mesh: MeshHandle, name: String, slots: [MaterialID?]) throws {
@@ -55,8 +56,17 @@ extension BlendWriter {
         try append(".corner_vert",kind:3,domain:3,count:corners.count,vertexByCorner)
         try append(".corner_edge",kind:3,domain:3,count:corners.count,edgeByCorner)
         try append("sharp_face",kind:0,domain:2,count:faces.count,flat)
-        if edges.contains(where:{ $0.flags & 1 != 0 }) {
-            try append("sharp_edge",kind:0,domain:1,count:edges.count,Data(edges.map { UInt8($0.flags & 1) }))
+        for (label,flag) in [("sharp_edge",PG_EDGE_SHARP),("uv_seam",PG_EDGE_SEAM)] {
+            let bit = UInt32(flag.rawValue)
+            if edges.contains(where:{ $0.flags & bit != 0 }) {
+                try append(label,kind:0,domain:1,count:edges.count,Data(edges.map { $0.flags & bit == 0 ? 0 : 1 }))
+            }
+        }
+        let crease = UInt32(PG_EDGE_CREASE.rawValue)
+        if edges.contains(where:{ $0.flags & crease != 0 }) {
+            var weights = Data()
+            for edge in edges { try weights.blendFloat(edge.flags & crease == 0 ? 0 : 1) }
+            try append("crease_edge",kind:5,domain:1,count:edges.count,weights)
         }
         if !slots.isEmpty { try append("material_index",kind:3,domain:2,count:faces.count,slotIndex) }
         let uvLayers = mesh.uvLayers
@@ -70,6 +80,16 @@ extension BlendWriter {
                 try data.blendFloat(1-Double(uv.y))
             }
             try append(layer.name,kind:6,domain:3,count:corners.count,data)
+            // Switching the active layer exposes that map's own pin flags
+            // without changing the original document or render map.
+            let active = try mesh.activatingUVLayer(layer.id)
+            let pin = UInt32(PG_CORNER_UV_PINNED.rawValue)
+            let mask = withExtendedLifetime(active) {
+                Data(active.corners.map { $0.flags & pin == 0 ? 0 : 1 })
+            }
+            if mask.contains(1) {
+                try append(".pn." + layer.name,kind:0,domain:3,count:corners.count,mask)
+            }
         }
         let storage = try schema.record("AttributeStorage",["dna_attributes":.i(64),"dna_attributes_num":.i(count)])
         let active = uvLayers.first(where: \.active)?.name ?? uvLayers.first?.name
