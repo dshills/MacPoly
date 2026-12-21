@@ -44,7 +44,7 @@ struct SceneLayoutControls: View {
                     }
                     .disabled(layout.scenes.count == 1)
                 } label: {
-                    Label(scene.name, systemImage: "square.stack.3d.up")
+                    Text(scene.name)
                 }
                 .help("Select a scene or share a collection with another scene")
                 .accessibilityIdentifier("macpoly.sceneTree.scenes")
@@ -85,7 +85,11 @@ struct SceneLayoutControls: View {
                         }
                     }
                 } label: {
-                    Label(layer.name, systemImage: layer.isolatedCollectionID == nil ? "square.3.layers.3d" : "scope")
+                    if layer.isolatedCollectionID == nil {
+                        Text(layer.name)
+                    } else {
+                        Label(layer.name, systemImage: "scope")
+                    }
                 }
                 .help("Choose a view layer")
                 .accessibilityIdentifier("macpoly.sceneTree.layers")

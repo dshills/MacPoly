@@ -64,9 +64,23 @@ Every workflow in MacPoly works comfortably on a MacBook trackpad or two-button 
 | **Frame visible scene** | Press `Shift-F` | Press `Shift-F` |
 | **Axis & Camera Views** | Click the **Orientation Widget** in the top-right viewport corner (Front, Back, Left, Right, Top, Bottom, Perspective/Ortho, Active Camera) | Same |
 
+### Set up the workspace
+
+In **MacPoly → Settings → General → Workspace Theme**, choose System to follow macOS or pick a theme such as Graphite, Blueprint or High Contrast. The choice applies across document windows. It leaves scene materials, lighting and rendered colors unchanged.
+
+Select a mesh and open the **Object** inspector. Choose **Local** or **World** above Position, Rotation and Scale. The modifier stack sits directly below Transform. Expand **Geometry Nodes** to start a graph.
+
+Use **Frame Selection** to work on one part. **Fit All** includes the whole visible set, even large studio floors. Both commands sit next to projection and axis controls in the upper-right corner.
+
+### Preview the shot
+
+Select **Render** to frame the scene through the shot camera at the output aspect ratio. Finish any active modeling preview first. Select the camera, clip and frame in Render Studio. **Viewport Preview** changes how the shot is displayed. **Output → Engine** determines how the file will render.
+
+Choose **Hide Controls** to examine the composition. **Show Controls** brings back the settings and **Render Current Frame**. Expand **Sequence & Movie** for animated output. Return to **Model** to resume editing with the previous viewport camera and shading.
+
 ### Keyboard-Only & VoiceOver Accessibility
 
-- **Command Palette (`⌘⇧P`):** Search and invoke any editor, modeling, UV, camera, or export command by name.
+- **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.
 - **Scene Tree & Component List:** Tab into the Scene Tree to browse objects and collections by keyboard. In Edit mode, open the **Searchable Component List** to select vertices, edges, or faces by persistent 64-bit ID.
 - **Focus Priority:** Typing in an inspector field, sheet, or dialog always takes priority over single-key viewport shortcuts.
 - **Visual Accessibility:** Selection, active, and hover states combine shape/line-weight cues with color. MacPoly respects macOS **Increase Contrast** and **Reduce Motion** settings.
@@ -85,7 +99,7 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | `Shift` + `Option` + Drag | Pan camera |
 | `F` | Frame current selection (10% margin) |
 | `Shift-F` | Frame all visible scene objects |
-| `⌘⇧P` | Open searchable Command Palette |
+| `⌘K` or `⇧⌘P` | Find Command |
 | `⌘⌥F` | Toggle viewport-only focus mode (preserves pane sizes) |
 | `⌃⌘F` | macOS Full Screen |
 

@@ -4,6 +4,7 @@ import PolyCore
 // MARK: - Scene Tree & Searchable Edit-Mode Component List (SCN-02 / UI-01 / UI-03)
 
 public struct SceneTreeView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
     @State private var searchQuery: String = ""
     @State private var componentSearchQuery: String = ""
@@ -81,7 +82,7 @@ public struct SceneTreeView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "command")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(colors.accent)
                         Text("Find Command")
                             .fontWeight(.medium)
                         Spacer(minLength: 2)
@@ -95,7 +96,11 @@ public struct SceneTreeView: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .foregroundStyle(colors.accent)
+                .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                 .help("Search commands by name, category or shortcut")
                 .accessibilityLabel("Find Command")
                 .accessibilityHint(shortcuts.map(\.displayString).joined(separator: " or "))
@@ -122,8 +127,8 @@ public struct SceneTreeView: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5.5)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.6))
+                .background(colors.field, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.09)))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
@@ -146,7 +151,7 @@ public struct SceneTreeView: View {
                 componentListSection(mesh: mesh)
             }
         }
-        .background(.regularMaterial)
+        .background(colors.sidebar)
     }
 
     // MARK: - Collections & Object Hierarchy
@@ -285,7 +290,7 @@ public struct SceneTreeView: View {
             }
 
             Image(systemName: iconName(for: object.kind))
-                .foregroundStyle(isActive ? Color.accentColor : iconTint(for: object.kind))
+                .foregroundStyle(isActive ? colors.accent : iconTint(for: object.kind))
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 16)
 
@@ -309,10 +314,10 @@ public struct SceneTreeView: View {
                 if count > 1 {
                     Text("×\(count)")
                         .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(colors.accent)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .background(colors.accent.opacity(0.14), in: Capsule())
                         .help("Linked mesh shared by \(count) instances")
                 }
             }
@@ -329,19 +334,20 @@ public struct SceneTreeView: View {
                 )
             }
         }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .padding(.vertical, 3.5)
         .padding(.horizontal, 6)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(
                     isSelected
-                        ? Color.accentColor.opacity(isActive ? 0.22 : 0.12)
+                        ? colors.accent.opacity(isActive ? 0.22 : 0.12)
                         : (isHovered ? Color.primary.opacity(0.05) : Color.clear)
                 )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(isActive ? Color.accentColor.opacity(0.65) : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 0.9)
+                .stroke(isActive ? colors.accent.opacity(0.65) : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 0.9)
         )
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -502,7 +508,7 @@ public struct SceneTreeView: View {
                 let isSelected = isComponentSelected(elemID)
                 HStack {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                        .foregroundStyle(isSelected ? colors.accent : .secondary)
                         .font(.caption2)
                     Text("\(editorState.selection.domain.rawValue.prefix(1).uppercased())#\(elemID)")
                         .font(.caption.monospacedDigit())

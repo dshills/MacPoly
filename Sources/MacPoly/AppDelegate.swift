@@ -211,6 +211,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        UserPreferences.shared.appearance.apply()
         NSApp.mainMenu = MainMenuBuilder.buildMainMenu(appDelegate: self)
         NSApp.activate(ignoringOtherApps: true)
 

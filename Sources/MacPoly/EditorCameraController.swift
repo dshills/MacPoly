@@ -146,13 +146,17 @@ public struct EditorCameraState: Sendable, Equatable {
         CameraMath.lookAt(eye: eyePosition, target: target, up: SIMD3<Double>(0, 1, 0))
     }
 
+    // Fit All can place the eye beyond the default 1 km clip plane. Keep
+    // the whole framed sphere visible, including after restoring a saved view.
+    private var framingFarClip: Double { max(farClip, distance * 2.1) }
+
     public func projectionMatrix(aspectRatio: Double) -> simd_double4x4 {
         let safeAspect = max(aspectRatio, 1e-4)
         switch projection {
         case .perspective(let fl):
-            return CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: nearClip, far: farClip)
+            return CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: nearClip, far: framingFarClip)
         case .orthographic(let w):
-            return CameraMath.orthographic(width: w, aspectRatio: safeAspect, near: nearClip, far: farClip)
+            return CameraMath.orthographic(width: w, aspectRatio: safeAspect, near: nearClip, far: framingFarClip)
         }
     }
 
@@ -162,7 +166,7 @@ public struct EditorCameraState: Sendable, Equatable {
             viewMatrix: viewMatrix,
             projection: projection,
             near: nearClip,
-            far: farClip,
+            far: framingFarClip,
             aspectRatio: max(aspectRatio, 1e-4),
             showSafeFrame: false,
             name: isOrthographic ? "Editor Ortho" : "Editor Perspective"
@@ -178,7 +182,7 @@ public struct EditorCameraState: Sendable, Equatable {
         CameraData(
             projection: projection,
             nearClip: nearClip,
-            farClip: farClip,
+            farClip: framingFarClip,
             showSafeFrame: true,
             lockedToView: false
         )

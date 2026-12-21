@@ -50,6 +50,26 @@ final class MacPolyUITests: XCTestCase {
     }
 
     @MainActor
+    func testWorkspaceThemesChangeWithoutEditingDocument() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let title = window.title
+        window.typeKey(",", modifierFlags: [.command])
+        let settings = app.windows["MacPoly Settings"]
+        let chooser = settings.popUpButtons["macpoly.settings.appearance"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 5))
+        for theme in ["Light", "Blueprint", "High Contrast", "System"] {
+            chooser.click()
+            app.menuItems[theme].firstMatch.click()
+            XCTAssertEqual(chooser.value as? String, theme)
+        }
+        settings.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+        XCTAssertTrue(window.buttons["macpoly.viewport.fitAll"].waitForExistence(timeout: 5))
+        XCTAssertEqual(window.title, title)
+    }
+
+    @MainActor
     func testTransformSpaceUsesItsOwnRowAboveModifiers() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }

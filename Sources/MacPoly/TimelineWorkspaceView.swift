@@ -5,6 +5,7 @@ import PolyEvaluation
 // MARK: - Timeline, Dope Sheet & Value Curves Workspace (ANIM-01 / ANIM-02)
 
 public struct TimelineWorkspaceView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
     @State private var showValueCurves: Bool = false
     @State private var showChannelX: Bool = true
@@ -50,7 +51,7 @@ public struct TimelineWorkspaceView: View {
                 dopeSheetView
             }
         }
-        .background(.regularMaterial)
+        .background(colors.sidebar)
         .onChange(of: editorState.activeClip?.id) { _, _ in
             editorState.selectedTrackID = nil
             editorState.selectedKeyIDs.removeAll()

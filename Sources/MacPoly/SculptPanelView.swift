@@ -4,6 +4,7 @@ import PolyCore
 // MARK: - Sculpt Workspace Panel (GEO-04)
 
 public struct SculptPanelView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
     public init(editorState: DocumentEditorState) {
@@ -190,7 +191,7 @@ public struct SculptPanelView: View {
             .padding(10)
         }
         .groupBoxStyle(AppleStudioGroupBoxStyle())
-        .background(.regularMaterial)
+        .background(colors.sidebar)
         .accessibilityIdentifier("macpoly.sculpt.panel")
     }
 

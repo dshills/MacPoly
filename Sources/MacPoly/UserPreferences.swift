@@ -61,6 +61,7 @@ public final class UserPreferences {
     public static let shared = UserPreferences()
 
     private enum Keys {
+        static let appearance = "macpoly.workspace.appearance"
         static let leftSidebarWidth = "macpoly.layout.leftSidebarWidth"
         static let inspectorWidth = "macpoly.layout.inspectorWidth"
         static let timelineHeight = "macpoly.layout.timelineHeight"
@@ -80,6 +81,13 @@ public final class UserPreferences {
     private let defaults: UserDefaults
     public let isIsolated: Bool
     public let commandRegistry: CommandRegistry
+
+    public var appearance: StudioAppearance {
+        didSet {
+            defaults.set(appearance.rawValue, forKey: Keys.appearance)
+            appearance.apply()
+        }
+    }
 
     public var leftSidebarWidth: Double {
         didSet { defaults.set(leftSidebarWidth, forKey: Keys.leftSidebarWidth) }
@@ -155,6 +163,7 @@ public final class UserPreferences {
 
     public var effectiveHighContrast: Bool {
         highContrastOverlays
+            || appearance == .highContrast
             || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             || NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
     }
@@ -180,6 +189,8 @@ public final class UserPreferences {
 
         let registry = CommandRegistry.makeStandard()
         self.commandRegistry = registry
+
+        self.appearance = defaults.string(forKey: Keys.appearance).flatMap(StudioAppearance.init(rawValue:)) ?? .system
 
         let storedLeft = defaults.double(forKey: Keys.leftSidebarWidth)
         self.leftSidebarWidth = storedLeft > 120 ? storedLeft : 230.0

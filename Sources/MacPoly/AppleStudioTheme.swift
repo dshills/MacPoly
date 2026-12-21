@@ -1,11 +1,71 @@
 import SwiftUI
 
-// MARK: - MacPoly Apple Pro Studio Design System (Liquid Glass & Continuous Squircle Language)
+/// MacCad and MacPoly share workspace colors. These are local UI preferences
+/// and never affect a scene's material, light, film or background settings.
+public enum StudioAppearance: String, CaseIterable, Sendable {
+    case system, light, dark, graphite, midnight, titanium, carbon, blueprint, nord, copper
+    case alabaster, parchment, highContrast
+
+    var title: String { self == .highContrast ? "High Contrast" : rawValue.capitalized }
+
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light, .alabaster, .parchment: NSApp.appearance = NSAppearance(named: .aqua)
+        case .highContrast: NSApp.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
+        default: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    func controlTint(scheme: ColorScheme) -> Color? {
+        switch self {
+        case .system, .light, .dark, .highContrast: nil
+        default: palette(scheme: scheme).accent
+        }
+    }
+
+    func palette(scheme: ColorScheme) -> StudioColors {
+        switch self {
+        case .system: return (scheme == .light ? Self.light : Self.dark).palette(scheme: scheme)
+        case .light: return StudioColors(0xF6F7F9, 0xF2F4F7, 0xFAFBFD, 0x2563EB)
+        case .dark: return StudioColors(0x16191F, 0x1B1F27, 0x12151B, 0x38BDF8)
+        case .graphite: return StudioColors(0x14171C, 0x20242C, 0x101319, 0x58C7FF)
+        case .midnight: return StudioColors(0x090E1A, 0x111C30, 0x060C19, 0x6DABFF)
+        case .titanium: return StudioColors(0x292D32, 0x363B41, 0x22262B, 0xFFB84D)
+        case .carbon: return StudioColors(0x0C0C0E, 0x19191C, 0x09090B, 0xBAF649)
+        case .blueprint: return StudioColors(0x102C4C, 0x183C63, 0x0C2642, 0x64E8FF)
+        case .nord: return StudioColors(0x2E3440, 0x3B4252, 0x272E39, 0x94D5E5)
+        case .copper: return StudioColors(0x211C19, 0x302824, 0x171310, 0xFFA975)
+        case .alabaster: return StudioColors(0xF5F5F2, 0xE9EAE7, 0xFEFEFB, 0x164EC0)
+        case .parchment: return StudioColors(0xF4EFE4, 0xE8E1D3, 0xFFF9EE, 0x85470D)
+        case .highContrast: return StudioColors(0x000000, 0x171717, 0x000000, 0xFFED00)
+        }
+    }
+}
+
+struct StudioColors: Sendable {
+    let window, sidebar, field, accent: Color
+
+    init(_ window: UInt32, _ sidebar: UInt32, _ field: UInt32, _ accent: UInt32) {
+        func color(_ rgb: UInt32) -> Color {
+            Color(.sRGB, red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+                  blue: Double(rgb & 255) / 255)
+        }
+        self.window = color(window)
+        self.sidebar = color(sidebar)
+        self.field = color(field)
+        self.accent = color(accent)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var studioColors = StudioAppearance.dark.palette(scheme: .dark)
+}
 
 public enum AppleStudioMetrics {
-    public static let headerHeight: CGFloat = 44
+    public static let headerHeight: CGFloat = 38
     public static let statusHeight: CGFloat = 24
-    public static let cardCornerRadius: CGFloat = 12
+    public static let cardCornerRadius: CGFloat = 7
     public static let pillCornerRadius: CGFloat = 9
     public static let panelInset: CGFloat = 10
     public static let trafficLightClearance: CGFloat = 78
@@ -24,12 +84,16 @@ public enum AppleStudioPalette {
 
 /// Floating Apple Liquid Glass capsule container with specular rim light and subtle ambient shadow.
 public struct StudioGlassCapsuleModifier: ViewModifier {
+    @Environment(\.studioColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     var material: Material = .ultraThinMaterial
     var elevated: Bool = true
 
     public func body(content: Content) -> some View {
         content
+            .background(reduceTransparency || contrast == .increased ? AnyShapeStyle(colors.sidebar) : AnyShapeStyle(colors.sidebar.opacity(0.94)), in: Capsule())
             .background(material, in: Capsule())
             .overlay(
                 Capsule()
@@ -55,6 +119,9 @@ public struct StudioGlassCapsuleModifier: ViewModifier {
 
 /// Floating Apple Liquid Glass rounded squircle panel (for docks, sidebars, HUD badges).
 public struct StudioGlassPanelModifier: ViewModifier {
+    @Environment(\.studioColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     var cornerRadius: CGFloat = 14
     var material: Material = .ultraThinMaterial
@@ -63,6 +130,7 @@ public struct StudioGlassPanelModifier: ViewModifier {
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
+            .background(reduceTransparency || contrast == .increased ? AnyShapeStyle(colors.sidebar) : AnyShapeStyle(colors.sidebar.opacity(0.94)), in: shape)
             .background(material, in: shape)
             .overlay(
                 shape
@@ -98,7 +166,7 @@ public extension View {
 
 /// Calm, Apple Keynote / Reality Composer Pro-style Inspector section card.
 public struct StudioSectionCard<HeaderTrailing: View, Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     public let title: String
     public let systemImage: String
     public let tint: Color
@@ -129,7 +197,6 @@ public struct StudioSectionCard<HeaderTrailing: View, Content: View>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AppleStudioMetrics.cardCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
@@ -146,21 +213,16 @@ public struct StudioSectionCard<HeaderTrailing: View, Content: View>: View {
 
             content
         }
-        .padding(11)
-        .background(
-            shape.fill(colorScheme == .dark ? Color.white.opacity(0.045) : Color.black.opacity(0.028))
-        )
-        .overlay(
-            shape.strokeBorder(
-                colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                lineWidth: 0.75
-            )
-        )
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            Divider().opacity(contrast == .increased ? 1 : 0.8)
+        }
     }
 }
 
 /// Tactile Apple-style square-squircle icon button for floating tool docks & headers.
 public struct StudioDockIconButton: View {
+    @Environment(\.studioColors) private var colors
     let systemImage: String
     let label: String
     let isActive: Bool
@@ -190,13 +252,13 @@ public struct StudioDockIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 13, weight: isActive ? .semibold : .medium))
-                .foregroundStyle(isActive ? Color.white : (isHovering ? Color.primary : Color.primary.opacity(0.82)))
+                .foregroundStyle(isActive ? (tint == .accentColor ? colors.accent : tint) : Color.primary.opacity(isHovering ? 1 : 0.86))
                 .frame(width: size, height: size)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
                             isActive
-                                ? AnyShapeStyle(tint.gradient)
+                                ? AnyShapeStyle(tint.opacity(0.16))
                                 : AnyShapeStyle(isHovering ? Color.primary.opacity(0.09) : Color.clear)
                         )
                 )
@@ -207,6 +269,7 @@ public struct StudioDockIconButton: View {
         }
         .help(label)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 
@@ -249,20 +312,14 @@ public struct StudioDirectorPillButton: View {
             }
             .foregroundStyle(
                 (prominent || isActive)
-                    ? Color.white
+                    ? tint
                     : (isHovering ? Color.primary : Color.primary.opacity(0.86))
             )
             .padding(.horizontal, title.isEmpty ? 8 : 10)
             .frame(height: 27)
             .background(
-                Capsule()
-                    .fill(
-                        prominent
-                            ? AnyShapeStyle(tint.gradient)
-                            : (isActive
-                                ? AnyShapeStyle(tint.gradient)
-                                : AnyShapeStyle(isHovering ? Color.primary.opacity(0.09) : Color.clear))
-                    )
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(prominent || isActive ? tint.opacity(0.16) : Color.primary.opacity(isHovering ? 0.09 : 0.035))
             )
         }
         .buttonStyle(.plain)
@@ -310,28 +367,15 @@ public struct StudioHairlineDivider: View {
 
 /// Unified Apple Keynote / Settings GroupBoxStyle that upgrades every Inspector card cleanly.
 public struct AppleStudioGroupBoxStyle: GroupBoxStyle {
-    @Environment(\.colorScheme) private var colorScheme
-
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: AppleStudioMetrics.cardCornerRadius, style: .continuous)
-        VStack(alignment: .leading, spacing: 8) {
-            configuration.label
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.88))
+        VStack(alignment: .leading, spacing: 6) {
+            configuration.label.font(.subheadline.weight(.semibold))
             configuration.content
         }
-        .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            shape.fill(colorScheme == .dark ? Color.white.opacity(0.045) : Color.black.opacity(0.028))
-        )
-        .overlay(
-            shape.strokeBorder(
-                colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                lineWidth: 0.75
-            )
-        )
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }

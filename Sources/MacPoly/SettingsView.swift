@@ -67,11 +67,20 @@ public struct SettingsView: View {
         }
         .frame(width: 620, height: 480)
         .padding(12)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.settings.root")
     }
 
     private var generalTab: some View {
         Form {
+            Picker("Workspace Theme", selection: $preferences.appearance) {
+                ForEach(StudioAppearance.allCases, id: \.self) { theme in
+                    Text(theme.title).tag(theme)
+                }
+            }
+            .help("Changes the editor colors across all windows. Scene and render colors stay unchanged.")
+            .accessibilityIdentifier("macpoly.settings.appearance")
+
             Picker("Default Display Unit", selection: $preferences.defaultDisplayUnit) {
                 ForEach(LengthUnit.allCases, id: \.self) { unit in
                     Text("\(unit.rawValue.capitalized) (\(unit.symbol))").tag(unit)

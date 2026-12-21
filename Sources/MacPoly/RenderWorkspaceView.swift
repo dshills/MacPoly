@@ -7,6 +7,7 @@ import PolyJobs
 // MARK: - Render Workspace Panel & Global Job Queue (REND-02 / REND-03)
 
 public struct RenderWorkspaceView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
     @Bindable var jobManager: RenderJobManager
 
@@ -76,7 +77,7 @@ public struct RenderWorkspaceView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .groupBoxStyle(AppleStudioGroupBoxStyle())
-        .background(.regularMaterial)
+        .background(colors.sidebar)
         .onAppear {
             if let clip = editorState.activeClip {
                 configureSequence(for: clip)

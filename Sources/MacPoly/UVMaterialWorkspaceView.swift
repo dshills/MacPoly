@@ -301,6 +301,7 @@ public struct UVCanvasView: View {
 // MARK: - Material Library, Preview Sphere & Image Well (SURF-02 / DOC-02 Repair)
 
 public struct MaterialEditorPanelView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
     @State private var selectedMaterialID: MaterialID?
 
@@ -371,7 +372,7 @@ public struct MaterialEditorPanelView: View {
             .padding(10)
         }
         .groupBoxStyle(AppleStudioGroupBoxStyle())
-        .background(.regularMaterial)
+        .background(colors.sidebar)
         .onAppear {
             if selectedMaterialID == nil {
                 selectedMaterialID = editorState.snapshot.materials.keys.sorted().first

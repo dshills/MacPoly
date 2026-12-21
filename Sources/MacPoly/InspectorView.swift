@@ -9,6 +9,7 @@ import PolyExchange
 // MARK: - Trailing Context-Aware Inspector (SCN-01..04 / GEO-02 / GEO-03 / SURF-02 / SURF-03)
 
 public struct InspectorView: View {
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
     // V8.2 Apple-Native Tabbed Inspector Sections (eliminates the vertical scroll wall!)
@@ -103,15 +104,16 @@ public struct InspectorView: View {
                             Text(tab.rawValue)
                                 .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                         }
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(isSelected ? colors.accent : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isSelected ? Color.accentColor.opacity(0.13) : Color.clear)
+                                .fill(isSelected ? colors.accent.opacity(0.13) : Color.clear)
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 10)
@@ -121,7 +123,7 @@ public struct InspectorView: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 7) {
                     // Active Live Tool Preview Parameters (always visible regardless of tab!)
                     if let session = editorState.modalSession {
                         liveToolParametersSection(session)
@@ -210,7 +212,7 @@ public struct InspectorView: View {
             }
             .groupBoxStyle(AppleStudioGroupBoxStyle())
         }
-        .background(.regularMaterial)
+        .background(colors.sidebar)
         .onAppear { syncTransformFields() }
         .onChange(of: editorState.selection.activeObjectID) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
@@ -591,7 +593,7 @@ public struct InspectorView: View {
     }
 
     private func transformSection(_ obj: SceneObject) -> some View {
-        StudioSectionCard("Transform", systemImage: "move.3d", tint: .accentColor) {
+        StudioSectionCard("Transform", systemImage: "move.3d", tint: colors.accent) {
             VStack(alignment: .leading, spacing: 8) {
                 Picker("Transform space", selection: $useWorldTransformFields) {
                     Text("Local").tag(false)

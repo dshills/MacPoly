@@ -13,6 +13,10 @@ import PolyStorage
 // MARK: - Main Studio Root View (5 Workspaces, UI-01 / UI-03 / UI-04 / ARCH-03)
 
 public struct StudioRootView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var colors: StudioColors { editorState.preferences.appearance.palette(scheme: colorScheme) }
+
     @Bindable var editorState: DocumentEditorState
     @Bindable var jobManager: RenderJobManager
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
@@ -53,7 +57,6 @@ public struct StudioRootView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Unified Apple-Native Top Studio Header Bar (seamlessly blended with macOS traffic lights!)
             topToolbar
 
             // Repair / Migration / Recovery Banners (DOC-02 / DOC-04)
@@ -67,6 +70,9 @@ public struct StudioRootView: View {
             }
         }
         .frame(minWidth: 1024, minHeight: 700)
+        .background(colors.window)
+        .environment(\.studioColors, colors)
+        .tint(editorState.preferences.appearance.controlTint(scheme: colorScheme))
         // Scope the studio identifier to the container so it cannot mask its controls.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.studio.root")
@@ -263,8 +269,8 @@ public struct StudioRootView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(.bar)
+            .frame(height: AppleStudioMetrics.headerHeight)
+            .background(colors.window)
             .overlay(alignment: .bottom) { Divider() }
         } else {
             editingToolbar
@@ -339,7 +345,7 @@ public struct StudioRootView: View {
                 StudioDirectorPillButton(
                     "Snap",
                     systemImage: "camera.shutter.button.fill",
-                    tint: .orange,
+                    tint: colors.accent,
                     prominent: true
                 ) {
                     showingBeautySnapPopover.toggle()
@@ -367,8 +373,8 @@ public struct StudioRootView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 10)
-        .frame(height: 38)
-        .background(.bar)
+        .frame(height: AppleStudioMetrics.headerHeight)
+        .background(colors.window)
         .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Toolbar")
@@ -380,7 +386,8 @@ public struct StudioRootView: View {
             ForEach(WorkspaceKind.allCases, id: \.self) { ws in
                 let isSelected = editorState.workspace == ws
                 Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                    withAnimation(reduceMotion || editorState.preferences.effectiveReduceMotion ? nil :
+                                  .easeOut(duration: 0.16)) {
                         editorState.setWorkspace(ws)
                     }
                 } label: {
@@ -391,10 +398,10 @@ public struct StudioRootView: View {
                             .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .foregroundStyle(isSelected ? colors.accent : Color.primary.opacity(0.86))
                     .padding(.horizontal, 8)
                     .frame(height: 26)
-                    .background(isSelected ? Color.accentColor.opacity(0.22) : Color.clear,
+                    .background(isSelected ? colors.accent.opacity(0.15) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
                 }
@@ -438,11 +445,11 @@ public struct StudioRootView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.75))
+                .foregroundStyle(isSelected ? colors.accent : Color.primary.opacity(0.75))
                 .frame(width: 26, height: 24)
                 .background(
                     Capsule()
-                        .fill(isSelected ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.clear))
+                        .fill(isSelected ? AnyShapeStyle(colors.accent.opacity(0.17)) : AnyShapeStyle(Color.clear))
                 )
         }
         .buttonStyle(.plain)
@@ -2409,7 +2416,7 @@ public struct StudioRootView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: AppleStudioMetrics.statusHeight)
-        .background(.bar)
+        .background(colors.window)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Color.primary.opacity(0.08))

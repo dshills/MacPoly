@@ -400,6 +400,33 @@ struct KeyboardSmoke {
         try require(!NSApp.isActive,"Modeling smoke activated application")
     }
 
+    static func checkStudioLayout(_ source: DocumentSnapshot) throws {
+        let floor = BoundingBox3d(min: SIMD3(-400, -0.1, -400), max: SIMD3(400, 0, 400))
+        for ortho in [false, true] {
+            var camera = EditorCameraState(isOrthographic: ortho)
+            camera.frame(bounds: floor, aspectRatio: 1.5)
+            let restored = EditorCameraState(persisted: camera.persisted)
+            try require(restored.cameraOverride(aspectRatio: 1.5).far > camera.distance + floor.diagonal / 2,
+                        "Fit All clipped a large studio floor")
+        }
+        var scene = source
+        scene.renderSettings.activeClipID = nil
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        editor.viewportAspectRatio = 0.75
+        editor.shadingMode = .wireframe
+        let camera = editor.editorCamera
+        let selection = editor.selection
+        editor.setWorkspace(.render)
+        try require(editor.currentPacket?.activeCamera.aspectRatio == scene.renderSettings.aspectRatio &&
+                    editor.currentPacket?.activeCamera.objectID != nil && editor.currentPacket?.clipID == nil,
+                    "Render Studio must preview the output camera, aspect ratio and rest pose")
+        try require(editor.displayedShading == .materialPreview && editor.buildOverlayContext().options == .none,
+                    "The preview retained modeling aids")
+        editor.setWorkspace(.model)
+        try require(editor.editorCamera == camera && editor.selection == selection && editor.displayedShading == .wireframe &&
+                    editor.snapshot == scene && !editor.canUndo, "Render Studio changed editing state")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -417,6 +444,7 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkStudioLayout(scene)
         try checkMeshMenu()
         try checkProject(scene)
         try checkConsole()
