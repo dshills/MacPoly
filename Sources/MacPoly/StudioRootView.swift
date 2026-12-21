@@ -109,28 +109,33 @@ public struct StudioRootView: View {
                             // Left Floating Vertical Tool Rail
                             if !editorState.viewportOnly {
                                 HStack {
-                                    floatingLeftToolRail
-                                        .padding(.leading, 12)
+                                    ViewThatFits(in: .vertical) {
+                                        floatingLeftToolRail.fixedSize()
+                                        ScrollView(.vertical) {
+                                            floatingLeftToolRail
+                                        }
+                                        .frame(width: 46)
+                                    }
+                                    .padding(.vertical, 8)
+                                    .padding(.leading, 10)
                                     Spacer()
                                 }
                                 .allowsHitTesting(true)
                             }
 
-                            // Bottom-Center Floating Studio Director Dock
-                            VStack {
-                                Spacer()
-                                HStack(alignment: .bottom) {
-                                    if editorState.showDiagnosticsPanel {
-                                        localDiagnosticsOverlay
-                                            .padding(.leading, 12)
-                                            .padding(.bottom, 12)
-                                    }
-                                    Spacer()
-                                    floatingStudioDirectorDock
-                                        .padding(.bottom, 12)
-                                    Spacer()
+                            VStack(spacing: 8) {
+                                Spacer(minLength: 0)
+                                if editorState.showDiagnosticsPanel {
+                                    localDiagnosticsOverlay
+                                        .frame(maxWidth: 390)
+                                }
+                                ViewThatFits(in: .horizontal) {
+                                    floatingStudioDirectorDock(compact: false).fixedSize()
+                                    floatingStudioDirectorDock(compact: true).fixedSize()
                                 }
                             }
+                            .padding(.horizontal, editorState.viewportOnly ? 12 : 60)
+                            .padding(.bottom, 10)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -207,48 +212,13 @@ public struct StudioRootView: View {
         }
     }
 
-    // MARK: - Unified Apple-Native Top Studio Header Bar (Zero Horizontal Scroll!)
+    // MARK: - Studio commands
 
     private var topToolbar: some View {
-        ZStack {
-            // Center: Apple Floating Pill Workspace Switcher
-            HStack(spacing: 2) {
-                ForEach(WorkspaceKind.allCases, id: \.self) { ws in
-                    let isSelected = editorState.workspace == ws
-                    Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
-                            editorState.setWorkspace(ws)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: workspaceIcon(ws))
-                                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                            Text(ws.displayName)
-                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.clear))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(ws.displayName)
-                    .accessibilityIdentifier("macpoly.workspace.\(workspaceIdentifierKey(ws))")
-                }
-            }
-            .padding(3)
-            .background(Color.primary.opacity(0.06), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Workspace Switcher")
-            .accessibilityIdentifier("macpoly.toolbar.workspacePicker")
-
-            // Leading & Trailing Groups
-            HStack(spacing: 8) {
+        // Keep command groups in the same layout pass as the workspace buttons.
+        // Overlaid toolbars could intercept clicks on the outer workspace labels.
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
                 StudioDockIconButton(
                     systemImage: "sidebar.left",
                     label: "Toggle Scene Outliner",
@@ -261,7 +231,6 @@ public struct StudioRootView: View {
                     }
                 }
 
-                // Curated Visual Library & 62-Showcase Browser Button
                 StudioDirectorPillButton(
                     "Library",
                     systemImage: "square.grid.2x2.fill",
@@ -269,14 +238,13 @@ public struct StudioRootView: View {
                 ) {
                     showingAssetLibraryPopover.toggle()
                 }
-                .help("Open Curated 62-Showcase Gallery, Parametric Generators, Materials & Studios")
+                .help("Browse assets, generators and materials")
                 .accessibilityLabel("Asset & Material Library")
                 .accessibilityIdentifier("macpoly.toolbar.assetLibraryButton")
                 .popover(isPresented: $showingAssetLibraryPopover) {
                     AssetLibraryView(editorState: editorState, isPresented: $showingAssetLibraryPopover)
                 }
 
-                // Instant Searchable Quick-Add Studio Object Popover
                 StudioDirectorPillButton(
                     "Add",
                     systemImage: "plus.circle.fill",
@@ -285,16 +253,18 @@ public struct StudioRootView: View {
                 ) {
                     showingQuickAddPopover.toggle()
                 }
-                .help("Quick-Add Primitives, Lights, Cameras & Procedural Landmarks")
+                .help("Add a primitive, light, camera or landmark")
                 .accessibilityLabel("Quick Add Object")
                 .accessibilityIdentifier("macpoly.toolbar.quickAddButton")
                 .popover(isPresented: $showingQuickAddPopover, arrowEdge: .bottom) {
                     quickAddStudioPopover
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer(minLength: 12)
+            workspacePicker
 
-                // Compact Viewport Shading Icon Pill
+            HStack(spacing: 5) {
                 HStack(spacing: 2) {
                     shadingIconButton(.wireframe, icon: "circle.grid.cross", help: "Wireframe Shading")
                     shadingIconButton(.solid, icon: "cube.fill", help: "Solid Clay Shading")
@@ -309,7 +279,6 @@ public struct StudioRootView: View {
                 .accessibilityLabel("Viewport Shading Mode")
                 .accessibilityIdentifier("macpoly.toolbar.shadingPicker")
 
-                // Prominent 1-Click Path-Traced Beauty Shot & 5-Format Publisher
                 StudioDirectorPillButton(
                     "Snap",
                     systemImage: "camera.shutter.button.fill",
@@ -338,18 +307,50 @@ public struct StudioRootView: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(height: AppleStudioMetrics.headerHeight)
+        .padding(.horizontal, 10)
+        .frame(height: 38)
         .background(.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.09))
-                .frame(height: 0.75)
-        }
+        .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Toolbar")
         .accessibilityIdentifier("macpoly.toolbar")
+    }
+
+    private var workspacePicker: some View {
+        HStack(spacing: 2) {
+            ForEach(WorkspaceKind.allCases, id: \.self) { ws in
+                let isSelected = editorState.workspace == ws
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                        editorState.setWorkspace(ws)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: workspaceIcon(ws))
+                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        Text(ws.displayName)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(isSelected ? Color.accentColor.opacity(0.22) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ws.displayName)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("macpoly.workspace.\(workspaceIdentifierKey(ws))")
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Workspace Switcher")
+        .accessibilityIdentifier("macpoly.toolbar.workspacePicker")
     }
 
     private func workspaceIcon(_ ws: WorkspaceKind) -> String {
@@ -390,6 +391,7 @@ public struct StudioRootView: View {
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Floating Left Liquid Glass Tool Rail (Reality Composer Pro / Freeform style!)
@@ -779,10 +781,10 @@ public struct StudioRootView: View {
 
     // MARK: - Floating Bottom-Center Liquid Glass Studio Director Dock!
 
-    private var floatingStudioDirectorDock: some View {
+    private func floatingStudioDirectorDock(compact: Bool) -> some View {
         HStack(spacing: 3) {
             StudioDirectorPillButton(
-                "Sky",
+                compact ? "" : "Sky",
                 systemImage: "sun.horizon.fill",
                 isActive: showingSkyPopover || editorState.snapshot.environment.hdriVisibleInBackground,
                 tint: .cyan
@@ -790,13 +792,14 @@ public struct StudioRootView: View {
                 showingSkyPopover.toggle()
             }
             .help("18 Procedural HDRI Domes, Exposure, Auto-Light & Master Light Scaler")
+            .accessibilityLabel("Sky and lighting")
             .accessibilityIdentifier("macpoly.toolbar.skyQuickButton")
             .popover(isPresented: $showingSkyPopover, arrowEdge: .top) {
                 skyQuickPopover
             }
 
             StudioDirectorPillButton(
-                "Materials",
+                compact ? "" : "Materials",
                 systemImage: "paintpalette.fill",
                 isActive: showingQuickMatPopover,
                 tint: .purple
@@ -804,13 +807,14 @@ public struct StudioRootView: View {
                 showingQuickMatPopover.toggle()
             }
             .help("1-Click Quick PBR 2.0 Shaders (62 Built-In 3D Metal Shaders) & Purge Unused")
+            .accessibilityLabel("Materials")
             .accessibilityIdentifier("macpoly.toolbar.quickMatButton")
             .popover(isPresented: $showingQuickMatPopover, arrowEdge: .top) {
                 quickMaterialSwatchPopover
             }
 
             StudioDirectorPillButton(
-                "Look & FX",
+                compact ? "" : "Look & FX",
                 systemImage: "sparkles",
                 isActive: showingPostFXPopover || editorState.snapshot.environment.postProcess.isActive || editorState.snapshot.environment.atmosphere.isActive,
                 tint: .indigo
@@ -818,13 +822,14 @@ public struct StudioRootView: View {
                 showingPostFXPopover.toggle()
             }
             .help("Studio Look Director, 8 Film LUTs, AgX, Anamorphic Glare & Height Fog")
+            .accessibilityLabel("Look and effects")
             .accessibilityIdentifier("macpoly.toolbar.postFXButton")
             .popover(isPresented: $showingPostFXPopover, arrowEdge: .top) {
                 postFXPopover
             }
 
             StudioDirectorPillButton(
-                "\(Int(editorState.editorCamera.focalLengthMM.rounded()))mm",
+                compact ? "" : "\(Int(editorState.editorCamera.focalLengthMM.rounded()))mm",
                 systemImage: "camera.aperture",
                 isActive: showingLensPopover || turntableSpinActive,
                 tint: .teal
@@ -832,13 +837,14 @@ public struct StudioRootView: View {
                 showingLensPopover.toggle()
             }
             .help("Cinema Lens Rig, Cam 1–4 Bookmarks, Auto Hero Shot & Live Turntable")
+            .accessibilityLabel("Camera lens and bookmarks")
             .accessibilityIdentifier("macpoly.toolbar.lensRigButton")
             .popover(isPresented: $showingLensPopover, arrowEdge: .top) {
                 cinemaLensPopover
             }
 
             StudioDirectorPillButton(
-                "Compare",
+                compact ? "" : "Compare",
                 systemImage: "rectangle.split.2x1",
                 isActive: showingRenderCompareSheet,
                 tint: .orange
@@ -847,13 +853,14 @@ public struct StudioRootView: View {
             }
             .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
             .help("3-Mode Studio Previewer: Split Wipe, 4-Up Cinema Lookboard & 4-Angle Contact Sheet")
+            .accessibilityLabel("Compare renders")
             .accessibilityIdentifier("macpoly.toolbar.compareRenderButton")
 
             StudioHairlineDivider(vertical: true, length: 16)
                 .padding(.horizontal, 4)
 
             StudioDirectorPillButton(
-                "Nodes",
+                compact ? "" : "Nodes",
                 systemImage: "point.3.connected.trianglepath.dotted",
                 isActive: editorState.isNodeEditorOpen
             ) {
@@ -862,16 +869,18 @@ public struct StudioRootView: View {
                 }
             }
             .help("Toggle Procedural Geometry & Shader Node Graph")
+            .accessibilityLabel("Node editor")
             .accessibilityIdentifier("macpoly.toolbar.nodesToggle")
 
             StudioDirectorPillButton(
-                "Q",
+                compact ? "" : "Q",
                 systemImage: "circle.grid.cross",
                 isActive: editorState.isPieMenuOpen
             ) {
                 editorState.togglePieMenu()
             }
             .help("Quick Radial Pie Menu (Q)")
+            .accessibilityLabel("Quick radial menu")
             .accessibilityIdentifier("macpoly.toolbar.pieMenuButton")
 
             StudioDirectorPillButton(
@@ -884,6 +893,7 @@ public struct StudioRootView: View {
                 }
             }
             .help("Zen Viewport-Only Focus Mode (⌥⌘F)")
+            .accessibilityLabel("Viewport only")
             .accessibilityIdentifier("macpoly.toolbar.viewportOnly")
         }
         .padding(.horizontal, 6)
