@@ -2,6 +2,81 @@ import XCTest
 import PolyGeometry
 
 final class PolyGeometryTests: XCTestCase {
+    func testDenseSelectionUsesOneRingAndIgnoresInvalidIDs() throws {
+        var uuid = testUUID
+        let mesh = try XCTUnwrap(pg_mesh_create_plane(&uuid, 12, 12, 12, 12))
+        defer { pg_mesh_release(mesh) }
+        let faces = try XCTUnwrap(pg_mesh_faces(mesh))
+        let corners = try XCTUnwrap(pg_mesh_corners(mesh))
+        let edges = try XCTUnwrap(pg_mesh_edges(mesh))
+        let faceIDs = (0..<pg_mesh_face_count(mesh)).map { faces[$0].id }
+        let edgeIDs = (0..<pg_mesh_edge_count(mesh)).map { edges[$0].id }
+
+        for domain in [PG_DOMAIN_FACE, PG_DOMAIN_EDGE] {
+            let ids = domain == PG_DOMAIN_FACE ? faceIDs : edgeIDs
+            let vertices: [Set<UInt64>] = ids.indices.map { i in
+                if domain == PG_DOMAIN_EDGE { return [edges[i].v0, edges[i].v1] }
+                let f = faces[i]
+                return Set((0..<Int(f.cornerCount)).map { corners[Int(f.cornerStart) + $0].vertexID })
+            }
+            let middle = (ids.count / 4)..<(3 * ids.count / 4)
+            let input = Array(ids[middle].reversed()) + [ids[middle.lowerBound], UInt64.max, 0]
+            var selected = Set<UInt64>(), outside = Set<UInt64>()
+            for i in ids.indices {
+                if middle.contains(i) { selected.formUnion(vertices[i]) }
+                else { outside.formUnion(vertices[i]) }
+            }
+            let grown = ids.indices.filter { !selected.isDisjoint(with: vertices[$0]) }
+            let shrunk = middle.filter { outside.isDisjoint(with: vertices[$0]) }
+            var grow = PGIDList(), shrink = PGIDList()
+            defer { pg_id_list_free(&grow); pg_id_list_free(&shrink) }
+            XCTAssertEqual(pg_mesh_select_grow(mesh, domain, input, input.count, &grow), PG_OK)
+            XCTAssertEqual(pg_mesh_select_shrink(mesh, domain, input, input.count, &shrink), PG_OK)
+            XCTAssertEqual(Array(UnsafeBufferPointer(start: grow.ids, count: grow.count)), grown.map { ids[$0] }.sorted())
+            XCTAssertEqual(Array(UnsafeBufferPointer(start: shrink.ids, count: shrink.count)), shrunk.map { ids[$0] }.sorted())
+
+            if domain == PG_DOMAIN_FACE {
+                var boundary = Set<UInt64>()
+                for i in middle {
+                    let f = faces[i]
+                    for k in 0..<Int(f.cornerCount) { boundary.insert(corners[Int(f.cornerStart) + k].edgeID) }
+                }
+                var result = PGIDList()
+                defer { pg_id_list_free(&result) }
+                XCTAssertEqual(pg_mesh_convert_selection(mesh, domain, input, input.count, PG_DOMAIN_EDGE, &result), PG_OK)
+                XCTAssertEqual(Array(UnsafeBufferPointer(start: result.ids, count: result.count)), boundary.sorted())
+            }
+        }
+    }
+
+    func testConnectedSelectionStaysOnSeedIslandInEveryDomain() throws {
+        var uuid = testUUID
+        let positions: [PGVec3d] = [
+            .init(x: 0, y: 0, z: 0), .init(x: 1, y: 0, z: 0), .init(x: 0, y: 1, z: 0),
+            .init(x: 2, y: 0, z: 0), .init(x: 3, y: 0, z: 0), .init(x: 2, y: 1, z: 0)
+        ]
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(&uuid, positions, 6, [3, 3], 2, [0, 1, 2, 3, 4, 5], 6,
+                                              nil, nil, nil, false, &raw, nil), PG_OK)
+        let mesh = try XCTUnwrap(raw)
+        defer { pg_mesh_release(mesh) }
+        let vertices = try XCTUnwrap(pg_mesh_vertices(mesh))
+        let corners = try XCTUnwrap(pg_mesh_corners(mesh))
+        let faces = try XCTUnwrap(pg_mesh_faces(mesh))
+        let cases: [(PGDomain, [UInt64])] = [
+            (PG_DOMAIN_VERTEX, (0..<3).map { vertices[$0].id }),
+            (PG_DOMAIN_EDGE, (0..<3).map { corners[$0].edgeID }),
+            (PG_DOMAIN_FACE, [faces[0].id]),
+            (PG_DOMAIN_CORNER, (0..<3).map { corners[$0].id })
+        ]
+        for (domain, ids) in cases {
+            var result = PGIDList()
+            defer { pg_id_list_free(&result) }
+            XCTAssertEqual(pg_mesh_select_connected(mesh, domain, [ids[0], ids[0], UInt64.max], 3, &result), PG_OK)
+            XCTAssertEqual(Array(UnsafeBufferPointer(start: result.ids, count: result.count)), ids.sorted())
+        }
+    }
+
     func testDenseProportionalSelectionMatchesExhaustiveDistances() throws {
         var uuid = testUUID
         let mesh = try XCTUnwrap(pg_mesh_create_sinusoid_grid(&uuid, 36, 25, 8, 5, 0.12, 421))
