@@ -102,6 +102,12 @@ In Object mode, Shift-click rows or search and choose **Select Matches**. Choose
 
 In **Object → Transform**, change a field and press Return. Unchanged fields retain their underlying precision. Positions accept `m`, `cm` and `mm`. World values include the placement of root collections. If the parent introduces shear that cannot be represented by position, rotation and scale, switch to **Local**.
 
+### Save a selection
+
+In Object mode click **Selection Sets** beside New Collection. Save the current selection, then click its name to recall it. The actions menu lets you rename, replace or delete a set. MacPoly remembers the order and active object using stable object IDs. Recall reports removed, hidden, locked or out-of-scene members. If none are available your selection stays unchanged.
+
+Sets are local to this Mac and shared by copies with the same document ID. You can save up to 32 sets with a combined 16,384 members per document. Saving a set leaves the project and Undo history untouched.
+
 ### Review object deletion
 
 The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera and objects with animation tracks. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.

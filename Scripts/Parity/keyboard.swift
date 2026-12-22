@@ -786,6 +786,104 @@ struct KeyboardSmoke {
         catch TransformError.unrepresentableShear {}
     }
 
+    static func checkSelectionSets() throws {
+        guard UserPreferences.shared.isIsolated,
+              let defaults = UserDefaults(suiteName: "com.macpoly.MacPoly.isolated.\(ProcessInfo.processInfo.processIdentifier)") else {
+            throw Failure("Selection set tests require isolated defaults")
+        }
+        func reject(_ operation: () throws -> Void) throws {
+            do { try operation(); throw Failure("Invalid selection-set operation succeeded") }
+            catch is SelectionSetError {}
+        }
+
+        var scene = DocumentSnapshot.makeDefault()
+        let root = scene.rootCollectionID
+        let branch = CollectionNode(name: "Tools", parentID: root)
+        let hidden = CollectionNode(name: "Hidden", parentID: branch.id)
+        let locked = CollectionNode(name: "Locked", parentID: branch.id)
+        scene.collections[root]?.childCollectionIDs.append(branch.id)
+        for group in [branch, hidden, locked] { scene.collections[group.id] = group }
+        scene.collections[branch.id]?.childCollectionIDs = [hidden.id, locked.id]
+        let objects = [branch.id, branch.id, hidden.id, locked.id, branch.id, branch.id].enumerated().map { i, group in
+            SceneObject(name: "Tool \(i)", collectionID: group, childOrder: i, kind: .empty)
+        }
+        for object in objects {
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[object.collectionID]?.objectIDs.append(object.id)
+        }
+        let ids = objects.map(\.id)
+        let order = [ids[1], ids[2], ids[3], ids[4], scene.objectOrder[0], ids[0]]
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        editor.updateSelection {
+            $0.selectedObjectIDs = order
+            $0.activeObjectID = ids[2]
+        }
+        let set = try editor.saveSelectionSet(named: "  Tools  ")
+        let original = editor.selectionSets.entries
+        try require(original.first?.name == "Tools" && original.first?.objects == order, "Set name or order lost")
+        let reloaded = SavedSelectionSets(documentID: scene.documentID, defaults: defaults)
+        try require(reloaded.entries == original, "Selection set did not persist")
+        try reject { try editor.saveSelectionSet(named: "TOOLS") }
+        try reject { try editor.renameSelectionSet(set, to: "  ") }
+        try reject { try editor.renameSelectionSet(set, to: String(repeating: "x", count: 65)) }
+        try require(editor.selectionSets.entries == original, "Failed save or rename changed the list")
+        var copy = scene
+        copy.documentID = DocumentID()
+        let other = DocumentEditorState(initialSnapshot: copy)
+        try require(other.selectionSets.entries.isEmpty, "Selection set leaked to another document")
+        try reject { try other.recallSelectionSet(set) }
+
+        editor.clearSelection()
+        try reject { try editor.updateSelectionSet(set) }
+        editor.updateSelection { $0.cursor3D = SIMD3(1, 2, 3) }
+        try editor.recallSelectionSet(set)
+        try require(editor.selection.selectedObjectIDs == order && editor.selection.activeObjectID == ids[2]
+                    && editor.selection.cursor3D == SIMD3(1, 2, 3), "Recall lost ordering, active object or cursor")
+        try editor.history.beginPreview(label: "Selection guard").get()
+        try reject { try editor.recallSelectionSet(set) }
+        try reject { try editor.deleteSelectionSet(set) }
+        try require(editor.hasActivePreview, "Recall discarded a preview")
+        editor.history.cancelPreview()
+        editor.updateSelection { $0.selectSingleObject(scene.objectOrder[0]); $0.mode = .edit }
+        try reject { try editor.recallSelectionSet(set) }
+        try reject { try editor.updateSelectionSet(set) }
+        editor.updateSelection { $0.mode = .object }
+
+        var detail = scene
+        detail.objects[ids[1]]?.name = "Renamed"
+        detail.objects.removeValue(forKey: ids[4])
+        detail.objects[ids[5]]?.name = objects[4].name
+        detail.objectOrder.removeAll { $0 == ids[4] }
+        detail.collections[branch.id]?.objectIDs.removeAll { $0 == ids[4] }
+        let layer = SceneViewLayer(collections: [hidden.id: .init(viewportVisible: false), locked.id: .init(locked: true)])
+        detail.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Detail", placements: [branch.id: .identity], layer: layer))
+        let partial = DocumentEditorState(initialSnapshot: detail)
+        let result = try partial.recallSelectionSet(set)
+        try require(partial.selection.selectedObjectIDs == [ids[1], ids[0]] && partial.selection.activeObjectID == ids[0]
+                    && result.hidden == 1 && result.locked == 1 && result.outside == 1 && result.removed == 1
+                    && partial.statusBannerMessage == result.message, "Failed to skip unavailable members or report why")
+        try require(partial.snapshot == detail && !partial.isDirty && !partial.canUndo, "Partial recall dirtied the scene")
+        detail.objects[ids[0]]?.viewportVisible = false
+        detail.objects[ids[1]]?.locked = true
+        let blocked = DocumentEditorState(initialSnapshot: detail)
+        blocked.updateSelection { $0.selectSingleObject(ids[5]) }
+        let before = blocked.selection
+        let skipped = try blocked.recallSelectionSet(set)
+        try require(skipped.members.isEmpty && blocked.selection == before && editor.selectionSets.entries == original,
+                    "Unavailable set cleared the current selection or pruned saved membership")
+
+        try editor.renameSelectionSet(set, to: "Main")
+        try editor.updateSelectionSet(set)
+        let updated = SavedSelectionSets(documentID: scene.documentID, defaults: defaults)
+        try require(updated.entries.first?.name == "Main" && updated.entries.first?.objects == [scene.objectOrder[0]]
+                    && updated.entries.first?.id == set, "Updating a set lost identity or changed the wrong fields")
+        try editor.deleteSelectionSet(set)
+        try reject { try editor.recallSelectionSet(set) }
+        try require(SavedSelectionSets(documentID: scene.documentID, defaults: defaults).entries.isEmpty
+                    && editor.snapshot == scene && !editor.isDirty && !editor.canUndo, "Delete failed or changed the scene")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -810,6 +908,7 @@ struct KeyboardSmoke {
         try checkBatchRename()
         try checkObjectDeletion()
         try checkInspectorTransforms()
+        try checkSelectionSets()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)

@@ -88,6 +88,15 @@ public final class UserPreferences {
         return views
     }
 
+    @ObservationIgnored private var selectionSetsByDocument: [DocumentID: SavedSelectionSets] = [:]
+
+    func selectionSets(for documentID: DocumentID) -> SavedSelectionSets {
+        if let sets = selectionSetsByDocument[documentID] { return sets }
+        let sets = SavedSelectionSets(documentID: documentID, defaults: defaults)
+        selectionSetsByDocument[documentID] = sets
+        return sets
+    }
+
     public let isIsolated: Bool
     public let commandRegistry: CommandRegistry
 

@@ -217,6 +217,7 @@ public struct SceneTreeView: View {
                             .accessibilityLabel("Batch Rename")
                             .accessibilityIdentifier("macpoly.sceneTree.batchRename")
                     }
+                    SelectionSetsButton(editor: editorState)
                     Button {
                         newCollectionName = "Collection \(editorState.snapshot.collections.count + 1)"
                         showingNewCollectionPopover = true

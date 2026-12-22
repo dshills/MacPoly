@@ -197,6 +197,46 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(row("Camera").exists)
     }
 
+    @MainActor
+    func testRecallSelectionAndCancelDeletion() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Select All"].click()
+        let rename = window.buttons["macpoly.sceneTree.batchRename"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 4))
+        let sets = window.buttons["macpoly.sceneTree.selectionSets"]
+        sets.click()
+        let add = app.buttons["macpoly.selectionSets.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 4))
+        add.click()
+        let name = app.textFields["macpoly.selectionSets.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 4))
+        name.click()
+        name.typeText("Starter")
+        name.typeKey(.return, modifierFlags: [])
+        let recall = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.selectionSets.recall.'")).firstMatch
+        XCTAssertTrue(recall.waitForExistence(timeout: 4))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(add.waitForNonExistence(timeout: 4))
+        let cube = window.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.Cube").firstMatch
+        cube.click()
+        XCTAssertTrue(rename.waitForNonExistence(timeout: 4))
+        sets.click()
+        XCTAssertTrue(recall.waitForExistence(timeout: 4))
+        recall.click()
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(rename.waitForExistence(timeout: 4))
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Delete"].click()
+        let confirm = app.buttons["macpoly.delete.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(cube.exists && rename.exists)
+    }
+
     // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible
 
     @MainActor
