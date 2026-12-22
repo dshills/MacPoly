@@ -86,6 +86,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.collectionMove) { target in
             CollectionMoveSheet(editor: editorState, move: target)
         }
+        .sheet(item: $editorState.arrangeSelection) { target in
+            ArrangeObjectsSheet(editor: editorState, target: target)
+        }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }

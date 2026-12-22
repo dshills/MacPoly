@@ -102,6 +102,12 @@ In Object mode, Shift-click rows or search and choose **Select Matches**. Choose
 
 In **Object → Transform**, change a field and press Return. Unchanged fields retain their underlying precision. Positions accept `m`, `cm` and `mm`. World values include the placement of root collections. If the parent introduces shear that cannot be represented by position, rotation and scale, switch to **Local**.
 
+### Align and distribute meshes
+
+Select two or more static meshes in Object mode. Choose **Align & Distribute** in the Object inspector or Edit menu. On X, Y or Z, align minimum, center or maximum bounds to the active object or to the selection. With three or more meshes, choose **Even Centers** or **Equal Gaps** to keep the two outer centers fixed and space the interior objects. Equal gaps require room for the meshes to fit.
+
+Review the world-space offsets, then **Apply**. One Undo restores all positions. The tool checks evaluated geometry, including modifiers, before moving anything. It rejects animated or constrained transform chains, individual procedural placements and selections that include both a parent and its child.
+
 ### Organize selected objects
 
 Use **Edit → Move to Collection** or the folder button above the tree. The row menu moves all selected objects when you click a selected row. An unselected row moves on its own. Search for a destination by path, or check **Create a new collection** to add a child there. Undo restores the original memberships and removes a newly created collection together.

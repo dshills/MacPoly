@@ -80,6 +80,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         }
 
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
+        if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
@@ -408,6 +409,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func performStudioRedo(_ sender: Any?) { state.performRedo() }
 
     @objc public func moveToCollectionAction(_ sender: Any?) { state.beginCollectionMove() }
+
+    @objc public func arrangeObjectsAction(_ sender: Any?) { state.beginArrangeObjects() }
 
     @objc public func batchRenameAction(_ sender: Any?) { state.beginBatchRename() }
 

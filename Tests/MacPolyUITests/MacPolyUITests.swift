@@ -263,6 +263,34 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(window.buttons["macpoly.sceneTree.batchRename"].exists)
     }
 
+    @MainActor
+    func testAlignSelectedMeshesAndUndo() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Duplicate Linked"].click()
+        let copy = window.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.Cube.001").firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let search = window.textFields["macpoly.sceneTree.search"]
+        search.click()
+        search.typeText("cube")
+        let select = window.buttons["macpoly.sceneTree.selectMatches"]
+        XCTAssertTrue(select.waitForExistence(timeout: 4))
+        select.click()
+        let arrange = window.buttons["macpoly.inspector.arrange"]
+        XCTAssertTrue(arrange.waitForExistence(timeout: 4))
+        arrange.click()
+        let apply = app.buttons["macpoly.arrange.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 4))
+        XCTAssertTrue(apply.isEnabled)
+        apply.click()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 4))
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Undo Align Objects"].click()
+        XCTAssertTrue(copy.exists && arrange.exists)
+    }
+
     // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible
 
     @MainActor

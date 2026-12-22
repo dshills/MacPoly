@@ -245,6 +245,14 @@ public struct InspectorView: View {
                     case .object:
                         if let obj = editorState.activeObject {
                             objectHeaderSection(obj)
+                            if editorState.canArrangeObjects {
+                                Button(action: editorState.beginArrangeObjects) {
+                                    Label("Align & Distribute…", systemImage: "align.horizontal.center")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .help("Align bounds or space selected meshes on a world axis")
+                                .accessibilityIdentifier("macpoly.inspector.arrange")
+                            }
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):

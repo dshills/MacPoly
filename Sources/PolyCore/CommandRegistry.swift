@@ -384,6 +384,22 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.register(CommandDescriptor(
+            id: "edit.arrangeObjects",
+            title: "Align & Distribute",
+            category: "Edit",
+            tooltip: "Align mesh bounds or distribute centers and gaps in world space.",
+            scope: .global,
+            menuPath: "Edit > Align & Distribute"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            guard ctx.mode == .object, ctx.selection.activePlacementID == nil, ctx.selection.selectedObjectIDs.count >= 2 else {
+                return .disabled(reason: "Select two or more mesh objects in Object mode.")
+            }
+            return .enabled
+        }
+
         // Viewport navigation & framing
         reg.register(CommandDescriptor(
             id: "viewport.frameSelection",

@@ -944,6 +944,125 @@ struct KeyboardSmoke {
         try require(editor.snapshot.collections[child]?.objectIDs == ids, "Redo lost collection identity")
     }
 
+    static func checkArrangeObjects() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        guard let base = scene.defaultInitialSelection.activeObjectID,
+              var mesh = scene.objects[base]?.kind.meshData else { throw Failure("Missing starter cube") }
+        let root = scene.rootCollectionID
+        let middle = SceneObject(name: "Middle", collectionID: root, childOrder: 3,
+            transform: Transform(translation: [6, 2, 3], scale: [2, 1, 1]), kind: .mesh(mesh))
+        let last = SceneObject(name: "Last", collectionID: root, childOrder: 4,
+            transform: Transform(translation: [16, 8, 6]), kind: .mesh(mesh))
+        for object in [middle, last] {
+            scene.objects[object.id] = object
+            scene.collections[root]?.objectIDs.append(object.id)
+            scene.objectOrder.append(object.id)
+        }
+        mesh.modifiers = [.init(kind: .array(count: 2, offset: [2, 0, 0], rotationDegrees: .zero, scale: [1, 1, 1]))]
+        scene.objects[base]?.kind = .mesh(mesh)
+
+        func editorFor(_ scene: DocumentSnapshot) -> DocumentEditorState {
+            let editor = DocumentEditorState(initialSnapshot: scene)
+            editor.updateSelection {
+                $0.selectedObjectIDs = [middle.id, base, last.id]
+                $0.activeObjectID = last.id
+            }
+            return editor
+        }
+        let editor = editorFor(scene)
+        let selection = editor.selection
+        editor.beginArrangeObjects()
+        guard let target = editor.arrangeSelection else { throw Failure("Arrange did not open") }
+        var settings = ArrangeObjects()
+        settings.edge = .maximum
+        let align = settings.preview(target)
+        try require(align.rows.map(\.offset) == [14, 9, 0], "Active maximum ignored evaluated array bounds")
+        settings.reference = .selection
+        settings.edge = .minimum
+        try require(settings.preview(target).rows.map(\.offset) == [0, -5, -16], "Selection minimum used origins")
+        settings.axis = .y
+        settings.edge = .center
+        try require(settings.preview(target).rows.map(\.offset) == [4, 2, -4], "Selection center was not the union center")
+        settings.reference = .active
+        settings.axis = .z
+        try require(settings.preview(target).rows.map(\.offset) == [6, 3, 0], "Wrong Z alignment")
+        settings.mode = .centers
+        settings.axis = .x
+        try require(settings.preview(target).rows.map(\.offset) == [0, 2.5, 0], "Centers must keep the endpoints fixed")
+        settings.mode = .gaps
+        let gaps = settings.preview(target)
+        try require(gaps.rows.map(\.offset) == [0, 3, 0], "Equal gaps must account for different object widths")
+        try require(!editor.applyArrangeObjects(settings, target: target, preview: align) && !editor.canUndo,
+                    "Applied a stale arrangement preview")
+        try require(editor.applyArrangeObjects(settings, target: target, preview: gaps), "Equal gaps failed")
+        try require(editor.snapshot.objects[middle.id]?.transform.translation == [9, 2, 3] &&
+                    editor.snapshot.objects[middle.id]?.transform.scale == [2, 1, 1] &&
+                    editor.snapshot.revision == scene.revision + 1 && editor.selection == selection,
+                    "Distribution changed unrelated axes, scale, history or selection")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects == scene.objects && editor.selection == selection && !editor.canUndo,
+                    "Distribution did not undo in one step")
+        try require(!editor.applyArrangeObjects(settings, target: target, preview: gaps),
+                    "Accepted a target from a previous history generation")
+
+        editor.beginArrangeObjects()
+        guard let reopened = editor.arrangeSelection else { throw Failure("Could not reopen arrange") }
+        editor.updateSelection { $0.activeObjectID = middle.id }
+        try require(!editor.applyArrangeObjects(settings, target: reopened, preview: gaps), "Active selection changed")
+        editor.updateSelection { $0.activeObjectID = last.id }
+        _ = editor.history.beginPreview(label: "Preview")
+        try require(!editor.canArrangeObjects && !editor.applyArrangeObjects(settings, target: reopened, preview: gaps),
+                    "Arrange accepted an active preview")
+        editor.history.cancelPreview()
+
+        var placed = scene
+        let parent = SceneObject(name: "Parent", collectionID: root, childOrder: 5,
+            transform: Transform(rotation: Quatd(axis: [0, 0, 1], angleDegrees: 90), scale: [2, 3, 1]), kind: .empty)
+        placed.collections[root]?.objectIDs.append(parent.id)
+        placed.objectOrder.append(parent.id)
+        placed.objects[parent.id] = parent
+        placed.objects[middle.id]?.parentID = parent.id
+        let placement = Transform(translation: [8, 9, 0], rotation: Quatd(axis: [0, 0, 1], angleDegrees: 90), scale: [2, 1, 1])
+        placed.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Rotated", placements: [root: placement]))
+        let nested = editorFor(placed)
+        nested.beginArrangeObjects()
+        guard let placedTarget = nested.arrangeSelection else { throw Failure("Static transformed parent rejected") }
+        settings = ArrangeObjects()
+        settings.axis = .y
+        let plan = settings.preview(placedTarget)
+        try require(plan.changes.count == 2 && nested.applyArrangeObjects(settings, target: placedTarget, preview: plan),
+                    "Failed to convert world offsets through placement and scaled parent")
+        let expectedY = nested.evaluatedBounds([last.id]).center.y
+        for id in [base, middle.id] {
+            try require(abs(nested.evaluatedBounds([id]).center.y - expectedY) < 1e-7, "World positions differ after alignment")
+        }
+        _ = try nested.performUndoThrowing()
+        try require(nested.snapshot.objects == placed.objects && !nested.canUndo, "Multi-object alignment was not atomic")
+
+        func rejected(_ source: DocumentSnapshot) -> Bool {
+            let candidate = editorFor(source)
+            return (try? ArrangeSelection(editor: candidate)) == nil && !candidate.canUndo
+        }
+        var invalid = scene
+        invalid.collections[root]?.locked = true
+        try require(rejected(invalid), "Accepted a locked collection")
+        invalid = scene
+        invalid.objects[middle.id]?.parentID = base
+        try require(rejected(invalid), "Accepted selected parent and child")
+        invalid = scene
+        invalid.objects[middle.id]?.constraints = [.init(kind: .orbitAround(
+            targetObjectID: nil, radius: 1, speedDegreesPerSecond: 45, axis: .y, phaseDegrees: 0))]
+        try require(rejected(invalid), "Accepted constrained transforms")
+        invalid = scene
+        let clip = AnimationClip(name: "Motion", tracks: [AnimationTrack(target: .objectTranslation(middle.id),
+            keyframes: [.init(tick: 0, value: .vec3([2, 1, 0]))])])
+        invalid.clips[clip.id] = clip
+        try require(rejected(invalid), "Accepted an animated mesh")
+        invalid = scene
+        invalid.propertyAnimation = PropertyAnimation(drivers: [.init(target: .init(base.rawValue, .locationZ), expression: "1")])
+        try require(rejected(invalid), "Accepted a driven transform")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -970,6 +1089,7 @@ struct KeyboardSmoke {
         try checkInspectorTransforms()
         try checkSelectionSets()
         try checkCollectionMoves()
+        try checkArrangeObjects()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)
@@ -1031,7 +1151,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"delete":true,"openRecent":true,"savedViews":true,"sceneTree":true,"batchRename":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"delete":true,"inspector":true,"sets":true,"collections":true,"arrange":true,"openRecent":true,"savedViews":true,"sceneTree":true,"batchRename":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)
