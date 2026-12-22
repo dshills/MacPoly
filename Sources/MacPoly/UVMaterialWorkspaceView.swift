@@ -11,6 +11,7 @@ import PolyGeometry
 // MARK: - 2D Interactive UV Canvas (SURF-01)
 
 public struct UVCanvasView: View {
+    @State private var pickMode = UVPickMode.face
     @State private var tile = 1001
     private var tileU: Int { (tile - 1001) % 10 }
     private var tileV: Int { (tile - 1001) / 10 }
@@ -25,6 +26,11 @@ public struct UVCanvasView: View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    Picker("UV selection", selection: $pickMode) {
+                        ForEach(UVPickMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        .help("Click a UV point, face or island. Shift-click to add or remove.")
+                        .accessibilityIdentifier("macpoly.uv.pickMode")
                     MeshLayerControls(editor: editorState, tile: $tile)
                     Divider().frame(height: 16)
                     Picker("Texture", selection: $editorState.uvOptions.packTextureSize) {
@@ -199,10 +205,27 @@ public struct UVCanvasView: View {
                         vAxis.move(to: CGPoint(x: tileRect.minX, y: tileRect.minY))
                         vAxis.addLine(to: CGPoint(x: tileRect.minX, y: tileRect.maxY + 12))
                         context.stroke(vAxis, with: .color(.green), lineWidth: 2.0)
+                        if pickMode == .point, let mesh = editorState.activeMeshHandle {
+                            let selected = editorState.selection.selectedCornerIDs
+                            var dots = Path(), highlights = Path()
+                            for corner in mesh.corners {
+                                let x = tileRect.minX + CGFloat(corner.uv.x - Float(tileU)) * side
+                                let y = tileRect.minY + CGFloat(corner.uv.y - Float(tileV)) * side
+                                if selected.contains(corner.id) {
+                                    highlights.addEllipse(in: CGRect(x: x-4, y: y-4, width: 8, height: 8))
+                                } else {
+                                    dots.addEllipse(in: CGRect(x: x-2, y: y-2, width: 4, height: 4))
+                                }
+                            }
+                            context.stroke(dots, with: .color(.black), lineWidth: 1)
+                            context.fill(dots, with: .color(.white))
+                            context.stroke(highlights, with: .color(.black), lineWidth: 2)
+                            context.fill(highlights, with: .color(.yellow))
+                        }
                     }
                     .gesture(
                         SpatialTapGesture().onEnded { value in
-                            selectUVFace(at: value.location, tileOrigin: origin, tileSide: side)
+                            selectUV(at: value.location, tileOrigin: origin, tileSide: side)
                         }
                     )
 
@@ -248,53 +271,15 @@ public struct UVCanvasView: View {
         .accessibilityIdentifier("macpoly.uv.canvas")
     }
 
-    private func selectUVFace(at location: CGPoint, tileOrigin: CGPoint, tileSide: CGFloat) {
+    private func selectUV(at location: CGPoint, tileOrigin: CGPoint, tileSide: CGFloat) {
         guard let mesh = editorState.activeMeshHandle, tileSide > 1 else { return }
         let u = Float((location.x - tileOrigin.x) / tileSide) + Float(tileU)
         let v = Float((location.y - tileOrigin.y) / tileSide) + Float(tileV)
-        let corners = mesh.corners
-        for face in mesh.faces {
-            let start = Int(face.cornerStart)
-            let count = Int(face.cornerCount)
-            guard count >= 3, start + count <= corners.count else { continue }
-            var minU: Float = .infinity, maxU: Float = -.infinity
-            var minV: Float = .infinity, maxV: Float = -.infinity
-            var faceCornerIDs: [UInt64] = []
-            for i in 0..<count {
-                let c = corners[start + i]
-                minU = min(minU, c.uv.x); maxU = max(maxU, c.uv.x)
-                minV = min(minV, c.uv.y); maxV = max(maxV, c.uv.y)
-                faceCornerIDs.append(c.id)
-            }
-            if u >= minU && u <= maxU && v >= minV && v <= maxV {
-                var path = Path()
-                for i in 0..<count {
-                    let uv = corners[start+i].uv
-                    let point = CGPoint(x: CGFloat(uv.x), y: CGFloat(uv.y))
-                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                }
-                path.closeSubpath()
-                guard path.contains(CGPoint(x: CGFloat(u), y: CGFloat(v))) else { continue }
-                let additive = NSEvent.modifierFlags.contains(.shift)
-                editorState.updateSelection { sel in
-                    sel.domain = .face
-                    if additive {
-                        if sel.selectedFaceIDs.contains(face.id) {
-                            sel.selectedFaceIDs.remove(face.id)
-                            sel.selectedCornerIDs.subtract(faceCornerIDs)
-                        } else {
-                            sel.selectedFaceIDs.insert(face.id)
-                            sel.selectedCornerIDs.formUnion(faceCornerIDs)
-                        }
-                    } else {
-                        sel.selectedFaceIDs = [face.id]
-                        sel.selectedCornerIDs = Set(faceCornerIDs)
-                    }
-                    sel.activeElementID = face.id
-                }
-                return
-            }
-        }
+        let additive = NSEvent.modifierFlags.contains(.shift)
+        do {
+            guard let picked = try mesh.uvPick(at: SIMD2(u, v), mode: pickMode, radius: Float(7 / tileSide)) else { return }
+            editorState.updateSelection { $0.selectUV(picked, on: mesh, additive: additive) }
+        } catch { editorState.reportTransientError(error.localizedDescription) }
     }
 }
 

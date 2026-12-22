@@ -338,3 +338,9 @@ macpoly mcp --live
 - Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.
 - `--resume` and `--overwrite` are mutually exclusive; existing outputs are never overwritten unless `--overwrite` is passed.
 - Exit codes: `0` success, `2` usage, `3` invalid input, `4` unsupported / unapproved loss, `5` I/O or collision, `6` Metal/render failure, `130` interrupted.
+
+## Mesh and UV editing shortcuts
+
+In Edit mode, see [Weld by Distance and Bridge Edge Loops](MESH_EDITING.md) for adjustable mesh joins. Under **Edit → Mesh Selection**, [Select Similar](SELECT_SIMILAR.md) finds matching vertices, edges or faces. [Region to Boundary Loop and Loop to Region](SELECT_REGION.md) switch between a patch of faces and its perimeter.
+
+In the UV editor, use the **Point**, **Face** and **Island** picker and [UV Tools](UV_ISLANDS.md) to select, align or flip UVs. The face picker remains the default.

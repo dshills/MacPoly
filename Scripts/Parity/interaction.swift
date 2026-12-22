@@ -80,6 +80,17 @@ struct InteractionProbe {
                           state.history.undoCount == 0 else { exit(12) }
                 }
                 print("Verified boundary and region selection through editor commands.")
+                guard let mesh = state.activeMeshHandle else { exit(13) }
+                let island = try mesh.linkedUVSelection(faceIDs: [face])
+                state.updateSelection { $0.selectUV(island, on: mesh, additive: false) }
+                guard state.selection.selectedCornerIDs == island.corners, state.history.undoCount == 0 else { exit(14) }
+                let flipped = try mesh.transformingUVSelection(.flipU, cornerIDs: island.corners)
+                guard flipped.contentHashHex != mesh.contentHashHex,
+                      state.commit(.replaceMesh(meshID: mesh.meshID, newMesh: flipped, label: "Flip U")),
+                      state.history.undoCount == 1 else { exit(15) }
+                state.performUndo()
+                guard state.activeMeshHandle?.contentHashHex == mesh.contentHashHex else { exit(16) }
+                print("Verified UV island selection, flip and one-step undo.")
             }
         }
         guard let id = state.selection.activeObjectID,

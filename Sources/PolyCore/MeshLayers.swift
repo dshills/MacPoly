@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import PolyGeometry
 import simd
@@ -146,5 +147,166 @@ extension MeshHandle {
         if source.hasCustomLayers && !hasCustomLayers {
             throw PolyCoreError.invalidOperation("This operation cannot transfer the mesh's custom UV and color layers. No changes were applied.")
         }
+    }
+}
+
+// MARK: - Interactive UV selection
+
+public enum UVPickMode: String, CaseIterable, Sendable {
+    case point = "Point"
+    case face = "Face"
+    case island = "Island"
+}
+
+public enum UVSelectionTransform: String, CaseIterable, Sendable {
+    case flipU = "Flip U"
+    case flipV = "Flip V"
+    case alignU = "Align U (Vertical)"
+    case alignV = "Align V (Horizontal)"
+
+    public var isAlignment: Bool { self == .alignU || self == .alignV }
+}
+
+public extension MeshHandle {
+    /// Use the same active map, seams and endpoint tolerance as Pack UV Islands.
+    func linkedUVSelection(faceIDs: Set<UInt64> = [], cornerIDs: Set<UInt64> = []) throws -> MeshComponentSelection {
+        guard !faceIDs.isEmpty || !cornerIDs.isEmpty else {
+            throw PolyCoreError.invalidOperation("Select a UV point or face first.")
+        }
+        var result = MeshComponentSelection()
+        for island in try uvGetIslands().get()
+            where !faceIDs.isDisjoint(with: island.faceIDs) || !cornerIDs.isDisjoint(with: island.cornerIDs) {
+            result.faces.formUnion(island.faceIDs)
+            result.corners.formUnion(island.cornerIDs)
+        }
+        guard faceIDs.isSubset(of: result.faces), cornerIDs.isSubset(of: result.corners) else {
+            throw PolyCoreError.invalidOperation("The UV selection changed. Select the points or faces again.")
+        }
+        result.active = faceIDs.min() ?? result.faces.min()
+        return result
+    }
+
+    /// Return the first polygon under the UV cursor in mesh order. Test
+    /// bounds before constructing a path, including on concave n-gons.
+    func uvPick(at point: SIMD2<Float>, mode: UVPickMode, radius: Float) throws -> MeshComponentSelection? {
+        var result = MeshComponentSelection()
+        if mode == .point {
+            result.corners = try uvPointIDs(near: point, radius: radius)
+            return result.corners.isEmpty ? nil : result
+        }
+        let records = corners
+        for face in faces {
+            let start = Int(face.cornerStart), end = start + Int(face.cornerCount)
+            guard face.cornerCount >= 3, end <= records.count else { continue }
+            var lo = SIMD2<Float>(repeating: .infinity), hi = -lo
+            for i in start..<end {
+                let p = SIMD2(records[i].uv.x, records[i].uv.y)
+                lo = simd_min(lo, p)
+                hi = simd_max(hi, p)
+            }
+            guard lo.x <= point.x, lo.y <= point.y, hi.x >= point.x, hi.y >= point.y else { continue }
+            let path = CGMutablePath()
+            for i in start..<end {
+                let p = CGPoint(x: CGFloat(records[i].uv.x), y: CGFloat(records[i].uv.y))
+                if i == start { path.move(to: p) } else { path.addLine(to: p) }
+            }
+            path.closeSubpath()
+            guard path.contains(CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))) else { continue }
+            if mode == .island { return try linkedUVSelection(faceIDs: [face.id]) }
+            result.faces = [face.id]
+            result.corners = Set(records[start..<end].map(\.id))
+            result.active = face.id
+            return result
+        }
+        return nil
+    }
+
+    /// Pick coincident loops at one mesh vertex on one island. Stacked geometry
+    /// and the other side of a split stay independent.
+    private func uvPointIDs(near uv: SIMD2<Float>, radius: Float) throws -> Set<UInt64> {
+        guard radius.isFinite, radius > 0 else { return [] }
+        let records = corners
+        var best = radius * radius
+        var picked: PGCornerRecord?
+        for c in records {
+            let d = simd_distance_squared(SIMD2(c.uv.x, c.uv.y), uv)
+            if d < best {
+                picked = c
+                best = d
+            }
+        }
+        guard let hit = picked else { return [] }
+        var ids = Set<UInt64>()
+        for c in records where c.vertexID == hit.vertexID &&
+            abs(c.uv.x - hit.uv.x) <= 1e-4 && abs(c.uv.y - hit.uv.y) <= 1e-4 {
+            ids.insert(c.id)
+        }
+        if ids.count > 1 {
+            let island = try linkedUVSelection(cornerIDs: [hit.id])
+            ids.formIntersection(island.corners)
+        }
+        return ids
+    }
+
+    /// Reflect across, or line up with, the center of the selected UV bounds.
+    func transformingUVSelection(_ action: UVSelectionTransform, cornerIDs: Set<UInt64>) throws -> MeshHandle {
+        let records = corners
+        var lo = SIMD2<Float>(repeating: .infinity), hi = -lo
+        var found = 0
+        for c in records where cornerIDs.contains(c.id) {
+            let uv = SIMD2(c.uv.x, c.uv.y)
+            lo = simd_min(lo, uv)
+            hi = simd_max(hi, uv)
+            found += 1
+        }
+        guard found >= 2, found == cornerIDs.count else {
+            throw PolyCoreError.invalidOperation("Select at least two UV points on the active mesh.")
+        }
+        let axis = (action == .alignU || action == .flipU) ? 0 : 1
+        guard lo[axis] != hi[axis] else { return self }
+        let pivot = lo * 0.5 + hi * 0.5
+        var scale = SIMD2<Float>.one
+        scale[axis] = action.isAlignment ? 0 : -1
+        if action.isAlignment {
+            for face in faces {
+                let start = Int(face.cornerStart)
+                if records[start..<(start + Int(face.cornerCount))].allSatisfy({ cornerIDs.contains($0.id) }) {
+                    throw PolyCoreError.invalidOperation("Align would flatten a whole face. Select individual UV points.")
+                }
+            }
+        }
+        return try uvTransformCorners(cornerIDs: Array(cornerIDs), translate: .zero, rotationRadians: 0,
+                                      scale: scale, pivot: pivot).get().mesh
+    }
+}
+
+public extension SelectionState {
+    /// Point and polygon picks are exclusive. Shift toggles within either
+    /// group, with a partially selected island expanded on the first click.
+    mutating func selectUV(_ picked: MeshComponentSelection, on mesh: MeshHandle, additive: Bool) {
+        domain = .face
+        if !additive || picked.faces.isEmpty != selectedFaceIDs.isEmpty {
+            selectedFaceIDs.removeAll()
+            selectedCornerIDs.removeAll()
+        } else if !picked.faces.isEmpty && !selectedFaceIDs.isEmpty && selectedCornerIDs.isEmpty {
+            // A 3D face selection may enter the UV canvas without corner IDs.
+            let records = mesh.corners
+            for face in mesh.faces where selectedFaceIDs.contains(face.id) {
+                let start = Int(face.cornerStart)
+                for i in start..<(start + Int(face.cornerCount)) { selectedCornerIDs.insert(records[i].id) }
+            }
+        }
+        selectedVertexIDs.removeAll()
+        selectedEdgeIDs.removeAll()
+        let remove = picked.faces.isEmpty ? picked.corners.isSubset(of: selectedCornerIDs)
+                                          : picked.faces.isSubset(of: selectedFaceIDs)
+        if remove {
+            selectedFaceIDs.subtract(picked.faces)
+            selectedCornerIDs.subtract(picked.corners)
+        } else {
+            selectedFaceIDs.formUnion(picked.faces)
+            selectedCornerIDs.formUnion(picked.corners)
+        }
+        activeElementID = remove ? selectedFaceIDs.min() : picked.active
     }
 }

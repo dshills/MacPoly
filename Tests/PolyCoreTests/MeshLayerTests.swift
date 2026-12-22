@@ -150,3 +150,99 @@ final class MeshLayerTests: XCTestCase {
         }
     }
 }
+
+final class UVCanvasSelectionTests: XCTestCase {
+    private func strip() throws -> MeshHandle {
+        try MeshHandle.buildFromRaw(
+            positions: [SIMD3(0,0,0), SIMD3(0,0,1), SIMD3(1,0,1), SIMD3(1,0,0), SIMD3(2,0,1), SIMD3(2,0,0)],
+            faceCornerCounts: [4, 4], faceVertexIndices: [0,1,2,3, 3,2,4,5],
+            cornerUVs: [SIMD2(0,0), SIMD2(0,1), SIMD2(0.5,1), SIMD2(0.5,0),
+                        SIMD2(0.5,0), SIMD2(0.5,1), SIMD2(1,1), SIMD2(1,0)]
+        ).get().mesh
+    }
+
+    func testIslandStopsAtSeamsAndSplitsOnEditMap() throws {
+        let m = try strip()
+        let seed = m.corners[0].id
+        let linked = try m.linkedUVSelection(cornerIDs: [seed])
+        XCTAssertEqual(linked.faces, Set(m.faces.map(\.id)))
+        XCTAssertEqual(linked.corners, Set(m.corners.map(\.id)))
+        let seam = try m.setEdgeFlags(edgeIDs: [m.corners[2].edgeID], setFlags: 1 << 1).get().mesh
+        XCTAssertEqual(try seam.linkedUVSelection(cornerIDs: [seed]).faces, [m.faces[0].id])
+        var uv = try XCTUnwrap(m.uvCoordinates())
+        for i in 4..<8 { uv[i].x += 1 }
+        let edited = try m.addingUVLayer(name: "Tiles", coordinates: uv).activatingUVLayer(1)
+        XCTAssertEqual(try edited.linkedUVSelection(faceIDs: [m.faces[1].id]).corners, Set(m.corners[4...].map(\.id)))
+        XCTAssertEqual(try edited.linkedUVSelection(faceIDs: [m.faces[1].id], cornerIDs: [seed]).faces, linked.faces)
+        XCTAssertThrowsError(try edited.linkedUVSelection(faceIDs: [m.faces[1].id, .max]))
+        XCTAssertThrowsError(try edited.linkedUVSelection())
+        XCTAssertEqual(try edited.activatingUVLayer(0).linkedUVSelection(cornerIDs: [seed]), linked)
+    }
+
+    func testPointFaceAndIslandPickWithShift() throws {
+        let m = try strip()
+        let hit = SIMD2<Float>(0.49, 0.005)
+        XCTAssertNil(try m.uvPick(at: hit, mode: .point, radius: 0.001))
+        XCTAssertNil(try m.uvPick(at: SIMD2(2,2), mode: .island, radius: 0))
+        let point = try XCTUnwrap(m.uvPick(at: hit, mode: .point, radius: 0.02))
+        XCTAssertEqual(point.corners, [m.corners[3].id, m.corners[4].id])
+        let seam = try m.setEdgeFlags(edgeIDs: [m.corners[2].edgeID], setFlags: 1 << 1).get().mesh
+        XCTAssertEqual(try seam.uvPick(at: hit, mode: .point, radius: 0.02)?.corners, [m.corners[3].id])
+        let face = try XCTUnwrap(m.uvPick(at: SIMD2(0.8,0.4), mode: .face, radius: 0))
+        let island = try XCTUnwrap(m.uvPick(at: SIMD2(0.8,0.4), mode: .island, radius: 0))
+        var sel = SelectionState(selectedFaceIDs: [m.faces[0].id])
+        sel.selectUV(face, on: m, additive: true)
+        XCTAssertEqual(sel.selectedCornerIDs, island.corners)
+        sel.selectUV(face, on: m, additive: true)
+        XCTAssertEqual(sel.selectedFaceIDs, [m.faces[0].id])
+        sel.selectUV(island, on: m, additive: true)
+        XCTAssertEqual(sel.selectedFaceIDs, island.faces)
+        sel.selectUV(island, on: m, additive: true)
+        XCTAssertTrue(sel.selectedCornerIDs.isEmpty)
+        XCTAssertNil(sel.activeElementID)
+        sel.selectUV(face, on: m, additive: false)
+        sel.selectUV(point, on: m, additive: true)
+        XCTAssertTrue(sel.selectedFaceIDs.isEmpty)
+        XCTAssertEqual(sel.selectedCornerIDs, point.corners)
+    }
+
+    func testFlipAndAlignPreservePinsRenderLayerAndUntouchedCorners() throws {
+        let base = try strip()
+        let ids = base.corners.map(\.id)
+        let uv = try XCTUnwrap(base.uvCoordinates())
+        let mesh = try base.addingUVLayer(name: "Work").activatingUVLayer(1)
+            .uvSetPins(cornerIDs: [ids[0]], pinned: true).get().mesh
+        let first = Set(ids.prefix(4))
+        let flipped = try mesh.transformingUVSelection(.flipU, cornerIDs: first)
+        XCTAssertEqual(flipped.uvCoordinates(), uv)
+        XCTAssertEqual(flipped.corners[0].flags, mesh.corners[0].flags)
+        XCTAssertEqual(flipped.corners[0].uv.x, 0.5)
+        XCTAssertEqual(flipped.corners[4].uv.x, 0.5)
+        XCTAssertEqual(try flipped.transformingUVSelection(.flipU, cornerIDs: first), mesh)
+        XCTAssertEqual(try mesh.transformingUVSelection(.flipV, cornerIDs: first).uvCoordinates(layerID: 1)?[0].y, 1)
+        let pair: Set = [ids[0], ids[2]]
+        let aligned = try mesh.transformingUVSelection(.alignU, cornerIDs: pair)
+        XCTAssertEqual(aligned.corners[0].uv.x, 0.25)
+        XCTAssertEqual(aligned.corners[2].uv.x, 0.25)
+        XCTAssertEqual(aligned.corners[2].uv.y, 1)
+        XCTAssertEqual(try mesh.transformingUVSelection(.alignV, cornerIDs: pair).uvCoordinates(layerID: 1)?[2].y, 0.5)
+        XCTAssertThrowsError(try mesh.transformingUVSelection(.alignU, cornerIDs: first))
+        XCTAssertThrowsError(try mesh.transformingUVSelection(.flipV, cornerIDs: []))
+        XCTAssertThrowsError(try mesh.transformingUVSelection(.flipV, cornerIDs: [ids[0], ids[2], .max]))
+    }
+
+    func testIslandFlipIsOneUndoStep() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        let m = try XCTUnwrap(doc.meshes.values.first)
+        let history = TransactionHistory(initialSnapshot: doc)
+        let island = try m.linkedUVSelection(faceIDs: [m.faces[0].id])
+        let flipped = try m.transformingUVSelection(.flipV, cornerIDs: island.corners)
+        XCTAssertNotEqual(m, flipped)
+        XCTAssertTrue(history.commit(command: .replaceMesh(meshID: m.meshID, newMesh: flipped, label: "Flip V")).isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot.meshes[m.meshID], m)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.committedSnapshot.meshes[m.meshID], flipped)
+    }
+}

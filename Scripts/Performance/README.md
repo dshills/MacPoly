@@ -176,3 +176,18 @@ Scripts/Performance/import.sh .build/previous .build/current .build/import-timin
 The stroke test checks six exact 4096² output hashes and exercises undo and redo. The first stroke is timed separately. Immediate undo and redo can use the bounded PNG cache. The import test generates 240 OBJ sections, checks bounds, counts undo steps and verifies both history directions. It times parsing and publication separately from UI reevaluation. For the old importer, all parsing and each object command ran on the main thread.
 
 Pass `--solid` after the output folder when invoking the Orbit executable from `compare.sh` for the 250,000-triangle scene. Build both executables without `-DBASELINE` when comparing shading alone. Use a fresh output folder per trial and compare the final `orbit.bgra` files. The CPU timer spans camera reprojection and the full timer includes a GPU fence. Neither measures physical presentation.
+
+### Mesh editing and UV selection
+
+Keep separate Release products for `a90d967` and the updated checkout. Run `Scripts/Performance/modeling.sh .build/previous .build/current .build/mesh-timings` with a fresh output directory. It compiles each workload against both sets of modules. The local M4 Pro measurements below exclude UI events, drawing and reevaluation. Other compilation overlapped the measurements.
+
+| Fixture | Previous | Updated |
+| --- | ---: | ---: |
+| [Weld](../../docs/MESH_EDITING.md), 12,000 exact duplicates | 85.44 ms, lost 1 point and 2 layers | 0.59 ms, preserved all three |
+| [Select Similar](../../docs/SELECT_SIMILAR.md), 30,000 edges | 9,999 individual picks after the seed | 1 command, 1.40 ms |
+| [Region to Boundary Loop](../../docs/SELECT_REGION.md), 512 required edges | Domain switch differed by 32,512 edges, 0.63 ms | Exact, 2.71 ms |
+| Loop to Region, 16,384 required faces | Domain switch differed by 16,384 faces, 0.26 ms | Exact, 7.84 ms |
+| [Bridge](../../docs/MESH_EDITING.md), 2,048 quads without cuts | 33.66 ms | 6.67 ms |
+| [UV island](../../docs/UV_ISLANDS.md), 1,024 faces | 1,024 simulated face picks, 2.63 ms | 1 pick, 0.24 ms |
+
+The region rows compare selection accuracy against the closest previous command. Generic domain switching remains available for its original purpose. Individual pick counts describe selected workflows, not measured user time. The weld input stresses coincident points. Other distributions have different costs.

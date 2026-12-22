@@ -23,10 +23,26 @@ struct MeshLayerControls: View {
                 .accessibilityIdentifier("macpoly.uv.layers")
             Stepper("Tile \(String(tile))", value: $tile, in: 1001...2000)
                 .monospacedDigit().accessibilityIdentifier("macpoly.uv.tile")
-            Menu("Move UVs") {
+            Menu("UV Tools") {
+                Button("Select Linked UV Islands") {
+                    do {
+                        let picked = try mesh.linkedUVSelection(faceIDs: editor.selection.selectedFaceIDs,
+                                                                cornerIDs: editor.selection.selectedCornerIDs)
+                        editor.updateSelection { $0.selectUV(picked, on: mesh, additive: false) }
+                    } catch { editor.reportTransientError(error.localizedDescription) }
+                }
+                Divider()
                 Button("Move to Tile \(String(tile))") { move(mesh, rotate: false) }
                 Button("Rotate 90°") { move(mesh, rotate: true) }
-            }.fixedSize()
+                ForEach(UVSelectionTransform.allCases, id: \.self) { action in
+                    Button(action.rawValue) {
+                        edit(action.rawValue) { source in
+                            try source.transformingUVSelection(action, cornerIDs: selectedCorners(source))
+                        }
+                    }.disabled(action.isAlignment && (!editor.selection.selectedFaceIDs.isEmpty ||
+                                                       editor.selection.selectedCornerIDs.count < 2))
+                }
+            }.fixedSize().accessibilityIdentifier("macpoly.uv.tools")
         }
     }
 
