@@ -1,6 +1,7 @@
 import AppKit
 import MacPoly
 import PolyCore
+import PolyExchange
 import PolyStorage
 
 // This probe uses only its own document and views. It does not exercise
@@ -35,6 +36,22 @@ struct InteractionProbe {
         guard let view = viewport(root), window.makeFirstResponder(view) else { exit(3) }
         let state = doc.editorState
         let original = state.committedSnapshot
+        let source = Data("v 0 0 0\nv 1 0 0\nv 0 1 0\no A\nf 1 2 3\no B\nf 3 2 1".utf8)
+        let imported = try await Task.detached { try importOBJ(data: source, name: "Pair") }.value
+        let separate = MacPolyDocument(imported: imported.snapshot)
+        var partial = imported.snapshot
+        partial.isReadOnly = true
+        let preview = MacPolyDocument(imported: partial)
+        guard separate.fileURL == nil, separate.isDocumentEdited, !preview.isDocumentEdited,
+              preview.editorState.committedSnapshot.isReadOnly,
+              separate.editorState.committedSnapshot.objects.count == 2,
+              doc.editorState.committedSnapshot.semanticHash() == original.semanticHash() else { exit(8) }
+        let command = try await Task.detached { try imported.appendCommand(to: original) }.value
+        guard state.commit(command), state.history.undoCount == 1,
+              state.committedSnapshot.objects.count == original.objects.count + 2 else { exit(9) }
+        state.performUndo()
+        guard state.committedSnapshot.semanticHash() == original.semanticHash() else { exit(10) }
+        print("Verified separate imports, read-only preview and one-step scene undo.")
         let events: [(String, UInt16, String)] = [("\t",48,"Edit"), ("1",18,"vert"), ("2",19,"edge"),
                                                ("3",20,"face"), ("\t",48,"object")]
         for (key, code, word) in events {

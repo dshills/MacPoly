@@ -71,12 +71,14 @@ public enum OBJExchange {
         data: Data,
         axisProfile: OBJAxisProfile = OBJAxisProfile()
     ) throws -> BoundingBox3d {
+        try Task.checkCancellation()
         guard let text = String(data: data, encoding: .utf8) else {
             throw ExchangeError.invalidInput("OBJ data is not valid UTF-8.")
         }
 
         var bounds = BoundingBox3d.empty
         for (lineNumber, rawLine) in enumerateLines(text) {
+            if lineNumber & 255 == 0 { try Task.checkCancellation() }
             let trimmed = stripComment(rawLine).trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
             let parts = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" })
@@ -136,6 +138,7 @@ public enum OBJExchange {
         axisProfile: OBJAxisProfile = OBJAxisProfile(),
         allowPartialPreview: Bool = false
     ) throws -> ExchangeImportResult {
+        try Task.checkCancellation()
         guard let text = String(data: data, encoding: .utf8) else {
             throw ExchangeError.invalidInput("OBJ file is not valid UTF-8.")
         }
@@ -166,6 +169,7 @@ public enum OBJExchange {
         }
 
         for (lineNumber, rawLine) in enumerateLines(text) {
+            if lineNumber & 255 == 0 { try Task.checkCancellation() }
             let trimmed = stripComment(rawLine).trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
 
@@ -305,6 +309,7 @@ public enum OBJExchange {
         var isPartialPreview = false
 
         for (orderIdx, sec) in nonEmptySections.enumerated() {
+            try Task.checkCancellation()
             // Remap only vertices referenced by this group without spatially welding distinct vertex records
             var localVertexRemap: [Int: UInt32] = [:]
             var localPositions: [SIMD3<Double>] = []
@@ -317,7 +322,8 @@ public enum OBJExchange {
             var groupHasUVs = false
             var groupHasNormals = false
 
-            for face in sec.faces {
+            for (offset, face) in sec.faces.enumerated() {
+                if offset & 1023 == 0 { try Task.checkCancellation() }
                 faceCornerCounts.append(UInt32(face.corners.count))
                 faceMaterialSlots.append(face.materialSlot)
                 for corner in face.corners {
@@ -900,27 +906,19 @@ public enum OBJExchange {
 
     // MARK: - Parsing & Formatting Helpers
 
-    private static func enumerateLines(_ text: String) -> [(lineNumber: Int, line: Substring)] {
-        var result: [(Int, Substring)] = []
-        var lineStart = text.startIndex
-        var idx = text.startIndex
-        var lineNumber = 1
-
-        while idx < text.endIndex {
-            let ch = text[idx]
-            if ch == "\n" || ch == "\r" || ch == "\r\n" {
-                result.append((lineNumber, text[lineStart..<idx]))
-                idx = text.index(after: idx)
-                lineStart = idx
-                lineNumber += 1
-            } else {
-                idx = text.index(after: idx)
-            }
+    // Keep only the current line alive. A large OBJ used to require a
+    // second, eager array of all line ranges before cancellation was possible.
+    private static func enumerateLines(_ text: String) -> AnyIterator<(Int, Substring)> {
+        var remaining = text[...]
+        var line = 0
+        return AnyIterator {
+            guard !remaining.isEmpty else { return nil }
+            line += 1
+            let end = remaining.firstIndex { $0 == "\n" || $0 == "\r" || $0 == "\r\n" } ?? remaining.endIndex
+            let value = remaining[..<end]
+            remaining = remaining[end...].dropFirst()
+            return (line, value)
         }
-        if lineStart < text.endIndex {
-            result.append((lineNumber, text[lineStart..<text.endIndex]))
-        }
-        return result
     }
 
     private static func stripComment(_ line: Substring) -> Substring {

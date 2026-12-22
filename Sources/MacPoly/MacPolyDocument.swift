@@ -58,6 +58,13 @@ public final class MacPolyDocument: NSDocument {
         }
     }
 
+    public convenience init(imported snapshot: DocumentSnapshot) {
+        self.init()
+        replaceEditorState(with: snapshot, generation: 0, fileIdentity: nil, wasMigratedFrom: nil,
+                           markDirty: !snapshot.isReadOnly)
+        displayName = snapshot.isReadOnly ? snapshot.name + " (Read-Only Preview)" : snapshot.name
+    }
+
     public convenience init(recoveredResult: PackageLoadResult) {
         self.init()
         replaceEditorState(

@@ -33,6 +33,12 @@ final class RigHandoffExchangeTests: XCTestCase {
         let data = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data
         XCTAssertEqual(before,doc.semanticHash())
         let result = try GLBImporter.importGLB(data: data)
+        let shot = DocumentSnapshot.makeDefault()
+        let merged = try DocumentReducer.apply(command: result.appendCommand(to: shot),
+                                                 to: shot, selection: .init()).get().snapshot
+        let remapped = try XCTUnwrap(merged.objects.values.compactMap { $0.kind.meshData?.skinBinding }.first)
+        XCTAssertNotNil(merged.skeletons[remapped.skeletonID])
+        XCTAssertEqual(merged.clips.count, shot.clips.count + 1)
         let loaded = try XCTUnwrap(result.snapshot.skeletons.values.first)
         for (a,b) in zip(rig.joints,loaded.joints) {
             XCTAssertLessThan(simd_distance(a.inverseBindMatrix.columns.3,b.inverseBindMatrix.columns.3),1e-6)

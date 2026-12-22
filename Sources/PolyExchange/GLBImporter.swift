@@ -50,11 +50,13 @@ public enum GLBImporter {
         name: String = "Imported",
         options: GLBImportOptions = GLBImportOptions()
     ) throws -> ExchangeImportResult {
+        try Task.checkCancellation()
         // 1. Strict binary container validation BEFORE allocation
         let (jsonChunk, binChunk) = try parseGLBContainer(data: data)
 
         // 2. Strict UTF-8 & duplicate JSON key validation
         try StrictJSONValidator.validate(jsonChunk)
+        try Task.checkCancellation()
 
         let rawRoot: Any
         do {
@@ -203,6 +205,7 @@ public enum GLBImporter {
         var meshNamesByID: [MeshID: String] = [:]
 
         for (meshIdx, item) in rawMeshes.enumerated() {
+            try Task.checkCancellation()
             guard let meshObj = item as? [String: Any] else {
                 throw ExchangeError.invalidInput("glTF mesh[\(meshIdx)] must be an object.")
             }
@@ -452,6 +455,7 @@ public enum GLBImporter {
 
         var rootSiblingOrder = 0
         for rootIdx in rootNodeIndices {
+            try Task.checkCancellation()
             if parsedSkins.allJointNodeIndices.contains(rootIdx) && !nodeHasNonJointPayload(rootIdx) {
                 continue
             }
@@ -987,6 +991,7 @@ public enum GLBImporter {
             out.reserveCapacity(acc.count)
 
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 switch acc.componentType {
                 case .unsignedByte:
@@ -1013,6 +1018,7 @@ public enum GLBImporter {
             var out: [Double] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let v = readComponent(at: base + i * stride, type: acc.componentType, normalized: acc.normalized)
                 guard v.isFinite else {
                     throw ExchangeError.invalidInput("Non-finite scalar value in accessor[\(accessorIndex)] at element \(i).")
@@ -1034,6 +1040,7 @@ public enum GLBImporter {
             var out: [SIMD2<Double>] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 let x = readComponent(at: p, type: acc.componentType, normalized: acc.normalized)
                 let y = readComponent(at: p + compSize, type: acc.componentType, normalized: acc.normalized)
@@ -1057,6 +1064,7 @@ public enum GLBImporter {
             var out: [SIMD3<Double>] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 let x = readComponent(at: p, type: acc.componentType, normalized: acc.normalized)
                 let y = readComponent(at: p + compSize, type: acc.componentType, normalized: acc.normalized)
@@ -1081,6 +1089,7 @@ public enum GLBImporter {
             var out: [SIMD4<Double>] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 let x = readComponent(at: p, type: acc.componentType, normalized: acc.normalized)
                 let y = readComponent(at: p + compSize, type: acc.componentType, normalized: acc.normalized)
@@ -1112,6 +1121,7 @@ public enum GLBImporter {
             var out: [SIMD4<UInt16>] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 switch acc.componentType {
                 case .unsignedByte:
@@ -1152,6 +1162,7 @@ public enum GLBImporter {
             var out: [SIMD4<Float>] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 let x = readComponent(at: p, type: acc.componentType, normalized: acc.normalized)
                 let y = readComponent(at: p + compSize, type: acc.componentType, normalized: acc.normalized)
@@ -1179,6 +1190,7 @@ public enum GLBImporter {
             var out: [simd_double4x4] = []
             out.reserveCapacity(acc.count)
             for i in 0..<acc.count {
+                if i & 4095 == 0 { try Task.checkCancellation() }
                 let p = base + i * stride
                 var m = [Double](repeating: 0.0, count: 16)
                 for k in 0..<16 {
@@ -1236,6 +1248,7 @@ public enum GLBImporter {
         var totalDecodedBytes: UInt64 = 0
 
         for (i, item) in rawImages.enumerated() {
+            try Task.checkCancellation()
             guard let imgObj = item as? [String: Any] else {
                 throw ExchangeError.invalidInput("glTF image[\(i)] must be an object.")
             }
@@ -2391,6 +2404,7 @@ public enum GLBImporter {
         }
 
         for (animIdx, animItem) in rawAnims.enumerated() {
+            try Task.checkCancellation()
             guard let animObj = animItem as? [String: Any] else {
                 throw ExchangeError.invalidInput("glTF animation[\(animIdx)] must be an object.")
             }

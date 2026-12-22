@@ -7,6 +7,47 @@ import PolyExchange
 
 final class PolyExchangeTests: XCTestCase {
 
+    func testOBJAppendIsAtomicAndRejectsStaleOrPartialResults() throws {
+        let text = "v 0 0 0\rv 1 0 0\r\nv 0 1 0\no First\nf 1 2 3\no Last\nf 3 2 1"
+        let data = Data(text.utf8)
+        let input = try importOBJ(data: data, name: "Bracket")
+        XCTAssertEqual(try previewOBJBounds(data: data), input.bounds)
+        let origin = DocumentSnapshot.makeDefault()
+        let history = TransactionHistory(initialSnapshot: origin)
+        let command = try input.appendCommand(to: origin)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let merged = history.currentSnapshot
+        XCTAssertEqual(merged.objects.count, origin.objects.count + 2)
+        XCTAssertTrue(merged.libraryLinks.isEmpty)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertEqual(history.undoLabel, "Import Bracket")
+        XCTAssertFalse(history.commit(command: command).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), merged.semanticHash())
+        XCTAssertEqual(history.undoCount, 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), origin.semanticHash())
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), merged.semanticHash())
+        let partial = ExchangeImportResult(snapshot: input.snapshot, bounds: input.bounds,
+                                           report: input.report, isPartialPreview: true)
+        XCTAssertThrowsError(try partial.appendCommand(to: origin))
+        var readOnly = input.snapshot
+        readOnly.isReadOnly = true
+        let preview = ExchangeImportResult(snapshot: readOnly, bounds: input.bounds, report: input.report)
+        XCTAssertThrowsError(try preview.appendCommand(to: origin))
+    }
+
+    @MainActor
+    func testCancelledImportsStopBeforeParsing() async throws {
+        let check = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            XCTAssertThrowsError(try previewOBJBounds(data: Data([255]))) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertThrowsError(try importOBJ(data: Data([255]))) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertThrowsError(try importGLB(data: Data([255]))) { XCTAssertTrue($0 is CancellationError) }
+        }
+        try await check.value
+    }
+
     // MARK: - Module Version
 
     func testModuleVersion() {
@@ -398,6 +439,12 @@ final class PolyExchangeTests: XCTestCase {
         XCTAssertFalse(imported.isPartialPreview)
         XCTAssertEqual(imported.snapshot.meshes.count, 1)
         XCTAssertEqual(imported.snapshot.objects.count, 4)
+        let shot = DocumentSnapshot.makeEmpty()
+        let importedGroup = try DocumentReducer.apply(command: imported.appendCommand(to: shot),
+            to: shot, selection: .init()).get().snapshot
+        XCTAssertEqual(importedGroup.meshes.count, 1)
+        XCTAssertEqual(importedGroup.objects.count, 4)
+        XCTAssertEqual(importedGroup.materials.count, imported.snapshot.materials.count)
         let reMat = imported.snapshot.materials.values.first!
         XCTAssertEqual(reMat.metallicFactor, 0.9, accuracy: 1e-6)
         XCTAssertEqual(reMat.roughnessFactor, 0.3, accuracy: 1e-6)

@@ -269,6 +269,10 @@ The bundled `Windmill.macpoly` example demonstrates the full 1.0 studio pipeline
 
 ## 6. GLB & OBJ Conversion Limits and Loss Codes
 
+GLB opens as an unsaved document by default. Choose **Add to current scene** to import into the current project. Unsupported features can be inspected in a separate read-only preview when you enable partial previews. OBJ displays converted bounds as you adjust the source units or up axis and imports into the current project.
+
+Choose **Cancel Import** or press Escape to dismiss a running import. Parsing checks for cancellation as it works. The scene changes only when a complete import is ready. One Undo removes the imported group, including its new meshes, images, rigs and actions. A change to the destination during loading invalidates the pending import.
+
 MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
 
 | Loss Code | Triggered When | Applies To |

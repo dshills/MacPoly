@@ -163,3 +163,16 @@ Each display report covers five runs with 60 measured frames per workload, after
 Run `Scripts/check.sh all` for the automated gates and disposable recovery tests. Reserve keyboard and pointer for `Scripts/check.sh ui`. The accessibility checks read selection domain changes and exercise keyboard cancellation. They do not establish VoiceOver or physical input coverage. Use `Scripts/package.sh --local-signed` and `python3 Scripts/verify_dmg.py DIST --commit "$(git rev-parse HEAD)" --output NEW_REPORT.json` for offline signature, private installation and CLI checks. This local procedure leaves notarization, Gatekeeper and clean-machine launch unverified.
 
 For a separate in-process check after a Debug build with the app's debug dylib, run `MACPOLY_DERIVED_DATA=.build/artist/DD Scripts/Parity/interaction.sh` with the actual derived-data directory. This check uses an invisible window, events sent directly to its viewport and a temporary recovery repository. It verifies AppKit accessibility values and the recovered copy independently of Xcode's UI runner. See [local results and limitations](../../docs/STUDIO_BENCHMARKS.md).
+
+### Stroke completion, solid shading and import measurements
+
+Use `829b896` as the previous build. Preserve both sets of Release libraries and modules, then run the same inputs against them.
+
+```sh
+Scripts/Performance/stroke.sh .build/previous .build/current .build/paint-commit
+Scripts/Performance/import.sh .build/previous .build/current .build/import-timing
+```
+
+The stroke test checks six exact 4096² output hashes and exercises undo and redo. The first stroke is timed separately. Immediate undo and redo can use the bounded PNG cache. The import test generates 240 OBJ sections, checks bounds, counts undo steps and verifies both history directions. It times parsing and publication separately from UI reevaluation. For the old importer, all parsing and each object command ran on the main thread.
+
+Pass `--solid` after the output folder when invoking the Orbit executable from `compare.sh` for the 250,000-triangle scene. Build both executables without `-DBASELINE` when comparing shading alone. Use a fresh output folder per trial and compare the final `orbit.bgra` files. The CPU timer spans camera reprojection and the full timer includes a GPU fence. Neither measures physical presentation.

@@ -741,3 +741,21 @@ internal struct UniqueNameAllocator {
         }
     }
 }
+
+extension ExchangeImportResult {
+    /// Prepare one independent copy including shared meshes, rigs, actions and
+    /// referenced materials. The reducer checks the original destination again
+    /// at publication, so an edit made while loading cannot be overwritten.
+    public func appendCommand(to destination: DocumentSnapshot) throws -> DocumentCommand {
+        try Task.checkCancellation()
+        guard !report.isBlocked, !isPartialPreview, !snapshot.isReadOnly else {
+            throw ExchangeError.unsupportedFeature("Partial imports can only open in a separate read-only document.")
+        }
+        let plan = try LibraryService.prepare(.append, source: snapshot, path: snapshot.name,
+                                              destination: destination)
+        try Task.checkCancellation()
+        let command = try plan.command()
+        try Task.checkCancellation()
+        return .batch(commands: [command], label: "Import " + snapshot.name)
+    }
+}
