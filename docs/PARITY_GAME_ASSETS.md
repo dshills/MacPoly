@@ -1,0 +1,80 @@
+# Game assets
+
+Give a mesh detail levels and collision shapes, then deliver them with its materials, rig and motion in one GLB, glTF or FBX file.
+
+## Author
+
+Select a mesh and open **Game Asset** in the Object inspector.
+
+- **Levels of Detail.** LOD0 is the object itself. A generated level reduces the evaluated mesh to a share of its triangles. A level can also use another mesh you modeled. **Below** is the share of the screen height under which the level replaces the previous one. **Hide below** removes the object at small sizes. **Make Editable** turns a generated level into a mesh beside the object.
+- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object. Several hulls can cover a hollow prop.
+
+An authored level is placed as if its origin were the owner's origin, so it can stand beside the owner in the scene. A collision object counts where it stands relative to the owner. Meshes used as levels or collision are not exported a second time on their own.
+
+The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
+
+From the command line, write a new package and export it.
+
+```sh
+macpoly exchange game-asset Crate.macpoly --object Crate --output Asset.macpoly \
+  --lods 0.5,0.25 --screen 0.4,0.1 --cull 0.02 --collision convex
+macpoly exchange preflight Asset.macpoly --format fbx --engine unreal
+macpoly exchange export Asset.macpoly --format fbx --engine unreal --output Crate.fbx --allow-loss lighting
+```
+
+In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Detail levels and collision** selects the engine once the scene has any. **Collection Batch** writes one FBX per asset.
+
+## Why each engine gets its own spelling
+
+No convention is read everywhere, so the engine is a choice and the file format only sets the default.
+
+| Choice | Detail levels | Collision | Reason |
+| --- | --- | --- | --- |
+| glTF extensions, default for GLB and glTF | `MSFT_lod`, thresholds in `extras.MSFT_screencoverage` | `OMI_physics_shape` and `OMI_physics_body`, static bodies | [`MSFT_lod`](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/MSFT_lod) is the published extension. UnityGLTF reads it. Godot imports the [OMI](https://github.com/omigroup/gltf-extensions/tree/main/extensions/2.0/OMI_physics_shape) records itself. `KHR_physics_rigid_bodies` was still a review draft when this was chosen. |
+| Unreal Engine, default for FBX | FBX LOD group with `_LODn` meshes | `UBX_`, `USP_`, `UCP_` and `UCX_` plus the LOD0 mesh name and a number, beside the render mesh | These are the names in Epic's [static mesh pipeline](https://dev.epicgames.com/documentation/en-us/unreal-engine/fbx-static-mesh-pipeline-in-unreal-engine). We know of no `MSFT_lod` support in its glTF importer. |
+| Unity | `_LODn` meshes below one parent | Ordinary meshes ending in `_Collider_NN` | Unity builds an LOD Group from the names. It has no collision naming rule, so the preflight says to assign the meshes to Mesh Colliders. |
+| Godot | `MSFT_lod` in GLB. LOD0 only in FBX. | `-convcolonly` and `-colonly` | These are Godot's [import suffixes](https://docs.godotengine.org/en/stable/tutorials/assets_pipeline/importing_3d_scenes/node_type_customization.html). Godot generates its own levels and would draw all FBX levels at once, so they are left out with a `hierarchy` loss. |
+
+Two details follow from reading the importers rather than the specifications.
+
+- OMI capsules go out as convex meshes. The specification measures the straight section, while Godot reads the same number as the full height.
+- Unreal treats every `UCX_` mesh as convex. Mesh collision gets a warning, because hollows would be filled.
+
+Other formats omit detail levels and collision with a `hierarchy` loss.
+
+## FBX scenes
+
+FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with embedded textures, skeletons, skin weights, shape keys and one animation stack per clip. Motion is sampled on every frame, including constraints and IK. A chosen frame freezes the pose.
+
+- Polygons are written as triangles.
+- Stepped keys blend over the last frame before the step.
+- Shape keys carry positions. Importers recompute their normals.
+- Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently.
+- Lights, cameras and the environment are omitted with loss codes. GLB carries lights and cameras.
+- An unselected parent is written as an empty transform.
+
+Importing FBX into MacPoly still reads static geometry only. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
+
+## Lights in GLB
+
+`KHR_lights_punctual` uses lux for directional lights and candela for point and spot lights. Scenes with default lighting units already use those. Calibrated scenes store W/m² and total watts, converted at 683 lm/W, with point watts spread over the full sphere and spot watts over the cone. Area lights have no glTF form and stay a named `lighting` loss. Spot falloff differs slightly between renderers.
+
+## Check with independent readers
+
+The fixture tests write files when `MACPOLY_ASSET_DIR` is set. Blender and Godot then compare names, sizes, placement, bone matrices, weights, shape values and deformed vertices with authored numbers.
+
+```sh
+mkdir -p .build/game-assets
+MACPOLY_ASSET_DIR=$PWD/.build/game-assets DYLD_FRAMEWORK_PATH=<products> xcrun xctest <products>/PolyExchangeTests.xctest
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 \
+  --python Scripts/Parity/game_assets_blender.py -- .build/game-assets
+Scripts/Parity/game_assets_godot.sh .build/game-assets
+```
+
+| Reader | Result |
+| --- | --- |
+| Blender 5.3.0, glTF importer and both FBX importers | 963 checks. Largest vertex error over the animated fixture 1.0 mm. |
+| Godot 4.8 | 32 checks, including OMI and suffix collision and the skinned clip from GLB and FBX. |
+| Khronos glTF validator | No errors or warnings. It does not know `MSFT_lod` or OMI and says so. |
+
+Unreal Engine and Unity were not available. Their files follow the documented names and still need an import test in each editor.

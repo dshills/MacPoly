@@ -109,7 +109,10 @@ public enum GameAssetConvention: String, Codable, CaseIterable, Sendable {
 /// asset yields the render mesh once instead of every level and collider merged.
 enum GameAssetNaming {
     static func standsIn(_ name: String, among names: Set<String>) -> Bool {
-        if ["UBX_", "USP_", "UCP_", "UCX_"].contains(where: name.hasPrefix) { return true }
+        if ["UBX_", "USP_", "UCP_", "UCX_"].contains(where: name.hasPrefix) {
+            let render = String(name.dropFirst(4))
+            return names.contains(render) || names.contains(render.replacingOccurrences(of: "_[0-9]+$", with: "", options: .regularExpression))
+        }
         if name.hasSuffix("-colonly") || name.hasSuffix("-convcolonly") { return true }
         if let range = name.range(of: "_Collider_[0-9]+$", options: .regularExpression) { return names.contains(String(name[..<range.lowerBound])) }
         guard let range = name.range(of: "_LOD[1-9][0-9]*$", options: .regularExpression) else { return false }

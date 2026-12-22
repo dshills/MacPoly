@@ -143,6 +143,19 @@ final class CollectionExportTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: old, encoding: .utf8).contains("Outside"))
     }
 
+    func testGameAssetsExportOnePerFile() throws {
+        var (doc, prop) = GameAssetFixtures.prop(levels: [.init(source: .reduced(ratio: 0.5), screenCoverage: 0.3)], collisions: [])
+        let low = GameAssetFixtures.add(.cube(size: [2, 2, 2]), name: "Low", to: &doc)
+        doc.objects[prop]?.gameAsset?.levels[0].source = .authored(low)
+        let job = Job(collection: doc.rootCollectionID.uuidString, stem: "Prop", format: .fbx, only: [prop])
+        let plan = try CollectionExportPlan(snapshot: doc, recipe: .init(jobs: [job]))
+        XCTAssertEqual(plan.report.entries[0].externalDependencies, [low])
+        let out = try folder().appendingPathComponent("Batch")
+        try plan.publish(to: out, approved: plan.report.combined.requiredLossCodes)
+        let data = try Data(contentsOf: out.appendingPathComponent("Prop.fbx"))
+        XCTAssertNotNil(data.range(of: Data("Crate_LOD1".utf8)))
+    }
+
     func testLossDenialCancellationAndConcurrentDestinationLeaveNoPartialBatch() throws {
         let plan = try plan()
         let root = try folder()

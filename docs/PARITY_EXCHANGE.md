@@ -23,6 +23,8 @@ Only approve the codes from your report after reviewing their effects. The CLI r
 | USD, USDA, USDC | Static USD prim subset, selected variant and approved layer composition. Y or Z up and stage units. Use TRS transform ops. | Metres and +Y up, PreviewSurface, sampled transforms, cameras, lights and placements within the stage profile. USD writes an editable root and sublayer. USDA writes ASCII, USDC a binary crate. |
 | USDZ | One ASCII root in a stored ZIP with embedded resources and checked entry CRCs. | ASCII root and embedded assets, uncompressed, aligned at 64 bytes. |
 
+GLB, glTF and FBX can also carry [detail levels and collision shapes](PARITY_GAME_ASSETS.md) for game engines.
+
 See [additional profiles](PARITY_ADDITIONAL_FORMATS.md) for STL, PLY, Alembic, FBX, SVG and OpenVDB. Each direction has a separate versioned registry entry. Unsupported flags in the matrix are conservative, including channels which cannot be round-tripped reliably.
 
 Use `USDLayerExchange.writeVariants` for named design alternatives in a USD or USDA root. Each alternative needs an independent preflight. A failed alternative leaves the existing root in place. USD import flattens the selected composition into static data. It does not preserve layer authorship, motion, arbitrary transform stacks, shader networks or editable variant sets. Native crate conversion and composition require the signed macOS tool at `/usr/bin/usdcat`. Only rebased copies of authorized, literal references are composed. The import budget is 512 MiB with at most 256 assets and 32 nested layers. Dynamic asset expressions and unknown asset types fail closed.

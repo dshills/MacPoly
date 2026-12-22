@@ -45,28 +45,9 @@ public struct GameAssetRealization: Sendable {
         snapshot = source
         let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
         guard !hosts.isEmpty else { return }
-        // Levels start from full-quality rest geometry. Skins and shapes are
-        // transferred below, so later evaluation can still deform every level.
-        var rest = source
-        rest.renderSettings.activeClipID = nil
-        rest.propertyAnimation = nil
         var needed = Set(hosts)
         for id in hosts { needed.formUnion(source.objects[id]?.gameAsset?.sourceObjectIDs ?? []) }
-        for id in needed {
-            guard var object = rest.objects[id], case .mesh(var data) = object.kind else { continue }
-            data.skinBinding = nil
-            data.shapeKeys = []
-            object.kind = .mesh(data)
-            // The evaluator skips objects that are invisible everywhere.
-            object.renderVisible = true
-            object.viewportVisible = true
-            rest.objects[id] = object
-        }
-        let packet = evaluator.evaluate(snapshot: rest, clipID: nil, frame: 0, quality: .full)
-        var evaluated = [ObjectID: MeshHandle]()
-        for instance in packet.instances where needed.contains(instance.objectID) && !instance.hasInvalidModifier {
-            evaluated[instance.objectID] = packet.meshes[instance.contentKey]?.meshHandle
-        }
+        let evaluated = Self.restMeshes(needed, in: source, evaluator: evaluator)
         for id in hosts {
             guard let owner = source.objects[id], let spec = owner.gameAsset, let data = owner.kind.meshData else { continue }
             guard let base = evaluated[id], base.faceCount > 0 else {
@@ -119,7 +100,8 @@ public struct GameAssetRealization: Sendable {
         let present = Set(clip.tracks.map(\.target))
         for track in clip.tracks {
             guard case .shapeKeyWeight(let id, let key) = track.target else { continue }
-            for level in assets[id]?.levels ?? [] {
+            for level in assets[id]?.levels ?? []
+                where snapshot.objects[level.objectID]?.kind.meshData?.shapeKeys.contains(where: { $0.id == key }) == true {
                 let target = TrackTarget.shapeKeyWeight(level.objectID, key)
                 if present.contains(target) { continue }
                 result.tracks.append(AnimationTrack(target: target, keyframes: track.keyframes, extrapolation: track.extrapolation))
@@ -128,14 +110,83 @@ public struct GameAssetRealization: Sendable {
         return result
     }
 
+    /// Full-quality meshes in the rest pose. Skins and shapes are transferred
+    /// separately, so later evaluation can still deform every level.
+    private static func restMeshes(_ needed: Set<ObjectID>, in source: DocumentSnapshot, evaluator: SceneEvaluator) -> [ObjectID: MeshHandle] {
+        var rest = source
+        rest.renderSettings.activeClipID = nil
+        rest.propertyAnimation = nil
+        for id in needed {
+            guard var object = rest.objects[id], case .mesh(var data) = object.kind else { continue }
+            data.skinBinding = nil
+            data.shapeKeys = []
+            object.kind = .mesh(data)
+            // Sources are often hidden, which must not change the result.
+            object.renderVisible = true
+            object.viewportVisible = true
+            rest.objects[id] = object
+            var collection: CollectionID? = object.collectionID
+            while let current = collection, var node = rest.collections[current], !(node.renderVisible && node.viewportVisible) || node.parentID != nil {
+                node.renderVisible = true
+                node.viewportVisible = true
+                rest.collections[current] = node
+                collection = node.parentID
+            }
+        }
+        let packet = evaluator.evaluate(snapshot: rest, clipID: nil, frame: 0, quality: .full)
+        var result = [ObjectID: MeshHandle]()
+        for instance in packet.instances where needed.contains(instance.objectID) && !instance.hasInvalidModifier {
+            result[instance.objectID] = packet.meshes[instance.contentKey]?.meshHandle
+        }
+        return result
+    }
+
+    /// Points of the evaluated mesh at rest, for fitting collision to it.
+    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> [SIMD3<Double>] {
+        guard let mesh = restMeshes([id], in: source, evaluator: evaluator)[id], mesh.vertexCount > 0 else {
+            throw PolyCoreError.invalidOperation("The object has no evaluated mesh.")
+        }
+        return withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+    }
+
+    /// Turns a generated level into a mesh object beside its owner that can be edited by hand.
+    public static func editableLevel(_ levelID: UUID, of owner: ObjectID, in source: DocumentSnapshot,
+                                     evaluator: SceneEvaluator = SceneEvaluator()) throws -> DocumentCommand {
+        guard let host = source.objects[owner], var spec = host.gameAsset, let index = spec.levels.firstIndex(where: { $0.id == levelID }),
+              case .reduced = spec.levels[index].source else {
+            throw PolyCoreError.invalidOperation("Choose a generated detail level.")
+        }
+        var single = source
+        single.objects[owner]?.gameAsset = GameAssetSpec(levels: [spec.levels[index]])
+        let realized = GameAssetRealization(single, owners: [owner], evaluator: evaluator)
+        guard realized.errors.isEmpty, let made = realized.assets[owner]?.levels.first?.objectID,
+              let level = realized.snapshot.objects[made], var data = level.kind.meshData, let mesh = realized.snapshot.meshes[data.meshID] else {
+            throw PolyCoreError.invalidOperation(realized.errors.first?.message ?? "The level could not be generated.")
+        }
+        data.shapeKeys = data.shapeKeys.map { ShapeKey(name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
+        var place = host.transform
+        let world = source.worldMatrix(objectID: owner), bounds = mesh.bounds.transformed(by: world)
+        let aside = SIMD3((bounds.max.x - bounds.min.x) * 1.25 * Double(index + 1), 0, 0)
+        let parent = host.parentID.map { source.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+        let offset = parent.inverse * SIMD4(aside, 0)
+        place.translation += SIMD3(offset.x, offset.y, offset.z)
+        let object = SceneObject(name: "\(host.name)_LOD\(index + 1)", collectionID: host.collectionID, parentID: host.parentID,
+                                 transform: place, kind: .mesh(data))
+        spec.levels[index].source = .authored(object.id)
+        return .batch(commands: [.addObject(object: object, mesh: mesh, meshName: object.name), .setGameAsset(objectID: owner, spec: spec)],
+                      label: "Make Detail Level Editable")
+    }
+
     private mutating func fail(_ owner: SceneObject, _ message: String) {
         errors.append(DiagnosticItem(code: "GAME_ASSET_INVALID", severity: .error, message: "‘\(owner.name)’ \(message)",
             targetEntity: owner.id.uuidString, suggestedAction: "Edit Game Asset on the object, or author this level or shape by hand."))
     }
 
     private mutating func warn(_ owner: SceneObject, _ message: String) {
-        warnings.append(DiagnosticItem(code: "GAME_ASSET_CHECK", severity: .warning, message: "‘\(owner.name)’ \(message)",
-                                       targetEntity: owner.id.uuidString))
+        // Every level or shape can raise the same remark about its owner.
+        let text = "‘\(owner.name)’ \(message)", entity = owner.id.uuidString
+        guard !warnings.contains(where: { $0.message == text && $0.targetEntity == entity }) else { return }
+        warnings.append(DiagnosticItem(code: "GAME_ASSET_CHECK", severity: .warning, message: text, targetEntity: entity))
     }
 
     private mutating func insert(_ mesh: MeshHandle, name: String, owner: SceneObject, transform: Transform,
@@ -184,7 +235,11 @@ public struct GameAssetRealization: Sendable {
             mesh = handle.clone(withNewID: id)
             result.materialSlots = otherData.materialSlots
             result.skinBinding = otherData.skinBinding
-            result.shapeKeys = otherData.shapeKeys
+            // Shapes pair by name so that the owner's animation drives both meshes.
+            result.shapeKeys = otherData.shapeKeys.map { key in
+                guard let match = data.shapeKeys.first(where: { $0.name == key.name }) else { return key }
+                return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas)
+            }
             // Share the pivot, but honor scale that was never applied to the mesh.
             transform.scale = other.transform.scale / owner.transform.scale
             let old = base.bounds, new = mesh.bounds.transformed(by: transform.matrix)

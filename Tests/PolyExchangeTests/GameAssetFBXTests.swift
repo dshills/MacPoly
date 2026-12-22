@@ -95,6 +95,7 @@ final class GameAssetFBXTests: XCTestCase {
         let source = try XCTUnwrap(export(doc).scene.geometries.first)
         XCTAssertEqual(ball.counts.count, source.triangles.count / 3)
         XCTAssertEqual(try ProfileMesh.readFBX(export(doc, .unity).scene.encoded()).counts.count, ball.counts.count)
+        XCTAssertFalse(GameAssetNaming.standsIn("UCX_Rock_00", among: ["UCX_Rock_00"]), "Nothing to collide for.")
         XCTAssertFalse(GameAssetNaming.standsIn("Tree_LOD1", among: ["Tree_LOD1"]), "A lone level is an ordinary mesh.")
     }
 

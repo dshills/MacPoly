@@ -113,6 +113,34 @@ final class GameAssetGLBTests: XCTestCase {
         XCTAssertEqual(Set(try nodes(json(alone)).keys), ["Low"])
     }
 
+    func testHiddenSourcesStillCount() throws {
+        var (doc, id) = GameAssetFixtures.prop(levels: [], collisions: [])
+        let low = GameAssetFixtures.add(.cube(size: [2, 2, 2]), name: "Low", to: &doc)
+        let folder = CollectionNode(name: "Stand-ins", parentID: doc.rootCollectionID, objectIDs: [low], viewportVisible: false, renderVisible: false)
+        doc.collections[folder.id] = folder
+        doc.collections[doc.rootCollectionID]?.objectIDs.removeAll { $0 == low }
+        doc.objects[low]?.collectionID = folder.id
+        doc.objects[low]?.renderVisible = false
+        doc.objects[id]?.gameAsset = GameAssetSpec(levels: [.init(source: .authored(low), screenCoverage: 0.3)])
+        XCTAssertEqual(GameAssetRealization(doc, owners: [id]).errors.map(\.message), [])
+    }
+
+    func testGeneratedLevelBecomesEditable() throws {
+        let arm = GameAssetFixtures.arm(levels: true)
+        let level = try XCTUnwrap(arm.doc.objects[arm.object]?.gameAsset?.levels.first)
+        let command = try GameAssetRealization.editableLevel(level.id, of: arm.object, in: arm.doc)
+        let next = try DocumentReducer.apply(command: command, to: arm.doc, selection: SelectionState()).get().snapshot
+        let made = try XCTUnwrap(next.objects.values.first { $0.name == "Arm_LOD1" })
+        XCTAssertEqual(next.objects[arm.object]?.gameAsset?.levels.first?.source, .authored(made.id))
+        XCTAssertGreaterThan(made.transform.translation.x, 0.4, "The copy stands beside its owner.")
+        XCTAssertNotEqual(made.kind.meshData?.shapeKeys.first?.id, arm.shape)
+        // The owner's animation still drives the level, because shapes pair by name.
+        let (data, report) = try GLBExporter.exportGLB(snapshot: next)
+        XCTAssertTrue(report.losses.isEmpty, "\(report.losses)")
+        let channels = try XCTUnwrap((try json(data)["animations"] as? [[String: Any]])?.first?["channels"] as? [[String: Any]])
+        XCTAssertEqual(channels.filter { ($0["target"] as? [String: Any])?["path"] as? String == "weights" }.count, 2)
+    }
+
     func testLevelsKeepSkinShapesAndAnimation() throws {
         let arm = GameAssetFixtures.arm(levels: true)
         let realized = GameAssetRealization(arm.doc, owners: [arm.object])

@@ -207,6 +207,16 @@ public struct CollisionShape: Hashable, Sendable, Identifiable {
 public extension CollisionShape {
     enum Fit: String, CaseIterable, Sendable, Codable {
         case box, sphere, capsule, convexHull = "convex", mesh
+
+        public var displayName: String {
+            switch self {
+            case .box: return "Box"
+            case .sphere: return "Sphere"
+            case .capsule: return "Capsule"
+            case .convexHull: return "Convex Hull"
+            case .mesh: return "Mesh"
+            }
+        }
     }
 
     /// The smallest shape of this kind that encloses every point, up to its axis choice.

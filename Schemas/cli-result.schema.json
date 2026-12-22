@@ -438,7 +438,7 @@
       "required": ["kind", "operation", "profiles"],
       "properties": {
         "kind": { "const": "exchange" },
-        "operation": { "enum": ["profiles", "preflight", "export", "import"] },
+        "operation": { "enum": ["profiles", "preflight", "export", "import", "collection-preflight", "collection-export", "game-asset"] },
         "profiles": {
           "type": "array",
           "items": {

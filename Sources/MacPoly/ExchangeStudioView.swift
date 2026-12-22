@@ -17,6 +17,7 @@ struct ExchangeStudioView: View {
     @State private var direction = ExchangeDirection.write
     @State private var sidecars = false
     @State private var draco = false
+    @State private var engine: GameAssetConvention?
     @State private var precision = 14
     @State private var svgCurves = false
     @State private var selected = false
@@ -37,7 +38,15 @@ struct ExchangeStudioView: View {
     private var dracoBits: Int? {
         draco && direction == .write && (format == .glb || format == .gltf) ? precision : nil
     }
-    private var reviewKey: String { "\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    /// Nil lets the writer use the standard convention of the format.
+    private var gameAssets: GameAssetConvention? {
+        guard direction == .write, let engine, GameAssetConvention.supported(by: format).contains(engine) else { return nil }
+        return engine
+    }
+    private var showsEngine: Bool {
+        direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
+    }
+    private var reviewKey: String { "\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -79,6 +88,15 @@ struct ExchangeStudioView: View {
                                 .accessibilityValue("\(precision) bits")
                         }
                     }
+                }
+                if showsEngine {
+                    Picker("Detail levels and collision", selection: Binding(
+                        get: { gameAssets ?? GameAssetConvention.standard(for: format) ?? .gltf }, set: { engine = $0 })) {
+                        ForEach(GameAssetConvention.supported(by: format), id: \.self) { Text($0.displayName).tag($0) }
+                    }
+                    .frame(maxWidth: 340)
+                    .help("Each engine finds lower detail levels and collision by different names.")
+                    .accessibilityIdentifier("macpoly.exchange.engine")
                 }
             } else {
                 Text("Import into a new MacPoly document. Existing files will remain unchanged.").font(.caption)
@@ -136,9 +154,9 @@ struct ExchangeStudioView: View {
             imported = nil
             approvals.removeAll()
             guard direction == .write else { return }
-            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
             let report = await Task.detached { [snapshot] in
-                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits)
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets)
             }.value
             if !Task.isCancelled { check = report }
         }
@@ -196,7 +214,7 @@ struct ExchangeStudioView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         failure = nil
-        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
         let approved = approvals, copy = imported?.snapshot
         Task {
             defer { busy = false }
@@ -206,7 +224,7 @@ struct ExchangeStudioView: View {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
                         try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
-                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits)
+                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets)
                     }
                 }.value
                 close()
