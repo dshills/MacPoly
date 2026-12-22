@@ -103,6 +103,7 @@ public final class ViewportMTKView: MTKView {
         renderer.shadingMode = editorState.displayedShading
         renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
         renderer.overlayContext = editorState.buildOverlayContext()
+        renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
         updateAccessibilityDescription()

@@ -260,7 +260,11 @@ public final class GPUResourceCache: @unchecked Sendable {
         return result
     }
 
-    private func recordFailure(_ message: String) {
+    func recordPaintUpload(bytes: Int) {
+        lock.withLock { $0.textureUploadBytes &+= UInt64(bytes) }
+    }
+
+    func recordFailure(_ message: String) {
         Self.uploadContext.get()?.error.withLock { $0 = message }
         lock.withLock {
             $0.uploadFailures &+= 1

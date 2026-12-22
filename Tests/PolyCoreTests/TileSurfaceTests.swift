@@ -3,6 +3,32 @@ import simd
 @testable import PolyCore
 
 final class TileSurfaceTests: XCTestCase {
+    func testCoalescedPreviewRegionsReplayWithoutConsumingUndoSpans() throws {
+        let image = try TexturePaintCanvas(width: 64, height: 64).makeImageResource().get()
+        let stroke = try TilePaintStroke(binding: .init(imageID: image.id), images: [image.id: image])
+        let brush = PaintBrushSettings(color: SIMD4(1,0,0,0), radiusPixels: 0.5, strength: 1)
+        func dab(_ x: Float, _ y: Float) throws {
+            try stroke.paint(to: SIMD2(x + 0.5, y + 0.5) / 64, brush: brush, channels: .rgba)
+        }
+        try dab(4, 2)
+        try dab(9, 5)
+        let first = try XCTUnwrap(stroke.takePreviewRegions().first)
+        XCTAssertEqual(first.imageID, image.id)
+        XCTAssertEqual([first.x, first.y, first.width, first.height], [4,2,6,4])
+        XCTAssertEqual(first.bytes.count, 96)
+        XCTAssertEqual(Array(first.bytes.prefix(4)), [255,0,0,0])
+        XCTAssertEqual(Array(first.bytes.suffix(4)), [255,0,0,0])
+        XCTAssertTrue(try stroke.takePreviewRegions().isEmpty)
+        try dab(14, 7)
+        let latest = try XCTUnwrap(stroke.takePreviewRegions().first)
+        XCTAssertEqual(latest.bytes, [255,0,0,0])
+        let replay = try XCTUnwrap(stroke.takePreviewRegions(replay: true).first)
+        XCTAssertEqual([replay.x, replay.y, replay.width, replay.height], [4,2,11,6])
+        let patch = try XCTUnwrap(stroke.patches().first)
+        XCTAssertEqual(patch.spans.count, 3)
+        XCTAssertEqual(try patch.applying(to: image, forward: true), try stroke.preview()[image.id])
+    }
+
     func testPaintingAcrossFourTilesIsOneSparseTransaction() throws {
         var doc = DocumentSnapshot.makeDefault(name: "Tiles")
         let id = try XCTUnwrap(doc.objectOrder.first { doc.objects[$0]?.kind.meshData != nil })
@@ -25,6 +51,9 @@ final class TileSurfaceTests: XCTestCase {
         try stroke.paint(from: SIMD2(0.97,1), to: SIMD2(1.03,1), brush: brush, channels: .red)
         XCTAssertEqual(stroke.residentTileCount, 1)
         XCTAssertEqual(stroke.touchedTiles, [1001,1002,1011,1012])
+        let regions = try stroke.takePreviewRegions()
+        XCTAssertEqual(Set(regions.map(\.imageID)), Set([1001,1002,1011,1012].compactMap { ids[$0] }))
+        XCTAssertEqual(stroke.residentTileCount, 1)
         let patches = try stroke.patches()
         let history = TransactionHistory(initialSnapshot: doc, budgetBytes: 32 << 10)
         let command = DocumentCommand.paintTiles(objectID: id, patches: patches)

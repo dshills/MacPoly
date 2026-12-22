@@ -67,15 +67,40 @@ public struct TilePaintPatch: Sendable {
 }
 
 /// Copy-on-write stroke on a binding. Only touched tiles are decoded.
-/// Evicted pages are losslessly stored as PNGs, independent of document history.
+/// Evicted pages keep only changed row spans over the immutable source.
 public final class TilePaintStroke {
+    /// A tightly packed RGBA8 rectangle. The source image and the patch
+    /// history remain immutable while the viewport consumes these pixels.
+    public struct PreviewRegion: Sendable {
+        public let imageID: ImageID
+        public let dimensions: SIMD2<Int>
+        public let x, y, width, height: Int
+        public let bytes: [UInt8]
+    }
+
+    private struct Bounds {
+        var x0, y0, x1, y1: Int
+        mutating func include(_ first: Int, _ last: Int, row: Int) {
+            x0 = min(x0, first)
+            x1 = max(x1, last)
+            y0 = min(y0, row)
+            y1 = max(y1, row + 1)
+        }
+    }
+
+    private var pending: [Int: Bounds] = [:]
+    public var imageIDs: Set<ImageID> { Set(tiles.values.map(\.id)) }
     private let tiles: [Int: ImageResource]
     private let tiled: Bool
     private let size: SIMD2<Int>
     private let pageLimit: Int
     private var pages: [Int: [UInt8]] = [:]
     private var recency: [Int] = []
-    private var parked: [Int: Data] = [:]
+    private struct ParkedRow {
+        let start: Int
+        let bytes: [UInt8]
+    }
+    private var parked: [Int: [ParkedRow]] = [:]
     private var dirty: [Int: [Int: Range<Int>]] = [:]
     public var residentTileCount: Int { pages.count }
     public var touchedTiles: [Int] { dirty.keys.sorted() }
@@ -104,19 +129,30 @@ public final class TilePaintStroke {
         self.tiled = binding.udimTiles != nil
     }
 
+    private func pagePixels(_ id: Int) throws -> [UInt8] {
+        if let resident = pages[id] { return resident }
+        guard let image = tiles[id] else { throw paintError("Missing tile \(id).") }
+        var page = try pixels(image)
+        for row in parked[id] ?? [] {
+            page.replaceSubrange(row.start..<(row.start + row.bytes.count), with: row.bytes)
+        }
+        return page
+    }
+
     private func load(_ id: Int) throws {
-        guard var image = tiles[id] else { throw paintError("Missing tile \(id).") }
         if pages[id] == nil {
             if pages.count >= pageLimit {
                 let evicted = recency[0]
-                if dirty[evicted] != nil, let bytes = pages[evicted], let source = tiles[evicted] {
-                    parked[evicted] = try encode(bytes, source)
+                if let rows = dirty[evicted], let page = pages[evicted] {
+                    parked[evicted] = rows.map { y, bounds in
+                        let start = (y * size.x + bounds.lowerBound) * 4
+                        return ParkedRow(start: start, bytes: Array(page[start..<(start + bounds.count * 4)]))
+                    }
                 }
                 pages.removeValue(forKey: evicted)
                 recency.removeFirst()
             }
-            if let data = parked[id] { image.encodedBytes = data }
-            pages[id] = try pixels(image)
+            pages[id] = try pagePixels(id)
             parked.removeValue(forKey: id)
         }
         recency.removeAll { $0 == id }
@@ -201,6 +237,8 @@ public final class TilePaintStroke {
                         if first < last {
                             let prior = dirty[id]?[y] ?? first..<last
                             dirty[id, default: [:]][y] = min(first, prior.lowerBound)..<max(last, prior.upperBound)
+                            pending[id, default: Bounds(x0: first, y0: y, x1: last, y1: y+1)]
+                                .include(first, last, row: y)
                         }
                     }
                 }
@@ -208,11 +246,41 @@ public final class TilePaintStroke {
         }
     }
 
+    /// Pull once per submitted frame. Coalesced mouse events accumulate
+    /// until draw time. Replay from the undo spans after a device or scene
+    /// change, or when the previous command buffer could not be submitted.
+    public func takePreviewRegions(replay: Bool = false) throws -> [PreviewRegion] {
+        if replay {
+            for (id, rows) in dirty {
+                for (y, range) in rows {
+                    pending[id, default: Bounds(x0: range.lowerBound, y0: y, x1: range.upperBound, y1: y+1)]
+                        .include(range.lowerBound, range.upperBound, row: y)
+                }
+            }
+        }
+        var result: [PreviewRegion] = []
+        for (id, rect) in pending {
+            guard let image = tiles[id] else { throw paintError("Missing preview tile.") }
+            let page = try pagePixels(id)
+            let width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(width * height * 4)
+            for y in rect.y0..<rect.y1 {
+                let first = (y * size.x + rect.x0) * 4
+                bytes.append(contentsOf: page[first..<(first + width * 4)])
+            }
+            result.append(PreviewRegion(imageID: image.id, dimensions: size, x: rect.x0, y: rect.y0,
+                                        width: width, height: height, bytes: bytes))
+        }
+        pending.removeAll(keepingCapacity: true)
+        return result
+    }
+
     public func preview() throws -> [ImageID: ImageResource] {
         var result: [ImageID: ImageResource] = [:]
         for tile in touchedTiles {
             var image = tiles[tile]!
-            image.encodedBytes = try parked[tile] ?? encode(pages[tile]!, image)
+            image.encodedBytes = try encode(pagePixels(tile), image)
             image.format = .png
             image.sha256 = ImageResource.computeSHA256Hex(image.encodedBytes)
             result[image.id] = image

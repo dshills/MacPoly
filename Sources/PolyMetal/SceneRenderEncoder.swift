@@ -22,6 +22,8 @@ public struct ViewportDrawTable: @unchecked Sendable {
     private let nextID: UInt32
     private let directPicking: Bool
     fileprivate var pending: [String: GPUMeshBuffers] = [:]
+    // Assigned only on a local copy for this frame's raster passes.
+    var paintMaps: SurfaceMaps?
     private static let pageSize = 128
 
     static func prepare(packet: RenderPacket, xRay: Bool, previous: Self?, cache: GPUResourceCache) -> Self {
@@ -531,7 +533,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         shadow: (any MTLTexture)? = nil, skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
         blendOnly: Bool = false
     ) -> PassMetrics {
-        guard !packet.instanceBatches.isEmpty, let maps = cache.maps(packet) else { return PassMetrics() }
+        guard !packet.instanceBatches.isEmpty, let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
         let wire = pass == .wire || pass == .overlay
         var metrics = PassMetrics()
         for batch in packet.instanceBatches {
@@ -608,8 +610,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         forRender: Bool,
         viewportTable: ViewportDrawTable? = nil
     ) {
-        guard let maps = cache.maps(packet) else { return }
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return }
         let passDesc = MTLRenderPassDescriptor()
         passDesc.depthAttachment.texture = shadowMap
         passDesc.depthAttachment.loadAction = .clear
@@ -684,8 +686,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         includeSelectionTint: Bool,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
-        guard let maps = cache.maps(packet) else { return PassMetrics() }
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
         var metrics = PassMetrics()
 
         let passDesc = MTLRenderPassDescriptor()

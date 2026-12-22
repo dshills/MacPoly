@@ -189,9 +189,20 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     // MARK: - Viewport Configuration & Scene State
 
+    private var paintMaps: SurfaceMaps?
+    public var paintStroke: TilePaintStroke? {
+        didSet {
+            guard oldValue !== paintStroke else { return }
+            paintMaps = nil
+            invalidatePickCache()
+            requestRedraw()
+        }
+    }
+
     public var currentPacket: RenderPacket? {
         didSet {
             guard oldValue?.packetIdentity != currentPacket?.packetIdentity else { return }
+            if oldValue?.sceneIdentity != currentPacket?.sceneIdentity { paintMaps = nil }
             if let oldValue, oldValue.documentID != currentPacket?.documentID {
                 viewportTable = nil
                 invalidateRenderMode()
@@ -282,6 +293,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         invalidateRenderMode()
         viewportTable = nil
         pathTraceViewportState.invalidateScene()
+        paintMaps = nil
         pathTraceViewportState.releaseTextures()
         pathTraceSampleCount = 0
 
@@ -343,6 +355,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         invalidateRenderMode()
         viewportTable = nil
         pathTraceViewportState.invalidateScene()
+        paintMaps = nil
         pathTraceViewportState.releaseTextures()
         pathTraceSampleCount = 0
         device = nil
@@ -526,7 +539,25 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         var drawing: ViewportDrawTable? = isShotPreview ? nil : ViewportDrawTable.prepare(
             packet: packet, xRay: xRay, previous: viewportTable, cache: encoder.cache)
         viewportTable = drawing
-        let usePathTracing = (shadingMode == .pathTraced) &&
+        // Paint is speculative. Only this viewport's local draw table can
+        // see it. Keep committed images available to exports and other views.
+        if let stroke = paintStroke, !isShotPreview {
+            do {
+                let replay = paintMaps == nil
+                let maps = try paintMaps ?? SurfaceMaps(packet: packet, cache: encoder.cache,
+                    painting: stroke.imageIDs, commandBuffer: cmdBuf)
+                try maps.updatePaint(stroke.takePreviewRegions(replay: replay),
+                                     cache: encoder.cache, commandBuffer: cmdBuf)
+                paintMaps = maps
+                drawing?.paintMaps = maps
+            } catch {
+                paintMaps = nil
+                encoder.cache.recordFailure(error.localizedDescription)
+                Self.signposter.endInterval("ViewportFrame", state)
+                return
+            }
+        }
+        let usePathTracing = (shadingMode == .pathTraced) && drawing?.paintMaps == nil &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
             (pathTracer != nil)
@@ -676,6 +707,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         let after = encoder.cache.uploadCounters
         guard after.uploadFailures == before.uploadFailures else {
+            // The unsent command buffer may contain consumed paint updates.
+            paintMaps = nil
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
@@ -1169,6 +1202,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         postBloomHalfA = nil
         postBloomHalfB = nil
         postPreFXAATexture = nil
+        paintMaps = nil
         pathTraceViewportState.releaseTextures()
         cachedTargetWidth = 0
         cachedTargetHeight = 0

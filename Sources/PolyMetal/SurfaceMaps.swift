@@ -55,7 +55,10 @@ final class SurfaceMaps: @unchecked Sendable {
     let warnings: [String]
     let hasBlend: Bool
 
-    init(packet: RenderPacket, cache: GPUResourceCache) throws {
+    private let paintSlices: [ImageID: [(MapRole, Int)]]
+
+    init(packet: RenderPacket, cache: GPUResourceCache, painting: Set<ImageID> = [],
+         commandBuffer: (any MTLCommandBuffer)? = nil) throws {
         sceneIdentity = packet.sceneIdentity
         var resolved = packet.materials
         var warnings = Set(packet.diagnostics.filter { $0.code.hasPrefix("MATERIAL_") }.map(\.message))
@@ -90,13 +93,16 @@ final class SurfaceMaps: @unchecked Sendable {
                         return .max
                     }
                     let index = role.rawValue
-                    if let previous = slices[index][image.sha256] { return previous }
+                    // A blank UDIM set often starts with identical bytes. A
+                    // stroke must be able to change just one of those tiles.
+                    let key = painting.contains(imageID) ? imageID.uuidString : image.sha256
+                    if let previous = slices[index][key] { return previous }
                     guard images[index].count < 2048 else {
                         throw PolyMetalError.unsupportedFeature("A texture role exceeds the 2048-slice Metal array limit.")
                     }
                     let next = UInt32(images[index].count)
                     images[index].append(image)
-                    slices[index][image.sha256] = next
+                    slices[index][key] = next
                     return next
                 }
                 if var table = binding.udimTiles {
@@ -158,10 +164,91 @@ final class SurfaceMaps: @unchecked Sendable {
         hasBlend = blend
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")
+        var writable: [ImageID: [(MapRole, Int)]] = [:]
         textures = try MapRole.allCases.map { role in
-            try cache.mapArray(images[role.rawValue], srgb: role.srgb)
+            let list = images[role.rawValue]
+            guard let commandBuffer, list.contains(where: { painting.contains($0.id) }) else {
+                return try cache.mapArray(list, srgb: role.srgb)
+            }
+            // Copy the already resident, content-deduplicated atlas once on
+            // the GPU. Never write into a cached texture or an undo source.
+            var indices = [String: Int]()
+            var unique: [ImageResource] = []
+            for image in list where indices[image.sha256] == nil {
+                indices[image.sha256] = unique.count
+                unique.append(image)
+            }
+            let source = try cache.mapArray(unique, srgb: role.srgb)
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: source.pixelFormat,
+                width: source.width, height: source.height, mipmapped: false)
+            descriptor.textureType = .type2DArray
+            descriptor.arrayLength = list.count
+            descriptor.usage = .shaderRead
+            descriptor.storageMode = .private
+            guard let scratch = cache.makeResidentTexture(descriptor),
+                  let blit = commandBuffer.makeBlitCommandEncoder() else {
+                throw PolyMetalError.commandExecutionFailed("Unable to allocate the paint preview.")
+            }
+            defer { blit.endEncoding() }
+            scratch.label = "MacPoly.PaintPreview"
+            for (slice, image) in list.enumerated() {
+                if painting.contains(image.id) { writable[image.id, default: []].append((role, slice)) }
+                blit.copy(from: source, sourceSlice: indices[image.sha256]!, sourceLevel: 0,
+                          sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: source.width, height: source.height, depth: 1),
+                          to: scratch, destinationSlice: slice, destinationLevel: 0, destinationOrigin: MTLOrigin())
+            }
+            return scratch
+        }
+        paintSlices = writable
+    }
+
+    /// Ordered on the same Metal queue as previous and subsequent viewport
+    /// draws, so an in-flight frame never races a CPU texture replacement.
+    func updatePaint(_ regions: [TilePaintStroke.PreviewRegion], cache: GPUResourceCache,
+                     commandBuffer: any MTLCommandBuffer) throws {
+        guard !regions.isEmpty else { return }
+        guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+            throw PolyMetalError.commandExecutionFailed("Unable to upload the paint preview.")
+        }
+        defer { blit.endEncoding() }
+        for region in regions {
+            for (role, slice) in paintSlices[region.imageID] ?? [] {
+                let target = texture(role)
+                let update = region.scaled(to: target)
+                guard let buffer = try cache.makeMapBuffer(update.bytes, label: "MacPoly.PaintPatch") else {
+                    throw PolyMetalError.commandExecutionFailed("Unable to stage paint pixels.")
+                }
+                blit.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: update.width * 4,
+                          sourceBytesPerImage: update.bytes.count,
+                          sourceSize: MTLSize(width: update.width, height: update.height, depth: 1),
+                          to: target, destinationSlice: slice, destinationLevel: 0,
+                          destinationOrigin: MTLOrigin(x: update.x, y: update.y, z: 0))
+                cache.recordPaintUpload(bytes: update.bytes.count)
+            }
         }
     }
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }
+}
+
+private extension TilePaintStroke.PreviewRegion {
+    /// Metal arrays share the largest image dimensions across all materials.
+    /// Nearest-neighbor preview only for smaller images in mixed-size arrays.
+    func scaled(to texture: any MTLTexture) -> (x: Int, y: Int, width: Int, height: Int, bytes: [UInt8]) {
+        let w = texture.width, h = texture.height
+        if dimensions == SIMD2(w, h) { return (x, y, width, height, bytes) }
+        func ceilDiv(_ a: Int, _ b: Int) -> Int { (a + b - 1) / b }
+        let x0 = ceilDiv(x*w, dimensions.x), x1 = ceilDiv((x+width)*w, dimensions.x)
+        let y0 = ceilDiv(y*h, dimensions.y), y1 = ceilDiv((y+height)*h, dimensions.y)
+        var pixels: [UInt8] = []
+        pixels.reserveCapacity((x1-x0) * (y1-y0) * 4)
+        for j in y0..<y1 {
+            let row = (j * dimensions.y / h - y) * width
+            for i in x0..<x1 {
+                let offset = (row + i * dimensions.x / w - x) * 4
+                pixels.append(contentsOf: bytes[offset..<(offset + 4)])
+            }
+        }
+        return (x0, y0, x1-x0, y1-y0, pixels)
+    }
 }

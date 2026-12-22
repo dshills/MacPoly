@@ -243,15 +243,13 @@ public final class DocumentEditorState {
     public var paintCloneOffset = SIMD2<Float>(0.1, 0)
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
-    private var activePaintStroke: TilePaintStroke?
+    private(set) var activePaintStroke: TilePaintStroke?
     private var paintRequest: HistoryRequest?
     private var activePaintObjectID: ObjectID?
     private var newPaintImageID: ImageID?
     private var activePaintMesh: MeshHandle?
     private var lastPaintUV: SIMD2<Float>?
-    private var paintTilePreview: [ImageID: PolyCore.ImageResource] = [:]
-    private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource)?
-    private var lastPaintPreviewRefreshTime: CFAbsoluteTime = 0.0
+    private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource, binding: TextureBinding)?
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -555,7 +553,7 @@ public final class DocumentEditorState {
         let source = navigationSource
         navigationSource = nil
         let canReuse = !shot && !deferred && !isPlaying && !hasActivePreview &&
-            sculptPreviewMeshOverride == nil && paintTilePreview.isEmpty && paintPreviewImageOverride == nil &&
+            sculptPreviewMeshOverride == nil && activePaintStroke == nil && paintPreviewImageOverride == nil &&
             evaluator.resourceBroker.snapshot.pressure != .critical
         if navigating, canReuse, let source, history.accepts(source.request), source.frame == currentFrame,
            snapshot.generation == history.currentSnapshot.generation,
@@ -571,7 +569,6 @@ public final class DocumentEditorState {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
-        for (id, tile) in paintTilePreview { evalSnapshot.images[id] = tile }
         if let paintOverride = paintPreviewImageOverride {
             evalSnapshot.images[paintOverride.image.id] = paintOverride.image
             if var obj = evalSnapshot.objects[paintOverride.objectID],
@@ -584,14 +581,14 @@ public final class DocumentEditorState {
                         if mat.baseColorTexture == nil {
                             mat.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
                         }
-                        mat.baseColorTexture = TextureBinding(imageID: paintOverride.image.id)
+                        mat.baseColorTexture = paintOverride.binding
                         evalSnapshot.materials[matID] = mat
                     }
                 } else {
                     let previewMat = MaterialResource(
                         name: "\(obj.name) Paint Preview",
                         baseColorFactor: SIMD4<Double>(1.0, 1.0, 1.0, 1.0),
-                        baseColorTexture: TextureBinding(imageID: paintOverride.image.id)
+                        baseColorTexture: paintOverride.binding
                     )
                     evalSnapshot.materials[previewMat.id] = previewMat
                     mData.materialSlots[0] = previewMat.id
@@ -3388,7 +3385,12 @@ public final class DocumentEditorState {
             activePaintStroke = try TilePaintStroke(binding: binding, images: images)
             activePaintObjectID = id
             paintRequest = history.request
-            lastPaintPreviewRefreshTime = 0
+            // Only a previously untextured mesh needs a transient binding
+            // and evaluation. Subsequent dabs are viewport-only GPU updates.
+            if let newPaintImageID, let blank = images[newPaintImageID] {
+                paintPreviewImageOverride = (id, blank, binding)
+                reevaluateScene()
+            }
             continueTexturePaintStroke(rayOriginWorld: rayOriginWorld, rayDirectionWorld: rayDirectionWorld, pressure: pressure)
             if lastPaintUV != nil { return true }
         } catch { reportTransientError(error.localizedDescription) }
@@ -3413,14 +3415,7 @@ public final class DocumentEditorState {
             try stroke.paint(from: from, to: hit.uv, brush: paintBrushSettings, channels: paintChannels,
                              pressure: pressure, cloneOffset: usePaintClone ? paintCloneOffset : nil)
             lastPaintUV = hit.uv
-            let now = CFAbsoluteTimeGetCurrent()
-            guard now - lastPaintPreviewRefreshTime >= 0.05 else { return }
-            lastPaintPreviewRefreshTime = now
-            paintTilePreview = try stroke.preview()
-            if let id = newPaintImageID, let image = paintTilePreview[id] {
-                paintPreviewImageOverride = (oid, image)
-            }
-            reevaluateScene()
+            onRequestViewportRedraw?()
         } catch {
             cancelTexturePaintStroke()
             reportTransientError(error.localizedDescription)
@@ -3463,13 +3458,14 @@ public final class DocumentEditorState {
         lastPaintUV = nil
         paintRequest = nil
         paintPreviewImageOverride = nil
-        paintTilePreview.removeAll()
     }
 
     public func cancelTexturePaintStroke() {
-        let hadPreview = !paintTilePreview.isEmpty
+        let addedBinding = paintPreviewImageOverride != nil
+        let hadStroke = activePaintStroke != nil
         clearPaintStroke()
-        if hadPreview { reevaluateScene() }
+        if addedBinding { reevaluateScene() }
+        else if hadStroke { onRequestViewportRedraw?() }
     }
 
     // MARK: - V1.5 Character Rigging, Skinning, IK & Shape Keys

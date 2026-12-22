@@ -6,6 +6,45 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class SurfaceMapMetalTests: XCTestCase {
+    func testPaintPreviewUpdatesOnlyChangedUDIMAndLeavesCacheUntouched() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let cache = try GPUResourceCache(device: device)
+        let base = try image(0,0,255, size: 32)
+        let other = try image(0,0,255, size: 32)
+        let binding = TextureBinding(imageID: base.id, udimTiles: [1002: other.id])
+        let scene = try packet(quad(), MaterialResource(baseColorTexture: binding), [base,other])
+        let stroke = try TilePaintStroke(binding: binding, images: scene.images)
+        let original = try XCTUnwrap(cache.maps(scene))
+        XCTAssertEqual(original.texture(.base).arrayLength, 1)
+        let initialUpload = cache.stats().textureUploadBytes
+        let command = try XCTUnwrap(queue.makeCommandBuffer())
+        let preview = try SurfaceMaps(packet: scene, cache: cache, painting: stroke.imageIDs, commandBuffer: command)
+        let texture = preview.texture(.base)
+        XCTAssertEqual(texture.arrayLength, 2)
+        try stroke.paint(to: SIMD2(1 + 9.5/32, 15.5/32),
+                         brush: .init(color: SIMD4(1,0,0,1), radiusPixels: 0.5, strength: 1))
+        try preview.updatePaint(stroke.takePreviewRegions(), cache: cache, commandBuffer: command)
+        XCTAssertEqual(cache.stats().textureUploadBytes - initialUpload, 4)
+        let pixels = try XCTUnwrap(device.makeBuffer(length: 768, options: .storageModeShared))
+        let blit = try XCTUnwrap(command.makeBlitCommandEncoder())
+        for (i, pair) in [(texture, 0), (texture, 1), (original.texture(.base), 0)].enumerated() {
+            blit.copy(from: pair.0, sourceSlice: pair.1, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 9, y: 15, z: 0),
+                      sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: pixels, destinationOffset: 256*i,
+                      destinationBytesPerRow: 256, destinationBytesPerImage: 256)
+        }
+        blit.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let data = pixels.contents().assumingMemoryBound(to: UInt8.self)
+        func pixel(_ i: Int) -> [UInt8] { Array(UnsafeBufferPointer(start: data + 256*i, count: 4)) }
+        XCTAssertEqual(pixel(0), [0,0,255,255])
+        XCTAssertEqual(pixel(1), [255,0,0,255])
+        XCTAssertEqual(pixel(2), [0,0,255,255])
+        XCTAssertTrue(cache.maps(scene) === original)
+    }
+
     private func quad(offset: Float = 0) throws -> MeshHandle {
         let mesh = try MeshHandle.buildFromRaw(
             positions: [SIMD3(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(1, 1, 0), SIMD3(-1, 1, 0)],
