@@ -426,6 +426,102 @@ final class MacPolyUITests: XCTestCase {
         return try XCTUnwrap(nodes).compactMap { $0["name"] as? String }
     }
 
+    // MARK: - Retopology & Game Assets
+
+    @MainActor
+    private func chooseMenu(_ menu: String, _ item: String, in app: XCUIApplication) {
+        app.menuBars.menuBarItems[menu].click()
+        let entry = app.menuBars.menuItems[item].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 4), "\(menu) must offer \(item).")
+        XCTAssertTrue(entry.isEnabled, "\(item) must be enabled.")
+        entry.click()
+    }
+
+    @MainActor
+    func testQuadRemeshCreatesNewObjectAndUndoes() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        chooseMenu("Mesh", "Quad Remesh…", in: app)
+        let remesh = app.sheets.buttons["Remesh"].firstMatch
+        XCTAssertTrue(remesh.waitForExistence(timeout: 5))
+        remesh.click()
+        let result = sceneRow("Cube Retopo", in: app)
+        XCTAssertTrue(result.waitForExistence(timeout: 30), "Remeshing must add the new mesh.")
+        XCTAssertTrue(remesh.waitForNonExistence(timeout: 5))
+        app.typeKey("z", modifierFlags: [.command])
+        XCTAssertTrue(result.waitForNonExistence(timeout: 5), "One undo must remove the new mesh.")
+        XCTAssertTrue(cube.exists)
+    }
+
+    /// Draws one quad with real clicks, which is the only check of the viewport's pointer wiring.
+    @MainActor
+    func testQuadDrawPlacesPointsFillsAndUndoes() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        chooseMenu("Mesh", "Quad Draw", in: app)
+        let help = app.staticTexts.matching(NSPredicate(
+            format: "identifier == 'macpoly.status.message' AND (value BEGINSWITH %@ OR label BEGINSWITH %@)",
+            "Quad Draw: click", "Quad Draw: click")).firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+
+        let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
+        let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let corners = [(-24, -24), (24, -24), (24, 24), (-24, 24)]
+        // The first pointer move starts indexing the surface.
+        center.hover()
+        XCTAssertTrue(help.waitForExistence(timeout: 10))
+        let cage = sceneRow("Cube Cage", in: app)
+        for (x, y) in corners {
+            center.withOffset(CGVector(dx: x, dy: y)).click()
+            XCTAssertTrue(cage.waitForExistence(timeout: 5), "A click must place a point on the surface.")
+        }
+        XCUIElement.perform(withKeyModifiers: .shift) { center.click() }
+        app.menuBars.menuBarItems["Edit"].click()
+        let undoFill = app.menuBars.menuItems["Undo Fill Quad"].firstMatch
+        XCTAssertTrue(undoFill.waitForExistence(timeout: 4), "Shift-click must fill the four points.")
+        undoFill.click()
+        for _ in corners { app.typeKey("z", modifierFlags: [.command]) }
+        XCTAssertTrue(cage.waitForNonExistence(timeout: 5), "Undoing every point must remove the cage.")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(help.waitForNonExistence(timeout: 5), "Escape must stop the tool.")
+    }
+
+    @MainActor
+    func testGameAssetLevelsAndCollisionCanBeAuthored() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        func element(_ identifier: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        }
+        let title = app.disclosureTriangles.matching(NSPredicate(
+            format: "identifier == 'macpoly.inspector.gameAsset' OR label == 'Game Asset' OR title == 'Game Asset'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
+        title.click()
+        let addLevel = element("macpoly.inspector.gameAsset.addLevel")
+        XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
+        addLevel.click()
+        app.menuItems["Generate Three Levels"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["LOD3"].firstMatch.waitForExistence(timeout: 5))
+        element("macpoly.inspector.gameAsset.addCollision").click()
+        // The menu bar can hold an item of the same name.
+        let box = app.menuItems.matching(NSPredicate(format: "title == 'Box'")).allElementsBoundByIndex.first { $0.isHittable }
+        try XCTUnwrap(box, "The collision menu must offer a box.").click()
+        chooseMenu("Edit", "Undo Edit Game Asset", in: app)
+        XCTAssertTrue(app.staticTexts["LOD3"].firstMatch.exists, "Undoing the collision shape must keep the levels.")
+    }
+
     // MARK: - Crash Recovery
 
     /// The warning must appear without a second edit, clear by itself once the disk works again,
