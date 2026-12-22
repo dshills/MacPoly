@@ -96,7 +96,7 @@ extension BlendWriter {
         try block("ME","Mesh",address,["id":try id("ME"+name),"totvert":.i(vertices.count),"totedge":.i(edges.count),
             "totpoly":.i(faces.count),"totloop":.i(corners.count),"poly_offset_indices":.i(80),"attribute_storage":.raw(storage),
             "attributes_active_index":.i(-1),"size":.floats([1,1,1]),"texflag":.i(3),"editflag":.i(1),"flag":.i(65),
-            "remesh_voxel_size":.f(0.1),"mat":.i(slots.isEmpty ? 0 : 96),"totcol":.i(slots.count),
+            "remesh_voxel_size":.f(0.1),"radial_symmetry":.raw(Data([1,1,1])),"mat":.i(slots.isEmpty ? 0 : 96),"totcol":.i(slots.count),
             "active_uv_map_attribute":.i(active == nil ? 0 : 112),"default_uv_map_attribute":.i(render == nil ? 0 : 128)])
         bytes.append(try schema.block("DATA","Attribute",64,attributes,count:count))
         bytes.append(payload)

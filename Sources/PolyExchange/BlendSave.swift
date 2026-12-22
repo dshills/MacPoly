@@ -104,7 +104,6 @@ struct BlendSavePlan {
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
     var slotOverrides = Set<ObjectID>()
-    var needsStackSchema = false
     var packedBindings = [MaterialID:ImageID]()
     var packedImages = [ImageResource]()
     var imageAddresses = [ImageID:Int]()
@@ -242,12 +241,11 @@ struct BlendSavePlan {
                             (0...6).contains(levels) && (0...6).contains(viewport ?? levels):
                         losses.insert("Catmull–Clark stays live. Crease, UV, boundary and limit-surface evaluation can differ.")
                     case .mirror(_,_,let tolerance,false) where (0...1).contains(tolerance):
-                        needsStackSchema = true
                         losses.insert("Mirror stays live. Merge tolerances and vertex ordering can differ.")
                     case .array(let count,let offset,let rotation,let scale) where
                             (1...1000).contains(count) && rotation == .zero && scale == SIMD3(repeating: 1) &&
                             (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }):
-                        needsStackSchema = true
+                        break
                     default:
                         errors.insert("Apply unsupported modifiers first. Keep boundary-preserving Catmull–Clark (0–6 levels), single-axis Mirror without bisect (tolerance 0–1) or translation-only Array (1–1,000 copies).")
                         continue

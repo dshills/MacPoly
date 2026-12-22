@@ -23,21 +23,41 @@ struct BlendSchema: Sendable {
     // Earlier scene-only profiles retain their exact DNA bytes.
     static let textured = BlendSchema(optics: true, animated: true, stack: true, textured: true)
 
-    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false) {
+    /// The profile for every new file. It adds the complete scene and render
+    /// settings that Blender needs. The profiles above stay readable.
+    static let current = BlendSchema(optics: true, animated: true, stack: true, textured: true, complete: true)
+
+    /// Sizes are resolved in order, so an embedded structure precedes its owner.
+    private static func embeddedFirst(_ source: [(String,String)]) -> [(String,String)] {
+        let formats = Dictionary(uniqueKeysWithValues:source)
+        var result = [(String,String)](), placed = Set<String>()
+        func place(_ name: String) {
+            guard let format = formats[name], placed.insert(name).inserted else { return }
+            for field in format.split(separator:" ") {
+                let parts = field.split(separator:":")
+                if !parts[1].hasPrefix("*") { place(String(parts[0])) }
+            }
+            result.append((name,format))
+        }
+        for (name,_) in source { place(name) }
+        return result
+    }
+
+    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false, complete: Bool = false) {
         var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
             ("ID","void:*next void:*prev ID:*newid Library:*lib AssetMetaData:*asset_data char:name[258] short:flag int:tag int:us int:session_uid IDOverrideLibrary:*override_library"),
             ("Library","ID:id char:name[1024] Library:*archive_parent_library PackedFile:*packedfile"),
             ("FileGlobal","char:subvstr[4] short:subversion short:minversion short:minsubversion bScreen:*curscreen Scene:*curscene ViewLayer:*cur_view_layer int:fileflags int:globalf char:colorspace_scene_linear_name[64]"),
-            ("ToolSettings","float:proportional_size char:selectmode char:uv_selectmode"),
-            ("UnitSettings","float:scale_length char:system char:length_unit"),
+            ("ToolSettings","float:proportional_size char:selectmode char:uv_selectmode" + (complete ? BlendSceneDefaults.toolFields : "")),
+            ("UnitSettings","float:scale_length char:system char:length_unit" + (complete ? BlendSceneDefaults.unitFields : "")),
             ("SceneRenderView","SceneRenderView:*next SceneRenderView:*prev char:name[64] char:suffix[64]"),
-            ("BakeData","char:filepath[1024]"),
-            ("ImageFormatData","char:imtype char:depth char:planes char:quality char:compress"),
-            ("RenderData","int:cfra int:sfra int:efra int:images int:framapto float:framelen int:frame_step short:size short:frs_sec int:xsch int:ysch float:xasp float:yasp float:frs_sec_base float:gauss char:engine[32] char:pic[1024] ListBase:views BakeData:bake ImageFormatData:im_format"),
-            ("Scene","ID:id ToolSettings:*toolsettings RenderData:r UnitSettings:unit ListBase:view_layers Collection:*master_collection Object:*camera int:simulation_frame_start int:simulation_frame_end"),
-            ("ViewLayer","ViewLayer:*next ViewLayer:*prev char:name[64] short:flag ListBase:object_bases ListBase:layer_collections LayerCollection:*active_collection int:layflag int:passflag float:pass_alpha_threshold"),
+            ("BakeData","char:filepath[1024]" + (complete ? BlendSceneDefaults.bakeFields : "")),
+            ("ImageFormatData","char:imtype char:depth char:planes char:quality char:compress" + (complete ? BlendSceneDefaults.imageFields : "")),
+            ("RenderData","int:cfra int:sfra int:efra int:images int:framapto float:framelen int:frame_step short:size short:frs_sec int:xsch int:ysch float:xasp float:yasp float:frs_sec_base float:gauss char:engine[32] char:pic[1024] ListBase:views BakeData:bake ImageFormatData:im_format" + (complete ? BlendSceneDefaults.renderFields : "")),
+            ("Scene","ID:id ToolSettings:*toolsettings RenderData:r UnitSettings:unit ListBase:view_layers Collection:*master_collection Object:*camera int:simulation_frame_start int:simulation_frame_end" + (complete ? BlendSceneDefaults.sceneFields : "")),
+            ("ViewLayer","ViewLayer:*next ViewLayer:*prev char:name[64] short:flag ListBase:object_bases ListBase:layer_collections LayerCollection:*active_collection int:layflag int:passflag float:pass_alpha_threshold" + (complete ? BlendSceneDefaults.layerFields : "")),
             ("Base","Base:*next Base:*prev Object:*object short:flag short:flag_from_collection short:local_view_bits short:local_collections_bits"),
             ("LayerCollection","LayerCollection:*next LayerCollection:*prev Collection:*collection short:local_collections_bits"),
             ("Collection","ID:id ID:*owner_id ListBase:gobject ListBase:children uchar:flag int8_t:color_tag"),
@@ -45,8 +65,8 @@ struct BlendSchema: Sendable {
             ("Attribute","char:*name short:data_type int8_t:domain int8_t:storage_type void:*data"),
             ("AttributeArray","void:*data ImplicitSharingInfoHandle:*sharing_info int64_t:size"),
             ("AttributeStorage","Attribute:*dna_attributes int:dna_attributes_num"),
-            ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute"),
-            ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype"),
+            ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute" + (complete ? BlendSceneDefaults.meshFields : "")),
+            ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype" + (complete ? BlendSceneDefaults.objectFields : "")),
             ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree" + (textured ? " char:use_nodes" : "")),
             ("Camera","ID:id char:type float:clipsta float:clipend float:lens float:ortho_scale float:sensor_x float:sensor_y" + (optics ? " char:sensor_fit float:drawsize" : "")),
             ("Lamp","ID:id short:type int:mode float:r float:g float:b float:radius float:spotsize float:spotblend short:area_shape float:area_size float:area_sizey float:sun_angle float:energy_new" + (optics ? " float:att_dist float:diff_fac float:spec_fac float:transmission_fac float:volume_fac float:area_spread" : "")),
@@ -93,6 +113,7 @@ struct BlendSchema: Sendable {
                 ("NodeTexImage","NodeTexBase:base ImageUser:iuser int:projection int:interpolation int:extension")
             ]
         }
+        if complete { definitions = Self.embeddedFirst(definitions + BlendSceneDefaults.definitions) }
         let primitives = [("char",1),("uchar",1),("short",2),("ushort",2),("int",4),("long",4),("ulong",4),
                           ("float",4),("double",8),("int64_t",8),("uint64_t",8),("void",0),("int8_t",1)]
         var types = primitives.map(\.0) + definitions.map(\.0)

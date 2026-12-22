@@ -48,6 +48,8 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
 | Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
+New files state Blender 5.3's factory values for render, color, bake, EEVEE and tool settings. Files saved by earlier versions left these at zero: opening them worked, but rendering crashed Cycles (missing motion blur shutter curve) and EEVEE (empty light probe pool), and saving them again in Blender did not help. Save such a scene from MacPoly again. Run `python3 Scripts/Parity/blend_render.py --output .build/parity/render.json` after building the tests. It renders the starter scene and a textured scene in Cycles, EEVEE and Workbench with motion blur, bakes, saves from Blender and repeats every step on the saved copy. A factory Blender scene is the control. Each step is its own process and any nonzero exit fails.
+
 The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh, 500,000 vertices per mesh, 1,000,000 total cage corners and 16 million estimated corners after instancing and subdivision. Object, mesh and material names must be unique within each category and fit 255 UTF-8 bytes. Blender's editable scene retains more data than the current MacPoly import route. Keep the native package for exact archival.
 
 ### File format and independent evidence

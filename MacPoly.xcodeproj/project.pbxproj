@@ -27,6 +27,7 @@
 		05B67A969D4293FE5653D95D /* FilmColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0111928DE73B90D65E7619E9 /* FilmColorTests.swift */; };
 		05C970098238B381E8FA98F5 /* NodeGraphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58E15BE11C2B8FE2844A8E7A /* NodeGraphTests.swift */; };
 		0612B9DAE3BAFBDF1C5BBF70 /* SurfacePreflight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 515BA8AE18114895CA2EDFB3 /* SurfacePreflight.swift */; };
+		067848077AFE1CAAA6A2A912 /* BlendSceneDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04965AE3BFBC4143C4C690CC /* BlendSceneDefaults.swift */; };
 		069048217862897BD6CA208C /* MeshFinishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ABDB862CE98B4CD3CEBFB52 /* MeshFinishing.swift */; };
 		06914FDA6D3E6664C792C3CB /* GeneratorGoldenHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812F454E1950F2784731059D /* GeneratorGoldenHarness.swift */; };
 		069717482E66F0BA385C7A33 /* SculptPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64316EC45E33C30B4A5DADD6 /* SculptPanelView.swift */; };
@@ -1385,6 +1386,7 @@
 		02D9BEB7D62C3CAF5D03AD75 /* DeliveryFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryFiles.swift; sourceTree = "<group>"; };
 		03288FDC683E473FA003B89B /* libPolyMCP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyMCP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		03B2755E7504E82B0604F889 /* CompositeCPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeCPU.swift; sourceTree = "<group>"; };
+		04965AE3BFBC4143C4C690CC /* BlendSceneDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendSceneDefaults.swift; sourceTree = "<group>"; };
 		04D9793AF5139EFDB160F76C /* CPUPathTracerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUPathTracerTests.swift; sourceTree = "<group>"; };
 		04DE52F7C4B1A450DC296605 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		04FB7380C3442DACC81FA4C7 /* InfoReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InfoReportsView.swift; sourceTree = "<group>"; };
@@ -2514,6 +2516,7 @@
 				5255EEE7499234545EC75A6A /* BlendRig.swift */,
 				C8F27A7F4B08C83E647A4513 /* BlendRotation.swift */,
 				D867597522EEEFDE286485BF /* BlendSave.swift */,
+				04965AE3BFBC4143C4C690CC /* BlendSceneDefaults.swift */,
 				4048AB027A52DFAE8782BA34 /* BlendSchema.swift */,
 				A59F8B9F16DE022E5F2D7765 /* BlendText.swift */,
 				1D1E0112ED34878615684645 /* BlendWriter.swift */,
@@ -4237,6 +4240,7 @@
 				A50D5E8210B301AD4550A0D5 /* BlendRig.swift in Sources */,
 				FC99EA565A68441CDCF0189C /* BlendRotation.swift in Sources */,
 				792E9674A435215D75E3AF85 /* BlendSave.swift in Sources */,
+				067848077AFE1CAAA6A2A912 /* BlendSceneDefaults.swift in Sources */,
 				FD8AB18CD4446F23DBFF82BD /* BlendSchema.swift in Sources */,
 				B24DE9D8173405A98E324CEB /* BlendText.swift in Sources */,
 				0044977665C4A1304EDAA710 /* BlendWriter.swift in Sources */,

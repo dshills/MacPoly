@@ -6,11 +6,7 @@ import PolyCore
 final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
-    var schema: BlendSchema {
-        if !plan.packedImages.isEmpty { return .textured }
-        if plan.needsStackSchema { return plan.motion == nil ? .stack : .animatedStack }
-        return plan.motion == nil ? .profile : .animated
-    }
+    let schema = BlendSchema.current
     var bytes = Data(BlendArchive.header.utf8)
     init(plan: BlendSavePlan) { self.plan = plan }
 
@@ -78,26 +74,24 @@ final class BlendWriter {
             "subvstr":.raw(Data("  31".utf8)),"subversion":.i(31),"minversion":.i(503),
             "curscene":.i(1000),"cur_view_layer":.i(1020),"colorspace_scene_linear_name":.str("Linear Rec.709")
         ])
-        let render = try schema.record("RenderData",[
+        let render = try schema.record("RenderData",renderDefaults().merging([
             "cfra":.i(start),"sfra":.i(start),"efra":.i(end),"images":.i(100),"framapto":.i(100),"framelen":.f(1),
             "frame_step":.i(1),"size":.i(100),"frs_sec":.i(plan.motion?.clip.fps ?? 24),"xsch":.i(doc.renderSettings.width),
             "ysch":.i(doc.renderSettings.height),"xasp":.f(1),"yasp":.f(1),"frs_sec_base":.f(1),
-            "gauss":.f(1),"engine":.str("BLENDER_EEVEE"),"pic":.str("//"),"views":try list(1090),
-            "bake":.raw(try schema.record("BakeData",["filepath":.str("//")])),
-            "im_format":.raw(try schema.record("ImageFormatData",["imtype":.i(17),"depth":.i(8),
-                "planes":.i(32),"quality":.i(90),"compress":.i(15)]))
-        ])
+            "engine":.str("BLENDER_EEVEE"),"pic":.str("//"),"views":try list(1090)
+        ]) { $1 })
         let camera = doc.renderSettings.activeCameraID.flatMap { plan.addresses[$0] } ?? 0
-        try block("SC","Scene",1000,["id":try id("SC"+doc.name),"toolsettings":.i(1010),"r":.raw(render),
-            "unit":.raw(try schema.record("UnitSettings",["scale_length":.f(1),"system":.i(1),"length_unit":.i(3)])),
+        try block("SC","Scene",1000,sceneDefaults().merging(["id":try id("SC"+doc.name),"toolsettings":.i(1010),"r":.raw(render),
+            "unit":.raw(try schema.record("UnitSettings",["scale_length":.f(1),"system":.i(1),"length_unit":.i(3),"mass_unit":.i(2),"time_unit":.i(3)])),
             "view_layers":try list(1020),"master_collection":.i(1050),"camera":.i(camera),
-            "simulation_frame_start":.i(1),"simulation_frame_end":.i(250)])
-        try block("DATA","ToolSettings",1010,["selectmode":.i(1),"uv_selectmode":.i(1),"proportional_size":.f(1)])
+            "simulation_frame_start":.i(1),"simulation_frame_end":.i(250)]) { $1 })
+        try shutterPoints()
+        try block("DATA","ToolSettings",1010,toolDefaults())
         try block("DATA","SceneRenderView",1090,["name":.str("left"),"suffix":.str("_L")])
         let count = plan.objects.count
-        try block("DATA","ViewLayer",1020,["name":.str("Main"),"flag":.i(5),
+        try block("DATA","ViewLayer",1020,layerDefaults().merging(["name":.str("Main"),"flag":.i(5),
             "object_bases":try list(2000,2000+count-1),"layer_collections":try list(1040),
-            "active_collection":.i(1040),"layflag":.i(32767),"passflag":.i(1),"pass_alpha_threshold":.f(0.5)])
+            "active_collection":.i(1040),"layflag":.i(32767),"passflag":.i(1),"pass_alpha_threshold":.f(0.5)]) { $1 })
         try block("DATA","LayerCollection",1040,["collection":.i(1050),"local_collections_bits":.i(-1)])
         try block("DATA","Collection",1050,["id":try id("GRScene",flag:1024),"owner_id":.i(1000),
             "gobject":try list(10000,10000+count-1),"flag":.i(32),"color_tag":.i(-1)])
@@ -139,7 +133,7 @@ final class BlendWriter {
         let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
         let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
         let animated = plan.motion?.channels[object.id] != nil
-        try block("OB","Object",address,[
+        try block("OB","Object",address,objectDefaults().merging([
             "adt":.i(animated ? 112 : 0),
             "id":try id("OB"+object.name),"type":.i(type),"data":.i(link),"parent":.i(parent),
             "loc":.floats([p.x,-p.z,p.y]),"size":.floats(scale),"dscale":.floats([1,1,1]),
@@ -148,7 +142,7 @@ final class BlendWriter {
             "duplicator_visibility_flag":.i(3),"base_flag":.i(214),"base_local_view_bits":.i(-1),
             "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(linkAt(0),linkAt(modifiers.count - 1)),
             "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
-            "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)])
+            "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)]) { $1 })
         if animated {
             try block("DATA","AnimData",112,["action":.i(address+32),"slot_handle":.i(1),
                 "slot_name":.str("OB"+object.name),"act_influence":.f(1)])

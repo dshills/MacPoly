@@ -178,7 +178,7 @@ final class BlendSaveTests: XCTestCase {
         _ = try BlendSave.write(snapshot:scene,to:second,acceptLosses:true)
         XCTAssertEqual(first,try Data(contentsOf:second))
         let project = try BlendProject(from:url)
-        XCTAssertEqual(project.inventory.schemaSHA256,BlendLimits.hash(BlendSchema.profile.data))
+        XCTAssertEqual(project.inventory.schemaSHA256,BlendLimits.hash(BlendSchema.current.data))
         XCTAssertEqual(project.inventory.structures["Mesh"],1)
         XCTAssertNil(project.inventory.structures["Text"])
         let changes = BlendChanges(sourceSHA256:project.inventory.sourceSHA256,values:["OBTwin/location.X":3])
@@ -232,12 +232,39 @@ final class BlendSaveTests: XCTestCase {
         denied(changed,"unknown data")
     }
 
+    /// Each of these values crashed Cycles or EEVEE, or gave wrong output, when it was zero.
+    func testSceneStatesTheSettingsThatBlenderRenderersRead() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let url = dir.appendingPathComponent("starter.blend")
+        _ = try BlendSave.write(snapshot:.makeDefault(name:"Starter"),to:url,acceptLosses:true)
+        let archive = try BlendArchive(Data(contentsOf:url))
+        let scene = try archive.record(try XCTUnwrap(archive.blocks.first { $0.code == "SC" }))
+        let render = try scene.nested("r")
+        // The mapping embeds four curves. The shutter uses the first.
+        let mapping = try render.nested("mblur_shutter_curve")
+        let shutter = BlendRecord(archive:archive,layout:archive.layouts[try XCTUnwrap(archive.typeIndex["CurveMap"])],
+                                  scope:mapping.scope,offset:try mapping.field("cm"))
+        let points = try shutter.target("curve")
+        XCTAssertEqual(points.count,try shutter.short("totpoint"))
+        XCTAssertEqual(try (0..<3).map { try archive.record(points,$0).float("x") },[0,0.5,1])
+        XCTAssertEqual(try (0..<3).map { try archive.record(points,$0).float("y") },[1,1,1])
+        XCTAssertGreaterThan(try scene.nested("eevee").int("gi_irradiance_pool_size"),0)
+        XCTAssertEqual(try scene.nested("view_settings").string("view_transform"),"AgX")
+        for format in [try render.nested("im_format"),try render.nested("bake").nested("im_format")] {
+            XCTAssertEqual(try archive.value(format.field("depth",size:1),UInt8.self),2)
+        }
+        let swizzle = try render.nested("bake").field("normal_swizzle",size:3)
+        XCTAssertEqual(Array(archive.data[swizzle..<(swizzle+3)]),[0,1,2])
+    }
+
     func testOnlyExactCompactSDNAIsAccepted() throws {
         let dir = try scratch()
         let dest = dir.appendingPathComponent("valid.blend")
         _ = try BlendSave.write(snapshot:.makeDefault(),to:dest,acceptLosses:true)
         var bytes = try Data(contentsOf:dest)
-        let area = try XCTUnwrap(bytes.range(of:BlendSchema.profile.data))
+        let area = try XCTUnwrap(bytes.range(of:BlendSchema.current.data))
         bytes[area.upperBound-1] ^= 1
         XCTAssertThrowsError(try BlendArchive(bytes)) { issue in
             XCTAssertTrue(issue.localizedDescription.contains("SDNA layout"))
