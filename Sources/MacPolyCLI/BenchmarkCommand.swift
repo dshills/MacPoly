@@ -110,7 +110,10 @@ internal enum BenchmarkCommand {
 
         // 1. Generate deterministic seed-421 meshes per ACCEPTANCE.md §3
         CLIIO.writeStderr("  [1/6] Generating seed-\(seed) geometry fixtures (50k, 250k, 1M triangles)...\n")
+        // The canonical mesh digest includes its UUID. Give the two reported
+        // fixtures stable, distinct identities so repeated runs can be compared.
         let grid50k = MeshHandle.sinusoidGrid(
+            id: MeshID(uuidString: "45f46853-f1c6-4a4c-b858-000000050000")!,
             quadsX: 250,
             quadsZ: 100,
             sizeX: 20.0,
@@ -119,6 +122,7 @@ internal enum BenchmarkCommand {
             seed: seed
         )
         let grid250k = MeshHandle.sinusoidGrid(
+            id: MeshID(uuidString: "45f46853-f1c6-4a4c-b858-000000250000")!,
             quadsX: 500,
             quadsZ: 250,
             sizeX: 20.0,

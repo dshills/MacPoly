@@ -3,7 +3,6 @@ import Darwin
 import simd
 import PolyCore
 import PolyEvaluation
-import PolyMetal
 
 /// Shared geometry, textures, camera, lighting and process memory sampling for
 /// the CLI diagnostics and the presentation benchmark.
@@ -139,11 +138,14 @@ enum BenchmarkFixtures {
                     }
                 }
             }
-            if let png = try? OffscreenRenderer.encodeSRGBPNG(
-                rgba8Bytes: rgba,
+            // Keep the fixture on ImageIO. Storage chooses a residual mesh
+            // size from the encoded bytes, so tuning the renderer's PNG
+            // compression would otherwise change the geometry under test.
+            if case .success(let png) = MeshHandle.encodeRGBA8ToPNG(
+                rgba8: Data(rgba),
                 width: width,
                 height: height,
-                transparentBackground: false
+                preserveAlpha: false
             ) {
                 let img = ImageResource(
                     name: String(format: "bench_tex_%02d.png", idx),
