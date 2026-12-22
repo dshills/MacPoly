@@ -17,6 +17,23 @@ Headless edits require a new destination or explicit preview. A query or selecti
 
 For a conditional edit, supply both `documentID` and `revision` from a prior request. A stale request, unsupported operation, invalid value, cancellation during preparation or reducer failure leaves the document unchanged. The reply records the input revision, ordered action results, final selection and expected undo boundaries. Events report change kind, command index and affected objects where available. During review these are proposed events. Publish them to listeners only after successful application. There is no persistent event subscription in v1.
 
+## Geometry, materials and modifiers
+
+Later releases added these operations to version 1. Existing requests are unchanged, and `capabilities` lists what a build supports.
+
+- `mesh.read` accepts `include` with `uvs`, `colors`, `materials`, `edges` and `edgeFlags`. `mesh.add` accepts `uvs`, `colors` and `materials`.
+- `mesh.replace` and `mesh.edit` change topology. `mesh.edit` runs the editor's own mesh operations on components named by index.
+- `materials.list`, `images.list`, `material.add`, `material.set`, `material.assign`, `material.unassign`, `material.texture` and `material.clearTexture`. A request can bind only images already in the document.
+- `modifiers.list`, `modifier.add`, `modifier.set`, `modifier.move`, `modifier.remove` and `modifier.apply`. Apply bakes at frame 0.
+
+The envelope still says `"version":1` here. Only extension packages use version 2. Fields, settings and buffer layouts are in the [API 2 reference](PARITY_EXTENSIONS.md#api-2). `document.export` and `input` exist only for extensions.
+
+```json
+{"version":1,"label":"Panel","commands":[
+  {"op":"mesh.edit","id":"<object>","operation":"inset","faces":[0],"settings":{"thickness":0.05}},
+  {"op":"mesh.edit","id":"<object>","operation":"extrude","target":"result","settings":{"distance":-0.02}}]}
+```
+
 ## Python subset console
 
 Choose **Edit → Automation Console → Python subset** in Object mode. Return inserts a new line. **Review** (⌘Return) checks the whole block against an isolated copy of the committed scene and shows its output and planned edits. **Run** (⌥⌘R) applies the reviewed block to this document and retains its local variables. Changing the input, document revision or selection invalidates review. A failed command or cancellation leaves the document untouched.

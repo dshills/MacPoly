@@ -13,7 +13,7 @@ final class ExtensionHostTests: XCTestCase {
 
     func testStrictManifestBoundsAndPermissions() throws {
         XCTAssertNoThrow(try Self.review())
-        for fields: [String:Any] in [["id":"../other"],["title":"Name\nFake"],["version":2],["timeoutMS":0],
+        for fields: [String:Any] in [["id":"../other"],["title":"Name\nFake"],["version":3],["timeoutMS":0],
             ["timeoutMS":10_001],["extra":1],["script":String(repeating:"a",count:70_000)],
             ["permissions":["document.edit","file.read"]],["kind":"importer"],
             ["permissions":["shell"]],["permissions":["document.edit","document.edit"]],

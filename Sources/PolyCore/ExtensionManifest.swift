@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 public enum ExtensionFailure: String, Error, LocalizedError, Sendable {
-    case isolation, invalid, denied, network, disabled, safeMode, file, time, memory, cancelled, failed, invalidReply, unsupported, stale, busy, restart, storage
+    case isolation, invalid, denied, network, disabled, safeMode, file, time, memory, cancelled, failed, invalidReply, unsupported, stale, busy, restart, storage, image, export
 
     public var errorDescription: String? {
         switch self {
@@ -18,11 +18,13 @@ public enum ExtensionFailure: String, Error, LocalizedError, Sendable {
         case .memory: "The worker exceeded its memory budget."
         case .cancelled: "The operation was cancelled. No edit was applied."
         case .failed: "The worker stopped without producing a result."
-        case .invalidReply: "Invalid or oversized response. Return one version 1 command batch."
+        case .invalidReply: "Invalid or oversized response. Return one command batch for the API version in the manifest."
         case .unsupported: "Use an operation advertised by the extension API."
         case .stale: "The authorization, document or selection changed. Run the operation again."
         case .busy: "Another extension operation is running or awaiting a decision."
         case .restart: "Two unsuccessful attempts. Review and grant permissions again."
+        case .image: "Select one to eight local PNG or JPEG images, each at most 16 MiB and 8192 pixels per side."
+        case .export: "Choose a new folder for the exported files."
         case .storage: "Cannot verify the local extension catalog. Check its location or use safe mode."
         }
     }
@@ -33,6 +35,17 @@ public enum ExtensionPermission: String, Codable, CaseIterable, Hashable, Sendab
     case edit = "document.edit"
     case file = "file.read"
     case network
+    // API 2
+    case meshRead = "mesh.read"
+    case meshEdit = "mesh.edit"
+    case materialRead = "material.read"
+    case materialEdit = "material.edit"
+    case modifierRead = "modifier.read"
+    case modifierEdit = "modifier.edit"
+    case image = "image.read"
+    case export = "document.export"
+
+    static let firstVersion: Set<Self> = [.read, .edit, .file, .network]
 }
 
 public enum ExtensionKind: String, Codable, Sendable {
@@ -48,6 +61,7 @@ public struct ExtensionControl: Codable, Hashable, Identifiable, Sendable {
 }
 
 public struct ExtensionManifest: Codable, Equatable, Identifiable, Sendable {
+    public static let versions = 1...2
     public let version: Int
     public let id: String
     public let title: String
@@ -79,9 +93,18 @@ public struct ExtensionManifest: Codable, Equatable, Identifiable, Sendable {
                 CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
             }
         }
-        guard version == 1, validID(id), validTitle(title),
+        let grants = Set(permissions)
+        let scoped: Bool
+        if version == 1 {
+            scoped = grants.isSubset(of: ExtensionPermission.firstVersion) && grants.contains(.edit)
+        } else {
+            // Something to do, and object IDs whenever object contents are read.
+            scoped = !grants.isDisjoint(with: [.edit, .meshEdit, .materialEdit, .modifierEdit, .export]) &&
+                (grants.contains(.read) || grants.isDisjoint(with: [.meshRead, .materialRead, .modifierRead]))
+        }
+        guard Self.versions.contains(version), scoped, validID(id), validTitle(title),
               (100...10_000).contains(timeoutMS), (1...65_536).contains(script.utf8.count),
-              Set(permissions).count == permissions.count, permissions.contains(.edit),
+              grants.count == permissions.count,
               (kind == .importer) == permissions.contains(.file),
               controls.count <= 12, Set(controls.map(\.id)).count == controls.count,
               controls.allSatisfy({ validID($0.id) && validTitle($0.title) &&

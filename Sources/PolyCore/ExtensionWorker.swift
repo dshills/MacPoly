@@ -42,8 +42,10 @@ enum ExtensionWorker {
     }
 
     static func run(executable: URL, request: ExtensionRequest) async throws -> Data {
-        let body = try JSONEncoder().encode(request)
-        guard body.count <= ExtensionRequest.inputLimit else { throw ExtensionFailure.invalid }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let body = try encoder.encode(request)
+        guard body.count <= request.inputLimit else { throw ExtensionFailure.invalid }
         let input = try stream()
         let output = try stream()
         defer { try? input.close(); try? output.close() }
@@ -93,8 +95,8 @@ enum ExtensionWorker {
             throw ExtensionFailure.failed
         }
         try output.seek(toOffset:0)
-        guard let result = try output.read(upToCount:ExtensionRequest.outputLimit+1),
-              result.count <= ExtensionRequest.outputLimit else { throw ExtensionFailure.invalidReply }
+        guard let result = try output.read(upToCount:request.outputLimit+1),
+              result.count <= request.outputLimit else { throw ExtensionFailure.invalidReply }
         return result
     }
 

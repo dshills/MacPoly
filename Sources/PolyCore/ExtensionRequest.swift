@@ -5,6 +5,10 @@ struct ExtensionRequest: Codable, Sendable {
     let input: String
     let timeoutMS: Int
 
-    static let inputLimit = 4 << 20
-    static let outputLimit = 1 << 20
+    /// API 2 moves geometry. Nil is API 1 with its original limits.
+    var version: Int?
+
+    var inputLimit: Int { version == 2 ? 10 << 20 : 4 << 20 }
+    var outputLimit: Int { version == 2 ? 8 << 20 : 1 << 20 }
+    static let maxInput = 10 << 20
 }
