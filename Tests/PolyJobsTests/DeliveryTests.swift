@@ -157,3 +157,51 @@ extension DeliveryTests {
         }
     }
 }
+
+extension DeliveryTests {
+    func testAssetPublicationCancelsOrFailsWithoutLeavingPartialFiles() throws {
+        let parent = try fixture(count: 1).0
+        let snapshot = DocumentSnapshot.makeDefault(name: "Model")
+        let review = try AssetDelivery.Review(snapshot: snapshot)
+        let fm = FileManager.default
+        let expected = try fm.contentsOfDirectory(atPath: parent.path).sorted()
+        for stop in [AssetDelivery.Step.glb, .usdz, .obj, .verify, .publish] {
+            XCTAssertThrowsError(try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent) {
+                if $0 == stop { throw CancellationError() }
+            }) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: parent.path).sorted(), expected)
+        }
+        XCTAssertThrowsError(try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent) { step in
+            if step == .verify {
+                let stage = try XCTUnwrap(fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
+                    .first { $0.lastPathComponent.hasPrefix(".macpoly-") })
+                try Data([0]).write(to: stage.appendingPathComponent("Model.glb"))
+            }
+        })
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: parent.path).sorted(), expected)
+        let target = try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: target.path).sorted(),
+                       ["Model-delivery.json", "Model.glb", "Model.obj", "Model.usdz"])
+        let manifest = try Data(contentsOf: target.appendingPathComponent("Model-delivery.json"))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: manifest) as? [String:String])
+        for ext in ["glb", "obj", "usdz"] {
+            XCTAssertEqual(fields[ext + "SHA256"], try DeliveryFiles.digest(target.appendingPathComponent("Model." + ext)))
+        }
+        XCTAssertThrowsError(try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent))
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Model-delivery.json")), manifest)
+    }
+
+    func testAssetDeliveryRejectsUnsafeNameAndLateDestinationCollision() throws {
+        let parent = try fixture(count: 1).0
+        var snapshot = DocumentSnapshot.makeDefault(name: "../Escaped")
+        let review = try AssetDelivery.Review(snapshot: snapshot)
+        XCTAssertThrowsError(try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent))
+        snapshot.name = "Chair"
+        let final = parent.appendingPathComponent("Chair_Delivery")
+        let sentinel = Data([1, 2, 3])
+        XCTAssertThrowsError(try AssetDelivery.publish(snapshot: snapshot, approved: review, in: parent) { step in
+            if step == .publish { try sentinel.write(to: final, options: .withoutOverwriting) }
+        })
+        XCTAssertEqual(try Data(contentsOf: final), sentinel)
+    }
+}

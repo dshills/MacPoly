@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import simd
 import SwiftUI
 import UniformTypeIdentifiers
@@ -1460,95 +1459,12 @@ public struct StudioRootView: View {
         panel.message = "Choose a destination folder for the MacPoly 5-format publisher bundle (.macpoly + .usdz + .glb + .obj + Beauty PNG + SHA-256 manifest)."
         guard panel.runModal() == .OK, let parentDir = panel.url else { return }
 
-        let snapshot = editorState.committedSnapshot
-        guard let approval = BundleExportApproval.request(snapshot: snapshot) else { return }
-        let rawName = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stem = rawName.isEmpty ? "MacPolyShowcase" : rawName
-        let bundleDir = parentDir.appendingPathComponent("\(stem)_ShowcaseBundle", isDirectory: true)
-        let spp = beautySnapSamples
-
         beautySnapBusy = true
-        beautySnapStatus = "Packaging Showcase Bundle (\(stem))…"
-        Task {
-            do {
-                let elapsed = try await Task.detached(priority: .userInitiated) {
-                    let start = CFAbsoluteTimeGetCurrent()
-                    try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
-                    let evaluator = SceneEvaluator()
-
-                    let macpolyURL = bundleDir.appendingPathComponent("\(stem).macpoly")
-                    _ = try PackageWriter().write(snapshot: snapshot, to: macpolyURL)
-
-                    let (usdzData, _) = try USDExporter.exportUSDZ(
-                        snapshot: snapshot,
-                        options: USDExportOptions(includeAnimation: true, approvedLosses: approval.usdz, evaluator: evaluator)
-                    )
-                    let usdzURL = bundleDir.appendingPathComponent("\(stem).usdz")
-                    try usdzData.write(to: usdzURL, options: .atomic)
-
-                    let glbURL = bundleDir.appendingPathComponent("\(stem).glb")
-                    _ = try GLBExporter.exportGLB(
-                        snapshot: snapshot,
-                        to: glbURL,
-                        options: GLBExportOptions(approvedLosses: approval.glb, evaluator: evaluator)
-                    )
-                    let glbData = try Data(contentsOf: glbURL)
-
-                    let objURL = bundleDir.appendingPathComponent("\(stem).obj")
-                    _ = try OBJExchange.exportOBJ(
-                        snapshot: snapshot,
-                        to: objURL,
-                        options: OBJExportOptions(approvedLosses: approval.obj, evaluator: evaluator)
-                    )
-                    let objData = try Data(contentsOf: objURL)
-
-                    let width = 1200, height = 750
-                    let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
-                    let tracer = try MetalPathTracer()
-                    let ptOut = try tracer.renderFrame(
-                        packet: pkt,
-                        width: width,
-                        height: height,
-                        settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
-                    )
-                    let pngURL = bundleDir.appendingPathComponent("\(stem)_Beauty.png")
-                    try ptOut.pngData.write(to: pngURL, options: .atomic)
-
-                    func sha256Hex(_ data: Data) -> String {
-                        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                    }
-                    let manifestObj: [String: Any] = [
-                        "bundleName": stem,
-                        "macpoly": macpolyURL.lastPathComponent,
-                        "usdz": usdzURL.lastPathComponent,
-                        "usdzSHA256": sha256Hex(usdzData),
-                        "glb": glbURL.lastPathComponent,
-                        "glbSHA256": sha256Hex(glbData),
-                        "obj": objURL.lastPathComponent,
-                        "objSHA256": sha256Hex(objData),
-                        "beautyPNG": pngURL.lastPathComponent,
-                        "beautyPNGSHA256": sha256Hex(ptOut.pngData),
-                        "width": width,
-                        "height": height,
-                        "spp": spp,
-                        "renderTimeMs": ptOut.renderTimeMilliseconds
-                    ]
-                    let manifestData = try JSONSerialization.data(withJSONObject: manifestObj, options: [.prettyPrinted, .sortedKeys])
-                    try manifestData.write(to: bundleDir.appendingPathComponent("bundle-manifest.json"), options: .atomic)
-                    return CFAbsoluteTimeGetCurrent() - start
-                }.value
-
-                await MainActor.run {
-                    beautySnapBusy = false
-                    beautySnapStatus = String(format: "Exported %@ (%.1f s)!", bundleDir.lastPathComponent, elapsed)
-                    NSWorkspace.shared.activateFileViewerSelecting([bundleDir])
-                }
-            } catch {
-                await MainActor.run {
-                    beautySnapBusy = false
-                    beautySnapStatus = "Bundle export failed: \(error.localizedDescription)"
-                }
-            }
+        beautySnapStatus = "Preparing showcase…"
+        ExportProgress.deliver(editorState.committedSnapshot, to: parentDir, showcaseSamples: beautySnapSamples) { message in
+            beautySnapBusy = false
+            beautySnapStatus = message
+            editorState.statusBannerMessage = message
         }
     }
 

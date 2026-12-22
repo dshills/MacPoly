@@ -2,6 +2,10 @@ import CryptoKit
 import Darwin
 import Foundation
 import PolyStorage
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import PolyMetal
 
 /// Component checks apply before symlink resolution. A manifest cannot name an
 /// arbitrary destination or follow a link out of its own dependency directory.
@@ -104,5 +108,131 @@ struct DeliveryFiles {
             throw DeliveryError("Cannot publish \(file.path): \(String(cString: strerror(errno)))")
         }
         try LocalFileSystem().fsync(at: file.deletingLastPathComponent())
+    }
+}
+
+// MARK: - Multi-format asset publication
+
+/// Every output comes from the same committed document. Do not publish until
+/// all conversions, readback checks and the manifest have succeeded.
+public enum AssetDelivery {
+    public struct Review: Sendable {
+        public let glb, usdz, obj: ExchangeConversionReport
+
+        public init(snapshot: DocumentSnapshot) throws {
+            try Task.checkCancellation()
+            glb = GLBExporter.preflightGLBExport(snapshot: snapshot)
+            try Task.checkCancellation()
+            usdz = USDExporter.preflightUSDExport(snapshot: snapshot)
+            try Task.checkCancellation()
+            obj = OBJExchange.preflightOBJExport(snapshot: snapshot)
+        }
+    }
+
+    public enum Step: String, Sendable {
+        case document = "Saving editable project"
+        case glb = "Exporting GLB"
+        case usdz = "Exporting USDZ"
+        case obj = "Exporting OBJ"
+        case beauty = "Rendering preview"
+        case verify = "Verifying files"
+        case publish = "Publishing package"
+    }
+
+    /// Approval is limited to the reviewed loss codes. Each exporter still
+    /// performs its own blocking and loss checks before writing anything.
+    public static func publish(snapshot: DocumentSnapshot, approved: Review, in parent: URL,
+                               showcaseSamples: Int? = nil,
+                               progress: (Step) throws -> Void = { _ in }) throws -> URL {
+        let showcase = showcaseSamples != nil
+        let name = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stem = name.isEmpty ? (showcase ? "MacPolyShowcase" : "MacPolyAsset") : name
+        guard parent.isFileURL, stem != ".", stem != "..", !stem.hasPrefix("."),
+              stem.utf8.count <= 220, stem.rangeOfCharacter(from: .controlCharacters) == nil,
+              !stem.contains("/"), !stem.contains("\\") else {
+            throw DeliveryError("Choose a project name suitable for a single file or folder.")
+        }
+        let final = parent.appendingPathComponent(stem + (showcase ? "_ShowcaseBundle" : "_Delivery"), isDirectory: true)
+        if try DeliveryFiles.directory(final) { throw RenderJobError.targetCollision(final) }
+        let stage = parent.appendingPathComponent(".macpoly-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try Task.checkCancellation()
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var published = false
+        defer { if !published { try? fm.removeItem(at: stage) } }
+        func advance(_ step: Step) throws {
+            try Task.checkCancellation()
+            try progress(step)
+            try Task.checkCancellation()
+        }
+        let evaluator = SceneEvaluator()
+        var manifest: [String: Any] = showcase ? ["bundleName": stem] :
+            ["schema": "com.macpoly.delivery-manifest/1.0", "assetName": stem]
+        var expected: [URL: String] = [:]
+        func write(_ bytes: Data, _ file: String, _ key: String) throws {
+            try Task.checkCancellation()
+            guard !bytes.isEmpty else { throw DeliveryError("Empty export for \(file).") }
+            let url = stage.appendingPathComponent(file)
+            try bytes.write(to: url, options: .withoutOverwriting)
+            let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            expected[url] = digest
+            manifest[key + "SHA256"] = digest
+            manifest[key] = file
+        }
+        let project = stage.appendingPathComponent(stem + ".macpoly", isDirectory: true)
+        if showcase {
+            try advance(.document)
+            _ = try PackageWriter().write(snapshot: snapshot, to: project)
+            manifest["macpoly"] = project.lastPathComponent
+        }
+        try advance(.glb)
+        try write(GLBExporter.exportGLB(snapshot: snapshot, options: .init(
+            approvedLosses: approved.glb.requiredLossCodes, evaluator: evaluator)).data, stem + ".glb", "glb")
+        try advance(.usdz)
+        try write(USDExporter.exportUSDZ(snapshot: snapshot, options: .init(
+            includeAnimation: true, approvedLosses: approved.usdz.requiredLossCodes, evaluator: evaluator)).0,
+                  stem + ".usdz", "usdz")
+        try advance(.obj)
+        try write(OBJExchange.exportOBJ(snapshot: snapshot, options: .init(
+            approvedLosses: approved.obj.requiredLossCodes, evaluator: evaluator)).data, stem + ".obj", "obj")
+        if let spp = showcaseSamples {
+            try advance(.beauty)
+            let width = 1200, height = 750
+            let packet = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full,
+                                            aspectRatio: Double(width) / Double(height))
+            guard !packet.hasBlockingErrors else { throw DeliveryError("Cannot evaluate the showcase camera.") }
+            let output = try MetalPathTracer().renderFrame(packet: packet, width: width, height: height,
+                settings: .init(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true),
+                isCancelled: { Task.isCancelled })
+            try write(output.pngData, stem + "_Beauty.png", "beautyPNG")
+            manifest["width"] = width
+            manifest["height"] = height
+            manifest["spp"] = spp
+            manifest["renderTimeMs"] = output.renderTimeMilliseconds
+        }
+        try advance(.verify)
+        for (url, digest) in expected {
+            try Task.checkCancellation()
+            guard try DeliveryFiles.digest(url) == digest else {
+                throw DeliveryError("Readback failed for \(url.lastPathComponent).")
+            }
+        }
+        if showcase {
+            let loaded = try PackageReader().read(at: project)
+            guard !loaded.requiresRepair, loaded.snapshot.semanticHash() == snapshot.semanticHash() else {
+                throw DeliveryError("The staged project did not reopen unchanged.")
+            }
+        }
+        let manifestURL = stage.appendingPathComponent(showcase ? "bundle-manifest.json" : stem + "-delivery.json")
+        let json = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: manifestURL, options: .withoutOverwriting)
+        guard try Data(contentsOf: manifestURL) == json else { throw DeliveryError("Manifest readback failed.") }
+        try advance(.publish)
+        guard renamex_np(stage.path, final.path, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { throw RenderJobError.targetCollision(final) }
+            throw DeliveryError("Cannot publish \(final.lastPathComponent). \(String(cString: strerror(errno)))")
+        }
+        published = true
+        return final
     }
 }

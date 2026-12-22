@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
 import PolyExchange
+import PolyJobs
 
 // MARK: - GLB, USDZ & OBJ Import/Export Sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
 
@@ -18,6 +19,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var useMotionPivots = false
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
+    @State private var checking: Task<Void, Never>?
     @State private var preflightReport: ExchangeConversionReport = ExchangeConversionReport()
 
     // GLB Import state
@@ -63,6 +65,7 @@ public struct ExchangeSheetContainerView: View {
         .padding(16)
         .frame(width: 540)
         .onAppear { runPreflight() }
+        .onDisappear { checking?.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.exchange.sheet")
     }
@@ -125,16 +128,16 @@ public struct ExchangeSheetContainerView: View {
                     .onChange(of: currentPoseFrame) { _, _ in runPreflight() }
             }
 
-            lossChecklistView
+            if checking != nil { ProgressView("Checking export…") } else { lossChecklistView }
 
             HStack {
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Export \(format)…") {
-                    performSceneExport(format: format, currentPose: currentPose)
+                    performExport(format)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(preflightReport.isBlocked || !allRequiredLossesApproved)
+                .disabled(checking != nil || preflightReport.isBlocked || !allRequiredLossesApproved)
                 .accessibilityIdentifier("macpoly.exchange.confirmExport")
             }
         }
@@ -161,16 +164,16 @@ public struct ExchangeSheetContainerView: View {
             }
             Toggle("Flip V Coordinate (Top-Left → Bottom-Left OBJ)", isOn: $objProfile.flipV)
 
-            lossChecklistView
+            if checking != nil { ProgressView("Checking export…") } else { lossChecklistView }
 
             HStack {
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Export OBJ…") {
-                    performOBJExport()
+                    performExport("OBJ")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(preflightReport.isBlocked || !allRequiredLossesApproved)
+                .disabled(checking != nil || preflightReport.isBlocked || !allRequiredLossesApproved)
                 .accessibilityIdentifier("macpoly.exchange.confirmExportOBJ")
             }
         }
@@ -349,7 +352,7 @@ public struct ExchangeSheetContainerView: View {
             clipID: currentPose ? editorState.activeClip?.id : nil,
             includeHiddenRenderEnabled: includeHiddenRenderEnabled,
             approvedLosses: approvedLosses,
-            evaluator: editorState.evaluator,
+            evaluator: nil,
             useMotionPivots: useMotionPivots
         )
     }
@@ -361,87 +364,87 @@ public struct ExchangeSheetContainerView: View {
             currentPoseFrame: currentPose ? currentPoseFrame : nil,
             clipID: editorState.activeClip?.id,
             approvedLosses: approvedLosses,
-            evaluator: editorState.evaluator
+            evaluator: nil
         )
+    }
+
+    private enum Format: Sendable {
+        case glb(GLBExportOptions), usdz(USDExportOptions), obj(OBJExportOptions)
+
+        func review(_ doc: DocumentSnapshot) -> ExchangeConversionReport {
+            switch self {
+            case .glb(let opts): GLBExporter.preflightGLBExport(snapshot: doc, options: opts)
+            case .usdz(let opts): USDExporter.preflightUSDExport(snapshot: doc, options: opts)
+            case .obj(let opts): OBJExchange.preflightOBJExport(snapshot: doc, options: opts)
+            }
+        }
+
+        func encode(_ doc: DocumentSnapshot) throws -> Data {
+            switch self {
+            case .glb(let opts): try GLBExporter.exportGLB(snapshot: doc, options: opts).data
+            case .usdz(let opts): try USDExporter.exportUSDZ(snapshot: doc, options: opts).0
+            case .obj(let opts): try OBJExchange.exportOBJ(snapshot: doc, options: opts).data
+            }
+        }
+    }
+
+    private var output: Format? {
+        switch kind {
+        case .exportGLB(let pose): .glb(glbOptions(currentPose: pose))
+        case .exportUSDZ(let pose): .usdz(usdOptions(currentPose: pose))
+        case .exportOBJ: .obj(.init(selectedObjectIDs: exportIDs, approvedLosses: approvedLosses,
+                                    axisProfile: objProfile, includeHiddenRenderEnabled: includeHiddenRenderEnabled))
+        default: nil
+        }
     }
 
     private func runPreflight() {
+        checking?.cancel()
         errorMessage = nil
         approvedLosses.removeAll()
-        let snapshot: DocumentSnapshot
-        do {
-            let original = editorState.committedSnapshot
-            snapshot = try useAtlas ? original.atlasingUDIM2x2() : original
-        } catch {
-            preflightReport = ExchangeConversionReport(isBlocked: true)
-            errorMessage = error.localizedDescription
-            return
-        }
-        switch kind {
-        case .exportGLB(let currentPose):
-            preflightReport = preflightGLBExport(snapshot: snapshot, options: glbOptions(currentPose: currentPose))
-        case .exportUSDZ(let currentPose):
-            preflightReport = USDExporter.preflightUSDExport(snapshot: snapshot, options: usdOptions(currentPose: currentPose))
-        case .exportOBJ:
-            let opts = OBJExportOptions(
-                selectedObjectIDs: exportIDs,
-                approvedLosses: approvedLosses,
-                axisProfile: objProfile,
-                includeHiddenRenderEnabled: includeHiddenRenderEnabled,
-                evaluator: editorState.evaluator
-            )
-            preflightReport = preflightOBJExport(snapshot: editorState.committedSnapshot, options: opts)
-        case .importGLB, .importOBJ:
-            break
-        }
-    }
-
-    private func performSceneExport(format: String, currentPose: Bool) {
+        guard let output else { return }
         let snapshot = editorState.committedSnapshot
-        let panel = NSSavePanel()
-        let fileExtension = format.lowercased()
-        panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .data]
-        panel.nameFieldStringValue = "\(snapshot.name).\(fileExtension)"
-        guard panel.runModal() == .OK, let destURL = panel.url else { return }
-
-        do {
-            let snapshot = try useAtlas ? snapshot.atlasingUDIM2x2() : snapshot
-            switch kind {
-            case .exportGLB:
-                _ = try exportGLB(snapshot: snapshot, to: destURL, options: glbOptions(currentPose: currentPose))
-            case .exportUSDZ:
-                let (data, _) = try USDExporter.exportUSDZ(snapshot: snapshot, options: usdOptions(currentPose: currentPose))
-                try data.write(to: destURL, options: .atomic)
-            default:
-                return
+        let atlas = useAtlas
+        checking = Task {
+            let worker = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                let doc = try atlas ? snapshot.atlasingUDIM2x2() : snapshot
+                try Task.checkCancellation()
+                return output.review(doc)
             }
-            editorState.statusBannerMessage = "Exported \(format) to \(destURL.lastPathComponent)."
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
+            let result = await withTaskCancellationHandler(operation: { await worker.result },
+                                                            onCancel: { worker.cancel() })
+            guard !Task.isCancelled else { return }
+            checking = nil
+            switch result {
+            case .success(let review): preflightReport = review
+            case .failure(let error):
+                preflightReport = ExchangeConversionReport(isBlocked: true)
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
-    private func performOBJExport() {
+    private func performExport(_ format: String) {
+        guard let output, checking == nil else { return }
+        let snapshot = editorState.committedSnapshot
+        let atlas = useAtlas
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "obj") ?? .plainText]
-        panel.nameFieldStringValue = "\(editorState.committedSnapshot.name).obj"
-        guard panel.runModal() == .OK, let destURL = panel.url else { return }
-
-        let opts = OBJExportOptions(
-            selectedObjectIDs: exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil,
-            approvedLosses: approvedLosses,
-            axisProfile: objProfile,
-            includeHiddenRenderEnabled: includeHiddenRenderEnabled,
-            evaluator: editorState.evaluator
-        )
-        do {
-            _ = try exportOBJ(snapshot: editorState.committedSnapshot, to: destURL, options: opts)
-            editorState.statusBannerMessage = "Exported OBJ to \(destURL.lastPathComponent)."
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        let ext = format.lowercased()
+        panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data]
+        panel.nameFieldStringValue = "\(snapshot.name).\(ext)"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        dismiss()
+        ExportProgress("Export \(format)").run({ progress in
+            await progress.update("Preparing \(format)…")
+            let doc = try atlas ? snapshot.atlasingUDIM2x2() : snapshot
+            try Task.checkCancellation()
+            let data = try output.encode(doc)
+            await progress.update("Writing \(format)…")
+            try Task.checkCancellation()
+            try data.write(to: destination, options: .atomic)
+            return "Exported \(destination.lastPathComponent)."
+        }) { [weak editorState] message in editorState?.statusBannerMessage = message }
     }
 
     private func chooseImportFile(extensions: [String]) {
@@ -518,32 +521,100 @@ public struct ExchangeSheetContainerView: View {
     }
 }
 
-// Multi-format publishers must check every output before the first destination is touched.
-struct BundleExportApproval: Sendable {
-    let glb: Set<ExchangeLossCode>
-    let usdz: Set<ExchangeLossCode>
-    let obj: Set<ExchangeLossCode>
+/// Commands retain a single immutable snapshot, even if the user switches
+/// documents. Only prompts, status and the cancel button touch AppKit.
+@MainActor
+final class ExportProgress: NSObject {
+    private let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 400, height: 112),
+                                styleMask: [.titled, .utilityWindow], backing: .buffered, defer: false)
+    private let label = NSTextField(labelWithString: "Checking export options…")
+    private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
+    private var task: Task<Void, Never>?
 
-    @MainActor
-    static func request(snapshot: DocumentSnapshot) -> Self? {
-        let glb = GLBExporter.preflightGLBExport(snapshot: snapshot)
-        let usdz = USDExporter.preflightUSDExport(snapshot: snapshot)
-        let obj = OBJExchange.preflightOBJExport(snapshot: snapshot)
-        let reports = [("GLB", glb), ("USDZ", usdz), ("OBJ", obj)]
+    init(_ title: String) {
+        super.init()
+        panel.title = title
+        panel.isReleasedWhenClosed = false
+        panel.isFloatingPanel = true
+        label.frame = NSRect(x: 18, y: 70, width: 364, height: 22)
+        let bar = NSProgressIndicator(frame: NSRect(x: 18, y: 50, width: 364, height: 14))
+        bar.isIndeterminate = true
+        bar.startAnimation(nil)
+        cancel.frame = NSRect(x: 280, y: 8, width: 110, height: 34)
+        cancel.target = self
+        cancel.action = #selector(stop)
+        cancel.setAccessibilityIdentifier("macpoly.export.stop")
+        for view in [label, bar, cancel] as [NSView] { panel.contentView?.addSubview(view) }
+    }
+
+    @objc private func stop() {
+        cancel.isEnabled = false
+        label.stringValue = "Cancelling…"
+        task?.cancel()
+    }
+
+    func update(_ text: String) {
+        if cancel.isEnabled { label.stringValue = text }
+    }
+
+    func run(_ work: @escaping @Sendable (ExportProgress) async throws -> String,
+             completion: @escaping @MainActor (String) -> Void) {
+        panel.center()
+        panel.orderFront(nil)
+        task = Task.detached(priority: .userInitiated) { [self] in
+            let message: String
+            do {
+                message = try await work(self)
+            } catch {
+                let cancelled = Task.isCancelled || error is CancellationError
+                message = cancelled ? "Export cancelled." : "Export failed. \(error.localizedDescription)"
+                if !cancelled { await self.showFailure(message) }
+            }
+            await MainActor.run {
+                panel.orderOut(nil)
+                task = nil
+                completion(message)
+            }
+        }
+    }
+
+    private func showFailure(_ message: String) {
+        panel.orderOut(nil)
+        let alert = NSAlert()
+        alert.messageText = "Export failed"
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    func approve(_ reports: [(String, ExchangeConversionReport)]) throws {
+        try Task.checkCancellation()
         let blocked = reports.contains { $0.1.isBlocked }
         let messages = reports.flatMap { name, report in
             if blocked { return report.errors.map { "\(name) · \($0.message)" } }
             return report.losses.map { "\(name) · \($0.code.rawValue) · \($0.message)" }
         }
-        if blocked || !messages.isEmpty {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = blocked ? "Export blocked" : "Review conversion losses"
-            alert.informativeText = messages.joined(separator: "\n\n")
-            alert.addButton(withTitle: "Cancel")
-            if !blocked { alert.addButton(withTitle: "Approve Listed Losses and Export") }
-            guard alert.runModal() == .alertSecondButtonReturn, !blocked else { return nil }
-        }
-        return Self(glb: glb.requiredLossCodes, usdz: usdz.requiredLossCodes, obj: obj.requiredLossCodes)
+        guard blocked || !messages.isEmpty else { return }
+        panel.orderOut(nil)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = blocked ? "Export blocked" : "Review conversion losses"
+        alert.informativeText = messages.joined(separator: "\n\n")
+        alert.addButton(withTitle: "Cancel")
+        if !blocked { alert.addButton(withTitle: "Approve Listed Losses and Export") }
+        guard alert.runModal() == .alertSecondButtonReturn, !blocked else { throw CancellationError() }
+        panel.orderFront(nil)
+    }
+
+    static func deliver(_ snapshot: DocumentSnapshot, to parent: URL, showcaseSamples: Int? = nil,
+                        completion: @escaping @MainActor (String) -> Void) {
+        ExportProgress("Deliver \(snapshot.name)").run({ progress in
+            let review = try AssetDelivery.Review(snapshot: snapshot)
+            try await progress.approve([("GLB", review.glb), ("USDZ", review.usdz), ("OBJ", review.obj)])
+            let output = try AssetDelivery.publish(snapshot: snapshot, approved: review,
+                in: parent, showcaseSamples: showcaseSamples) { step in
+                    Task { @MainActor in progress.update(step.rawValue + "…") }
+                }
+            return "Delivered \(output.lastPathComponent) to \(parent.lastPathComponent)."
+        }, completion: completion)
     }
 }

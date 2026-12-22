@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
@@ -331,33 +330,20 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         panel.nameFieldStringValue = "\(state.snapshot.name).stl"
         panel.title = "Export Binary STL for 3D Printing (mm)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let snapshot = state.snapshot
-            var options = STLExportOptions(evaluator: state.evaluator, overwrite: true)
+        let snapshot = state.committedSnapshot
+        ExportProgress("Export STL").run({ progress in
+            var options = STLExportOptions(overwrite: true)
             let report = STLExchange.preflight(snapshot: snapshot, options: options)
-            if report.isBlocked { throw ExchangeError.blocked(report) }
-            if !report.requiredLossCodes.isEmpty {
-                let alert = NSAlert()
-                alert.messageText = "Export the printable geometry?"
-                alert.informativeText = report.losses.map(\.message).joined(separator: "\n")
-                alert.addButton(withTitle: "Export STL")
-                alert.addButton(withTitle: "Cancel")
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
-                options.approvedLosses = report.requiredLossCodes
-            }
+            try await progress.approve([("STL", report)])
+            options.approvedLosses = report.requiredLossCodes
+            await progress.update("Checking print readiness…")
+            let prep = STLExchange.analyze3DPrintReadiness(snapshot: snapshot)
+            try Task.checkCancellation()
+            await progress.update("Writing STL…")
             let res = try STLExchange.exportSTL(snapshot: snapshot, to: url, options: options)
-            let prep = STLExchange.analyze3DPrintReadiness(snapshot: state.snapshot)
-            state.statusBannerMessage = String(
-                format: "Exported STL '%@' (%d tris, %.1f cm³, est %.1fg PLA)",
-                url.lastPathComponent, res.triangleCount, prep.totalVolumeCubicCM, prep.estimatedPLAMassGrams
-            )
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "STL Export Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
+            return String(format: "Exported STL '%@' (%d tris, %.1f cm³, est %.1fg PLA)",
+                          url.lastPathComponent, res.triangleCount, prep.totalVolumeCubicCM, prep.estimatedPLAMassGrams)
+        }) { [weak state] message in state?.statusBannerMessage = message }
     }
 
     @objc public func deliverAssetPackageAction(_ sender: Any?) {
@@ -367,39 +353,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         panel.canCreateDirectories = true
         panel.prompt = "Deliver Here"
         panel.title = "Deliver Multi-Platform Asset Package (GLB + USDZ + OBJ)"
+        panel.message = "Creates a new delivery folder here. Existing packages are never replaced."
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
-        let snapshot = state.committedSnapshot
-        guard let approval = BundleExportApproval.request(snapshot: snapshot) else { return }
-        do {
-            let stem = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyAsset" : snapshot.name
-            let glbURL = dirURL.appendingPathComponent("\(stem).glb")
-            _ = try GLBExporter.exportGLB(snapshot: snapshot, to: glbURL, options: GLBExportOptions(approvedLosses: approval.glb, evaluator: state.evaluator))
-            let glbData = try Data(contentsOf: glbURL)
-
-            let (usdzData, _) = try USDExporter.exportUSDZ(snapshot: snapshot, options: USDExportOptions(includeAnimation: true, approvedLosses: approval.usdz, evaluator: state.evaluator))
-            try usdzData.write(to: dirURL.appendingPathComponent("\(stem).usdz"), options: .atomic)
-
-            let objURL = dirURL.appendingPathComponent("\(stem).obj")
-            _ = try OBJExchange.exportOBJ(snapshot: snapshot, to: objURL, options: OBJExportOptions(approvedLosses: approval.obj, evaluator: state.evaluator))
-            let objData = try Data(contentsOf: objURL)
-
-            func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
-            let manifest: [String: Any] = [
-                "schema": "com.macpoly.delivery-manifest/1.0",
-                "assetName": stem,
-                "glbSHA256": hex(glbData),
-                "usdzSHA256": hex(usdzData),
-                "objSHA256": hex(objData)
-            ]
-            let manifestData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            try manifestData.write(to: dirURL.appendingPathComponent("\(stem)-delivery.json"), options: .atomic)
-            state.statusBannerMessage = "Delivered Asset Package '\(stem)' (.glb, .usdz, .obj, manifest) to \(dirURL.lastPathComponent)"
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Deliver Asset Package Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
+        ExportProgress.deliver(state.committedSnapshot, to: dirURL) { [weak state] message in
+            state?.statusBannerMessage = message
         }
     }
 
