@@ -130,6 +130,17 @@ public enum StorageError: Error, Sendable, Equatable, LocalizedError {
     case schemaValidationFailed(member: String, detail: String)
     case recoveryFailed(detail: String)
 
+    /// True when writing the same document again must fail the same way, whatever the state of the disk.
+    var isCausedByDocumentContent: Bool {
+        switch self {
+        case .readOnlyDocument, .limitExceeded, .corruptMesh, .invalidImageHeader, .repairRequired,
+             .nonFiniteNumber, .schemaValidationFailed, .absolutePathProhibited, .unsupportedRequiredFeatures:
+            return true
+        default:
+            return false
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .fileNotFound(let path):

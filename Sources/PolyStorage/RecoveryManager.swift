@@ -91,16 +91,37 @@ public actor RecoveryManager {
     public let fileSystem: any StorageFileSystem
     public let limits: StorageLimits
 
-    /// Persistent protection warning when storage or permissions prevent checkpoint creation (`DOC-04`).
-    public private(set) var protectionWarning: String?
-    private var warningHandler: (@Sendable (String?) -> Void)?
+    /// Reports the document whose protection changed, with its warning, or nil once it is protected again.
+    public typealias ProtectionChangeHandler = @Sendable (DocumentID, String?) -> Void
+    /// How long to wait before the given retry, counted from 1.
+    public typealias RetrySchedule = @Sendable (Int) -> Duration
+
+    /// Backs off to one attempt every 30 seconds, the longest DOC-04 lets a dirty revision wait.
+    public static let defaultRetrySchedule: RetrySchedule = { attempt in
+        .seconds(min(30, 2 << min(max(attempt, 1) - 1, 4)))
+    }
+
+    private let retrySchedule: RetrySchedule
+    private var warningHandler: ProtectionChangeHandler?
 
     // Per-document coalescing state
     private struct PendingRequest {
         var snapshot: DocumentSnapshot
         var isUntitled: Bool
+        /// False once a write failed in a way that only an edit can fix.
+        var canRetry = true
     }
+    /// The newest revision of a document that no checkpoint covers, because writing it failed.
+    private struct UnprotectedRevision {
+        var request: PendingRequest
+        var warning: String
+        var failures: Int
+        var retry: Task<Void, Never>?
+    }
+    private var unprotected: [DocumentID: UnprotectedRevision] = [:]
     private var inFlightDocuments: Set<DocumentID> = []
+    /// Revisions saved while a checkpoint was being written, which that write need not protect if it fails.
+    private var savedDuringWrite: [DocumentID: UInt64] = [:]
     private var pendingRequests: [DocumentID: PendingRequest] = [:]
     private var idleWaiters: [DocumentID: [CheckedContinuation<Void, Never>]] = [:]
     private var sequenceCounters: [DocumentID: UInt64] = [:]
@@ -119,16 +140,19 @@ public actor RecoveryManager {
         baseDirectory: URL = RecoveryManager.defaultBaseDirectory(),
         fileSystem: any StorageFileSystem = LocalFileSystem(),
         limits: StorageLimits = .default,
-        onProtectionWarningChanged: (@Sendable (String?) -> Void)? = nil
+        retrySchedule: @escaping RetrySchedule = RecoveryManager.defaultRetrySchedule,
+        onProtectionWarningChanged: ProtectionChangeHandler? = nil
     ) {
         self.baseDirectory = baseDirectory
         self.fileSystem = fileSystem
         self.limits = limits
+        self.retrySchedule = retrySchedule
         self.warningHandler = onProtectionWarningChanged
     }
 
-    public func setProtectionWarningHandler(_ handler: (@Sendable (String?) -> Void)?) {
-        self.warningHandler = handler
+    /// Persistent warning while storage or permissions keep a document from being checkpointed (`DOC-04`).
+    public func protectionWarning(for documentID: DocumentID) -> String? {
+        unprotected[documentID]?.warning
     }
 
     /// Number of checkpoint write operations actually executed for `documentID` (useful for verifying coalescing in tests).
@@ -200,15 +224,48 @@ public actor RecoveryManager {
     }
 
     /// Writes `first`, then any newer request that arrived meanwhile, and releases the document. A failed write
-    /// must drain the queue too: a request left behind would later replace a newer checkpoint.
+    /// must drain the queue too: a request left behind would later replace a newer checkpoint. If the last write
+    /// failed, its revision is retried until a checkpoint, a save or a clean close covers it.
     private func writeAndDrain(_ first: PendingRequest) async -> Result<RecoveryCheckpointSummary, any Error> {
         let docID = first.snapshot.documentID
         defer { finishDocumentLoop(docID) }
+        // This write replaces any retry that is still waiting.
+        cancelRetry(for: docID)
         let result = await write(first)
         while let next = pendingRequests.removeValue(forKey: docID) {
             _ = await write(next)
         }
+        scheduleRetry(for: docID)
         return result
+    }
+
+    private func scheduleRetry(for docID: DocumentID) {
+        guard let failed = unprotected[docID], failed.request.canRetry else { return }
+        let delay = retrySchedule(failed.failures)
+        unprotected[docID]?.retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.retryNow(docID)
+        }
+    }
+
+    private func retryNow(_ docID: DocumentID) {
+        // A save may have covered the revision while this call waited its turn. A write that claimed the document
+        // meanwhile is newer: queueing behind it would replace its checkpoint with this older revision.
+        guard !Task.isCancelled, !inFlightDocuments.contains(docID), let failed = unprotected[docID] else { return }
+        scheduleCheckpoint(for: failed.request.snapshot, isUntitled: failed.request.isUntitled)
+    }
+
+    private func cancelRetry(for docID: DocumentID) {
+        unprotected[docID]?.retry?.cancel()
+        unprotected[docID]?.retry = nil
+    }
+
+    /// Records that a save on disk now holds `revision`, so an older failed checkpoint no longer matters.
+    public func recordSave(of documentID: DocumentID, revision: UInt64) {
+        if inFlightDocuments.contains(documentID) { savedDuringWrite[documentID] = revision }
+        guard let failed = unprotected[documentID], failed.request.snapshot.revision <= revision else { return }
+        markProtected(documentID)
     }
 
     private func write(_ request: PendingRequest) async -> Result<RecoveryCheckpointSummary, any Error> {
@@ -227,10 +284,14 @@ public actor RecoveryManager {
                 )
             }
             completedWriteCount[docID, default: 0] += 1
-            updateProtectionWarning(nil)
+            markProtected(docID)
             return .success(summary)
         } catch {
-            updateProtectionWarning("Recovery checkpoint protection failed for '\(request.snapshot.name)': \(error.localizedDescription)")
+            if let saved = savedDuringWrite[docID], request.snapshot.revision <= saved {
+                markProtected(docID)
+            } else {
+                markUnprotected(request, error: error)
+            }
             return .failure(error)
         }
     }
@@ -250,6 +311,7 @@ public actor RecoveryManager {
 
     private func finishDocumentLoop(_ docID: DocumentID) {
         inFlightDocuments.remove(docID)
+        savedDuringWrite.removeValue(forKey: docID)
         let waiters = idleWaiters.removeValue(forKey: docID) ?? []
         for w in waiters {
             w.resume()
@@ -278,11 +340,21 @@ public actor RecoveryManager {
         return next
     }
 
-    private func updateProtectionWarning(_ newWarning: String?) {
-        if protectionWarning != newWarning {
-            protectionWarning = newWarning
-            warningHandler?(newWarning)
-        }
+    private func markProtected(_ docID: DocumentID) {
+        cancelRetry(for: docID)
+        if unprotected.removeValue(forKey: docID) != nil { warningHandler?(docID, nil) }
+    }
+
+    private func markUnprotected(_ request: PendingRequest, error: any Error) {
+        let docID = request.snapshot.documentID
+        var request = request
+        request.canRetry = (error as? StorageError)?.isCausedByDocumentContent != true
+        var warning = "Recovery checkpoint protection failed for '\(request.snapshot.name)': \(error.localizedDescription)"
+        if request.canRetry { warning += " MacPoly will keep retrying." }
+        let previous = unprotected[docID]
+        unprotected[docID] = UnprotectedRevision(
+            request: request, warning: warning, failures: (previous?.failures ?? 0) + 1, retry: nil)
+        if previous?.warning != warning { warningHandler?(docID, warning) }
     }
 
     // MARK: - Discovery, Recovery & Retirement (DOC-04, T03)
@@ -312,6 +384,7 @@ public actor RecoveryManager {
     /// and garbage-collects unreferenced shared image blobs.
     public func retireCheckpoints(for documentID: DocumentID) async throws {
         await claimDocument(documentID)
+        markProtected(documentID)
         defer {
             // Requests that arrived during the removal belong to a document that is now closed.
             pendingRequests.removeValue(forKey: documentID)

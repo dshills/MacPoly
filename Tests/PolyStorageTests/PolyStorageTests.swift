@@ -1276,7 +1276,7 @@ final class PolyStorageTests: XCTestCase {
         let warnManager = RecoveryManager(
             baseDirectory: tempRoot.appendingPathComponent("RecoveryWarn", isDirectory: true),
             fileSystem: failingFS,
-            onProtectionWarningChanged: { msg in
+            onProtectionWarningChanged: { _, msg in
                 warningBox.withLock { $0.append(msg) }
             }
         )
@@ -1287,12 +1287,12 @@ final class PolyStorageTests: XCTestCase {
         } catch {
             // expected
         }
-        let warnText = await warnManager.protectionWarning
+        let warnText = await warnManager.protectionWarning(for: snap.documentID)
         XCTAssertNotNil(warnText)
 
         failingFS.clearFaults()
         _ = try await warnManager.writeCheckpoint(for: snap, isUntitled: true)
-        let clearedWarn = await warnManager.protectionWarning
+        let clearedWarn = await warnManager.protectionWarning(for: snap.documentID)
         XCTAssertNil(clearedWarn)
 
         let events = warningBox.withLock { $0 }
@@ -1338,6 +1338,136 @@ final class PolyStorageTests: XCTestCase {
         await manager.waitForIdle(documentID: base.documentID)
         let newest = try await manager.discoverRecoverableDocuments().first?.revision
         XCTAssertEqual(newest, 3)
+    }
+
+    /// A document must become protected again as soon as the disk recovers, without waiting for another edit.
+    func testFailedRecoveryCheckpointRetriesUntilItSucceeds() async throws {
+        let hook = HookedFileSystem()
+        let delays = LockedBox<[Int]>([])
+        let warnings = LockedBox<[String?]>([])
+        let recovered = expectation(description: "protection restored")
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryRetry", isDirectory: true), fileSystem: hook,
+            retrySchedule: { attempt in
+                delays.withLock { $0.append(attempt) }
+                return .milliseconds(5)
+            },
+            onProtectionWarningChanged: { _, warning in
+                warnings.withLock { $0.append(warning) }
+                if warning == nil { recovered.fulfill() }
+            })
+        let attempts = LockedBox(0)
+        hook.onWrite = { url in
+            guard url.lastPathComponent == "manifest.json" else { return }
+            let attempt = attempts.withLock { $0 += 1; return $0 }
+            if attempt <= 3 { throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0) }
+        }
+        var doc = DocumentSnapshot.makeEmpty(name: "Retry")
+        doc.revision = 7
+        await manager.scheduleCheckpoint(for: doc)
+        await fulfillment(of: [recovered], timeout: 10)
+        let revision = try await manager.discoverRecoverableDocuments().first?.revision
+        XCTAssertEqual(revision, 7)
+        XCTAssertEqual(delays.withLock { $0 }, [1, 2, 3])
+        // The warning stays up through the repeated failures and is announced once.
+        XCTAssertEqual(warnings.withLock { $0.count }, 2)
+        let warning = await manager.protectionWarning(for: doc.documentID)
+        XCTAssertNil(warning)
+    }
+
+    /// One document's success must not hide that another document is unprotected.
+    func testRecoveryWarningsBelongToOneDocument() async throws {
+        let hook = HookedFileSystem()
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryPerDocument", isDirectory: true), fileSystem: hook,
+            retrySchedule: { _ in .seconds(600) })
+        let broken = DocumentSnapshot.makeEmpty(name: "Broken"), healthy = DocumentSnapshot.makeEmpty(name: "Healthy")
+        hook.onWrite = { url in
+            if url.path.contains(broken.documentID.uuidString) { throw StorageError.permissionDenied(path: url.path) }
+        }
+        await manager.scheduleCheckpoint(for: broken)
+        await manager.waitForIdle(documentID: broken.documentID)
+        _ = try await manager.writeCheckpoint(for: healthy)
+        let brokenWarning = await manager.protectionWarning(for: broken.documentID)
+        let healthyWarning = await manager.protectionWarning(for: healthy.documentID)
+        XCTAssertNotNil(brokenWarning)
+        XCTAssertNil(healthyWarning)
+    }
+
+    /// Saving or closing a document ends its retries. A late retry would offer work the user already saved or closed.
+    func testSaveAndCloseEndRecoveryRetries() async throws {
+        for closes in [false, true] {
+            let hook = HookedFileSystem()
+            let manager = RecoveryManager(
+                baseDirectory: tempRoot.appendingPathComponent("RecoveryEnd-\(closes)", isDirectory: true), fileSystem: hook,
+                retrySchedule: { _ in .milliseconds(200) })
+            hook.onWrite = { _ in throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0) }
+            var doc = DocumentSnapshot.makeEmpty(name: "End")
+            doc.revision = 4
+            await manager.scheduleCheckpoint(for: doc)
+            await manager.waitForIdle(documentID: doc.documentID)
+            // A save of an older revision leaves this one unprotected.
+            await manager.recordSave(of: doc.documentID, revision: 3)
+            var warning = await manager.protectionWarning(for: doc.documentID)
+            XCTAssertNotNil(warning)
+            hook.onWrite = nil
+            if closes {
+                try await manager.retireCheckpoints(for: doc.documentID)
+            } else {
+                await manager.recordSave(of: doc.documentID, revision: 4)
+            }
+            warning = await manager.protectionWarning(for: doc.documentID)
+            XCTAssertNil(warning)
+            try await Task.sleep(for: .milliseconds(500))
+            let found = try await manager.discoverRecoverableDocuments()
+            XCTAssertTrue(found.isEmpty)
+        }
+    }
+
+    /// A save that lands while a checkpoint is being written covers that revision even if the checkpoint then fails.
+    func testSaveDuringFailingCheckpointLeavesNoWarning() async throws {
+        let hook = HookedFileSystem()
+        let retries = LockedBox(0)
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoverySaveRace", isDirectory: true), fileSystem: hook,
+            retrySchedule: { _ in retries.withLock { $0 += 1 }; return .seconds(600) })
+        let started = expectation(description: "write reached the disk")
+        let release = DispatchSemaphore(value: 0)
+        hook.onWrite = { _ in
+            started.fulfill()
+            release.wait()
+            throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0)
+        }
+        var doc = DocumentSnapshot.makeEmpty(name: "SaveRace")
+        doc.revision = 5
+        await manager.scheduleCheckpoint(for: doc)
+        await fulfillment(of: [started], timeout: 10)
+        await manager.recordSave(of: doc.documentID, revision: 5)
+        release.signal()
+        await manager.waitForIdle(documentID: doc.documentID)
+        let warning = await manager.protectionWarning(for: doc.documentID)
+        XCTAssertNil(warning)
+        XCTAssertEqual(retries.withLock { $0 }, 0)
+    }
+
+    /// Retrying cannot help a document that no checkpoint can represent.
+    func testRecoveryDoesNotRetryContentFailures() async throws {
+        let scheduled = LockedBox(0)
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryContent", isDirectory: true),
+            retrySchedule: { _ in scheduled.withLock { $0 += 1 }; return .milliseconds(1) })
+        var doc = DocumentSnapshot.makeEmpty(name: "ReadOnly")
+        doc.isReadOnly = true
+        await manager.scheduleCheckpoint(for: doc)
+        await manager.waitForIdle(documentID: doc.documentID)
+        let warning = await manager.protectionWarning(for: doc.documentID)
+        XCTAssertNotNil(warning)
+        XCTAssertEqual(scheduled.withLock { $0 }, 0)
+    }
+
+    func testRecoveryRetryDelayStaysWithinThirtySeconds() {
+        XCTAssertEqual((1...7).map(RecoveryManager.defaultRetrySchedule),
+                       [2, 4, 8, 16, 30, 30, 30].map { Duration.seconds($0) })
     }
 
     /// Several callers can be suspended behind one write. Only one of them may proceed at a time.

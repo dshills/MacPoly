@@ -2204,6 +2204,7 @@ public struct StudioRootView: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange)
                 Text(recWarn).font(.caption)
+                    .accessibilityIdentifier("macpoly.recovery.protectionWarning")
                 Spacer()
             }
             .padding(.horizontal, 12)

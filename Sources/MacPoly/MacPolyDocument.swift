@@ -20,7 +20,18 @@ public final class AppRecoveryCoordinator {
         } else {
             baseDir = RecoveryManager.defaultBaseDirectory()
         }
-        self.manager = RecoveryManager(baseDirectory: baseDir)
+        self.manager = RecoveryManager(baseDirectory: baseDir, onProtectionWarningChanged: { documentID, _ in
+            Task { @MainActor in await AppRecoveryCoordinator.shared.showProtection(of: documentID) }
+        })
+    }
+
+    /// Shows the current state instead of the reported one, so updates that arrive out of order still agree.
+    private func showProtection(of documentID: DocumentID) async {
+        let warning = await manager.protectionWarning(for: documentID)
+        for case let document as MacPolyDocument in NSDocumentController.shared.documents
+        where document.editorState.committedSnapshot.documentID == documentID {
+            document.editorState.recoveryProtectionWarning = warning
+        }
     }
 }
 
@@ -187,6 +198,7 @@ public final class MacPolyDocument: NSDocument {
                     self.saveState.recordSaveCompletion(result)
                     self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
                     self.editorState.wasMigratedFromVersion = nil
+                    self.recordSaveForRecovery(result)
                     self.updateChangeCount(.changeCleared)
                     self.syncWindowDirtyState()
                 }
@@ -311,11 +323,13 @@ public final class MacPolyDocument: NSDocument {
         let manager = AppRecoveryCoordinator.shared.manager
         Task {
             await manager.scheduleCheckpoint(for: snap, isUntitled: isUntitled)
-            let warn = await manager.protectionWarning
-            await MainActor.run { [weak self] in
-                self?.editorState.recoveryProtectionWarning = warn
-            }
         }
+    }
+
+    private func recordSaveForRecovery(_ result: PackageWriteResult) {
+        let documentID = editorState.committedSnapshot.documentID
+        let manager = AppRecoveryCoordinator.shared.manager
+        Task { await manager.recordSave(of: documentID, revision: result.writtenRevision) }
     }
 
     private func scheduleRecoveryCheckpointSoon() {
@@ -408,6 +422,7 @@ public final class MacPolyDocument: NSDocument {
         saveState.recordSaveCompletion(result)
         editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
         editorState.wasMigratedFromVersion = nil
+        recordSaveForRecovery(result)
         fileURL = result.url
         fileType = Self.sceneTypeIdentifier
         // Otherwise NSDocument reports that another application changed the file.
