@@ -408,8 +408,14 @@ final class MacPolyUITests: XCTestCase {
         app.menuItems["Export GLB (glTF 2.0)…"].click()
         let export = app.buttons["macpoly.exchange.confirmExport"]
         XCTAssertTrue(export.waitForExistence(timeout: 5))
+        // GLB cannot carry the studio environment, so the artist has to accept that.
+        let lighting = app.descendants(matching: .any).matching(identifier: "macpoly.exchange.loss.lighting").firstMatch
+        XCTAssertTrue(lighting.waitForExistence(timeout: 20))
+        XCTAssertTrue(lighting.isHittable, "The approval must be visible without scrolling.")
+        XCTAssertFalse(export.isEnabled)
+        lighting.click()
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: export)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 20), .completed, "A simple prop must export without blockers.")
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 20), .completed, "Approving the omission must enable the export.")
         export.click()
         saveFile(as: "Prop.glb", in: folder, app: app)
         XCTAssertTrue(waitForFile(model), "Exporting must write the model.")

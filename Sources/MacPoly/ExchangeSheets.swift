@@ -362,7 +362,8 @@ public struct ExchangeSheetContainerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 190)
+            // A sheet shrinks a scroll view to its minimum, which hid the approvals that enable Export.
+            .frame(minHeight: preflightReport.errors.isEmpty && preflightReport.losses.isEmpty ? 40 : 140, maxHeight: 190)
         }
     }
 
