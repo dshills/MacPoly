@@ -38,7 +38,7 @@ private extension Data {
 
 /// Single-part scanline output. Arbitrary named layers share one linear film.
 /// Tiles arrive in row-major bands, with equal heights within each band.
-/// Each channel segment goes directly to its final on-disk scanline offset.
+/// Assemble scanlines in file order when bounded scratch space permits it.
 public final class EXRFilmWriter {
     private let destination, staging: URL
     private let width, height: Int
@@ -47,6 +47,7 @@ public final class EXRFilmWriter {
     private var tileMetadata: [String: String] = [:]
     private var file: FileHandle?
     private var rowOffset = 0, rowStride = 0, nextX = 0, nextY = 0, bandHeight = 0
+    private var scratch = Data()
     private var finished = false
 
     public init(url: URL, width: Int, height: Int, metadata: [String: String] = [:]) throws {
@@ -66,6 +67,7 @@ public final class EXRFilmWriter {
     deinit { if !finished { cancel() } }
 
     public func cancel() {
+        scratch = Data()
         try? file?.close()
         file = nil
         if !finished { try? FileManager.default.removeItem(at: staging) }
@@ -132,13 +134,6 @@ public final class EXRFilmWriter {
         rowOffset = header.count + height * 8
         for y in 0..<height { header.word(UInt64(rowOffset + rowStride * y)) }
         try file.write(contentsOf: header)
-        try file.truncate(atOffset: UInt64(rowOffset + rowStride * height))
-        for y in 0..<height {
-            var chunk = UInt64(y) | (UInt64(rowStride-8) << 32)
-            try withUnsafeBytes(of: &chunk) {
-                try writeBytes($0.baseAddress!, count: 8, offset: rowOffset + y * rowStride, file: file)
-            }
-        }
     }
 
     private func writeBytes(_ start: UnsafeRawPointer, count: Int, offset: Int, file: FileHandle) throws {
@@ -148,6 +143,66 @@ public final class EXRFilmWriter {
             if written < 0 && errno == EINTR { continue }
             guard written > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             cursor += written
+        }
+    }
+
+    private func rowHeader(_ y: Int) -> UInt64 {
+        (UInt64(y) | (UInt64(rowStride - 8) << 32)).littleEndian
+    }
+
+    private func writeTile(x: Int, y: Int, tile: FilmTile, file: FileHandle) throws {
+        // A horizontal tile split needs the entire band until its rightmost tile
+        // arrives. Very wide or many-pass films retain the direct-write path.
+        let limit = 64 * 1024 * 1024
+        if rowStride > limit || (tile.width != width && rowStride * tile.height > limit) {
+            if x == 0 {
+                for row in y..<(y + tile.height) {
+                    try withUnsafeBytes(of: rowHeader(row)) {
+                        try writeBytes($0.baseAddress!, count: 8, offset: rowOffset + row * rowStride, file: file)
+                    }
+                }
+            }
+            for channel in description {
+                let length = tile.width * channel.size
+                let start = rowOffset + y * rowStride + 8 + channel.offset + x * channel.size
+                try tile.channels[channel.name]!.bytes { pixels in
+                    for row in 0..<tile.height {
+                        try writeBytes(pixels.baseAddress!.advanced(by: row * length), count: length,
+                                       offset: start + row * rowStride, file: file)
+                    }
+                }
+            }
+            return
+        }
+
+        // Full-width inputs need only a small rolling buffer. Every byte is
+        // replaced before flushing, including on short trailing rows and bands.
+        let batch = tile.width == width ? max(1, 1_048_576 / rowStride) : tile.height
+        for first in stride(from: 0, to: tile.height, by: batch) {
+            let rows = min(batch, tile.height - first)
+            let count = rows * rowStride
+            if scratch.count < count { scratch = Data(count: count) }
+            try scratch.withUnsafeMutableBytes { bytes in
+                let base = bytes.baseAddress!
+                if x == 0 {
+                    for row in 0..<rows {
+                        base.storeBytes(of: rowHeader(y + first + row), toByteOffset: row * rowStride, as: UInt64.self)
+                    }
+                }
+                for channel in description {
+                    let length = tile.width * channel.size
+                    let start = base.advanced(by: 8 + channel.offset + x * channel.size)
+                    tile.channels[channel.name]!.bytes { pixels in
+                        for row in 0..<rows {
+                            let source = pixels.baseAddress!.advanced(by: (first + row) * length)
+                            start.advanced(by: row * rowStride).copyMemory(from: source, byteCount: length)
+                        }
+                    }
+                }
+                if x + tile.width == width {
+                    try writeBytes(base, count: count, offset: rowOffset + (y + first) * rowStride, file: file)
+                }
+            }
         }
     }
 
@@ -168,15 +223,8 @@ public final class EXRFilmWriter {
                       plane.count == tile.width * tile.height else {
                     throw EXRFilmError("Wrong size or precision for \(channel.name).")
                 }
-                let length = tile.width * channel.size
-                let start = rowOffset + y * rowStride + 8 + channel.offset + x * channel.size
-                try plane.bytes { pixels in
-                    for row in 0..<tile.height {
-                        try writeBytes(pixels.baseAddress!.advanced(by: row * length), count: length,
-                                       offset: start + row * rowStride, file: file)
-                    }
-                }
             }
+            try writeTile(x: x, y: y, tile: tile, file: file)
             bandHeight = tile.height
             nextX += tile.width
             if nextX == width { nextY += bandHeight; nextX = 0 }
@@ -192,6 +240,7 @@ public final class EXRFilmWriter {
             cancel()
             throw EXRFilmError("Incomplete film. The destination was left unchanged.")
         }
+        scratch = Data()
         try file.synchronize()
         try file.close()
         self.file = nil

@@ -51,6 +51,56 @@ final class FilmTests: XCTestCase {
         XCTAssertThrowsError(try EXRFilmReader.read(from: url, region: .init(x: .max, y: 0, width: 2, height: 2)))
     }
 
+    func testOddStrideAndMixedBandsMatchWholeFilmBytes() throws {
+        let url = try temporary()
+        let width = 1025, height = 211
+        // Ten bytes per pixel forces unaligned scanline headers. Include
+        // noncanonical NaN payloads and signed zeros in the raw bit patterns.
+        func tile(_ x: Int, _ y: Int, _ w: Int, _ h: Int) -> FilmTile {
+            let ids = (0..<(w * h)).map { UInt32((y + $0 / w) * width + x + $0 % w) }
+            return FilmTile(width: w, height: h, channels: [
+                "A": .half(ids.map { Float16(bitPattern: UInt16(truncatingIfNeeded: $0)) }),
+                "ID": .uint(ids),
+                "Z": .float(ids.map { Float(bitPattern: 0x7fc00000 | $0) })
+            ])
+        }
+        try EXRFilmWriter.write(tile(0, 0, width, height), to: url)
+        let expected = try Data(contentsOf: url)
+        let writer = try EXRFilmWriter(url: url, width: width, height: height)
+        for (y, rows) in [(0, 56), (56, 52)] {
+            try writer.append(x: 0, y: y, tile: tile(0, y, 512, rows))
+            try writer.append(x: 512, y: y, tile: tile(512, y, width - 512, rows))
+        }
+        // This band crosses the 1 MiB rolling buffer boundary.
+        try writer.append(x: 0, y: 108, tile: tile(0, 108, width, height - 108))
+        try writer.finish()
+        XCTAssertEqual(try Data(contentsOf: url), expected)
+        let film = try EXRFilmReader.read(from: url)
+        guard case .float(let depth) = film.channels["Z"],
+              case .half(let alpha) = film.channels["A"] else { return XCTFail("Missing channels") }
+        XCTAssertEqual(depth.last?.bitPattern, 0x7fc00000 | UInt32(width * height - 1))
+        XCTAssertEqual(alpha[32768].bitPattern, 0x8000)
+    }
+
+    func testOversizedBandFallsBackToDirectOutputThenResumesBatching() throws {
+        let url = try temporary()
+        let width = 32768, rows = 512
+        let writer = try EXRFilmWriter(url: url, width: width, height: rows + 1)
+        // The scanline headers push this band just beyond the scratch limit.
+        for x in stride(from: 0, to: width, by: 1024) {
+            let tile = FilmTile(width: 1024, height: rows, channels: [
+                "ID": .uint(Array(repeating: UInt32(x), count: 1024 * rows))
+            ])
+            try writer.append(x: x, y: 0, tile: tile)
+        }
+        let last = FilmTile(width: width, height: 1, channels: ["ID": .uint(Array(repeating: .max, count: width))])
+        try writer.append(x: 0, y: rows, tile: last)
+        try writer.finish()
+        let crop = try EXRFilmReader.read(from: url, region: .init(x: 1023, y: rows - 1, width: 2, height: 2),
+                                          maxBytes: 16)
+        XCTAssertEqual(crop.channels["ID"], .uint([0, 1024, .max, .max]))
+    }
+
     func testGapsPrecisionChangesAndCancellationNeverPublishPartialFilm() throws {
         let url = try temporary()
         let original = Data([0,1,2,3,4])
