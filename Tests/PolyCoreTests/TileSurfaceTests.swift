@@ -3,6 +3,75 @@ import simd
 @testable import PolyCore
 
 final class TileSurfaceTests: XCTestCase {
+    func testWarmHistoryValidatesSourceAndSurvivesEviction() throws {
+        let canvas = TexturePaintCanvas(width: 32, height: 32)
+        var image = try canvas.makeImageResource().get()
+        let binding = TextureBinding(imageID: image.id)
+        let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 1, segZ: 1)
+        var edits: [(TilePaintPatch, PolyCore.ImageResource, PolyCore.ImageResource)] = []
+        // More distinct results than the bounded PNG cache can retain.
+        for i in 0..<70 {
+            let stroke = try TilePaintStroke(binding: binding, images: [image.id: image])
+            let brush = PaintBrushSettings(color: SIMD4(Float(i)/80, 0, 1, 0), radiusPixels: 3, strength: 1)
+            for x: Float in [16, 18, 10, 28, 14] {
+                try stroke.paint(to: SIMD2(x + 0.5, 16.5) / 32, brush: brush, channels: .rgba)
+            }
+            try stroke.bleed(mesh: mesh)
+            let edit = try XCTUnwrap(stroke.patches().first)
+            let next = try edit.applying(to: image, forward: true)
+            XCTAssertEqual(next, try stroke.preview()[image.id])
+            if i == 1 {
+                var stale = image
+                stale.encodedBytes[0] ^= 1
+                XCTAssertThrowsError(try edit.applying(to: stale, forward: true))
+                stale = image
+                stale.width += 1
+                XCTAssertThrowsError(try edit.applying(to: stale, forward: true))
+                stale = image
+                stale.isMissingOrCorrupt = true
+                XCTAssertThrowsError(try edit.applying(to: stale, forward: true))
+                stale = image
+                stale.format = .jpeg
+                XCTAssertThrowsError(try edit.applying(to: stale, forward: true))
+            }
+            XCTAssertNil(edit.original)
+            edits.append((edit, image, next))
+            image = next
+        }
+        for (edit, before, after) in edits {
+            XCTAssertEqual(try edit.applying(to: after, forward: false), before)
+            XCTAssertEqual(try edit.applying(to: before, forward: true), after)
+        }
+    }
+
+    func testLargeBleedBoundsFallBackToSourceWithoutGrowingHistory() throws {
+        let image = try TexturePaintCanvas(width: 1536, height: 1536).makeImageResource().get()
+        let stroke = try TilePaintStroke(binding: .init(imageID: image.id), images: [image.id: image])
+        let brush = PaintBrushSettings(color: SIMD4(1, 0, 0, 1), radiusPixels: 5, strength: 1)
+        try stroke.paint(to: SIMD2(0.01, 0.01), brush: brush)
+        try stroke.paint(to: SIMD2(0.99, 0.99), brush: brush)
+        // Two disjoint dabs span a bounding rectangle larger than 8 MiB.
+        try stroke.bleed(mesh: .plane(width: 2, depth: 2, segX: 1, segZ: 1))
+        let patch = try XCTUnwrap(stroke.patches().first)
+        XCTAssertLessThan(patch.estimatedBytes, 8192)
+        let result = try patch.applying(to: image, forward: true)
+        XCTAssertEqual(result, try stroke.preview()[image.id])
+        XCTAssertEqual(try patch.applying(to: result, forward: false), image)
+    }
+
+    func testCustomPNGEncodingRestoredExactly() throws {
+        var image = try TexturePaintCanvas(width: 64, height: 64).makeImageResource().get()
+        // Additional data after the PNG end marker is discarded by ImageIO.
+        image.encodedBytes.append(contentsOf: [1, 2, 3])
+        image.sha256 = ImageResource.computeSHA256Hex(image.encodedBytes)
+        let stroke = try TilePaintStroke(binding: .init(imageID: image.id), images: [image.id: image])
+        try stroke.paint(to: SIMD2(0.5, 0.5), brush: .init(color: .one, radiusPixels: 5))
+        let patch = try XCTUnwrap(stroke.patches().first)
+        XCTAssertEqual(patch.original, image.encodedBytes)
+        let result = try patch.applying(to: image, forward: true)
+        XCTAssertEqual(try patch.applying(to: result, forward: false), image)
+    }
+
     func testCoalescedPreviewRegionsReplayWithoutConsumingUndoSpans() throws {
         let image = try TexturePaintCanvas(width: 64, height: 64).makeImageResource().get()
         let stroke = try TilePaintStroke(binding: .init(imageID: image.id), images: [image.id: image])

@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import os
 
 public struct PaintChannels: OptionSet, Sendable {
     public let rawValue: UInt8
@@ -25,6 +26,36 @@ private func encode(_ bytes: [UInt8], _ image: ImageResource) throws -> Data {
     try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: image.width, height: image.height).get()
 }
 
+/// Retain a short, bounded window of immutable PNG results. A cache miss
+/// always falls back to the sparse history, including after eviction.
+private enum PaintEncodings {
+    private struct State {
+        var pngs: [String: Data] = [:]
+        var order: [String] = []
+        var bytes = 0
+    }
+    private static let storage = OSAllocatedUnfairLock(initialState: State())
+
+    static func lookup(_ hash: String) -> Data? {
+        storage.withLock { $0.pngs[hash] }
+    }
+
+    static func remember(_ png: Data, hash: String) {
+        let limit = 64 << 20
+        guard png.count <= limit else { return }
+        storage.withLock { state in
+            guard state.pngs[hash] == nil else { return }
+            while state.bytes + png.count > limit || state.order.count >= 64 {
+                let oldest = state.order.removeFirst()
+                state.bytes -= state.pngs.removeValue(forKey: oldest)!.count
+            }
+            state.order.append(hash)
+            state.pngs[hash] = png
+            state.bytes += png.count
+        }
+    }
+}
+
 /// Changed RGBA spans only. Foreign codecs and PNGs with custom metadata
 /// retain the original bitstream if ImageIO cannot reproduce it exactly.
 public struct TilePaintPatch: Sendable {
@@ -33,6 +64,7 @@ public struct TilePaintPatch: Sendable {
         let old, new: [UInt8]
     }
     public let id: ImageID
+    let width, height: Int
     let oldHash, newHash: String
     let oldFormat: ImageFormat
     let original: Data?
@@ -40,12 +72,18 @@ public struct TilePaintPatch: Sendable {
     public var estimatedBytes: Int { spans.reduce(256 + (original?.count ?? 0)) { $0 + 64 + $1.old.count * 2 } }
 
     func applying(to current: ImageResource?, forward: Bool) throws -> ImageResource {
-        guard var resource = current, resource.sha256 == (forward ? oldHash : newHash),
+        guard var resource = current, resource.id == id, !resource.isMissingOrCorrupt,
+              resource.width == width, resource.height == height,
+              resource.format == (forward ? oldFormat : .png),
+              resource.sha256 == (forward ? oldHash : newHash),
               ImageResource.computeSHA256Hex(resource.encodedBytes) == resource.sha256 else {
             throw paintError("The tile changed during this stroke.")
         }
+        let expected = forward ? newHash : oldHash
         if !forward, let original {
             resource.encodedBytes = original
+        } else if let cached = PaintEncodings.lookup(expected) {
+            resource.encodedBytes = cached
         } else {
             var bytes = try pixels(resource)
             for span in spans {
@@ -59,9 +97,10 @@ public struct TilePaintPatch: Sendable {
         }
         resource.format = forward ? .png : oldFormat
         resource.sha256 = ImageResource.computeSHA256Hex(resource.encodedBytes)
-        guard resource.sha256 == (forward ? newHash : oldHash) else {
+        guard resource.sha256 == expected else {
             throw paintError("Texture encoding changed. No edit was applied.")
         }
+        if forward || original == nil { PaintEncodings.remember(resource.encodedBytes, hash: expected) }
         return resource
     }
 }
@@ -101,6 +140,37 @@ public final class TilePaintStroke {
         let bytes: [UInt8]
     }
     private var parked: [Int: [ParkedRow]] = [:]
+    // Save unmodified row bytes before the first write to each interval.
+    // A broad stroke falls back to decoding the source rather than keeping
+    // another tile's worth of mutable storage alongside the resident pages.
+    private var originals: [Int: [Int: ParkedRow]] = [:]
+    private var originalBytes = 0
+    private var reconstructOriginals = false
+
+    private func capture(_ tile: Int, row: Int, columns: Range<Int>) {
+        guard !reconstructOriginals else { return }
+        let prior = originals[tile]?[row]
+        var lo = (row * size.x + columns.lowerBound) * 4
+        var hi = lo + columns.count * 4
+        if let prior {
+            lo = min(lo, prior.start)
+            hi = max(hi, prior.start + prior.bytes.count)
+            if hi - lo == prior.bytes.count { return }
+        }
+        originalBytes += hi - lo - (prior?.bytes.count ?? 0)
+        if originalBytes > 8 << 20 {
+            originals.removeAll()
+            reconstructOriginals = true
+            return
+        }
+        var bytes = Array(pages[tile]![lo..<hi])
+        if let prior {
+            let offset = prior.start - lo
+            bytes.replaceSubrange(offset..<(offset + prior.bytes.count), with: prior.bytes)
+        }
+        originals[tile, default: [:]][row] = ParkedRow(start: lo, bytes: bytes)
+    }
+
     private var dirty: [Int: [Int: Range<Int>]] = [:]
     public var residentTileCount: Int { pages.count }
     public var touchedTiles: [Int] { dirty.keys.sorted() }
@@ -228,6 +298,7 @@ public final class TilePaintStroke {
                                     value = ColorService.linearToSRGB8(a + weight * (b-a))
                                 }
                                 if pages[id]![i+k] != value {
+                                    if first == x1 { capture(id, row: y, columns: x0..<x1) }
                                     pages[id]![i+k] = value
                                     first = min(x, first)
                                     last = max(x+1, last)
@@ -293,20 +364,39 @@ public final class TilePaintStroke {
         for id in touchedTiles {
             try load(id)
             let source = tiles[id]!
-            let old = try pixels(source)
+            let known = PaintEncodings.lookup(source.sha256) == source.encodedBytes
+            let old = try (reconstructOriginals || !known) ? pixels(source) : nil
             let new = pages[id]!
             var spans: [TilePaintPatch.Span] = []
             for (y, bounds) in dirty[id]! {
                 let row = y * size.x
                 let indices = (row + bounds.lowerBound)*4..<(row + bounds.upperBound)*4
-                if !old[indices].elementsEqual(new[indices]) {
-                    spans.append(.init(start: indices.lowerBound, old: Array(old[indices]), new: Array(new[indices])))
+                let before: ArraySlice<UInt8>
+                if let old {
+                    before = old[indices]
+                } else {
+                    guard let row = originals[id]?[y] else { throw paintError("Missing original paint span.") }
+                    let start = indices.lowerBound - row.start
+                    before = row.bytes[start..<(start + indices.count)]
+                }
+                if !before.elementsEqual(new[indices]) {
+                    spans.append(.init(start: indices.lowerBound, old: Array(before), new: Array(new[indices])))
                 }
             }
             if spans.isEmpty { continue }
-            let canonical = try encode(old, source) == source.encodedBytes
-            let hash = ImageResource.computeSHA256Hex(try encode(new, source))
-            result.append(.init(id: source.id, oldHash: source.sha256, newHash: hash, oldFormat: source.format,
+            var canonical = known
+            if !known, let old {
+                let encoded = try encode(old, source)
+                canonical = encoded == source.encodedBytes
+                if canonical {
+                    PaintEncodings.remember(encoded, hash: ImageResource.computeSHA256Hex(encoded))
+                }
+            }
+            let png = try encode(new, source)
+            let hash = ImageResource.computeSHA256Hex(png)
+            PaintEncodings.remember(png, hash: hash)
+            result.append(.init(id: source.id, width: source.width, height: source.height,
+                                oldHash: source.sha256, newHash: hash, oldFormat: source.format,
                                 original: canonical ? nil : source.encodedBytes, spans: spans))
         }
         return result
@@ -356,7 +446,13 @@ public extension TilePaintStroke {
                 }
             }
             try load(tile)
-            let baseline = try pixels(tiles[tile]!)
+            for y in y0..<(y0 + h) { capture(tile, row: y, columns: x0..<(x0 + w)) }
+            let baseline = try reconstructOriginals ? pixels(tiles[tile]!) : nil
+            func original(_ j: Int) -> UInt8 {
+                if let baseline { return baseline[j] }
+                let row = originals[tile]![j / (4 * size.x)]!
+                return row.bytes[j - row.start]
+            }
             func byteIndex(_ i: Int) -> Int { ((i/w+y0)*size.x + i%w+x0)*4 }
             // Limit the initial frontier to changed boundary samples.
             var queue: [Int] = []
@@ -365,7 +461,7 @@ public extension TilePaintStroke {
                 if x > 0 && x+1 < w && y > 0 && y+1 < h &&
                     mask[i-1] == 1 && mask[i+1] == 1 && mask[i-w] == 1 && mask[i+w] == 1 { continue }
                 let j = byteIndex(i)
-                if (0..<4).contains(where: { pages[tile]![j+$0] != baseline[j+$0] }) { queue.append(i) }
+                if (0..<4).contains(where: { pages[tile]![j+$0] != original(j+$0) }) { queue.append(i) }
             }
             for _ in 0..<margin {
                 if queue.isEmpty { break }
@@ -381,7 +477,7 @@ public extension TilePaintStroke {
                             var changed: UInt8 = 0
                             for k in 0..<4 {
                                 let value = pages[tile]![src+k]
-                                guard channels == 1 ? value != baseline[src+k] : (channels & (2 << k)) != 0 else { continue }
+                                guard channels == 1 ? value != original(src+k) : (channels & (2 << k)) != 0 else { continue }
                                 pages[tile]![j+k] = value
                                 changed |= 2 << k
                             }
