@@ -717,6 +717,75 @@ struct KeyboardSmoke {
         try require(single.deletionReview == nil && single.snapshot.objects.count == 2, "Visible leaf deletion regressed")
     }
 
+    static func checkInspectorTransforms() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        guard let id = scene.defaultInitialSelection.activeObjectID, var object = scene.objects[id] else {
+            throw Failure("Missing inspector object")
+        }
+        scene.displayUnit = .centimeters
+        let authored = Transform(translation: [0.123456789, -2.345678901, 1e-10],
+                                 rotation: Quatd.fromEulerXYZDegrees([13.1234567, -8.9876543, 21.567891]).negated,
+                                 scale: [1.123456789, -2.3456789, 0.000011])
+        object.transform = authored
+        scene.objects[id] = object
+        let placement = Transform(translation: [4, 5, 6], rotation: Quatd(axis: [0, 0, 1], angleDegrees: 90),
+                                  scale: [2, 2, 2])
+        let root = scene.rootCollectionID
+        scene.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Placed", placements: [root: placement]))
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        var local = try InspectorTransformFields(snapshot: scene, object: object, world: false)
+        var world = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+        try require(try !local.commit(to: editor), "Return rewrote abbreviated local values")
+        try require(try !world.commit(to: editor), "Return recomposed the world transform")
+        try require(!editor.isDirty && !editor.canUndo && editor.snapshot == scene, "No-op changed history")
+
+        var invalid = local
+        invalid.position.y = "10px"
+        do { _ = try invalid.commit(to: editor); throw Failure("Accepted invalid units") }
+        catch PolyCoreError.invalidOperation {}
+        invalid = local
+        invalid.scale.z = "0"
+        do { _ = try invalid.commit(to: editor); throw Failure("Accepted singular scale") }
+        catch TransformError.degenerateScale {}
+        try require(!editor.isDirty && !editor.canUndo, "Rejected input changed history")
+
+        local.position.x = "-125 mm"
+        var expected = authored
+        expected.translation.x = -0.125
+        try require(try local.editedTransform() == expected, "Position edit rounded another channel")
+        local.rotation.y = "32"
+        guard let rotated = try local.editedTransform() else { throw Failure("Ignored rotation edit") }
+        let degrees = rotated.rotation.toEulerXYZDegrees()
+        try require(abs(degrees.x - 13.1234567) < 1e-10 && abs(degrees.y - 32) < 1e-10 &&
+                    abs(degrees.z - 21.567891) < 1e-10, "Rotation edit used rounded neighbors")
+
+        let prior = try scene.worldTransform(objectID: id)
+        world.position.x = "750"
+        guard let proposed = try world.editedTransform() else { throw Failure("Ignored world edit") }
+        try require(proposed.rotation == authored.rotation && proposed.scale == authored.scale,
+                    "World position edit changed local rotation or reflected scale")
+        try require(try world.commit(to: editor), "World position edit did not commit")
+        try require(editor.snapshot.objects[id]?.transform == proposed, "Reducer perturbed untouched channels")
+        let placed = try editor.snapshot.worldTransform(objectID: id)
+        try require(abs(placed.translation.x - 7.5) < 1e-12 &&
+                    abs(placed.translation.y - prior.translation.y) < 1e-12 &&
+                    abs(placed.translation.z - prior.translation.z) < 1e-12, "World edit ignored placement")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects[id]?.transform == authored && !editor.canUndo, "Undo lost precision")
+
+        scene.sceneLayout?.updateScene { $0.placements[root] = Transform(scale: [2, 1, 1]) }
+        do {
+            _ = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+            throw Failure("Sheared world transform silently fell back to local")
+        } catch TransformError.unrepresentableShear {}
+        object.transform = .identity
+        scene.objects[id] = object
+        var impossible = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+        impossible.rotation.z = "45"
+        do { _ = try impossible.editedTransform(); throw Failure("Accepted world edit requiring local shear") }
+        catch TransformError.unrepresentableShear {}
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -740,6 +809,7 @@ struct KeyboardSmoke {
         try checkSceneTree()
         try checkBatchRename()
         try checkObjectDeletion()
+        try checkInspectorTransforms()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)

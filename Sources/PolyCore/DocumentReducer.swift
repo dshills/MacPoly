@@ -736,7 +736,7 @@ public enum DocumentReducer {
                 case .setTransform(let objectID, let transform):
                     guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                     try ensureUnlocked(objectID, in: next)
-                    obj.transform = try validateTransform(transform)
+                    obj.transform = try validateTransform(transform, previous: obj.transform)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
 
@@ -747,7 +747,7 @@ public enum DocumentReducer {
                     for (oid, t) in transforms {
                         guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
                         try ensureUnlocked(oid, in: next)
-                        obj.transform = try validateTransform(t)
+                        obj.transform = try validateTransform(t, previous: obj.transform)
                         next.objects[oid] = obj
                         affectedObjectIDs.append(oid)
                     }
@@ -2170,8 +2170,14 @@ public enum DocumentReducer {
         }
     }
 
-    private static func validateTransform(_ transform: Transform) throws -> Transform {
+    private static func validateTransform(_ transform: Transform, previous: Transform? = nil) throws -> Transform {
         do {
+            // Normalizing an already unit-length quaternion again can perturb it
+            // by an ulp on every unrelated position or scale edit.
+            if previous?.rotation == transform.rotation, abs(transform.rotation.length - 1) <= 8 * Double.ulpOfOne {
+                try transform.validate()
+                return transform
+            }
             return try transform.normalized()
         } catch let err as TransformError {
             throw PolyCoreError.invalidTransform(err)

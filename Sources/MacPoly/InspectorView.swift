@@ -6,6 +6,125 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 
+/// Keep the authored values behind the abbreviated inspector text. Only edited cells are parsed.
+struct InspectorTransformFields {
+    struct Vector {
+        var x, y, z: String
+
+        init(_ values: SIMD3<Double>, format: (Double) -> String) {
+            x = format(values.x)
+            y = format(values.y)
+            z = format(values.z)
+        }
+
+        func edited(_ values: SIMD3<Double>, format: (Double) -> String,
+                    parse: (String) -> Double?) throws -> SIMD3<Double> {
+            var result = values
+            for (axis, text) in [x, y, z].enumerated() where text != format(values[axis]) {
+                guard let value = parse(text.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite else {
+                    throw PolyCoreError.invalidOperation("Enter a finite transform value. Positions also accept m, cm and mm.")
+                }
+                result[axis] = value
+            }
+            return result
+        }
+    }
+
+    private let objectID: ObjectID
+    private let revision: UInt64
+    private let unit: LengthUnit
+    private let local: Transform
+    private let displayed: Transform
+    private let parent: simd_double4x4?
+    let world: Bool
+    var position, rotation, scale: Vector
+
+    init(snapshot: DocumentSnapshot, object: SceneObject, world: Bool) throws {
+        objectID = object.id
+        revision = snapshot.revision
+        unit = snapshot.displayUnit
+        local = object.transform
+        self.world = world
+        if world, let id = object.parentID {
+            parent = snapshot.worldMatrix(objectID: id)
+        } else if world, let placement = snapshot.placementTransform(for: object.collectionID), placement != .identity {
+            parent = placement.matrix
+        } else {
+            parent = nil
+        }
+        if let parent {
+            displayed = try Transform.decompose(matrix: parent * local.matrix)
+        } else {
+            displayed = local
+        }
+        position = Vector(displayed.translation, format: Self.lengthFormat(unit))
+        rotation = Vector(displayed.rotation.toEulerXYZDegrees(), format: Self.angleFormat)
+        scale = Vector(displayed.scale, format: Self.scaleFormat)
+    }
+
+    private static func lengthFormat(_ unit: LengthUnit) -> (Double) -> String {
+        { value in
+            let text = unit.format(value, maxFractionDigits: 4, includeUnit: false)
+            return value != 0 && text == "0" ? String(unit.fromMeters(value)) : text
+        }
+    }
+
+    private static func angleFormat(_ degrees: Double) -> String { String(format: "%.2f", degrees) }
+    private static func scaleFormat(_ value: Double) -> String {
+        abs(value) < 0.0001 ? String(value) : String(format: "%.4f", value)
+    }
+
+    func editedTransform() throws -> Transform? {
+        var desired = displayed
+        desired.translation = try position.edited(displayed.translation, format: Self.lengthFormat(unit)) {
+            LengthUnit.parse($0, defaultUnit: unit)
+        }
+        desired.scale = try scale.edited(displayed.scale, format: Self.scaleFormat, parse: Double.init)
+        let originalAngles = displayed.rotation.toEulerXYZDegrees()
+        let angles = try rotation.edited(originalAngles, format: Self.angleFormat, parse: Double.init)
+        if (0..<3).contains(where: { (angles[$0] - originalAngles[$0]).truncatingRemainder(dividingBy: 360) != 0 }) {
+            desired.rotation = Quatd.fromEulerXYZDegrees(angles).ensuredSignContinuity(relativeTo: displayed.rotation)
+        }
+        guard desired != displayed else { return nil }
+        try desired.validate()
+        guard let parent else { return desired }
+
+        // Apply translation as a delta so unaffected local axes do not round-trip through the parent.
+        var result = local
+        if desired.translation != displayed.translation {
+            let inverse = parent.inverse
+            guard inverse.isFinite else { throw TransformError.singularParentMatrix }
+            result.translation += inverse.transformDirection(desired.translation - displayed.translation)
+        }
+        // Scaling a world basis column by a factor scales the same local column by that factor.
+        // This preserves the original quaternion and which local axes were mirrored.
+        result.scale *= desired.scale / displayed.scale
+        if desired.rotation != displayed.rotation {
+            // A rotated basis under nonuniform parent scale may require shear. Keep the local
+            // scale signs on their authored axes instead of moving every reflection to X.
+            let signs = SIMD3<Double>(result.scale.x.sign == .minus ? -1 : 1,
+                                      result.scale.y.sign == .minus ? -1 : 1,
+                                      result.scale.z.sign == .minus ? -1 : 1)
+            desired.scale *= signs
+            let converted = try Transform.reparent(worldMatrix: desired.matrix, newParentWorld: parent)
+            result.rotation = converted.rotation.ensuredSignContinuity(relativeTo: local.rotation)
+            let convertedScale = converted.scale * signs
+            for i in 0..<3 where abs(result.scale[i] - convertedScale[i]) > 32 * result.scale[i].ulp {
+                result.scale[i] = convertedScale[i]
+            }
+        }
+        try result.validate()
+        return result == local ? nil : result
+    }
+
+    @MainActor
+    func commit(to editor: DocumentEditorState) throws -> Bool {
+        guard editor.activeObject?.id == objectID, editor.snapshot.revision == revision,
+              editor.snapshot.displayUnit == unit, let transform = try editedTransform() else { return false }
+        return editor.commit(.setTransform(objectID: objectID, transform: transform))
+    }
+}
+
 // MARK: - Trailing Context-Aware Inspector (SCN-01..04 / GEO-02 / GEO-03 / SURF-02 / SURF-03)
 
 public struct InspectorView: View {
@@ -35,15 +154,8 @@ public struct InspectorView: View {
     @State private var useWorldTransformFields: Bool = false
     @State private var printPrepReport: PrintPrepReport? = nil
     @State private var printPrepExportMessage: String? = nil
-    @State private var txText: String = "0"
-    @State private var tyText: String = "0"
-    @State private var tzText: String = "0"
-    @State private var rxText: String = "0"
-    @State private var ryText: String = "0"
-    @State private var rzText: String = "0"
-    @State private var sxText: String = "1"
-    @State private var syText: String = "1"
-    @State private var szText: String = "1"
+    @State private var transformFields: InspectorTransformFields?
+    @State private var transformIssue: String?
 
     // Primitive creator pre-creation parameters (GEO-02)
     @State private var primitiveChoice: Int = 0
@@ -606,9 +718,16 @@ public struct InspectorView: View {
                 .accessibilityLabel("Transform space")
                 .accessibilityIdentifier("macpoly.inspector.transformSpace")
 
-                vectorRow(label: "Position (\(editorState.snapshot.displayUnit.symbol))", x: $txText, y: $tyText, z: $tzText, onCommit: commitTransformFields)
-                vectorRow(label: "Rotation (°)", x: $rxText, y: $ryText, z: $rzText, onCommit: commitTransformFields)
-                vectorRow(label: "Scale", x: $sxText, y: $syText, z: $szText, onCommit: commitTransformFields)
+                if let fields = Binding($transformFields) {
+                    vectorRow(label: "Position (\(editorState.snapshot.displayUnit.symbol))", values: fields.position)
+                    vectorRow(label: "Rotation (°)", values: fields.rotation)
+                    vectorRow(label: "Scale", values: fields.scale)
+                } else if let issue = transformIssue {
+                    Label(issue, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("macpoly.inspector.transformIssue")
+                }
 
                 if case .mesh = obj.kind {
                     ViewThatFits(in: .horizontal) {
@@ -642,21 +761,15 @@ public struct InspectorView: View {
         }
     }
 
-    private func vectorRow(
-        label: String,
-        x: Binding<String>,
-        y: Binding<String>,
-        z: Binding<String>,
-        onCommit: @escaping () -> Void
-    ) -> some View {
+    private func vectorRow(label: String, values: Binding<InspectorTransformFields.Vector>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
             HStack(spacing: 5) {
-                axisField(label, "X", text: x, color: AppleStudioPalette.axisX, onCommit: onCommit)
-                axisField(label, "Y", text: y, color: AppleStudioPalette.axisY, onCommit: onCommit)
-                axisField(label, "Z", text: z, color: AppleStudioPalette.axisZ, onCommit: onCommit)
+                axisField(label, "X", text: values.x, color: AppleStudioPalette.axisX, onCommit: commitTransformFields)
+                axisField(label, "Y", text: values.y, color: AppleStudioPalette.axisY, onCommit: commitTransformFields)
+                axisField(label, "Z", text: values.z, color: AppleStudioPalette.axisZ, onCommit: commitTransformFields)
             }
         }
     }
@@ -680,65 +793,35 @@ public struct InspectorView: View {
     }
 
     private func syncTransformFields() {
-        guard let obj = editorState.activeObject else { return }
-        let unit = editorState.snapshot.displayUnit
-        let t: Transform
-        if useWorldTransformFields, let wt = try? editorState.snapshot.worldTransform(objectID: obj.id) {
-            t = wt
-        } else {
-            t = obj.transform
+        guard let object = editorState.activeObject else {
+            transformFields = nil
+            transformIssue = nil
+            return
         }
-        txText = unit.format(t.translation.x, maxFractionDigits: 4, includeUnit: false)
-        tyText = unit.format(t.translation.y, maxFractionDigits: 4, includeUnit: false)
-        tzText = unit.format(t.translation.z, maxFractionDigits: 4, includeUnit: false)
-        let deg = t.rotation.toEulerXYZDegrees()
-        rxText = String(format: "%.2f", deg.x)
-        ryText = String(format: "%.2f", deg.y)
-        rzText = String(format: "%.2f", deg.z)
-        sxText = String(format: "%.4f", t.scale.x)
-        syText = String(format: "%.4f", t.scale.y)
-        szText = String(format: "%.4f", t.scale.z)
+        do {
+            transformFields = try InspectorTransformFields(snapshot: editorState.snapshot, object: object,
+                                                           world: useWorldTransformFields)
+            transformIssue = nil
+        } catch TransformError.unrepresentableShear {
+            transformFields = nil
+            transformIssue = "This world transform includes shear. Switch to Local to edit the object."
+        } catch {
+            transformFields = nil
+            transformIssue = "World values unavailable. \(error.localizedDescription)"
+        }
     }
 
     private func commitTransformFields() {
-        guard let obj = editorState.activeObject else { return }
-        let unit = editorState.snapshot.displayUnit
-        guard let px = LengthUnit.parse(txText, defaultUnit: unit),
-              let py = LengthUnit.parse(tyText, defaultUnit: unit),
-              let pz = LengthUnit.parse(tzText, defaultUnit: unit),
-              let rx = Double(rxText), rx.isFinite,
-              let ry = Double(ryText), ry.isFinite,
-              let rz = Double(rzText), rz.isFinite,
-              let sx = Double(sxText), sx.isFinite,
-              let sy = Double(syText), sy.isFinite,
-              let sz = Double(szText), sz.isFinite else {
-            editorState.reportTransientError("Invalid numeric transform value. Restoring last valid values.")
-            syncTransformFields()
+        defer { syncTransformFields() }
+        guard let fields = transformFields, fields.world == useWorldTransformFields,
+              let obj = editorState.activeObject else { return }
+        do {
+            guard try fields.commit(to: editorState) else { return }
+        } catch TransformError.unrepresentableShear {
+            editorState.reportTransientError("This world edit would require shear. Switch to Local to edit the object.")
             return
-        }
-
-        let desired = Transform(
-            translation: SIMD3<Double>(px, py, pz),
-            rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(rx, ry, rz)),
-            scale: SIMD3<Double>(sx, sy, sz)
-        )
-
-        let localTransform: Transform
-        if useWorldTransformFields, let parentID = obj.parentID {
-            let parentWorld = editorState.snapshot.worldMatrix(objectID: parentID)
-            do {
-                localTransform = try Transform.reparent(worldMatrix: desired.matrix, newParentWorld: parentWorld)
-            } catch {
-                editorState.reportTransientError(error.localizedDescription)
-                syncTransformFields()
-                return
-            }
-        } else {
-            localTransform = desired
-        }
-
-        if !editorState.commit(.setTransform(objectID: obj.id, transform: localTransform)) {
-            syncTransformFields()
+        } catch {
+            editorState.reportTransientError(error.localizedDescription)
             return
         }
 
