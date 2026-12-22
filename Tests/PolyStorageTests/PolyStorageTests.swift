@@ -869,6 +869,59 @@ final class PolyStorageTests: XCTestCase {
 
     // MARK: - T02: Structural Corruption (.mpmesh, manifest.json) Blocks Editable Open
 
+    func testMeshValidationHandlesSparseIDsAndRejectsCrossDomainCollisions() throws {
+        let mesh = MeshHandle.sinusoidGrid(quadsX: 9, quadsZ: 9, sizeX: 1, sizeZ: 1, amplitude: 0.1, seed: 421)
+        var bytes = try mesh.encodeMPMesh().get()
+        func replace(_ offset: Int, _ id: UInt64) {
+            withUnsafeBytes(of: id.littleEndian) {
+                bytes.replaceSubrange(offset..<(offset + 8), with: $0)
+            }
+        }
+        // Each v1 directory entry starts with type, stride, and payload offset.
+        let cornerStart = bytes.withUnsafeBytes {
+            Int(UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: 40 + 3 * 32 + 8, as: UInt64.self)))
+        }
+        let sparseID = UInt64.max - 42
+        replace(24, sparseID + 1)
+        replace(cornerStart, sparseID)
+        let decoded = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+        XCTAssertEqual(decoded.corners[0].id, sparseID)
+        XCTAssertEqual(try decoded.encodeMPMesh().get(), bytes)
+
+        for duplicate in [mesh.edges[0].id, mesh.faces[0].id, sparseID] {
+            replace(cornerStart + 48, duplicate)
+            guard case .failure(.geometryFailure(_, _, let diagnostics)) = MeshHandle.decodeMPMesh(data: bytes) else {
+                return XCTFail("Accepted a duplicate element ID")
+            }
+            XCTAssertTrue(diagnostics.contains { $0.message.contains("Duplicate or zero") })
+        }
+    }
+
+    func testPackageRejectsPinchedVertexEvenWithValidInventory() throws {
+        let positions: [SIMD3<Double>] = [.zero, SIMD3(1, 0, 0), SIMD3(0, 1, 0),
+                                          SIMD3(-1, 0, 0), SIMD3(0, -1, 0)]
+        let sphere = MeshHandle.uvSphere(segments: 64, rings: 8)
+        let preview = try MeshHandle.buildFromRaw(id: sphere.meshID, positions: positions, faceCornerCounts: [3, 3],
+            faceVertexIndices: [0, 1, 2, 0, 3, 4], allowReadOnlyFallback: true).get()
+        XCTAssertEqual(preview.status, .nonManifold)
+        let url = tempRoot.appendingPathComponent("Pinched.macpoly", isDirectory: true)
+        var snapshot = DocumentSnapshot.makeDefault()
+        snapshot.meshes[sphere.meshID] = sphere
+        let saved = try PackageWriter().write(snapshot: snapshot, to: url)
+        let reopened = try PackageReader().read(at: url)
+        XCTAssertEqual(reopened.snapshot.meshes[sphere.meshID]?.contentHashHex, sphere.contentHashHex)
+        let member = try XCTUnwrap(saved.manifest.inventory.first { $0.path.contains(sphere.meshID.uuidString) })
+        let data = try preview.mesh.encodeMPMesh().get()
+        try data.write(to: url.appendingPathComponent(member.path))
+        try updateManifestInventory(at: url, updatedMember: member.path, newData: data)
+        XCTAssertThrowsError(try PackageReader().read(at: url)) { error in
+            guard case StorageError.corruptMesh(_, _, let detail) = error else {
+                return XCTFail("Expected a corrupt mesh diagnostic, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("multiple fans"), detail)
+        }
+    }
+
     func testT02CorruptMeshAndManifestBlockOpen() throws {
         let snapshot = makeRichSnapshot()
         let pkgURL = tempRoot.appendingPathComponent("CorruptMesh.macpoly", isDirectory: true)

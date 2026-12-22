@@ -1143,16 +1143,33 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
         }
 
         // 1. Check vertices: finite positions/mask, unique non-zero IDs
-        std::unordered_set<uint64_t> allIDs;
-        allIDs.reserve(mesh->vertices.size() + mesh->edges.size() + mesh->faces.size() + mesh->corners.size());
-
-        std::unordered_map<uint64_t, uint32_t> vMap;
-        vMap.reserve(mesh->vertices.size());
+        // Size the direct table by record count, never by the untrusted nextID
+        // or largest ID. Sparse IDs use the same lookup and collision checks.
+        // Rebuild from records so explicit validation needs no cached topology.
+        struct Element {
+            bool seen = false;
+            uint32_t vertex = kInvalidIdx;
+            uint32_t edge = kInvalidIdx;
+        };
+        std::vector<Element> ids(mesh->vertices.size() + mesh->edges.size() +
+                                 mesh->faces.size() + mesh->corners.size() + 1);
+        std::unordered_map<uint64_t, Element> sparse;
+        auto element = [&](uint64_t id) -> Element& {
+            return id < ids.size() ? ids[id] : sparse[id];
+        };
+        auto lookup = [&](uint64_t id) -> Element {
+            if (id < ids.size()) return ids[id];
+            auto it = sparse.find(id);
+            return it == sparse.end() ? Element{} : it->second;
+        };
+        auto duplicate = [&](uint64_t id) {
+            return id == 0 || std::exchange(element(id).seen, true);
+        };
 
         AABB3d box;
         for (uint32_t i = 0; i < mesh->vertices.size(); ++i) {
             const auto& v = mesh->vertices[i];
-            if (v.id == 0 || !allIDs.insert(v.id).second) {
+            if (duplicate(v.id)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_VERTEX, v.id, 0, 0, "Duplicate or zero vertex ID");
             }
             if (v.id >= mesh->nextID) {
@@ -1163,7 +1180,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             } else {
                 box.expand(v.position);
             }
-            vMap[v.id] = i;
+            element(v.id).vertex = i;
         }
 
         double diag = box.valid() ? length(sub(box.max, box.min)) : 0.0;
@@ -1171,30 +1188,46 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
         double areaTol = tol * tol;
 
         // 2. Check edges: unique IDs, valid distinct endpoints, length >= tol, no duplicate undirected edges
-        std::unordered_map<uint64_t, uint32_t> eMap;
-        eMap.reserve(mesh->edges.size());
-        std::unordered_set<EdgeKey, EdgeKeyHash> seenEdgeKeys;
-        seenEdgeKeys.reserve(mesh->edges.size());
+        // Group undirected edges by their lower vertex index. The common
+        // low-valence case fits directly in the bucket. An ordered overflow
+        // set bounds the work for poles and other high-valence vertices.
+        struct Neighbors {
+            uint32_t indices[4] = {kInvalidIdx, kInvalidIdx, kInvalidIdx, kInvalidIdx};
+        };
+        std::vector<Neighbors> neighbors(std::min(mesh->vertices.size(), mesh->edges.size()));
+        std::set<std::pair<uint32_t, uint32_t>> extraEdges;
+        auto insertEdge = [&](uint32_t a, uint32_t b) {
+            if (a > b) std::swap(a, b);
+            if (a >= neighbors.size()) return extraEdges.emplace(a, b).second;
+            for (auto& other : neighbors[a].indices) {
+                if (other == b) return false;
+                if (other == kInvalidIdx) {
+                    other = b;
+                    return true;
+                }
+            }
+            return extraEdges.emplace(a, b).second;
+        };
 
         for (uint32_t i = 0; i < mesh->edges.size(); ++i) {
             const auto& e = mesh->edges[i];
-            if (e.id == 0 || !allIDs.insert(e.id).second) {
+            if (duplicate(e.id)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, 0, 0, "Duplicate or zero edge ID");
             }
             if (e.id >= mesh->nextID) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, static_cast<double>(e.id), static_cast<double>(mesh->nextID), "Edge ID exceeds nextElementID");
             }
-            auto it0 = vMap.find(e.v0);
-            auto it1 = vMap.find(e.v1);
-            if (it0 == vMap.end() || it1 == vMap.end()) {
+            const uint32_t v0 = lookup(e.v0).vertex;
+            const uint32_t v1 = lookup(e.v1).vertex;
+            if (v0 == kInvalidIdx || v1 == kInvalidIdx) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, 0, 0, "Edge references missing vertex");
                 continue;
             }
             if (e.v0 == e.v1) {
                 recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, 0, tol, "Edge has identical endpoints");
             } else {
-                const auto& p0 = mesh->vertices[it0->second].position;
-                const auto& p1 = mesh->vertices[it1->second].position;
+                const auto& p0 = mesh->vertices[v0].position;
+                const auto& p1 = mesh->vertices[v1].position;
                 if (isFinite(p0) && isFinite(p1)) {
                     double len = dist(p0, p1);
                     if (len < tol) {
@@ -1202,17 +1235,16 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
                     }
                 }
             }
-            EdgeKey ek(e.v0, e.v1);
-            if (!seenEdgeKeys.insert(ek).second) {
+            if (!insertEdge(v0, v1)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, 0, 0, "Duplicate edge between same vertices");
             }
-            eMap[e.id] = i;
+            element(e.id).edge = i;
         }
 
         // 3. Check corners unique IDs and attribute finiteness
         for (uint32_t i = 0; i < mesh->corners.size(); ++i) {
             const auto& c = mesh->corners[i];
-            if (c.id == 0 || !allIDs.insert(c.id).second) {
+            if (duplicate(c.id)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Duplicate or zero corner ID");
             }
             if (c.id >= mesh->nextID) {
@@ -1230,16 +1262,47 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
 
         // 4. Check faces: unique IDs, valid corner ranges, no repeated vertices, valid edge links, area, self-crossing, duplicate faces
         std::vector<uint8_t> cornerOwned(mesh->corners.size(), 0);
-        std::vector<std::vector<std::pair<uint32_t, uint32_t>>> edgeUses(mesh->edges.size()); // (faceIdx, cornerIdx)
-        std::vector<std::vector<uint32_t>> vertFaces(mesh->vertices.size());
+        // Only pairs of uses can contribute to winding and fan checks. Keep
+        // the exact count for non-manifold diagnostics even above two.
+        struct EdgeUses {
+            size_t count = 0;
+            struct Use { uint32_t face, corner; };
+            std::array<Use, 2> pair;
+        };
+        std::vector<EdgeUses> edgeUses(mesh->edges.size());
+        std::vector<std::pair<uint32_t, uint32_t>> incidences;
+        incidences.reserve(mesh->corners.size());
+        // For triangles, index the two other IDs under the smallest vertex.
+        // The full sorted set still handles overflow, n-gons and missing IDs.
+        struct Triangles {
+            std::array<std::pair<uint64_t, uint64_t>, 2> other;
+        };
+        std::vector<Triangles> triangles(std::min(mesh->vertices.size(), mesh->faces.size()));
         std::set<std::vector<uint64_t>> seenFaceVertSets;
+        auto insertFace = [&](const std::vector<uint64_t>& loop) {
+            if (loop.size() == 3) {
+                auto vi = lookup(loop[0]).vertex;
+                if (vi < triangles.size()) {
+                    // A sorted, unique triple always has a nonzero largest ID.
+                    auto key = std::make_pair(loop[1], loop[2]);
+                    for (auto& pair : triangles[vi].other) {
+                        if (pair == key) return false;
+                        if (pair.second == 0) {
+                            pair = key;
+                            return true;
+                        }
+                    }
+                }
+            }
+            return seenFaceVertSets.insert(loop).second;
+        };
 
         std::vector<PGVec3d> fPts;
         std::vector<std::array<uint32_t, 3>> localTris;
-
+        std::vector<uint64_t> sortedVerts;
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             const auto& f = mesh->faces[fi];
-            if (f.id == 0 || !allIDs.insert(f.id).second) {
+            if (duplicate(f.id)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, 0, 0, "Duplicate or zero face ID");
             }
             if (f.id >= mesh->nextID) {
@@ -1255,7 +1318,8 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             }
 
             std::unordered_set<uint64_t> faceVerts;
-            std::vector<uint64_t> sortedVerts;
+            sortedVerts.clear();
+            bool unique = true;
             sortedVerts.reserve(f.cornerCount);
             fPts.clear();
             fPts.reserve(f.cornerCount);
@@ -1271,40 +1335,47 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
 
                 const auto& c = mesh->corners[ci];
                 const auto& cn = mesh->corners[ni];
-                if (!faceVerts.insert(c.vertexID).second) {
+                // A direct scan of a short loop avoids allocating a set at every triangle.
+                const bool repeated = f.cornerCount <= 8
+                    ? std::find(sortedVerts.begin(), sortedVerts.end(), c.vertexID) != sortedVerts.end()
+                    : !faceVerts.insert(c.vertexID).second;
+                if (repeated) {
+                    unique = false;
                     recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Repeated vertex in face loop");
                     faceGeoValid = false;
                 }
                 sortedVerts.push_back(c.vertexID);
 
-                auto vit = vMap.find(c.vertexID);
-                if (vit == vMap.end()) {
+                auto vi = lookup(c.vertexID).vertex;
+                if (vi == kInvalidIdx) {
                     recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Corner references missing vertex");
                     faceGeoValid = false;
                 } else {
-                    vertFaces[vit->second].push_back(fi);
-                    const auto& pos = mesh->vertices[vit->second].position;
+                    incidences.emplace_back(vi, fi);
+                    const auto& pos = mesh->vertices[vi].position;
                     if (!isFinite(pos)) faceGeoValid = false;
                     fPts.push_back(pos);
                 }
 
-                auto eit = eMap.find(c.edgeID);
-                if (eit == eMap.end()) {
+                auto ei = lookup(c.edgeID).edge;
+                if (ei == kInvalidIdx) {
                     recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Corner references missing edge");
                 } else {
-                    const auto& e = mesh->edges[eit->second];
+                    const auto& e = mesh->edges[ei];
                     bool matches = (e.v0 == c.vertexID && e.v1 == cn.vertexID) ||
                                    (e.v1 == c.vertexID && e.v0 == cn.vertexID);
                     if (!matches) {
                         recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Corner outgoing edge does not match face loop endpoints");
                     }
-                    edgeUses[eit->second].push_back({fi, ci});
+                    auto& uses = edgeUses[ei];
+                    if (uses.count < 2) uses.pair[uses.count] = {fi, ci};
+                    ++uses.count;
                 }
             }
 
-            std::sort(sortedVerts.begin(), sortedVerts.end());
-            if (faceVerts.size() == f.cornerCount) {
-                if (!seenFaceVertSets.insert(sortedVerts).second) {
+            if (unique) {
+                std::sort(sortedVerts.begin(), sortedVerts.end());
+                if (!insertFace(sortedVerts)) {
                     recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, 0, 0, "Duplicate face with identical vertex set");
                 }
             }
@@ -1345,13 +1416,13 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
         for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
             const auto& uses = edgeUses[ei];
             const auto& e = mesh->edges[ei];
-            if (uses.size() > 2) {
-                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, static_cast<double>(uses.size()), 2.0, "Non-manifold edge shared by more than 2 faces");
-            } else if (uses.size() == 2) {
-                uint32_t c0 = uses[0].second;
-                uint32_t c1 = uses[1].second;
-                uint32_t f0 = uses[0].first;
-                uint32_t f1 = uses[1].first;
+            if (uses.count > 2) {
+                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, static_cast<double>(uses.count), 2.0, "Non-manifold edge shared by more than 2 faces");
+            } else if (uses.count == 2) {
+                uint32_t c0 = uses.pair[0].corner;
+                uint32_t c1 = uses.pair[1].corner;
+                uint32_t f0 = uses.pair[0].face;
+                uint32_t f1 = uses.pair[1].face;
                 const auto& fr0 = mesh->faces[f0];
                 const auto& fr1 = mesh->faces[f1];
                 uint32_t n0 = fr0.cornerStart + ((c0 - fr0.cornerStart + 1) % fr0.cornerCount);
@@ -1365,58 +1436,48 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
         }
 
         // 6. Single-fan per vertex check (detect bow-tie / pinched vertices)
-        // Build face adjacency via shared edges incident to vertex v
+        // Traverse incident faces directly. The face index table is reused
+        // across vertices, and cleared only for faces in the current fan.
+        PGAdjacency vertFaces;
+        vertFaces.build(mesh->vertices.size(), [&](auto add) {
+            for (auto [v, face] : incidences) add(v, face);
+        });
+        constexpr size_t absent = SIZE_MAX;
+        std::vector<size_t> local(mesh->faces.size(), absent);
+        std::vector<uint8_t> visited;
+        std::vector<size_t> queue;
         for (uint32_t vi = 0; vi < mesh->vertices.size(); ++vi) {
-            const auto& vFaces = vertFaces[vi];
+            const auto vFaces = vertFaces[vi];
             if (vFaces.size() <= 1) continue;
             uint64_t vid = mesh->vertices[vi].id;
+            for (size_t k = 0; k < vFaces.size(); ++k) local[vFaces[k]] = k;
 
-            // Map face -> local index in vFaces
-            std::unordered_map<uint32_t, uint32_t> fLocal;
-            for (uint32_t k = 0; k < vFaces.size(); ++k) fLocal[vFaces[k]] = k;
-
-            std::vector<std::vector<uint32_t>> adj(vFaces.size());
-            for (uint32_t k = 0; k < vFaces.size(); ++k) {
-                uint32_t fi = vFaces[k];
+            visited.assign(vFaces.size(), 0);
+            visited[0] = 1;
+            queue.clear();
+            queue.push_back(0);
+            for (size_t cursor = 0; cursor < queue.size(); ++cursor) {
+                uint32_t fi = vFaces[queue[cursor]];
                 const auto& f = mesh->faces[fi];
-                if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) continue;
                 for (uint32_t j = 0; j < f.cornerCount; ++j) {
                     uint32_t ci = f.cornerStart + j;
                     if (mesh->corners[ci].vertexID != vid) continue;
-                    // Outgoing edge and incoming edge of this corner both touch vid
-                    uint32_t prevCi = f.cornerStart + ((j + f.cornerCount - 1) % f.cornerCount);
-                    uint64_t eIDs[2] = { mesh->corners[ci].edgeID, mesh->corners[prevCi].edgeID };
-                    for (uint64_t eid : eIDs) {
-                        auto eit = eMap.find(eid);
-                        if (eit == eMap.end()) continue;
-                        const auto& uses = edgeUses[eit->second];
-                        if (uses.size() == 2) {
-                            uint32_t otherF = (uses[0].first == fi) ? uses[1].first : uses[0].first;
-                            auto oit = fLocal.find(otherF);
-                            if (oit != fLocal.end()) {
-                                adj[k].push_back(oit->second);
-                            }
-                        }
+                    uint32_t prev = j == 0 ? f.cornerStart + f.cornerCount - 1 : ci - 1;
+                    for (uint32_t corner : {ci, prev}) {
+                        auto ei = lookup(mesh->corners[corner].edgeID).edge;
+                        if (ei == kInvalidIdx) continue;
+                        const auto& uses = edgeUses[ei];
+                        if (uses.count != 2) continue;
+                        uint32_t neighbor = uses.pair[0].face == fi ? uses.pair[1].face : uses.pair[0].face;
+                        size_t index = local[neighbor];
+                        if (index == absent || visited[index]) continue;
+                        visited[index] = 1;
+                        queue.push_back(index);
                     }
                 }
             }
-
-            // BFS from k = 0
-            std::vector<uint8_t> visited(vFaces.size(), 0);
-            std::queue<uint32_t> q;
-            visited[0] = 1;
-            q.push(0);
-            size_t countVisited = 1;
-            while (!q.empty()) {
-                uint32_t cur = q.front(); q.pop();
-                for (uint32_t nb : adj[cur]) {
-                    if (!visited[nb]) {
-                        visited[nb] = 1;
-                        ++countVisited;
-                        q.push(nb);
-                    }
-                }
-            }
+            for (uint32_t face : vFaces) local[face] = absent;
+            size_t countVisited = queue.size();
             if (countVisited != vFaces.size()) {
                 recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vid, static_cast<double>(vFaces.size() - countVisited), 0.0, "Non-manifold pinched/bow-tie vertex with multiple fans");
             }
