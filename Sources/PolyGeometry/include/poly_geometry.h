@@ -1149,6 +1149,13 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
                              PGMeshRef* outMesh, PGQuadRemeshReport* outReport,
                              PGDiagnosticList* outDiagnostics);
 
+// Add loose points and faces, keeping all existing elements and attributes. New
+// point i receives the ID pg_mesh_get_next_element_id(mesh) + i, so faces can use
+// it. Faces adopt the material and shading of a neighbor. Their UVs are unmapped.
+PGStatus pg_mesh_add_polygons(PGMeshRef mesh, const PGVec3d* points, size_t pointCount,
+                              const uint32_t* faceSizes, const uint64_t* vertexIDs, size_t faceCount,
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 // Garland-Heckbert Quadric Error Metrics (QEM) topology-preserving mesh decimation.
 PGStatus pg_mesh_decimate_qem(
     PGMeshRef mesh,

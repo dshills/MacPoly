@@ -295,6 +295,28 @@ public struct WeightHeatmapPoint: Sendable, Hashable {
     }
 }
 
+/// Depth-tested world-space marks of an interactive drawing tool.
+public struct SketchOverlayState: Sendable {
+    public struct Mark: Sendable {
+        /// Pairs for lines, triples for triangles.
+        public var positions: [SIMD3<Double>]
+        public var color: SIMD4<Float>
+        /// Diameter of points.
+        public var size: Float
+
+        public init(_ positions: [SIMD3<Double>], color: SIMD4<Float>, size: Float = 6) {
+            self.positions = positions
+            self.color = color
+            self.size = size
+        }
+    }
+
+    public var triangles: [Mark] = []
+    public var lines: [Mark] = []
+    public var points: [Mark] = []
+    public init() {}
+}
+
 /// Complete transient overlay state supplied by the editor to `MetalViewportRenderer`.
 public struct ViewportOverlayContext: Sendable {
     public var options: OverlayOptions
@@ -304,6 +326,7 @@ public struct ViewportOverlayContext: Sendable {
     public var snapMarker: SnapMarkerOverlayState?
     public var sceneIcons: [SceneIconOverlayItem]
     public var weightHeatmapPoints: [WeightHeatmapPoint]
+    public var sketch: SketchOverlayState?
     public var show3DCursor: Bool
     public var highContrast: Bool
 
