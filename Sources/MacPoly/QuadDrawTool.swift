@@ -22,6 +22,7 @@ final class QuadDrawTool {
     private(set) var binding: QuadDrawBinding?
     @ObservationIgnored private var session: QuadDrawSession?
     @ObservationIgnored private var source: Source?
+    @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var pointer: (point: NSPoint, lens: Lens)?
     /// The last problem, so that a hover does not repeat it on every move.
     @ObservationIgnored private var reported: String?
@@ -45,13 +46,17 @@ final class QuadDrawTool {
 
     static let help = "Quad Draw: click to place points, Shift-click to fill, drag an edge to extend, drag a point to move or weld, Command-click to delete, Esc to stop."
 
+    static let preparing = "Quad Draw: preparing the surface…"
+
     func stop(editor: DocumentEditorState) {
+        indexing?.cancel()
+        indexing = nil
         binding = nil
         session = nil
         source = nil
         pointer = nil
         reported = nil
-        if editor.statusBannerMessage == Self.help { editor.statusBannerMessage = nil }
+        if [Self.help, Self.preparing].contains(editor.statusBannerMessage) { editor.statusBannerMessage = nil }
         editor.onRequestViewportRedraw?()
     }
 
@@ -80,17 +85,35 @@ final class QuadDrawTool {
         if editor.isNavigatingAtReducedDetail {
             guard source?.targetToCage == next.targetToCage else { return nil }
         } else if session == nil || source != next {
-            do {
-                session = QuadDrawSession(surface: try QuadDrawSurface(target, targetToCage: next.targetToCage), cage: cage)
-                source = next
-            } catch {
-                report(error.localizedDescription, editor)
-                return nil
-            }
+            // A failed source is not tried again until it changes.
+            if source != next { prepare(target, as: next, editor) }
+            return nil
         }
+        guard session != nil else { return nil }
         session?.update(cage: cage)
         reported = nil
         return QuadDrawView(viewProjection: lens.viewProjection, cageToWorld: toWorld, viewport: lens.size)
+    }
+
+    /// Index the sculpt off the main thread. A million triangles can take seconds.
+    private func prepare(_ target: MeshHandle, as next: Source, _ editor: DocumentEditorState) {
+        indexing?.cancel()
+        session = nil
+        source = next
+        editor.statusBannerMessage = Self.preparing
+        let work = Task.detached(priority: .userInitiated) { try QuadDrawSurface(target, targetToCage: next.targetToCage) }
+        indexing = Task { [weak self, weak editor] in
+            let result = await work.result
+            guard let self, let editor, !Task.isCancelled, let binding = self.binding, self.source == next else { return }
+            self.indexing = nil
+            switch result {
+            case .success(let surface):
+                self.session = QuadDrawSession(surface: surface, cage: binding.cage(in: editor.snapshot))
+                if editor.statusBannerMessage == Self.preparing { editor.statusBannerMessage = Self.help }
+                editor.onRequestViewportRedraw?()
+            case .failure(let error): self.report(error.localizedDescription, editor)
+            }
+        }
     }
 
     private func report(_ message: String, _ editor: DocumentEditorState) {
