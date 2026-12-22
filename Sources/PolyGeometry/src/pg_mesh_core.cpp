@@ -14,13 +14,12 @@
 using namespace pg;
 
 namespace {
-// Workers only write disjoint ranges. Never unwind through libdispatch. Once
+// Workers process disjoint ranges. Never unwind through libdispatch. Once
 // all workers have joined, propagate the first failing slice to the C API.
-template <class Function>
-void runDisplayRanges(uint32_t count, uint32_t threshold, Function& function) {
+template <size_t slices = 16, class Function>
+void runGeometryRanges(uint32_t count, uint32_t threshold, Function& function) {
 #if defined(__APPLE__)
     if (count >= threshold) {
-        constexpr size_t slices = 16;
         struct Context {
             Function& work;
             uint32_t count;
@@ -728,45 +727,45 @@ void TriangleBVH::findIntersectingFaces(const PGMeshOpaque& mesh, std::vector<ui
     outFaceIDs.clear();
     if (nodes_.empty() || tris_.size() < 2) return;
 
-    std::unordered_set<uint64_t> hitFaces;
-    std::vector<uint32_t> candidates;
-    double eps = std::max(1e-9, mesh.tolerance);
-
-    for (uint32_t i = 0; i < tris_.size(); ++i) {
-        const auto& ta = tris_[i];
-        candidates.clear();
-        queryAABBNode(0, ta.bounds, eps, candidates);
-        PGVec3d aPts[3] = {
-            mesh.vertices[ta.v[0]].position,
-            mesh.vertices[ta.v[1]].position,
-            mesh.vertices[ta.v[2]].position
-        };
-        for (uint32_t j : candidates) {
-            if (j <= i) continue;
-            const auto& tb = tris_[j];
-            if (ta.faceIdx == tb.faceIdx) continue;
-            // Skip triangles sharing a vertex (adjacent triangles touch cleanly along edges/vertices)
-            bool sharesVert = false;
-            for (int p = 0; p < 3 && !sharesVert; ++p) {
-                for (int q = 0; q < 3; ++q) {
-                    if (ta.v[p] == tb.v[q]) { sharesVert = true; break; }
+    // Query once per leaf. Its union box conservatively covers every
+    // constituent triangle, even when the neighboring leaf is in another
+    // worker's range. Keep the original j > i order for the exact tests.
+    const double eps = std::max(1e-9, mesh.tolerance);
+    std::vector<std::atomic<bool>> hits(mesh.faces.size());
+    auto scan = [&](uint32_t begin, uint32_t end) {
+        std::vector<uint32_t> candidates;
+        for (uint32_t n = begin; n < end; ++n) {
+            const auto& node = nodes_[n];
+            if (!node.isLeaf()) continue;
+            candidates.clear();
+            queryAABBNode(0, node.bounds, eps, candidates);
+            for (uint32_t i = node.firstTri; i < node.firstTri + node.triCount; ++i) {
+                const auto& a = tris_[i];
+                for (uint32_t j : candidates) {
+                    if (j <= i) continue;
+                    const auto& b = tris_[j];
+                    if (a.faceIdx == b.faceIdx || !b.bounds.overlaps(a.bounds, eps)) continue;
+                    auto shared = [&](uint32_t v) { return v == b.v[0] || v == b.v[1] || v == b.v[2]; };
+                    if (shared(a.v[0]) || shared(a.v[1]) || shared(a.v[2])) continue;
+                    PGVec3d ap[3], bp[3];
+                    for (int k = 0; k < 3; ++k) {
+                        ap[k] = mesh.vertices[a.v[k]].position;
+                        bp[k] = mesh.vertices[b.v[k]].position;
+                    }
+                    if (trianglesIntersect3D(ap, bp, eps)) {
+                        hits[a.faceIdx].store(true, std::memory_order_relaxed);
+                        hits[b.faceIdx].store(true, std::memory_order_relaxed);
+                    }
                 }
             }
-            if (sharesVert) continue;
-
-            PGVec3d bPts[3] = {
-                mesh.vertices[tb.v[0]].position,
-                mesh.vertices[tb.v[1]].position,
-                mesh.vertices[tb.v[2]].position
-            };
-            if (trianglesIntersect3D(aPts, bPts, eps)) {
-                hitFaces.insert(mesh.faces[ta.faceIdx].id);
-                hitFaces.insert(mesh.faces[tb.faceIdx].id);
-            }
         }
+    };
+    runGeometryRanges(static_cast<uint32_t>(nodes_.size()), 4096, scan);
+    for (size_t i = 0; i < hits.size(); ++i) {
+        if (hits[i].load(std::memory_order_relaxed)) outFaceIDs.push_back(mesh.faces[i].id);
     }
-    outFaceIDs.assign(hitFaces.begin(), hitFaces.end());
     std::sort(outFaceIDs.begin(), outFaceIDs.end());
+    outFaceIDs.erase(std::unique(outFaceIDs.begin(), outFaceIDs.end()), outFaceIDs.end());
 }
 
 // ============================================================================
@@ -1780,69 +1779,93 @@ PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport) {
         std::vector<uint64_t> unmappedCorners;
         std::vector<uint64_t> intersectingFaces;
 
-        for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
-            size_t uses = mesh->edgeCorners[ei].size();
-            if (uses == 1) {
-                boundaryEdges.push_back(mesh->edges[ei].id);
-            } else if (uses > 2) {
-                nonManifoldEdges.push_back(mesh->edges[ei].id);
-            } else if (uses == 2) {
-                uint32_t c0 = mesh->edgeCorners[ei][0];
-                if (mesh->cornerTwin[c0] == kInvalidIdx) {
+        double totalArea = 0.0;
+        auto measure = [&] {
+            for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
+                size_t uses = mesh->edgeCorners[ei].size();
+                if (uses == 1) {
+                    boundaryEdges.push_back(mesh->edges[ei].id);
+                } else if (uses > 2) {
                     nonManifoldEdges.push_back(mesh->edges[ei].id);
+                } else if (uses == 2) {
+                    uint32_t c0 = mesh->edgeCorners[ei][0];
+                    if (mesh->cornerTwin[c0] == kInvalidIdx) {
+                        nonManifoldEdges.push_back(mesh->edges[ei].id);
+                    }
                 }
             }
-        }
 
-        double areaTol = mesh->tolerance * mesh->tolerance;
-        double totalArea = 0.0;
-        std::vector<PGVec3d> pts;
-        for (const auto& f : mesh->faces) {
-            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) {
-                degenerateFaces.push_back(f.id);
-                continue;
+            double areaTol = mesh->tolerance * mesh->tolerance;
+            std::vector<PGVec3d> pts;
+            for (const auto& f : mesh->faces) {
+                if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) {
+                    degenerateFaces.push_back(f.id);
+                    continue;
+                }
+                pts.resize(f.cornerCount);
+                bool ok = true;
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    auto it = mesh->vertIndex.find(mesh->corners[f.cornerStart + k].vertexID);
+                    if (it == mesh->vertIndex.end()) { ok = false; break; }
+                    pts[k] = mesh->vertices[it->second].position;
+                }
+                if (!ok) {
+                    degenerateFaces.push_back(f.id);
+                    continue;
+                }
+                PGVec3d n = computeNewellNormal(pts);
+                double area = computePolygonArea(pts, n);
+                if (lengthSq(n) < 0.5 || area < areaTol) {
+                    degenerateFaces.push_back(f.id);
+                } else {
+                    totalArea += area;
+                }
             }
-            pts.resize(f.cornerCount);
-            bool ok = true;
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                auto it = mesh->vertIndex.find(mesh->corners[f.cornerStart + k].vertexID);
-                if (it == mesh->vertIndex.end()) { ok = false; break; }
-                pts[k] = mesh->vertices[it->second].position;
-            }
-            if (!ok) {
-                degenerateFaces.push_back(f.id);
-                continue;
-            }
-            PGVec3d n = computeNewellNormal(pts);
-            double area = computePolygonArea(pts, n);
-            if (lengthSq(n) < 0.5 || area < areaTol) {
-                degenerateFaces.push_back(f.id);
-            } else {
-                totalArea += area;
-            }
-        }
 
-        for (const auto& c : mesh->corners) {
-            if (c.flags & PG_CORNER_UNMAPPED_UV) {
-                unmappedCorners.push_back(c.id);
+            for (const auto& c : mesh->corners) {
+                if (c.flags & PG_CORNER_UNMAPPED_UV) {
+                    unmappedCorners.push_back(c.id);
+                }
             }
-        }
+        };
 
-        // Geometric face-face intersections using BVH
-        TriangleBVH bvh;
-        bvh.build(*mesh);
-        bvh.findIntersectingFaces(*mesh, intersectingFaces);
-
-        PGDiagnosticList diag{nullptr, 0};
-        PGStatus validStatus = pg_mesh_validate(mesh, &diag);
-        pg_diagnostic_list_free(&diag);
+        // Independent passes over immutable data. Retain the full diagnostic
+        // validation and the exact serial reduction order of area and volume.
+        PGStatus validStatus = PG_OK;
+        double volume = 0;
+        auto inspect = [&](uint32_t begin, uint32_t end) {
+            for (uint32_t job = begin; job < end; ++job) {
+                switch (job) {
+                case 0: {
+                    TriangleBVH bvh;
+                    bvh.build(*mesh);
+                    bvh.findIntersectingFaces(*mesh, intersectingFaces);
+                    break;
+                }
+                case 1: {
+                    PGDiagnosticList diag{nullptr, 0};
+                    validStatus = pg_mesh_validate(mesh, &diag);
+                    pg_diagnostic_list_free(&diag);
+                    break;
+                }
+                case 2: measure(); break;
+                case 3: volume = pg_mesh_signed_volume(mesh); break;
+                }
+            }
+        };
+        // Avoid dispatch for small meshes and overlapping large validator
+        // and BVH scratch allocations above one million triangles.
+        if (mesh->faces.size() >= 8192 && mesh->corners.size() <= 3000000)
+            runGeometryRanges<4>(4, 4, inspect);
+        else
+            inspect(0, 4);
 
         outReport->boundaryEdges = makeSortedUniqueIDList(std::move(boundaryEdges));
         outReport->degenerateFaces = makeSortedUniqueIDList(std::move(degenerateFaces));
         outReport->nonManifoldEdges = makeSortedUniqueIDList(std::move(nonManifoldEdges));
         outReport->intersectingFaces = makeSortedUniqueIDList(std::move(intersectingFaces));
         outReport->unmappedCorners = makeSortedUniqueIDList(std::move(unmappedCorners));
-        outReport->signedVolume = pg_mesh_signed_volume(mesh);
+        outReport->signedVolume = volume;
         outReport->surfaceArea = totalArea;
         outReport->bounds = mesh->cachedBounds;
         outReport->isValid = (validStatus == PG_OK);
@@ -1945,7 +1968,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
         };
 
-        runDisplayRanges(faceCount, 4096, computeFaceRange);
+        runGeometryRanges(faceCount, 4096, computeFaceRange);
         std::vector<PGVec3d> fPts;
         fPts.reserve(8);
 
@@ -2000,7 +2023,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 smoothVertNormals[vi] = lengthSq(n) > 0.5 ? n : PGVec3d{0, 1, 0};
             }
         };
-        runDisplayRanges(vertCount, 4096, smoothRange);
+        runGeometryRanges(vertCount, 4096, smoothRange);
 
         // Resolve each normal directly at its only consumer. Every worker
         // reads the same completed face and smooth-vertex accumulations.
@@ -2214,7 +2237,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     for (uint32_t j = 0; j < 3; ++j) emit(ci + j, s, t);
                 }
             };
-            runDisplayRanges(faceCount, 4096, buildTriangles);
+            runGeometryRanges(faceCount, 4096, buildTriangles);
         } else {
             std::vector<PGVec3d> tan1(cornerCount, {0, 0, 0});
             std::vector<PGVec3d> tan2(cornerCount, {0, 0, 0});
@@ -2232,7 +2255,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             auto buildVertices = [&](uint32_t start, uint32_t end) {
                 for (uint32_t ci = start; ci < end; ++ci) emit(ci, tan1[ci], tan2[ci]);
             };
-            runDisplayRanges(cornerCount, 16384, buildVertices);
+            runGeometryRanges(cornerCount, 16384, buildVertices);
         }
 
         // 6. Emit material-sorted submeshes & pre-reserved triangle index buffer

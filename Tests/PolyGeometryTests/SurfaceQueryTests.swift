@@ -2,6 +2,41 @@ import XCTest
 import PolyGeometry
 
 final class SurfaceQueryTests: XCTestCase {
+    func testInspectionKeepsAllCrossingFacesInParallelRanges() throws {
+        // Disconnected pairs, with one third separated along the Z axis.
+        // Face IDs from the same pair may be reported by different workers.
+        let pairs = 5000
+        var points: [PGVec3d] = []
+        for i in 0..<pairs {
+            let x = Double(i % 100) * 4, y = Double(i / 100) * 4
+            let z = i.isMultiple(of: 3) ? 2.0 : 0.0
+            points.append(contentsOf: [
+                PGVec3d(x: x, y: y, z: 0), PGVec3d(x: x+2, y: y, z: 0), PGVec3d(x: x, y: y+2, z: 0),
+                PGVec3d(x: x+0.5, y: y+0.5, z: z-1), PGVec3d(x: x+0.5, y: y+0.5, z: z+1),
+                PGVec3d(x: x+0.5, y: y+2, z: z+1)
+            ])
+        }
+        let indices = (0..<points.count).map { UInt32($0) }
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, points, points.count, Array(repeating: 3, count: pairs*2),
+            pairs*2, indices, indices.count, nil, nil, nil, false, &raw, nil), PG_OK)
+        let mesh = try XCTUnwrap(raw)
+        defer { pg_mesh_release(mesh) }
+        let faces = try XCTUnwrap(pg_mesh_faces(mesh))
+        let expected = (0..<pairs*2).filter { !($0 / 2).isMultiple(of: 3) }.map { faces[$0].id }.sorted()
+        for _ in 0..<3 {
+            var result = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(mesh, &result), PG_OK)
+            defer { pg_inspection_report_free(&result) }
+            XCTAssertTrue(result.isValid)
+            XCTAssertEqual(result.boundaryEdges.count, points.count)
+            XCTAssertEqual(result.signedVolume, pg_mesh_signed_volume(mesh))
+            XCTAssertEqual(result.surfaceArea, Double(pairs) * 3.5, accuracy: 1e-8)
+            let ids = result.intersectingFaces
+            XCTAssertTrue(UnsafeBufferPointer(start: ids.ids, count: ids.count).elementsEqual(expected))
+        }
+    }
+
     func testMeshRaysFollowEditedPositionsAcrossUndoAndRelease() throws {
         let original = try XCTUnwrap(pg_mesh_create_plane(nil, 4, 4, 8, 8))
         defer { pg_mesh_release(original) }
