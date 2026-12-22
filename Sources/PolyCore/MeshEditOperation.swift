@@ -312,6 +312,7 @@ public enum MeshEditOperation: Sendable {
                                                 activeVertexID: components.active ?? 0).get()
             case .weld(let distance):
                 output = try mesh.weldByDistance(vertexIDs: includeAll ? nil : ids, distance: distance).get()
+                if output.remap.mergedCount == 0 { continue }
             case .poke(let offset):
                 let refined = try mesh.pokeFaces(faceIDs: ids, offset: offset).get()
                 output = mesh.refinedResult(refined, selectedFaces: ids)
@@ -397,6 +398,9 @@ public enum MeshEditOperation: Sendable {
                 }
             }
             next.setComponents(after, for: id)
+        }
+        if case .weld = self, outputs.isEmpty {
+            throw PolyCoreError.invalidOperation("No vertices within the weld distance.")
         }
         if case .mergeFaces = self, outputs.isEmpty {
             throw PolyCoreError.invalidOperation("No compatible adjacent faces. Check your selection, angles and protected boundaries.")

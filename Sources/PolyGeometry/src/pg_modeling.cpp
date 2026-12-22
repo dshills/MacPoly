@@ -3005,8 +3005,35 @@ PGStatus applyVertexMergeMap(
         newFaces.push_back(std::move(fs));
     }
 
-    auto* candidate = buildMeshFromSpecs(mesh->uuid, mesh->nextID, newVerts, newFaces, &preservedEdges, true);
-    PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+    // A merge removes exactly the mapped vertices. A face-only rebuild would
+    // also silently prune loose points, wires and the secondary corner maps.
+    std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+        mesh->uuid, mesh->nextID, newVerts, newFaces, &preservedEdges, false));
+    if (candidate->edges.size() < preservedEdges.size()) {
+        for (const auto& edge : mesh->edges) {
+            auto mapped = [&](uint64_t v) {
+                auto it = mergeToTarget.find(v);
+                return it == mergeToTarget.end() ? v : it->second;
+            };
+            EdgeKey key(mapped(edge.v0), mapped(edge.v1));
+            if (key.a == key.b) continue;
+            const auto& [id, flags] = preservedEdges.at(key);
+            if (edge.id != id || candidate->edgeIndex.find(id) != candidate->edgeIndex.end()) continue;
+            auto wire = edge;
+            wire.v0 = key.a;
+            wire.v1 = key.b;
+            wire.flags = flags;
+            candidate->edges.push_back(wire);
+        }
+        candidate->rebuildTopology();
+    }
+    if (mesh->layers) {
+        std::vector<uint32_t> source;
+        source.reserve(candidate->corners.size());
+        for (const auto& corner : candidate->corners) source.push_back(mesh->cornerIndex.at(corner.id));
+        transferMapLayers(*mesh, *candidate, source);
+    }
+    PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     if (st == PG_OK) remap.flush(outRemap);
     return st;
 }
@@ -3150,6 +3177,21 @@ static PGStatus weldByDistance(
             for (size_t i = 0; i < n; ++i) {
                 const auto& p = mesh->vertices[candidates[i]].position;
                 const CellKey key{cell(p.x), cell(p.y), cell(p.z)};
+                // Coincident samples have identical neighbors. Only index the
+                // first, but keep every sample for ID remapping and averaging.
+                auto& bucket = grid[key];
+                auto same = std::find_if(bucket.begin(), bucket.end(), [&](size_t j) {
+                    const auto& q = mesh->vertices[candidates[j]].position;
+                    return p.x == q.x && p.y == q.y && p.z == q.z;
+                });
+                if (same != bucket.end()) {
+                    unite(i, *same);
+                    continue;
+                }
+                if (distance == 0) {
+                    bucket.push_back(i);
+                    continue;
+                }
                 for (int dx = -1; dx <= 1; ++dx) {
                     for (int dy = -1; dy <= 1; ++dy) {
                         for (int dz = -1; dz <= 1; ++dz) {
@@ -3161,7 +3203,7 @@ static PGStatus weldByDistance(
                         }
                     }
                 }
-                grid[key].push_back(i);
+                bucket.push_back(i);
             }
         }
 

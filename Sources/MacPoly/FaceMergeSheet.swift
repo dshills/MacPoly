@@ -75,3 +75,100 @@ struct FaceMergeSheet: View {
         }
     }
 }
+
+struct MeshJoinRequest: Identifiable {
+    let id = UUID()
+    let stamp: HistoryRequest
+    let selection: SelectionState
+}
+
+struct MeshJoinSheet: View {
+    let editor: DocumentEditorState
+    let request: MeshJoinRequest
+    @Environment(\.dismiss) private var dismiss
+    @State private var distance = "0.001"
+    @State private var prepared: MeshEditOperation.Output?
+    @State private var preparedInput: String?
+    @State private var issue: String?
+
+    private var stale: Bool {
+        !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    private var title: String { "Weld by Distance" }
+    private var input: String { distance }
+
+    private var operation: MeshEditOperation? {
+        guard let value = Double(distance.trimmingCharacters(in: .whitespacesAndNewlines)),
+              value.isFinite, value >= 0 else { return nil }
+        return .weld(distance: value)
+    }
+
+    private func summary(_ result: MeshEditOperation.Output) -> String {
+        let removed = result.remaps.values.reduce(0) { $0 + $1.mergedCount }
+        let faces = result.remaps.values.reduce(0) { $0 + $1.deletedFaces.count }
+        return "Vertices removed  \(removed)     •     Faces removed  \(faces)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.title2.bold())
+            let count = request.selection.componentCount(in: .vertex)
+            Text(count == 0 ? "No vertices selected. This affects every vertex on the edited meshes."
+                             : "Merge nearby vertices among the \(count) selected vertices.")
+            LabeledContent("Distance in local meters") {
+                TextField("0.001", text: $distance).frame(width: 120)
+                    .accessibilityLabel("Weld distance in local meters")
+            }
+            Text("Use 0 for exact duplicates. Each cluster moves to its average position. Welding clears custom split normals.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Group {
+                if stale {
+                    Text("The document or selection changed. Reopen this command.").foregroundStyle(.red)
+                } else if operation == nil {
+                    Text("Enter a finite, nonnegative distance.").foregroundStyle(.red)
+                } else if preparedInput != input {
+                    ProgressView("Checking geometry…").controlSize(.small)
+                } else if let issue {
+                    Text(issue).foregroundStyle(.red)
+                } else if let prepared {
+                    Text(summary(prepared)).monospacedDigit()
+                }
+            }.frame(minHeight: 24)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    guard !stale, input == preparedInput, let prepared else { return }
+                    if editor.commit(prepared.command) {
+                        editor.statusBannerMessage = summary(prepared)
+                        dismiss()
+                    }
+                }.keyboardShortcut(.defaultAction)
+                    .disabled(stale || input != preparedInput || prepared == nil)
+            }
+        }
+        .padding(20).frame(width: 450)
+        .task(id: input) {
+            let key = input
+            preparedInput = nil
+            prepared = nil
+            issue = nil
+            guard !stale, let operation else { return }
+            let base = editor.committedSnapshot, selection = request.selection, label = title
+            do {
+                try await Task.sleep(for: .milliseconds(170))
+                let output = try await Task.detached(priority: .userInitiated) {
+                    try operation.prepare(label: label, snapshot: base, selection: selection)
+                }.value
+                guard !Task.isCancelled, !stale, key == input else { return }
+                prepared = output
+            } catch {
+                guard !Task.isCancelled, key == input else { return }
+                issue = error.localizedDescription
+            }
+            preparedInput = key
+        }
+    }
+}

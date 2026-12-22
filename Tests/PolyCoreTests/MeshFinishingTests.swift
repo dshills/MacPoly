@@ -76,3 +76,35 @@ final class MeshFinishingTests: XCTestCase {
         XCTAssertEqual(welded.faces[0].id, raw.faces[0].id)
     }
 }
+
+extension MeshFinishingTests {
+    func testExactWeldPreservesLoosePointsAndRemapsCornerLayers() throws {
+        let raw = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,0],[4,5,6],[1e-7,0,0]],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]
+        ).get().mesh
+        let colors = (0..<4).map { SIMD4<Float>(Float($0)/4, 0, 1, 1) }
+        let mesh = try raw.addingUVLayer(name: "Detail", coordinates: [[0,1],[1,0],[1,1],[0,0]])
+            .addingColorLayer(name: "Paint", colors: colors)
+        let result = try mesh.weldByDistance(distance: 0).get()
+        XCTAssertEqual(result.remap.mergedCount, 1)
+        XCTAssertEqual(result.mesh.vertexCount, 6)
+        XCTAssertEqual(result.mesh.uvLayers, mesh.uvLayers)
+        XCTAssertEqual(result.mesh.uvCoordinates(), mesh.uvCoordinates())
+        XCTAssertEqual(result.mesh.cornerColors(), colors)
+        XCTAssertTrue(result.mesh.validate().isValid)
+        let close = try mesh.weldByDistance(distance: 1e-6).get()
+        XCTAssertEqual(close.remap.mergedCount, 2)
+        XCTAssertEqual(close.mesh.vertices[0].position.x, 1e-7/3, accuracy: 1e-15)
+        let limited = try mesh.weldByDistance(vertexIDs: [mesh.vertices[0].id,mesh.vertices[6].id], distance: 1e-6).get()
+        XCTAssertEqual(limited.remap.mergedCount, 1)
+    }
+
+    func testNoWeldDoesNotCreateHistoryEntry() {
+        let doc = DocumentSnapshot.makeDefault()
+        var selection = doc.defaultInitialSelection
+        selection.mode = .edit
+        selection.domain = .vertex
+        XCTAssertThrowsError(try MeshEditOperation.weld(distance: 0).prepare(label: "Weld", snapshot: doc, selection: selection))
+    }
+}

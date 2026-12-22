@@ -94,6 +94,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.vertexPathRequest) { request in
             VertexPathSheet(editor: editorState, request: request)
         }
+        .sheet(item: $editorState.meshJoinRequest) { request in
+            MeshJoinSheet(editor: editorState, request: request)
+        }
         .sheet(item: $editorState.faceMergeRequest) { mode in
             FaceMergeSheet(editor: editorState, mode: mode)
         }

@@ -711,7 +711,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func meshWeldByDistance(_ sender: Any?) {
-        state.applyMeshOperation(.weld(distance: 1e-3), label: "Weld by Distance")
+        state.executeCommand(id: "model.weld")
     }
 
     @objc public func meshDeleteLoose(_ sender: Any?) {
