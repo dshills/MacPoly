@@ -128,3 +128,38 @@ cover the underlying operations and exclude interactive UI latency.
   and produce identical file digests across versions. Input generation and
   decoding are outside the timer. Tiled export uses up to 64 MiB of scanline
   scratch space, with direct writes for bands exceeding that budget.
+
+## Studio workflow comparisons
+
+Keep the previous Release products, including the Swift modules, before building the next version. Use new output directories. The delivery and paint comparison spans the APIs introduced after `abf6cb5`. The playback script works on either side of that change.
+
+```sh
+Scripts/Performance/studio.sh .build/previous .build/current .build/studio-run
+Scripts/Performance/playback.sh .build/previous .build/current .build/playback-run
+```
+
+* Delivery includes review, conversion, writes and manifest for a 10,000-triangle mesh. Interrupt just before OBJ and count remaining destination entries. Record the median of five complete packages after one warmup. The new workflow also verifies its staging area.
+* Paint times a brush on a 4,096 × 4,096 texture in a 960 × 720 material viewport through a Metal fence. Compare the first update separately from nine warm updates. Check live BGRA, cancellation and committed PNG. Pointer picking, UI dispatch and final compression are outside the live measurement.
+* Playback runs 480 full-quality 1080p Kinetic Orrery frames and 240 transform previews, each following 24 warmups. Time through readback, check two pixel digests per 24 frames and verify undo and redo. The default limits are 30% p95 time growth, 64 MiB peak increase, 128 MiB retained growth and 4 GiB absolute peak. See playback.sh for overrides. These offscreen timings include readback.
+
+### Display and launch
+
+Reserve the desktop before running these commands. Each launch run opens five temporary empty windows with isolated recovery. Timing ends when the empty editable viewport has keyboard focus and a presented frame. File system caches may be warm. The display probe shows a borderless Metal window. Run the pair once with no scale option and again with `--double` on both sides in new directories. Use `--screen N` to select another attached display by its zero-based NSScreen index.
+
+```sh
+old=.build/previous/Build/Products/Release
+new=.build/current/Build/Products/Release
+python3 Scripts/Parity/launch.py --app "$old/MacPoly.app" --output .build/open-before
+python3 Scripts/Parity/launch.py --app "$new/MacPoly.app" --output .build/open-after --baseline .build/open-before/launch.json --enforce
+python3 Scripts/Parity/presentation.py --products "$old" --output .build/view-before
+python3 Scripts/Parity/presentation.py --products "$new" --output .build/view-after --baseline .build/view-before/summary.json --enforce
+(cd Scripts/Parity && python3 -m unittest presentation_tests)
+```
+
+Each display report covers five runs with 60 measured frames per workload, after three warmups per workload. The probe verifies every drawable size and presentation timestamp. A 3840 × 2160 drawable in a 1920 × 1080 point view on a 1× monitor is marked simulated. Physical Retina, display migration and reference-Mac qualification require separate hardware. The default 1080p mode applies PERF-01 budgets. Both modes check opening and footprint, cancellation cleanup when contended and a 20% regression threshold against matching runs. Launch uses the same relative limit and a 3 s absolute median. Quick samples cannot pass enforcement.
+
+### Local qualification
+
+Run `Scripts/check.sh all` for the automated gates and disposable recovery tests. Reserve keyboard and pointer for `Scripts/check.sh ui`. The accessibility checks read selection domain changes and exercise keyboard cancellation. They do not establish VoiceOver or physical input coverage. Use `Scripts/package.sh --local-signed` and `python3 Scripts/verify_dmg.py DIST --commit "$(git rev-parse HEAD)" --output NEW_REPORT.json` for offline signature, private installation and CLI checks. This local procedure leaves notarization, Gatekeeper and clean-machine launch unverified.
+
+For a separate in-process check after a Debug build with the app's debug dylib, run `MACPOLY_DERIVED_DATA=.build/artist/DD Scripts/Parity/interaction.sh` with the actual derived-data directory. This check uses an invisible window, events sent directly to its viewport and a temporary recovery repository. It verifies AppKit accessibility values and the recovered copy independently of Xcode's UI runner. See [local results and limitations](../../docs/STUDIO_BENCHMARKS.md).

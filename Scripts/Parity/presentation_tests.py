@@ -1,7 +1,7 @@
 """Measurement logic. No display required for these negative controls."""
 import unittest
 
-from presentation import LIMITS, summarize
+from presentation import LIMITS, summarize, failures
 
 
 def trace():
@@ -19,6 +19,42 @@ def trace():
 
 
 class PresentationTests(unittest.TestCase):
+    def testVerifiedScaleAndFootprint(self):
+        d = trace()
+        with self.assertRaises(ValueError):
+            summarize(d, 4, False, True)
+        d.update(width=3840, height=2160, points=[1920, 1080], requested2x=True, scale=1, simulated2x=True)
+        summarize(d, 4, False, True)
+        d["simulated2x"] = False
+        with self.assertRaises(ValueError):
+            summarize(d, 4, False, True)
+        d["scale"] = 2
+        summarize(d, 4, False, True)
+        d["peakBytes"] = 0
+        with self.assertRaises(ValueError):
+            summarize(d, 4, False, True)
+
+    def testMissingTimingsCannotPass(self):
+        d = trace()
+        d["cancelMs"] = float("nan")
+        with self.assertRaises(ValueError):
+            summarize(d, 4, True)
+        d["cancelMs"] = 10
+        d["samples"][0]["openToPresentMs"] = 0
+        with self.assertRaises(ValueError):
+            summarize(d, 4, True)
+
+    def testRegressionLimitsAndHardware(self):
+        baseline = dict(double=False, display="LCD", device="GPU", scale=1, maxHz=60, points=[1920,1080],
+                        count=60, contended=False, worst_p95_ms={name: 16 for name in LIMITS},
+                        runs=[dict(cancel_ms=None)], open_median_ms=120, peak_bytes=1024**3)
+        self.assertEqual(failures(baseline, baseline), [])
+        slower = dict(baseline, worst_p95_ms=dict(baseline["worst_p95_ms"], solid=25))
+        self.assertEqual(len(failures(slower, baseline)), 2)
+        self.assertEqual(len(failures(dict(baseline, peak_bytes=5 << 30))), 1)
+        with self.assertRaises(ValueError):
+            failures(dict(baseline, scale=2), baseline)
+
     def testCountsOnlyCorrectMeasuredFrames(self):
         summary = summarize(trace(), 4, False)
         self.assertEqual(summary["cases"]["edit"]["mesh_upload_bytes"], 409600)

@@ -115,7 +115,11 @@ final class MacPolyUITests: XCTestCase {
             let pose = app.descendants(matching: .any).matching(identifier: "macpoly.exchange.poseFrame").firstMatch
             XCTAssertTrue(pose.waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["macpoly.exchange.confirmExport"].exists)
-            app.buttons["Cancel"].firstMatch.click()
+            if format == "GLB" {
+                app.typeKey(.escape, modifierFlags: [])
+            } else {
+                app.buttons["Cancel"].firstMatch.click()
+            }
             XCTAssertTrue(pose.waitForNonExistence(timeout: 5))
         }
     }
@@ -500,11 +504,18 @@ final class MacPolyUITests: XCTestCase {
         // Exercise keyboard-only navigation & mode/domain switching (UI-02 / UI-03, no numpad or middle mouse)
         window.typeKey("f", modifierFlags: [])
         window.typeKey(XCUIKeyboardKey.tab, modifierFlags: [])
-        window.typeKey("1", modifierFlags: [])
-        window.typeKey("2", modifierFlags: [])
-        window.typeKey("3", modifierFlags: [])
+        func status(_ word: String) -> XCUIElement {
+            window.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND (value CONTAINS[c] %@ OR label CONTAINS[c] %@)",
+                "macpoly.status.selection", word, word
+            )).firstMatch
+        }
+        for (key, word) in [("1", "vert"), ("2", "edge"), ("3", "face")] {
+            window.typeKey(key, modifierFlags: [])
+            XCTAssertTrue(status(word).waitForExistence(timeout: 3),
+                          "The accessible status must announce the \(word) domain.")
+        }
         window.typeKey(XCUIKeyboardKey.tab, modifierFlags: [])
-
-        XCTAssertTrue(window.exists, "Window must remain stable after keyboard navigation and mode/domain toggles.")
+        XCTAssertTrue(status("object").waitForExistence(timeout: 3))
     }
 }

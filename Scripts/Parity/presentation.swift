@@ -28,6 +28,9 @@ final class PresentationProbe {
     private var mode = ""
     private var step = -3
     private let count: Int
+    private let target: CGSize
+    private let display: NSScreen
+    private let supersampled: Bool
     private let output: URL
     private let seed: UInt32 = 421
     private var base = DocumentSnapshot.makeDefault()
@@ -86,12 +89,18 @@ final class PresentationProbe {
         cancelMs = 1000 * (CACurrentMediaTime() - start)
     }
 
-    init(path: String, count: Int, package: String?) throws {
+    init(path: String, count: Int, package: String?, index: Int, double: Bool) throws {
         self.count = count
         self.output = URL(fileURLWithPath: path)
-        guard let screen = NSScreen.main, renderer.isDeviceAvailable else { throw Failure("Metal display unavailable") }
+        guard NSScreen.screens.indices.contains(index), renderer.isDeviceAvailable else {
+            throw Failure("Requested Metal display unavailable")
+        }
+        let screen = NSScreen.screens[index]
+        display = screen
+        supersampled = double
+        target = double ? CGSize(width: 3840, height: 2160) : CGSize(width: 1920, height: 1080)
         let scale = screen.backingScaleFactor
-        let rect = NSRect(x: 0, y: 0, width: 1920 / scale, height: 1080 / scale)
+        let rect = NSRect(x: 0, y: 0, width: double ? 1920 : 1920 / scale, height: double ? 1080 : 1080 / scale)
         guard rect.width <= screen.visibleFrame.width, rect.height <= screen.visibleFrame.height else {
             throw Failure("A display with at least 1920 × 1080 visible pixels is required")
         }
@@ -100,7 +109,8 @@ final class PresentationProbe {
         window.title = "MacPoly viewport measurement"
         view.frame = rect
         window.contentView = view
-        window.center()
+        window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - rect.width / 2,
+                                      y: screen.visibleFrame.midY - rect.height / 2))
         renderer.attach(to: view)
         view.enableSetNeedsDisplay = false
         view.isPaused = false
@@ -111,6 +121,11 @@ final class PresentationProbe {
         }
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        if double {
+            view.autoResizeDrawable = false
+            view.drawableSize = target
+            renderer.backingPropertiesChanged()
+        }
         if let package {
             self.package = URL(fileURLWithPath: package)
             modes.insert("open", at: 0)
@@ -146,6 +161,9 @@ final class PresentationProbe {
     }
 
     func submit() throws {
+        guard window.screen == display, view.drawableSize == target else {
+            throw Failure("Unexpected display or drawable size: \(view.drawableSize)")
+        }
         if mode == "solid", step == 0, let job {
             Task {
                 do { try await cancelBackground(job) } catch { fail(error) }
@@ -236,7 +254,7 @@ final class PresentationProbe {
               sample.cameraSignature == PickContextToken.hashCamera(packet.activeCamera),
               let inputTime = sample.inputTime, inputTime <= sample.drawTime else { stale += 1; return }
         let latency = (sample.presentedTime - inputTime) * 1000
-        guard sample.drawableWidth == 1920, sample.drawableHeight == 1080 else { throw Failure("Drawable size changed") }
+        guard sample.drawableWidth == Int(target.width), sample.drawableHeight == Int(target.height) else { throw Failure("Drawable size changed") }
         outstanding.removeFirst()
         view.isPaused = true
         var row: [String: Any] = [
@@ -259,7 +277,10 @@ final class PresentationProbe {
     func finish() throws {
         guard job == nil || cancelMs != nil else { throw Failure("Cancellation was not observed") }
         var data: [String: Any] = [
-            "clock": "CAMetalDrawable.presentedTime", "seed": seed, "width": 1920, "height": 1080,
+            "clock": "CAMetalDrawable.presentedTime", "seed": seed, "width": view.drawableSize.width, "height": view.drawableSize.height,
+            "points": [view.bounds.width, view.bounds.height], "display": display.localizedName,
+            "maxHz": display.maximumFramesPerSecond, "requested2x": supersampled,
+            "simulated2x": supersampled && window.backingScaleFactor != 2,
             "device": renderer.device?.name ?? "", "scale": window.backingScaleFactor,
             "retries": retries, "stale": stale, "samples": rows, "peakBytes": BenchmarkFixtures.currentPeakFootprintBytes()
         ]
@@ -281,13 +302,16 @@ final class PresentationProbe {
             try makeFixture(at: URL(fileURLWithPath: args[2]))
             return
         }
-        let contended = args.count == 5 && args[4] == "--contended"
+        let contended = args.contains("--contended")
+        let env = ProcessInfo.processInfo.environment
+        let index = Int(env["MACPOLY_PROBE_SCREEN"] ?? "0") ?? -1
         guard args.count == 3 || args.count == 4 || contended, let n = Int(args[2]), (3...240).contains(n) else {
             throw Failure("Usage: presentation output.json sampleCount [package]")
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let probe = try PresentationProbe(path: args[1], count: n, package: args.count > 3 ? args[3] : nil)
+        let probe = try PresentationProbe(path: args[1], count: n, package: args.count > 3 ? args[3] : nil,
+                                          index: index, double: env["MACPOLY_PROBE_2X"] == "1")
         Task { @MainActor in
             do {
                 if contended { try await probe.startBackground() }
