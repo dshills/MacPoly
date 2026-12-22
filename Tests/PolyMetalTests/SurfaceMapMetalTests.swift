@@ -89,6 +89,39 @@ final class SurfaceMapMetalTests: XCTestCase {
         return packet(mesh, material, tiles)
     }
 
+    func testStudioPipelineMatchesOpaqueCutoutAndKeepsMaterialEffects() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let cache = try GPUResourceCache(device: device)
+        let renderer = try OffscreenRenderer()
+        let mesh = try quad()
+        let map = try image(128, 128, 255)
+        var mat = MaterialResource(baseColorTexture: .init(imageID: map.id))
+        mat.doubleSided = true
+        func supportsStudio() throws -> Bool {
+            try SurfaceMaps(packet: packet(mesh, mat, [map]), cache: cache).supportsStudioLighting
+        }
+        func draw(_ reflected: Bool) throws -> [UInt8] {
+            try renderer.renderRGBA8SRGB(packet: packet(mesh, mat, [map], reflected: reflected),
+                                         width: 64, height: 64, shadingMode: .solid)
+        }
+        for reflected in [false, true] {
+            mat.alphaMode = .opaque
+            XCTAssertTrue(try supportsStudio())
+            let optimized = try draw(reflected)
+            mat.alphaMode = .mask(cutoff: 0.5)
+            XCTAssertFalse(try supportsStudio())
+            XCTAssertEqual(optimized, try draw(reflected))
+        }
+        mat.alphaMode = .blend
+        XCTAssertFalse(try supportsStudio())
+        mat.alphaMode = .opaque
+        mat.normalTexture = .init(imageID: map.id)
+        XCTAssertFalse(try supportsStudio())
+        mat.normalTexture = nil
+        mat.surfacePattern = .woodGrain
+        XCTAssertFalse(try supportsStudio())
+    }
+
     func testSurfaceCoverageAndColorService() throws {
         XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 96)
         XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 224)

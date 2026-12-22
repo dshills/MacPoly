@@ -785,7 +785,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             return metrics
         }
 
-        encoder.setRenderPipelineState(xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline)
+        let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
+        encoder.setRenderPipelineState(studio ? pipelines.studioPipeline :
+            (xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline))
         Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
@@ -829,14 +831,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
                     let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: maps)
                     if (material.alphaMode == .blend) != blendOnly { continue }
-                    var mu = bindMaterialTextures(
-                        encoder: encoder,
-                        material: material,
-                        maps: maps, hash: evalMesh.renderCacheKey,
-                        shadowTexture: boundShadow,
-                        baseColorOnly: false
-                    )
-                    encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                    if !studio {
+                        var mu = bindMaterialTextures(
+                            encoder: encoder,
+                            material: material,
+                            maps: maps, hash: evalMesh.renderCacheKey,
+                            shadowTexture: boundShadow,
+                            baseColorOnly: false
+                        )
+                        encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                    }
                     encoder.setCullMode((material.doubleSided || xRay) ? .none : .back)
 
                     encoder.drawIndexedPrimitives(
@@ -1321,6 +1325,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         )
     }
 
+    private static let defaultMaterial = MaterialResource(name: "Default")
+
     private func resolveMaterial(for instance: RenderInstance, slot: UInt32, in maps: SurfaceMaps) -> MaterialResource {
         let idx = Int(slot)
         if idx >= 0 && idx < instance.materialSlots.count,
@@ -1328,7 +1334,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
            let mat = maps.materials[matID] {
             return mat
         }
-        return MaterialResource(name: "Default")
+        return Self.defaultMaterial
     }
 
     private func bindMaterialTextures(

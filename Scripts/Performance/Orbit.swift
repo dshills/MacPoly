@@ -35,7 +35,14 @@ final class OrbitView: MTKView {
 @MainActor
 func run() throws {
   NSApplication.shared.setActivationPolicy(.prohibited)
-  let scene = grid(4096)
+  let solid = CommandLine.arguments.contains("--solid")
+  var scene = grid(solid ? 1 : 4096)
+  if solid {
+    let id = scene.meshes.keys.first!
+    scene.meshes[id] = .sinusoidGrid(id: id, quadsX: 500, quadsZ: 250, sizeX: 20,
+                                      sizeZ: 10, amplitude: 0.15, seed: 421)
+    scene.objects[scene.objectOrder.first!]!.transform = .identity
+  }
   // All 40 viewpoints use the same scene and quality. Wait for every
   // submission on the same queue. This is not a display cadence test.
   let evaluator = SceneEvaluator()
@@ -45,6 +52,7 @@ func run() throws {
   let queue = renderer.commandQueue!
   let view = OrbitView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080), device: device)
   renderer.attach(to: view)
+  if solid { renderer.shadingMode = .solid }
   view.autoResizeDrawable = false
   view.drawableSize = CGSize(width: 1920, height: 1080)
 
@@ -70,7 +78,8 @@ func run() throws {
       let end = DispatchTime.now().uptimeNanoseconds
       precondition(
         fence.status == .completed && renderer.diagnostics().renderedFrameCount == UInt64(i + 6))
-      precondition(packet.instances.count == 4096 && !packet.hasBlockingErrors)
+      precondition(!packet.hasBlockingErrors && packet.instances.count == (solid ? 1 : 4096))
+      if solid { precondition(packet.stats.visibleTriangleCount == 250_000) }
       if i >= 0 {
         evaluation.append(Double(submitted - start) / 1e6)
         completed.append(Double(end - start) / 1e6)
@@ -108,7 +117,7 @@ func run() throws {
     return (sorted[19] + sorted[20]) / 2
   }
   print(
-    "4096 cubes, 40 camera changes, 1920×1080 offscreen, median ms",
+    solid ? "250k solid triangles," : "4096 cubes,", "40 camera changes, 1920×1080 offscreen, median ms",
     "CPU", median(evaluation), "through GPU fence", median(completed))
 }
 try run()

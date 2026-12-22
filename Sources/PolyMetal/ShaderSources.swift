@@ -2600,6 +2600,59 @@ vertex MeshVaryings mesh_vertex_instanced(
     return out;
 }
 
+inline float3 studioLighting(constant FrameUniforms& frame, float3 N, float3 color,
+                             float mask, float4 selectionTint) {
+    float3 viewN = safeNormalize((frame.viewMatrix * float4(N, 0.0f)).xyz, float3(0.0f, 0.0f, 1.0f));
+    float3 keyDir = normalize(float3(0.35f, 0.60f, 0.72f));
+    float3 fillDir = normalize(float3(-0.65f, 0.20f, 0.55f));
+    float keyDiff = max(dot(viewN, keyDir), 0.0f);
+    float fillDiff = max(dot(viewN, fillDir), 0.0f);
+    float rim = pow(1.0f - max(viewN.z, 0.0f), 2.5f);
+    float3 studioAlbedo = float3(0.54f, 0.55f, 0.57f) * color;
+    // Subtle sculpt mask darkening when mask > 0
+    studioAlbedo = mix(studioAlbedo, float3(0.18f, 0.16f, 0.20f), saturate(mask * 0.75f));
+    float3 solidColor = studioAlbedo * (0.22f + 0.68f * keyDiff + 0.22f * fillDiff) + float3(0.10f) * rim;
+    if (selectionTint.a > 0.001f) {
+        solidColor = mix(solidColor, selectionTint.rgb, selectionTint.a);
+    }
+    return solidColor;
+}
+
+// Opaque studio surfaces need no UV streams, tangents or material samples.
+// Pass the per-instance tint flat, including procedural placement colors.
+struct StudioVaryings {
+    float4 position [[position]];
+    float3 worldNormal;
+    float mask;
+    float3 color [[flat]];
+    float4 selectionTint [[flat]];
+};
+
+vertex StudioVaryings studio_vertex(
+    uint vid [[vertex_id]], uint iid [[instance_id]],
+    device const PGDisplayVertexMSL* vertices [[buffer(0)]],
+    constant FrameUniforms& frame [[buffer(1)]],
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
+) {
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
+    PGDisplayVertexMSL v = vertices[vid];
+    StudioVaryings out;
+    out.position = frame.viewProjMatrix * (inst.modelMatrix * float4(float3(v.position), 1.0f));
+    out.position.xy += frame.viewportParams.zw * out.position.w;
+    out.worldNormal = safeNormalize(extractNormalMatrix(inst) * float3(v.normal), float3(0, 1, 0));
+    out.mask = v.mask;
+    out.color = placementColor(inst).rgb;
+    out.selectionTint = inst.selectionTint;
+    return out;
+}
+
+fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[front_facing]],
+                                 constant FrameUniforms& frame [[buffer(1)]]) {
+    float3 N = safeNormalize(in.worldNormal, float3(0, 1, 0));
+    return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
+}
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -2716,19 +2769,7 @@ fragment float4 pbr_fragment_instanced(
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)
     if (frame.shadingMode == 1u) {
-        float3 viewN = safeNormalize((frame.viewMatrix * float4(N, 0.0f)).xyz, float3(0.0f, 0.0f, 1.0f));
-        float3 keyDir = normalize(float3(0.35f, 0.60f, 0.72f));
-        float3 fillDir = normalize(float3(-0.65f, 0.20f, 0.55f));
-        float keyDiff = max(dot(viewN, keyDir), 0.0f);
-        float fillDiff = max(dot(viewN, fillDir), 0.0f);
-        float rim = pow(1.0f - max(viewN.z, 0.0f), 2.5f);
-        float3 studioAlbedo = float3(0.54f, 0.55f, 0.57f) * placementColor(inst).rgb;
-        // Subtle sculpt mask darkening when mask > 0
-        studioAlbedo = mix(studioAlbedo, float3(0.18f, 0.16f, 0.20f), saturate(in.mask * 0.75f));
-        float3 solidColor = studioAlbedo * (0.22f + 0.68f * keyDiff + 0.22f * fillDiff) + float3(0.10f) * rim;
-        if (inst.selectionTint.a > 0.001f) {
-            solidColor = mix(solidColor, inst.selectionTint.rgb, inst.selectionTint.a);
-        }
+        float3 solidColor = studioLighting(frame, N, placementColor(inst).rgb, in.mask, inst.selectionTint);
         float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : opacity;
         return float4(solidColor * alphaOut, alphaOut);
     }

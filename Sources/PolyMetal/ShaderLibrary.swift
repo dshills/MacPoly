@@ -65,6 +65,8 @@ public enum ShaderLibraryLoader {
         let required = [
             "shadow_vertex",
             "shadow_fragment",
+            "studio_vertex",
+            "studio_fragment",
             "mesh_vertex_instanced",
             "pbr_fragment_instanced",
             "wireframe_vertex_instanced",
@@ -106,6 +108,7 @@ public final class PipelineCatalog: @unchecked Sendable {
 
     // Main HDR linear scene pipelines (RGBA16Float + Depth32Float)
     public let skyboxHDRPipeline: any MTLRenderPipelineState
+    let studioPipeline: any MTLRenderPipelineState
     public let pbrOpaquePipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
     public let wireframeHDRPipeline: any MTLRenderPipelineState
@@ -193,6 +196,15 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.skyboxHDRPipeline = try buildPipeline("MacPoly.Skybox.HDR") { desc in
             desc.vertexFunction = skyV
             desc.fragmentFunction = skyF
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        let studioV = try requireFunction("studio_vertex")
+        let studioF = try requireFunction("studio_fragment")
+        self.studioPipeline = try buildPipeline("MacPoly.Studio") { desc in
+            desc.vertexFunction = studioV
+            desc.fragmentFunction = studioF
             desc.colorAttachments[0].pixelFormat = .rgba16Float
             desc.depthAttachmentPixelFormat = .depth32Float
         }

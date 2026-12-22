@@ -54,6 +54,7 @@ final class SurfaceMaps: @unchecked Sendable {
     let textures: [any MTLTexture]
     let warnings: [String]
     let hasBlend: Bool
+    let supportsStudioLighting: Bool
 
     private let paintSlices: [ImageID: [(MapRole, Int)]]
 
@@ -76,6 +77,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
         var blend = false
+        var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
             guard var mat = resolved[id] else { continue }
             if mat.shaderGraph?.formatVersion == 2 {
@@ -85,6 +87,9 @@ final class SurfaceMaps: @unchecked Sendable {
                 for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
             }
             if case .blend = mat.alphaMode { blend = true }
+            if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 {
+                studio = false
+            }
             func map(_ role: MapRole) throws -> SIMD4<UInt32> {
                 guard let binding = role.binding(mat) else { return SurfaceMapUniforms.empty }
                 func slice(_ imageID: ImageID, tile: Int) throws -> UInt32 {
@@ -162,6 +167,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
+        supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")
         var writable: [ImageID: [(MapRole, Int)]] = [:]
