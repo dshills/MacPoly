@@ -1862,99 +1862,117 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 if (it1 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it1->second] = 1;
             }
         }
-        std::vector<PGVec3d> smoothVertAccum(vertCount, {0, 0, 0});
+        bool packedTriangles = uint64_t(faceCount) * 3 == cornerCount;
+        bool singleSlot = true;
+        bool orderedFaces = true;
         for (uint32_t fi = 0; fi < faceCount; ++fi) {
             const auto& f = mesh->faces[fi];
-            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
-            bool isSmooth = (f.flags & PG_FACE_SMOOTH) != 0;
-            PGVec3d wNorm = mul(faceNormals[fi], std::max(faceAreas[fi], 1e-12));
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t vi = cVertData[f.cornerStart + k];
-                if (vi == kInvalidIdx) continue;
-                if (isSmooth) {
-                    smoothVertAccum[vi] = add(smoothVertAccum[vi], wNorm);
-                } else {
-                    vertNeedsPerCornerBFS[vi] = 1;
-                }
-            }
+            if (fi && mesh->faces[fi - 1].cornerStart > f.cornerStart) orderedFaces = false;
+            if (f.cornerCount != 3 || f.cornerStart != fi * 3) packedTriangles = false;
+            if (f.materialSlot != mesh->faces[0].materialSlot) singleSlot = false;
         }
-        std::vector<PGVec3d> smoothVertNormals(vertCount, {0, 1, 0});
-        for (uint32_t vi = 0; vi < vertCount; ++vi) {
-            if (!vertNeedsPerCornerBFS[vi]) {
-                PGVec3d n = normalize(smoothVertAccum[vi]);
-                if (lengthSq(n) > 0.5) smoothVertNormals[vi] = n;
+        // Adjacency is built in corner order. Gather each vertex's incident
+        // normals in the same order as the face loop, without shared writes.
+        std::vector<PGVec3d, PGOverwriteAllocator<PGVec3d>> smoothVertNormals(vertCount);
+        auto smoothRange = [&](uint32_t start, uint32_t end) {
+            std::vector<uint32_t> sorted;
+            for (uint32_t vi = start; vi < end; ++vi) {
+                PGVec3d accum{};
+                if (vertNeedsPerCornerBFS[vi]) continue;
+                auto incident = mesh->vertexCorners[vi];
+                if (!orderedFaces) {
+                    // Imported meshes can store faces out of order. Retain
+                    // the original summation order, even in that case.
+                    sorted.assign(incident.begin(), incident.end());
+                    std::sort(sorted.begin(), sorted.end(), [&](uint32_t a, uint32_t b) {
+                        return mesh->cornerFace[a] < mesh->cornerFace[b];
+                    });
+                    incident = sorted;
+                }
+                for (uint32_t ci : incident) {
+                    const uint32_t fi = mesh->cornerFace[ci];
+                    if (fi == kInvalidIdx || mesh->faces[fi].cornerCount < 3) continue;
+                    if (!(mesh->faces[fi].flags & PG_FACE_SMOOTH)) {
+                        vertNeedsPerCornerBFS[vi] = 1;
+                        break;
+                    }
+                    PGVec3d weighted = mul(faceNormals[fi], std::max(faceAreas[fi], 1e-12));
+                    accum = add(accum, weighted);
+                }
+                auto n = normalize(accum);
+                smoothVertNormals[vi] = lengthSq(n) > 0.5 ? n : PGVec3d{0, 1, 0};
             }
-        }
+        };
+        runDisplayRanges(vertCount, 4096, smoothRange);
 
-        std::vector<PGVec3d> cornerNormals(cornerCount, {0, 1, 0});
+        // Resolve each normal directly at its only consumer. Every worker
+        // reads the same completed face and smooth-vertex accumulations.
+        auto cornerNormal = [&](uint32_t fi, uint32_t ci) -> PGVec3d {
+            if (fi == kInvalidIdx) return {0, 1, 0};
+            const auto& c = mesh->corners[ci];
+            if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
+                PGVec3d sn = normalize(toVec3d(c.splitNormal));
+                return (lengthSq(sn) > 0.5) ? sn : faceNormals[fi];
+            }
+            if (!(mesh->faces[fi].flags & PG_FACE_SMOOTH)) {
+                return faceNormals[fi];
+            }
 
-        for (uint32_t fi = 0; fi < faceCount; ++fi) {
-            const auto& f = mesh->faces[fi];
-            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
-            bool isSmooth = (f.flags & PG_FACE_SMOOTH) != 0;
+            uint32_t vi = cVertData[ci];
+            if (vi != kInvalidIdx && !vertNeedsPerCornerBFS[vi]) {
+                return smoothVertNormals[vi];
+            }
 
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t ci = f.cornerStart + k;
-                const auto& c = mesh->corners[ci];
-                if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
-                    PGVec3d sn = normalize(toVec3d(c.splitNormal));
-                    cornerNormals[ci] = (lengthSq(sn) > 0.5) ? sn : faceNormals[fi];
-                    continue;
-                }
-                if (!isSmooth) {
-                    cornerNormals[ci] = faceNormals[fi];
-                    continue;
-                }
+            // Walk smooth connected fan around c.vertexID not crossing sharp edges or flat faces
+            std::unordered_set<uint32_t> visitedFaces;
+            std::queue<uint32_t> q;
+            visitedFaces.insert(fi);
+            q.push(fi);
+            PGVec3d accum = mul(faceNormals[fi], std::max(faceAreas[fi], 1e-12));
 
-                uint32_t vi = cVertData[ci];
-                if (vi != kInvalidIdx && !vertNeedsPerCornerBFS[vi]) {
-                    cornerNormals[ci] = smoothVertNormals[vi];
-                    continue;
-                }
-
-                // Walk smooth connected fan around c.vertexID not crossing sharp edges or flat faces
-                std::unordered_set<uint32_t> visitedFaces;
-                std::queue<uint32_t> q;
-                visitedFaces.insert(fi);
-                q.push(fi);
-                PGVec3d accum = mul(faceNormals[fi], std::max(faceAreas[fi], 1e-12));
-
-                while (!q.empty()) {
-                    uint32_t curF = q.front(); q.pop();
-                    const auto& cf = mesh->faces[curF];
-                    for (uint32_t j = 0; j < cf.cornerCount; ++j) {
-                        uint32_t cCur = cf.cornerStart + j;
-                        if (mesh->corners[cCur].vertexID != c.vertexID) continue;
-                        uint32_t cPrev = cf.cornerStart + ((j + cf.cornerCount - 1) % cf.cornerCount);
-                        uint32_t edgeCornerPair[2] = { cCur, cPrev };
-                        for (uint32_t ecIdx : edgeCornerPair) {
-                            auto eit = mesh->edgeIndex.find(mesh->corners[ecIdx].edgeID);
-                            if (eit == mesh->edgeIndex.end()) continue;
-                            if (mesh->edges[eit->second].flags & PG_EDGE_SHARP) continue;
-                            uint32_t twin = mesh->cornerTwin[ecIdx];
-                            if (twin == kInvalidIdx) continue;
-                            uint32_t nbF = mesh->cornerFace[twin];
-                            if (nbF == kInvalidIdx) continue;
-                            if (!(mesh->faces[nbF].flags & PG_FACE_SMOOTH)) continue;
-                            if (visitedFaces.insert(nbF).second) {
-                                accum = add(accum, mul(faceNormals[nbF], std::max(faceAreas[nbF], 1e-12)));
-                                q.push(nbF);
-                            }
+            while (!q.empty()) {
+                uint32_t curF = q.front(); q.pop();
+                const auto& cf = mesh->faces[curF];
+                for (uint32_t j = 0; j < cf.cornerCount; ++j) {
+                    uint32_t cCur = cf.cornerStart + j;
+                    if (mesh->corners[cCur].vertexID != c.vertexID) continue;
+                    uint32_t cPrev = cf.cornerStart + ((j + cf.cornerCount - 1) % cf.cornerCount);
+                    uint32_t edgeCornerPair[2] = { cCur, cPrev };
+                    for (uint32_t ecIdx : edgeCornerPair) {
+                        auto eit = mesh->edgeIndex.find(mesh->corners[ecIdx].edgeID);
+                        if (eit == mesh->edgeIndex.end()) continue;
+                        if (mesh->edges[eit->second].flags & PG_EDGE_SHARP) continue;
+                        uint32_t twin = mesh->cornerTwin[ecIdx];
+                        if (twin == kInvalidIdx) continue;
+                        uint32_t nbF = mesh->cornerFace[twin];
+                        if (nbF == kInvalidIdx) continue;
+                        if (!(mesh->faces[nbF].flags & PG_FACE_SMOOTH)) continue;
+                        if (visitedFaces.insert(nbF).second) {
+                            accum = add(accum, mul(faceNormals[nbF], std::max(faceAreas[nbF], 1e-12)));
+                            q.push(nbF);
                         }
                     }
                 }
-                PGVec3d n = normalize(accum);
-                cornerNormals[ci] = (lengthSq(n) > 0.5) ? n : faceNormals[fi];
             }
-        }
+            PGVec3d n = normalize(accum);
+            return (lengthSq(n) > 0.5) ? n : faceNormals[fi];
+        };
 
-        // 3. Build per-corner display vertices & triangulate per material slot (fast triangle path + direct cornerVert)
+        // 3. One material on a packed triangle mesh needs no index sort.
         std::map<uint32_t, std::vector<std::array<uint32_t, 3>>> matTriangles;
+        const bool directIndices = packedTriangles && singleSlot &&
+            std::find(mesh->cornerVert.begin(), mesh->cornerVert.end(), kInvalidIdx) == mesh->cornerVert.end();
+        if (directIndices) {
+            dm->indices.resize(cornerCount);
+            std::iota(dm->indices.begin(), dm->indices.end(), 0u);
+            dm->submeshes.push_back({mesh->faces[0].materialSlot, 0, cornerCount});
+        }
         auto& slot0Bucket = matTriangles[0];
-        slot0Bucket.reserve(faceCount);
+        if (!directIndices) slot0Bucket.reserve(faceCount);
         std::vector<std::array<uint32_t, 3>> localTris;
 
-        for (uint32_t fi = 0; fi < faceCount; ++fi) {
+        const uint32_t facesToSort = directIndices ? 0 : faceCount;
+        for (uint32_t fi = 0; fi < facesToSort; ++fi) {
             const auto& f = mesh->faces[fi];
             if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
             auto& bucket = (f.materialSlot == 0) ? slot0Bucket : matTriangles[f.materialSlot];
@@ -2012,98 +2030,113 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         }
 
         // 4. Compute Lengyel/MikkTSpace-consistent tangents with parity sign w in {-1, +1}
-        std::vector<PGVec3d> tan1(cornerCount, {0, 0, 0});
-        std::vector<PGVec3d> tan2(cornerCount, {0, 0, 0});
+        auto triangleDirections = [&](uint32_t c0, uint32_t c1, uint32_t c2, PGVec3d& sdir, PGVec3d& tdir) {
+            uint32_t v0 = cVertData[c0];
+            uint32_t v1 = cVertData[c1];
+            uint32_t v2 = cVertData[c2];
+            if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) return false;
 
-        for (const auto& [slot, tris] : matTriangles) {
-            (void)slot;
-            for (const auto& t : tris) {
-                uint32_t c0 = t[0], c1 = t[1], c2 = t[2];
-                uint32_t v0 = cVertData[c0];
-                uint32_t v1 = cVertData[c1];
-                uint32_t v2 = cVertData[c2];
-                if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) continue;
+            const PGVec3d& p0 = vertsData[v0].position;
+            const PGVec3d& p1 = vertsData[v1].position;
+            const PGVec3d& p2 = vertsData[v2].position;
+            const PGVec2f& w0 = renderUV ? renderUV[c0] : mesh->corners[c0].uv;
+            const PGVec2f& w1 = renderUV ? renderUV[c1] : mesh->corners[c1].uv;
+            const PGVec2f& w2 = renderUV ? renderUV[c2] : mesh->corners[c2].uv;
 
-                const PGVec3d& p0 = vertsData[v0].position;
-                const PGVec3d& p1 = vertsData[v1].position;
-                const PGVec3d& p2 = vertsData[v2].position;
-                const PGVec2f& w0 = renderUV ? renderUV[c0] : mesh->corners[c0].uv;
-                const PGVec2f& w1 = renderUV ? renderUV[c1] : mesh->corners[c1].uv;
-                const PGVec2f& w2 = renderUV ? renderUV[c2] : mesh->corners[c2].uv;
+            PGVec3d e1 = sub(p1, p0);
+            PGVec3d e2 = sub(p2, p0);
+            double du1 = static_cast<double>(w1.x) - static_cast<double>(w0.x);
+            double dv1 = static_cast<double>(w1.y) - static_cast<double>(w0.y);
+            double du2 = static_cast<double>(w2.x) - static_cast<double>(w0.x);
+            double dv2 = static_cast<double>(w2.y) - static_cast<double>(w0.y);
 
-                PGVec3d e1 = sub(p1, p0);
-                PGVec3d e2 = sub(p2, p0);
-                double du1 = static_cast<double>(w1.x) - static_cast<double>(w0.x);
-                double dv1 = static_cast<double>(w1.y) - static_cast<double>(w0.y);
-                double du2 = static_cast<double>(w2.x) - static_cast<double>(w0.x);
-                double dv2 = static_cast<double>(w2.y) - static_cast<double>(w0.y);
-
-                double det = du1 * dv2 - du2 * dv1;
-                if (std::abs(det) > 1e-12) {
-                    double r = 1.0 / det;
-                    PGVec3d sdir = mul(sub(mul(e1, dv2), mul(e2, dv1)), r);
-                    PGVec3d tdir = mul(sub(mul(e2, du1), mul(e1, du2)), r);
-                    tan1[c0] = add(tan1[c0], sdir);
-                    tan1[c1] = add(tan1[c1], sdir);
-                    tan1[c2] = add(tan1[c2], sdir);
-                    tan2[c0] = add(tan2[c0], tdir);
-                    tan2[c1] = add(tan2[c1], tdir);
-                    tan2[c2] = add(tan2[c2], tdir);
-                }
+            double det = du1 * dv2 - du2 * dv1;
+            if (std::abs(det) > 1e-12) {
+                double r = 1.0 / det;
+                sdir = mul(sub(mul(e1, dv2), mul(e2, dv1)), r);
+                tdir = mul(sub(mul(e2, du1), mul(e1, du2)), r);
+                return true;
             }
-        }
+            return false;
+        };
 
-        // 5. Populate PGDisplayVertex buffer (parallelized on Apple Silicon for large meshes!)
+        // 5. Populate PGDisplayVertex buffer in disjoint slices.
         dm->vertices.resize(cornerCount);
         const PGCornerRecord* cornersData = mesh->corners.data();
         const uint32_t* cFaceData = mesh->cornerFace.data();
         const PGFaceRecord* facesData = mesh->faces.data();
-        const PGVec3d* cNormData = cornerNormals.data();
-        const PGVec3d* t1Data = tan1.data();
-        const PGVec3d* t2Data = tan2.data();
         PGDisplayVertex* outVerts = dm->vertices.data();
+        auto emit = [&](uint32_t ci, PGVec3d t, PGVec3d bitangent) {
+            const auto& c = cornersData[ci];
+            uint32_t fi = cFaceData[ci];
+            uint32_t vi = cVertData[ci];
+            PGVec3d pos = (vi != kInvalidIdx) ? vertsData[vi].position : PGVec3d{0, 0, 0};
+            float mask = (vi != kInvalidIdx) ? vertsData[vi].mask : 0.0f;
 
-        auto buildVertexRange = [&](uint32_t cStart, uint32_t cEnd) {
-            for (uint32_t ci = cStart; ci < cEnd; ++ci) {
-                const auto& c = cornersData[ci];
-                uint32_t fi = cFaceData[ci];
-                uint32_t vi = cVertData[ci];
-                PGVec3d pos = (vi != kInvalidIdx) ? vertsData[vi].position : PGVec3d{0, 0, 0};
-                float mask = (vi != kInvalidIdx) ? vertsData[vi].mask : 0.0f;
-
-                PGVec3d n = cNormData[ci];
-                PGVec3d t = t1Data[ci];
-                PGVec3d orthoT = sub(t, mul(n, dot(n, t)));
-                double tLen = length(orthoT);
-                float parity = 1.0f;
-                if (tLen > 1e-10) {
-                    orthoT = mul(orthoT, 1.0 / tLen);
-                    parity = (dot(cross(n, t), t2Data[ci]) < 0.0) ? -1.0f : 1.0f;
-                } else {
-                    PGVec3d up = (std::abs(n.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
-                    orthoT = normalize(cross(up, n));
-                    parity = 1.0f;
-                }
-
-                PGDisplayVertex dv{};
-                dv.position = toVec3f(pos);
-                dv.normal = toVec3f(n);
-                dv.tangent = {
-                    static_cast<float>(orthoT.x),
-                    static_cast<float>(orthoT.y),
-                    static_cast<float>(orthoT.z),
-                    parity
-                };
-                dv.uv = renderUV ? renderUV[ci] : c.uv;
-                dv.vertexID = c.vertexID;
-                dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
-                dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
-                dv.mask = mask;
-                outVerts[ci] = dv;
+            PGVec3d n = cornerNormal(fi, ci);
+            PGVec3d orthoT = sub(t, mul(n, dot(n, t)));
+            double tLen = length(orthoT);
+            float parity = 1.0f;
+            if (tLen > 1e-10) {
+                orthoT = mul(orthoT, 1.0 / tLen);
+                parity = (dot(cross(n, t), bitangent) < 0.0) ? -1.0f : 1.0f;
+            } else {
+                PGVec3d up = (std::abs(n.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
+                orthoT = normalize(cross(up, n));
+                parity = 1.0f;
             }
+
+            PGDisplayVertex dv{};
+            dv.position = toVec3f(pos);
+            dv.normal = toVec3f(n);
+            dv.tangent = {
+                static_cast<float>(orthoT.x),
+                static_cast<float>(orthoT.y),
+                static_cast<float>(orthoT.z),
+                parity
+            };
+            dv.uv = renderUV ? renderUV[ci] : c.uv;
+            dv.vertexID = c.vertexID;
+            dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
+            dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
+            dv.mask = mask;
+            outVerts[ci] = dv;
         };
 
-        runDisplayRanges(cornerCount, 16384, buildVertexRange);
+        if (packedTriangles) {
+            // Each corner belongs to exactly one triangle. Reuse its tangent
+            // basis immediately, avoiding two full-size double3 scratch streams.
+            auto buildTriangles = [&](uint32_t start, uint32_t end) {
+                for (uint32_t fi = start; fi < end; ++fi) {
+                    const uint32_t ci = fi * 3;
+                    PGVec3d s{}, t{};
+                    triangleDirections(ci, ci + 1, ci + 2, s, t);
+                    // Match the mixed topology path's addition to +0.
+                    s = add({}, s);
+                    t = add({}, t);
+                    for (uint32_t j = 0; j < 3; ++j) emit(ci + j, s, t);
+                }
+            };
+            runDisplayRanges(faceCount, 4096, buildTriangles);
+        } else {
+            std::vector<PGVec3d> tan1(cornerCount, {0, 0, 0});
+            std::vector<PGVec3d> tan2(cornerCount, {0, 0, 0});
+            for (const auto& [slot, tris] : matTriangles) {
+                (void)slot;
+                for (const auto& tri : tris) {
+                    PGVec3d s{}, t{};
+                    if (!triangleDirections(tri[0], tri[1], tri[2], s, t)) continue;
+                    for (uint32_t ci : tri) {
+                        tan1[ci] = add(tan1[ci], s);
+                        tan2[ci] = add(tan2[ci], t);
+                    }
+                }
+            }
+            auto buildVertices = [&](uint32_t start, uint32_t end) {
+                for (uint32_t ci = start; ci < end; ++ci) emit(ci, tan1[ci], tan2[ci]);
+            };
+            runDisplayRanges(cornerCount, 16384, buildVertices);
+        }
 
         // 6. Emit material-sorted submeshes & pre-reserved triangle index buffer
         size_t totalTriCount = 0;

@@ -2,6 +2,78 @@ import XCTest
 import PolyGeometry
 
 final class PolyGeometryTests: XCTestCase {
+    func testDenseProportionalSelectionMatchesExhaustiveDistances() throws {
+        var uuid = testUUID
+        let mesh = try XCTUnwrap(pg_mesh_create_sinusoid_grid(&uuid, 36, 25, 8, 5, 0.12, 421))
+        defer { pg_mesh_release(mesh) }
+        let vertices = try XCTUnwrap(pg_mesh_vertices(mesh))
+        let count = pg_mesh_vertex_count(mesh)
+        let selected = (0..<137).map { vertices[($0 * 113) % count] }
+        let ids = selected.map(\.id) + [selected[0].id, UInt64.max]
+        let radius = 0.53
+        for mode in [PG_FALLOFF_LINEAR, PG_FALLOFF_SMOOTH, PG_FALLOFF_SHARP, PG_FALLOFF_SPHERE] {
+            var edited: PGMeshRef?
+            defer { pg_mesh_release(edited) }
+            XCTAssertEqual(pg_mesh_transform_vertices(mesh, ids, ids.count, makeTranslation(0, 0.02, 0),
+                PGVec3d(), true, radius, mode, &edited, nil, nil), PG_OK)
+            let output = try XCTUnwrap(pg_mesh_vertices(edited))
+            for i in 0..<count {
+                let p = vertices[i].position
+                var best = radius * radius
+                for v in selected {
+                    let x = p.x - v.position.x, y = p.y - v.position.y, z = p.z - v.position.z
+                    best = min(best, x * x + y * y + z * z)
+                }
+                let u = min(1, sqrt(best) / radius)
+                let t = 1 - u
+                let weight: Double
+                switch mode {
+                case PG_FALLOFF_SMOOTH: weight = t * t * (3 - 2 * t)
+                case PG_FALLOFF_SHARP: weight = t * t
+                case PG_FALLOFF_SPHERE: weight = sqrt(1 - u * u)
+                default: weight = t
+                }
+                XCTAssertEqual(output[i].id, vertices[i].id)
+                XCTAssertEqual(output[i].position.y, p.y + 0.02 * weight, accuracy: 1e-12)
+            }
+        }
+    }
+
+    func testTriangleAndMixedDisplaysAgreeOnMirroredAndDegenerateUVs() throws {
+        var uuid = testUUID
+        let positions: [PGVec3d] = [
+            .init(x: 0, y: 0, z: 0), .init(x: 1, y: 0, z: 0), .init(x: 1, y: 1, z: 0), .init(x: 0, y: 1, z: 0),
+            .init(x: 2, y: 0, z: 0), .init(x: 3, y: 0, z: 0), .init(x: 3, y: 1, z: 0), .init(x: 2, y: 1, z: 0)
+        ]
+        let uv: [PGVec2f] = [.init(), .init(x: 0, y: 1), .init(x: 1, y: 0)] + Array(repeating: PGVec2f(), count: 7)
+        func display(mixed: Bool) throws -> PGDisplayMeshRef {
+            var mesh: PGMeshRef?
+            defer { pg_mesh_release(mesh) }
+            XCTAssertEqual(pg_mesh_build_from_raw(&uuid, positions, mixed ? 8 : 4,
+                [3, 3, 4], mixed ? 3 : 2, [0, 1, 2, 0, 2, 3, 4, 5, 6, 7], mixed ? 10 : 6,
+                uv, nil, [5, 5, 1], false, &mesh, nil), PG_OK)
+            return try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+        }
+        let packed = try display(mixed: false)
+        defer { pg_display_mesh_release(packed) }
+        let mixed = try display(mixed: true)
+        defer { pg_display_mesh_release(mixed) }
+        let a = try XCTUnwrap(pg_display_mesh_vertices(packed))
+        let b = try XCTUnwrap(pg_display_mesh_vertices(mixed))
+        XCTAssertEqual(pg_display_mesh_submeshes(packed)?[0].materialSlot, 5)
+        XCTAssertEqual(pg_display_mesh_submeshes(mixed)?[0].materialSlot, 1)
+        XCTAssertEqual(pg_display_mesh_index_count(packed), 6)
+        for i in 0..<6 {
+            XCTAssertEqual(pg_display_mesh_indices(packed)?[i], UInt32(i))
+            XCTAssertEqual(a[i].normal.z, b[i].normal.z)
+            XCTAssertEqual(a[i].tangent.x, b[i].tangent.x)
+            XCTAssertEqual(a[i].tangent.y, b[i].tangent.y)
+            XCTAssertEqual(a[i].tangent.z, b[i].tangent.z)
+            XCTAssertEqual(a[i].tangent.w, b[i].tangent.w)
+            XCTAssertEqual(a[i].tangent.w, i < 3 ? -1 : 1)
+        }
+    }
+
     func testParallelDisplayPreservesEveryCornerAcrossUnevenSlices() throws {
         var uuid = testUUID
         let mesh = try XCTUnwrap(pg_mesh_create_sinusoid_grid(&uuid, 67, 71, 5, 3, 0.1, 421))

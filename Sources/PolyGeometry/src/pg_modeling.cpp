@@ -45,6 +45,58 @@ FaceSpec faceToSpec(const PGMeshOpaque& mesh, uint32_t fi, bool reverseWinding =
     return fs;
 }
 
+// The proportional brush uses the nearest selected position, including
+// across disconnected components. Partition the local copy in place so
+// dense selections don't require a full scan per unselected vertex.
+class FalloffSearch {
+    static constexpr size_t leafSize = 16;
+    std::vector<PGVec3d>& points;
+    std::vector<uint8_t> axes;
+    size_t queries = 0;
+
+    static double coordinate(PGVec3d p, uint8_t axis) {
+        return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
+    }
+    void partition(size_t begin, size_t end) {
+        if (end - begin <= leafSize) return;
+        AABB3d box;
+        for (size_t i = begin; i < end; ++i) box.expand(points[i]);
+        auto d = box.extent();
+        const uint8_t axis = d.z > std::max(d.x, d.y) ? 2 : (d.y > d.x ? 1 : 0);
+        const size_t mid = begin + (end - begin) / 2;
+        axes[mid] = axis;
+        std::nth_element(points.begin() + begin, points.begin() + mid, points.begin() + end,
+            [axis](PGVec3d a, PGVec3d b) { return coordinate(a, axis) < coordinate(b, axis); });
+        partition(begin, mid);
+        partition(mid + 1, end);
+    }
+    double nearest(PGVec3d p, size_t begin, size_t end, double best) const {
+        if (end - begin <= leafSize || axes.empty()) {
+            for (size_t i = begin; i < end; ++i) best = std::min(best, distSq(p, points[i]));
+            return best;
+        }
+        const size_t mid = begin + (end - begin) / 2;
+        const uint8_t axis = axes[mid];
+        const double delta = coordinate(p, axis) - coordinate(points[mid], axis);
+        best = std::min(best, distSq(p, points[mid]));
+        best = delta < 0 ? nearest(p, begin, mid, best) : nearest(p, mid + 1, end, best);
+        if (delta * delta < best) {
+            best = delta < 0 ? nearest(p, mid + 1, end, best) : nearest(p, begin, mid, best);
+        }
+        return best;
+    }
+public:
+    explicit FalloffSearch(std::vector<PGVec3d>& positions) : points(positions) {}
+    double distanceSquared(PGVec3d p, double radiusSquared) {
+        // Avoid building a tree for a tiny brush, few candidates, or select-all.
+        if (points.size() >= 64 && ++queries == 64) {
+            axes.resize(points.size());
+            partition(0, points.size());
+        }
+        return nearest(p, 0, points.size(), radiusSquared);
+    }
+};
+
 double evalFalloff(double dist, double radius, PGFalloffMode mode) {
     if (dist >= radius || radius <= 1e-12) return 0.0;
     double u = std::clamp(dist / radius, 0.0, 1.0);
@@ -242,20 +294,14 @@ PGStatus pg_mesh_transform_vertices(
         const double minZ = selBox.min.z - proportionalRadius;
         const double maxZ = selBox.max.z + proportionalRadius;
 
+        FalloffSearch search(selPositions);
         for (uint32_t vi = 0; vi < vCount; ++vi) {
             double w = 0.0;
             const PGVec3d& p = mesh->vertices[vi].position;
             if (isSelected[vi]) {
                 w = 1.0;
             } else if (useProp && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
-                double minDSq = propRSq;
-                for (const PGVec3d& sp : selPositions) {
-                    const double dx = p.x - sp.x;
-                    const double dy = p.y - sp.y;
-                    const double dz = p.z - sp.z;
-                    const double dSq = dx * dx + dy * dy + dz * dz;
-                    if (dSq < minDSq) minDSq = dSq;
-                }
+                const double minDSq = search.distanceSquared(p, propRSq);
                 if (minDSq < propRSq) {
                     w = evalFalloff(std::sqrt(minDSq), proportionalRadius, falloff);
                 }

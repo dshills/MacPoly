@@ -408,7 +408,7 @@ struct PGMeshOpaque {
 };
 
 struct PGDisplayMeshOpaque {
-    std::vector<PGDisplayVertex> vertices;
+    std::vector<PGDisplayVertex, PGOverwriteAllocator<PGDisplayVertex>> vertices;
     std::vector<uint32_t> indices;
     std::vector<PGDisplaySubmesh> submeshes;
     std::vector<uint32_t> wireIndices;
