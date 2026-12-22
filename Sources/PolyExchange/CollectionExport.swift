@@ -166,7 +166,10 @@ public struct CollectionExportPlan: Sendable {
                 guard let object = snapshot.objects[oid] else { return false }
                 switch (job.format, object.kind) {
                 case (.obj, .mesh): return true
-                case (.obj, _), (.glb, .light), (.gltf, .light): return false
+                case (.obj, _): return false
+                case (.glb, .light(let light)), (.gltf, .light(let light)):
+                    if case .area = light.kind { return false }
+                    return true
                 default: return true
                 }
             }) else {

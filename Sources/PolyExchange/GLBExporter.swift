@@ -97,6 +97,7 @@ public enum GLBExporter {
         let materialSlots: [MaterialID?]
         let cameraData: CameraData?
         let evaluatedFocalLengthMM: Double?
+        let light: PunctualLight?
         let skinBinding: MeshSkinBinding?
         let shapeKeys: [ShapeKey]
     }
@@ -229,7 +230,7 @@ public enum GLBExporter {
             scopeIDs = Set(allOrderedIDs)
         }
 
-        // Partition into actively exported non-light objects, omitted lights, and hidden warnings
+        // Partition into actively exported objects, lights without a punctual form, and hidden warnings
         var activeExportIDs = Set<ObjectID>()
         var omittedLightNames: [String] = []
         var hiddenIncludedNames: [String] = []
@@ -240,7 +241,8 @@ public enum GLBExporter {
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
             let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
 
-            if case .light = obj.kind {
+            if case .light(let light) = obj.kind,
+               PunctualLight(light, intensity: light.intensity, calibrated: snapshot.calibratedLighting == true) == nil {
                 if renderVis {
                     omittedLightNames.append(obj.name)
                 }
@@ -294,7 +296,7 @@ public enum GLBExporter {
             }
         }
 
-        // 3. Check lighting loss (lights or studio/ambient environment)
+        // 3. Check lighting loss (area lights or studio/ambient environment)
         let hasEnvironmentLighting = snapshot.environment.studioPreviewOverride
             || (snapshot.environment.preset != .transparent && snapshot.environment.ambientIntensity > 0.0)
             || abs(snapshot.environment.exposureStops) > 1e-9
@@ -306,9 +308,9 @@ public enum GLBExporter {
             }
             let detail: String
             if !omittedLightNames.isEmpty && hasEnvironmentLighting {
-                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s) and the \(snapshot.environment.preset.rawValue) environment."
+                detail = "glTF has no rectangular area light. This export omits \(omittedLightNames.count) area light(s) and the \(snapshot.environment.preset.rawValue) environment."
             } else if !omittedLightNames.isEmpty {
-                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s)."
+                detail = "glTF has no rectangular area light. This export omits \(omittedLightNames.count) area light(s). Use a point or spot light instead."
             } else {
                 detail = "glTF 2.0 core export omits the \(snapshot.environment.preset.rawValue) environment lighting."
             }
@@ -330,6 +332,7 @@ public enum GLBExporter {
         var checkedMaterialIDs = Set<MaterialID>()
         var unsupportedMaterialEntities: [String] = []
         var portals: [String] = []
+        var shadowlessLights: [String] = []
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -423,6 +426,7 @@ public enum GLBExporter {
             var materialSlots: [MaterialID?] = []
             var cameraData: CameraData? = nil
             var evaluatedFocalLength: Double? = nil
+            var light: PunctualLight? = nil
             var skinBinding: MeshSkinBinding? = nil
             var shapeKeys: [ShapeKey] = []
 
@@ -431,8 +435,11 @@ public enum GLBExporter {
                 case .empty:
                     break
 
-                case .light:
-                    break
+                case .light(let data):
+                    let intensity = options.currentPoseFrame == nil ? data.intensity
+                        : packet.evaluatedPose.lightIntensities[oid] ?? data.intensity
+                    light = PunctualLight(data, intensity: intensity, calibrated: snapshot.calibratedLighting == true)
+                    if !data.castsShadows { shadowlessLights.append(obj.name) }
 
                 case .camera(let cam):
                     cameraData = cam
@@ -712,11 +719,18 @@ public enum GLBExporter {
                 materialSlots: materialSlots,
                 cameraData: cameraData,
                 evaluatedFocalLengthMM: evaluatedFocalLength,
+                light: light,
                 skinBinding: skinBinding,
                 shapeKeys: shapeKeys
             )
         }
 
+        if nodes.values.contains(where: { $0.light != nil }), snapshot.calibratedLighting == true {
+            informationalNotes.append("Converted calibrated light power to lux and candela at 683 lm/W for KHR_lights_punctual.")
+        }
+        if !shadowlessLights.isEmpty {
+            informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -2293,6 +2307,9 @@ public enum GLBExporter {
         var camerasJSON: [[String: Any]] = []
         var cameraNameAllocator = UniqueNameAllocator()
 
+        var lightsJSON: [[String: Any]] = []
+        var rootExtensions: [String: Any] = [:]
+
         // Skins & joint node tracking (V1.5: emitted only when referenced skeletons exist)
         // Different objects sharing a skeleton can have distinct bind transforms.
         let skinnedObjects = plan.orderedNodeIDs.filter { plan.nodes[$0]?.skinBinding != nil }
@@ -2428,6 +2445,11 @@ public enum GLBExporter {
                 let camIdx = camerasJSON.count
                 camerasJSON.append(camObj)
                 nodeObj["camera"] = camIdx
+            }
+
+            if let light = nodePlan.light {
+                nodeObj["extensions"] = [PunctualLight.extensionName: ["light": lightsJSON.count]]
+                lightsJSON.append(light.json(name: nodePlan.uniqueName))
             }
 
             nodesJSON.append(nodeObj)
@@ -2687,6 +2709,11 @@ public enum GLBExporter {
             extensionsUsed.insert(DracoMesh.name)
             gltfRoot["extensionsRequired"] = [DracoMesh.name]
         }
+        if !lightsJSON.isEmpty {
+            extensionsUsed.insert(PunctualLight.extensionName)
+            rootExtensions[PunctualLight.extensionName] = ["lights": lightsJSON]
+        }
+        if !rootExtensions.isEmpty { gltfRoot["extensions"] = rootExtensions }
         if !extensionsUsed.isEmpty { gltfRoot["extensionsUsed"] = extensionsUsed.sorted() }
         if !nodesJSON.isEmpty { gltfRoot["nodes"] = nodesJSON }
         if !meshesJSON.isEmpty { gltfRoot["meshes"] = meshesJSON }

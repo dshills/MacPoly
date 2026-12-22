@@ -26,7 +26,8 @@ public enum GLBImporter {
     private static let supportedExtensions: Set<String> = [
         "KHR_materials_clearcoat",
         "KHR_materials_ior",
-        "KHR_materials_transmission"
+        "KHR_materials_transmission",
+        PunctualLight.extensionName
     ]
 
     // MARK: - Public Entry Points
@@ -197,6 +198,7 @@ public enum GLBImporter {
 
         // 12. Parse cameras
         let parsedCameras = try parseCameras(root: root)
+        let parsedLights = try PunctualLight.parse(root: root)
 
         // 13. Parse meshes & primitives
         let rawMeshes = root["meshes"] as? [Any] ?? []
@@ -277,6 +279,7 @@ public enum GLBImporter {
             rawNodes: rawNodes,
             meshCount: rawMeshes.count,
             cameraCount: parsedCameras.count,
+            lightCount: parsedLights.count,
             skinCount: rawSkins.count,
             allowSkinsAndMorphs: options.allowSkinsAndMorphs,
             allowPartialPreview: options.allowPartialPreview,
@@ -305,12 +308,12 @@ public enum GLBImporter {
             )
         }
 
-        // Determine which joint nodes have no non-joint payload (mesh/camera) so pure joint nodes live only in SkeletonResource
+        // Determine which joint nodes have no non-joint payload (mesh/camera/light) so pure joint nodes live only in SkeletonResource
         var hasNonJointPayloadMemo: [Int: Bool] = [:]
         func nodeHasNonJointPayload(_ idx: Int) -> Bool {
             if let cached = hasNonJointPayloadMemo[idx] { return cached }
             let n = parsedNodes[idx]
-            if n.meshIndex != nil || n.cameraIndex != nil {
+            if n.meshIndex != nil || n.cameraIndex != nil || n.lightIndex != nil {
                 hasNonJointPayloadMemo[idx] = true
                 return true
             }
@@ -408,6 +411,8 @@ public enum GLBImporter {
             } else if let cIdx = pNode.cameraIndex {
                 primaryKind = .camera(parsedCameras[cIdx])
                 if firstCameraObjectID == nil { firstCameraObjectID = oid }
+            } else if let index = pNode.lightIndex {
+                primaryKind = .light(parsedLights[index])
             } else {
                 primaryKind = .empty
             }
@@ -442,6 +447,15 @@ public enum GLBImporter {
                 objects[camOID] = camObj
                 objectOrder.append(camOID)
                 if firstCameraObjectID == nil { firstCameraObjectID = camOID }
+            }
+            if hasMesh || hasCam, let index = pNode.lightIndex {
+                let id = ObjectID()
+                objects[id] = SceneObject(
+                    id: id, name: nodeNameAllocator.allocate("\(uniqueName)_Light", fallback: "Light"),
+                    collectionID: rootCollectionID, parentID: oid, childOrder: nextChildOrder,
+                    kind: .light(parsedLights[index]))
+                nextChildOrder += 1
+                objectOrder.append(id)
             }
 
             for childIdx in pNode.children {
@@ -2027,6 +2041,7 @@ public enum GLBImporter {
         let children: [Int]
         let meshIndex: Int?
         let cameraIndex: Int?
+        let lightIndex: Int?
         let skinIndex: Int?
         let weights: [Double]?
     }
@@ -2042,6 +2057,7 @@ public enum GLBImporter {
         rawNodes: [Any],
         meshCount: Int,
         cameraCount: Int,
+        lightCount: Int,
         skinCount: Int,
         allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
@@ -2190,6 +2206,7 @@ public enum GLBImporter {
                 children: children,
                 meshIndex: meshIdx,
                 cameraIndex: camIdx,
+                lightIndex: try PunctualLight.index(node: nObj, name: name, count: lightCount),
                 skinIndex: skinIdx,
                 weights: nodeWeights
             ))

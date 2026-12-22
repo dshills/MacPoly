@@ -20,9 +20,9 @@ public enum ExchangeRegistry {
                 notes: reading ? ["SPZ 2–4, up to one million splats and 32 MiB. No vendor extensions. The native package retains the original SPZ.", SPZSource.proxyMessage] :
                     ["SPZ is an import profile. Keep the native package or extract its unmodified source."], available: reading)
         case .glb, .gltf:
-            var partial: Set<ExchangeCapability> = [.normals,.uvSets,.materials,.alpha,.cameras,
+            var partial: Set<ExchangeCapability> = [.normals,.uvSets,.materials,.alpha,.cameras,.lights,
                 .animation,.skin,.morph,.instances,.timing]
-            var notes = ["glTF 2.0 triangle meshes, PBR and supported material extensions. No punctual light or authored visibility channel.",
+            var notes = ["glTF 2.0 triangle meshes, PBR and supported material extensions. Directional, point and spot lights use KHR_lights_punctual. Area lights, animated light intensity and authored visibility have no glTF form.",
                          "Skin, morph and transform channels are subject to the scene conversion report."]
             if direction == .read {
                 partial.formUnion([.compressed,.sparse])

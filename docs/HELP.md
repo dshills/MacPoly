@@ -253,7 +253,7 @@ Build a beveled, mirrored, textured crate prop from scratch and export it as a g
 
 1. Choose **File → Export → glTF Binary (.glb)…**
 2. Review the **Conversion Preflight** dialog:
-   - Notice the `lighting` loss notice (glTF 2.0 core omits scene lights and the studio environment).
+   - Notice the `lighting` loss notice (glTF carries directional, point and spot lights, but not area lights or the studio environment).
    - Notice the informational note that the Mirror modifier will be evaluated at full quality on export while keeping your native stack intact.
 3. Check the approval box for **`lighting`**, click **Export**, and save `Crate.glb`. You can drop `Crate.glb` directly into Godot or Blender.
 
