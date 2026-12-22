@@ -271,6 +271,7 @@ public final class ViewportMTKView: MTKView {
 
     public override func mouseExited(with event: NSEvent) {
         lastHoverPoint = nil
+        editorState.quadDraw.leave(editor: editorState)
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
@@ -279,7 +280,9 @@ public final class ViewportMTKView: MTKView {
     public override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         lastHoverPoint = pt
-        if editorState.selection.mode == .sculpt {
+        if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState) {
+            renderer.recordInput()
+        } else if editorState.selection.mode == .sculpt {
             updateSculptHoverCursor(at: pt)
         } else if editorState.modalSession != nil {
             renderer.recordInput()
@@ -319,6 +322,10 @@ public final class ViewportMTKView: MTKView {
         // A preview owns the selection until it is applied or cancelled.
         if let original = editorState.modalSession {
             dragMode = .modalDrag(start: pt, original: original)
+            return
+        }
+        if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState) {
+            dragMode = .none
             return
         }
         guard let token = selectionContext() else {
@@ -388,6 +395,12 @@ public final class ViewportMTKView: MTKView {
         let pt = convert(event.locationInWindow, from: nil)
         if editorState.groomTool.drawing {
             sampleGroom(at: pt, event: event)
+            return
+        }
+        if editorState.quadDraw.isDragging {
+            lastMousePoint = pt
+            lastHoverPoint = pt
+            editorState.quadDraw.drag(pt, view: quadDrawView(), editor: editorState)
             return
         }
         let dx = Double(pt.x - lastMousePoint.x)
@@ -474,6 +487,11 @@ public final class ViewportMTKView: MTKView {
     public override func mouseUp(with event: NSEvent) {
         if editorState.groomTool.drawing {
             editorState.groomTool.finish(editor: editorState)
+            return
+        }
+        if editorState.quadDraw.isDragging {
+            renderer.recordInput()
+            editorState.quadDraw.release(convert(event.locationInWindow, from: nil), view: quadDrawView(), editor: editorState)
             return
         }
         renderer.recordInput()
@@ -690,6 +708,10 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if keyCode == 53 && editorState.quadDraw.owns(editorState) {
+            editorState.quadDraw.escape(editor: editorState)
+            return
+        }
         if keyCode == 53 && editorState.groomTool.drawing {
             editorState.groomTool.cancel()
             return
@@ -983,6 +1005,11 @@ public final class ViewportMTKView: MTKView {
             return hit
         }
         return nil
+    }
+
+    private func quadDrawView() -> QuadDrawTool.Lens? {
+        guard let cam = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
+        return .init(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
     }
 
     private func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {

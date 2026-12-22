@@ -149,6 +149,7 @@ public final class DocumentEditorState {
     var similarityRequest: VertexPathRequest?
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
+    var quadRemeshRequest: QuadRemeshRequest?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -243,6 +244,7 @@ public final class DocumentEditorState {
 
     // V1.3 3D Texture Paint state
     let groomTool = GroomTool()
+    let quadDraw = QuadDrawTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -824,7 +826,7 @@ public final class DocumentEditorState {
             }
         }
 
-        return ViewportOverlayContext(
+        var context = ViewportOverlayContext(
             options: overlayOptions,
             selection: selection,
             gizmo: gizmo,
@@ -835,6 +837,8 @@ public final class DocumentEditorState {
             show3DCursor: overlayOptions.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
+        context.sketch = quadDraw.overlay(editor: self)
+        return context
     }
 
     /// V1.9 One-Click Mesh Auto-Repair for the active mesh object (full undo support).
@@ -2697,6 +2701,8 @@ public final class DocumentEditorState {
     }
 
     public func deleteSelection() {
+        // Delete acts on the cage part under the pointer, never on a whole object.
+        if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
@@ -4094,7 +4100,7 @@ public final class DocumentEditorState {
 
     public func executeCommand(id: String) {
         let availability = preferences.commandRegistry.evaluateAvailability(commandID: id, context: currentCommandContext)
-        if case .disabled(let reason) = availability {
+        if case .disabled(let reason) = availability, !(id == "model.quadDraw" && quadDraw.isActive) {
             reportTransientError(reason)
             return
         }
@@ -4172,6 +4178,15 @@ public final class DocumentEditorState {
         case "model.knife": beginKnifePreview()
         case "model.slide": beginEdgeSlidePreview()
         case "model.vertexSlide": beginVertexSlidePreview()
+        case "model.quadRemesh":
+            guard let id = selection.activeObjectID else { return }
+            do { try QuadRemeshDestination.newObject.check(id, in: snapshot) }
+            catch { reportTransientError(error.localizedDescription); return }
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.quadRemeshRequest = QuadRemeshRequest(id: id)
+            }
+        case "model.quadDraw": quadDraw.toggle(editor: self)
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
         case "model.gridFill": showGridFill()
         case "model.mergeCenter": applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")

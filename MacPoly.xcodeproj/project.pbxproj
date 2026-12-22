@@ -525,6 +525,7 @@
 		AEFDE1BDB0618AFF6EE9345D /* SequenceExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4872F4FA3B6A71EB66EF54 /* SequenceExport.swift */; };
 		AF1324C71A6E33960B56184B /* QuadRemesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7280B4D13B380FD40BF0D7 /* QuadRemesh.swift */; };
 		AF482726D1D72FE89D0D38BB /* GeometrySourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D794A90CD258A341CF1A8DD5 /* GeometrySourceTests.swift */; };
+		B01E64C25E39BD71D176B6A6 /* QuadDrawTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 157BB3FB14492E384A80D1A5 /* QuadDrawTool.swift */; };
 		B03120F33774835586F479A9 /* BlendMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BBFAC447FC0A614B654A569 /* BlendMotion.swift */; };
 		B0BFD9BFC285FE94D1815BC2 /* CompositeProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 057321F4DBCAD9037B637366 /* CompositeProcessorTests.swift */; };
 		B0D3E010C54955D7C1277E40 /* RenderJobManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45B4D63307A69E953792C397 /* RenderJobManager.swift */; };
@@ -568,6 +569,7 @@
 		BCA7C9015F5AA16F287B19F9 /* GroomEvaluationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F803F9A2179E0A1D3FA94982 /* GroomEvaluationTests.swift */; };
 		BCAD6EDE29CFC37F1857FF3A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F11FF7843D8E0599FC8E2E /* AppDelegate.swift */; };
 		BCC432A77FFD81BF9D86E17B /* MaritimeVesselGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */; };
+		BCCF311FB7D085EC22A595C9 /* QuadRemeshSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE23C880B1277461C7A48AB /* QuadRemeshSheet.swift */; };
 		BD015D9DA6BCDB6FBC080494 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
 		BD9CC639FC57114852988F41 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 9F7DAA391B7F0739613CDD68 /* AppIcon.icns */; };
 		BDA212D87548CB0942BF23ED /* USDLayerExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE65D84F90AD4B030064FDEC /* USDLayerExchange.swift */; };
@@ -1439,6 +1441,7 @@
 		13BE680AB7FA58BB2AF98FDE /* EditableCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditableCurve.swift; sourceTree = "<group>"; };
 		1415B040663CA4F3AFF40710 /* RigEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigEvaluation.swift; sourceTree = "<group>"; };
 		14E827F0CDA198A5A3A6B602 /* DrawingVectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVectorTests.swift; sourceTree = "<group>"; };
+		157BB3FB14492E384A80D1A5 /* QuadDrawTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuadDrawTool.swift; sourceTree = "<group>"; };
 		16C7DE38A1DB0517BD0B3600 /* TextBlockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBlockTests.swift; sourceTree = "<group>"; };
 		17214E5F01A52F5AC8614ABD /* MaterialProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialProgram.swift; sourceTree = "<group>"; };
 		1760E320D3D9E0883BC9E23A /* WorkspaceArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceArea.swift; sourceTree = "<group>"; };
@@ -1880,6 +1883,7 @@
 		AF2114DAE997F25ACB219417 /* MetalCompositeKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalCompositeKernel.swift; sourceTree = "<group>"; };
 		AF8E2EBAF1B2A5E87025FD27 /* PropertyDriverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropertyDriverTests.swift; sourceTree = "<group>"; };
 		AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Text3DGenerator.swift; sourceTree = "<group>"; };
+		AFE23C880B1277461C7A48AB /* QuadRemeshSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuadRemeshSheet.swift; sourceTree = "<group>"; };
 		AFE399C921E1EB58D1520563 /* QuadDrawOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuadDrawOverlay.swift; sourceTree = "<group>"; };
 		B02A049F568E7D2A397023CE /* EditableGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditableGeometry.swift; sourceTree = "<group>"; };
 		B036403521E8ED1E183D1035 /* BlendArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendArchive.swift; sourceTree = "<group>"; };
@@ -2385,6 +2389,8 @@
 				EBAB659FA1B174E4EF8E5169 /* ProjectSettingsView.swift */,
 				F5DD38CE070EE662B42B7F5F /* PropertyAnimationInspector.swift */,
 				C01909383B0687D7A88338AD /* PythonConsolePane.swift */,
+				157BB3FB14492E384A80D1A5 /* QuadDrawTool.swift */,
+				AFE23C880B1277461C7A48AB /* QuadRemeshSheet.swift */,
 				CCE6F9132B5EB04ABCC640BD /* QuickRenderPreview.swift */,
 				81DDA167F2B41786A4C68EA1 /* RadialPieMenuView.swift */,
 				F088641C14CE6A90CFC76887 /* RecoveryDialogView.swift */,
@@ -4662,6 +4668,8 @@
 				47DCA717D97A0ED0255A7F0E /* ProjectSettingsView.swift in Sources */,
 				EFF5D0F10169481493658858 /* PropertyAnimationInspector.swift in Sources */,
 				926FFA1B7B02E3DE2B3AF4F5 /* PythonConsolePane.swift in Sources */,
+				B01E64C25E39BD71D176B6A6 /* QuadDrawTool.swift in Sources */,
+				BCCF311FB7D085EC22A595C9 /* QuadRemeshSheet.swift in Sources */,
 				0B2DA37A3429754B6E5C7677 /* QuickRenderPreview.swift in Sources */,
 				03728C9348DE1812C5AE2F5D /* RadialPieMenuView.swift in Sources */,
 				19999EBE822671F984D41E7A /* RecoveryDialogView.swift in Sources */,

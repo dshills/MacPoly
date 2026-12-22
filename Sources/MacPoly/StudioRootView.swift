@@ -103,6 +103,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.faceMergeRequest) { mode in
             FaceMergeSheet(editor: editorState, mode: mode)
         }
+        .sheet(item: $editorState.quadRemeshRequest) { request in
+            QuadRemeshSheet(editor: editorState, request: request)
+        }
         .sheet(isPresented: $editorState.showInfoReports, onDismiss: {
             if revealAfterInfo {
                 revealAfterInfo = false
