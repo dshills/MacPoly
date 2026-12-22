@@ -44,3 +44,37 @@ final class SceneLayoutEvaluationTests: XCTestCase {
         XCTAssertTrue(evaluator.evaluate(snapshot: doc).instances.isEmpty)
     }
 }
+
+extension SceneLayoutEvaluationTests {
+    func testLinkedHostsRetainLayerVisibilityAndPerObjectDiagnostics() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let root = scene.rootCollectionID
+        let child = CollectionNode(name: "Child", parentID: root)
+        scene.collections[child.id] = child
+        scene.collections[root]?.childCollectionIDs.append(child.id)
+        let cube = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        var data = try XCTUnwrap(scene.objects[cube]?.kind.meshData)
+        let left = SceneObject(name: "Left", collectionID: child.id, kind: .mesh(data))
+        data.materialSlots = [MaterialID()]
+        let right = SceneObject(name: "Right", collectionID: child.id, viewportVisible: false, kind: .mesh(data))
+        for host in [left, right] {
+            scene.objects[host.id] = host
+            scene.objectOrder.append(host.id)
+            scene.collections[child.id]?.objectIDs.append(host.id)
+        }
+        let layer = SceneViewLayer(collections: [root: LayerCollectionState(renderVisible: false, locked: true)],
+                                   isolatedCollectionID: child.id)
+        scene.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Nested", placements: [root: .identity], layer: layer))
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: scene)
+        XCTAssertEqual(packet.stats.scheduledBranches, 1)
+        XCTAssertEqual(packet.instances.map(\.viewportVisible), [false, true, false])
+        XCTAssertTrue(packet.instances.allSatisfy { !$0.renderVisible && $0.locked })
+        XCTAssertEqual(packet.diagnostics.filter { $0.code == "EVAL_MISSING_MATERIAL" }.map(\.targetEntity), [right.id.uuidString])
+        XCTAssertTrue(packet.differences(from: SceneEvaluator(mode: .reference).evaluate(snapshot: scene)).isEmpty)
+        scene.sceneLayout?.updateScene { $0.placements = [child.id: .identity] }
+        let subset = evaluator.evaluate(snapshot: scene)
+        XCTAssertEqual(subset.instances.map(\.objectID), [left.id, right.id])
+        XCTAssertTrue(subset.differences(from: SceneEvaluator(mode: .reference).evaluate(snapshot: scene)).isEmpty)
+    }
+}

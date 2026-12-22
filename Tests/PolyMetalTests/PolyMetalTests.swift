@@ -2768,3 +2768,28 @@ extension PolyMetalTests {
         XCTAssertTrue(output.rgba == rgba)
     }
 }
+
+extension PolyMetalTests {
+    @MainActor
+    func testOrbitSharesOnlyCameraIndependentResources() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let cache = try XCTUnwrap(renderer.resourceCache)
+        let evaluator = SceneEvaluator()
+        let doc = DocumentSnapshot.makeDefault()
+        let scene = evaluator.evaluate(snapshot: doc)
+        let maps = try XCTUnwrap(cache.maps(scene))
+        let initial = ViewportDrawTable.prepare(packet: scene, xRay: false, previous: nil, cache: cache)
+        let moving = evaluator.reproject(scene, cameraOverride: .lookAt(eye: [0, 0, 5], target: [0, 0, 10]))
+        let next = ViewportDrawTable.prepare(packet: moving, xRay: true, previous: initial, cache: cache)
+        XCTAssertTrue(maps === cache.maps(moving))
+        XCTAssertEqual(initial.pickIDs, next.pickIDs)
+        XCTAssertEqual(initial.meshHashes, next.meshHashes)
+        XCTAssertFalse(initial.visible.isEmpty)
+        XCTAssertTrue(next.visible.isEmpty)
+        XCTAssertNotEqual(initial.packetIdentity, next.packetIdentity)
+        let fresh = evaluator.evaluate(snapshot: doc)
+        XCTAssertFalse(maps === cache.maps(fresh))
+        XCTAssertNotEqual(fresh.sceneIdentity, moving.sceneIdentity)
+    }
+}

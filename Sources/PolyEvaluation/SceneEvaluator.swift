@@ -324,6 +324,55 @@ public final class SceneEvaluator: Sendable {
         return packet
     }
 
+    /// Change only the editor camera on an already evaluated, immutable scene.
+    /// The caller must request a new evaluation for *any* change to the scene,
+    /// time, quality or selection. Never infer that from a document revision.
+    public func reproject(_ packet: RenderPacket, cameraOverride: CameraOverride) -> RenderPacket {
+        let start = CFAbsoluteTimeGetCurrent()
+        let serial = state.withLock { state in
+            state.packetSerial &+= 1
+            return state.packetSerial
+        }
+        let camera = Self.editorCamera(cameraOverride)
+        // Derive relative coordinates from double-precision world matrices on
+        // every orbit step. Accumulating Float deltas would drift at large offsets.
+        func rebased(_ source: RenderInstance) -> RenderInstance {
+            var instance = source
+            instance.cameraRelativeModelMatrix = RenderMathHelpers.cameraRelativeModelMatrix(
+                worldMatrix: source.worldMatrix, cameraPositionWorld: camera.position)
+            return instance
+        }
+        let instances = packet.instances.map(rebased)
+        let batches = packet.instanceBatches.map {
+            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation)
+        }
+        let lights = packet.lights.map { light in
+            var result = light
+            result.cameraRelativePosition = SIMD3<Float>(light.worldPosition - camera.position)
+            return result
+        }
+        let cache = cacheSummary()
+        var stats = EvaluationStats(visibleTriangleCount: packet.stats.visibleTriangleCount,
+                                    cachedMeshCount: cache.cachedStackCount, estimatedCacheBytes: cache.estimatedCacheBytes)
+        stats.placementCount = packet.stats.placementCount
+        stats.placementBytes = packet.stats.placementBytes
+        stats.prototypeBytes = packet.stats.prototypeBytes
+        stats.lastEvaluationMilliseconds = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        var result = RenderPacket(
+            documentID: packet.documentID, documentRevision: packet.documentRevision, packetSerial: serial,
+            evaluatedTick: packet.evaluatedTick, clipID: packet.clipID, quality: packet.quality,
+            cameraPositionWorld: camera.position, activeCamera: camera, lights: lights,
+            environment: packet.environment, shaderAOVs: packet.shaderAOVs, filmColor: packet.filmColor,
+            calibratedLighting: packet.calibratedLighting, meshes: packet.meshes, instances: instances,
+            pickIDToObjectID: packet.pickIDToObjectID, materials: packet.materials, images: packet.images,
+            sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
+            diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
+            worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
+            realizedSources: packet.realizedSources)
+        result.sceneIdentity = packet.sceneIdentity
+        return result
+    }
+
     fileprivate func solve(
         snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64, quality: EvaluationQuality,
         selection: SelectionState, cameraOverride: CameraOverride?, cameraObjectID: ObjectID?,
@@ -427,8 +476,9 @@ public final class SceneEvaluator: Sendable {
         let cameraPosWorld = activeCamera.position
 
         // 3. Evaluate lights
+        let orderedObjectIDs = Self.orderedObjects(in: snapshot)
         let lights = Self.evaluateLights(
-            snapshot: snapshot,
+            snapshot: snapshot, orderedObjectIDs: orderedObjectIDs,
             pose: pose,
             worldMatrices: worldMatrices,
             cameraPositionWorld: cameraPosWorld
@@ -468,11 +518,28 @@ public final class SceneEvaluator: Sendable {
         let selectedSet = Set(selection.selectedObjectIDs)
         var nextPickID: UInt32 = 1
 
-        // Preserve authored object order for deterministic instance and pick ID ordering.
-        let orderedObjectIDs = Self.orderedObjects(in: snapshot)
-
+        // Unmodified links to the same mesh share their geometry within this
+        // snapshot. Schedule just the first one instead of making every worker
+        // contend for a single cache key. Preserve object order for pick IDs.
+        var plainSources: [MeshID: ObjectID] = [:]
+        var meshIDs: [ObjectID] = []
+        var hosts: [(id: ObjectID, source: ObjectID)] = []
+        for id in orderedObjectIDs {
+            guard let data = snapshot.objects[id]?.kind.meshData else { continue }
+            if !reference, data.modifiers.isEmpty, data.geometryGraph == nil,
+               data.skinBinding == nil, data.shapeKeys.isEmpty {
+                if let source = plainSources[data.meshID] {
+                    hosts.append((id, source))
+                    continue
+                }
+                plainSources[data.meshID] = id
+            }
+            meshIDs.append(id)
+            hosts.append((id, id))
+        }
+        instances.reserveCapacity(hosts.count)
+        pickIDToObjectID.reserveCapacity(hosts.count)
         let scope = snapshot.documentID.uuidString + ":"
-        let meshIDs = orderedObjectIDs.filter { snapshot.objects[$0]?.kind.meshData != nil }
         let skeletons = evaluatedSkeletonsByID
         let prepare: @Sendable (ObjectID) -> Branch? = { [self] oid in
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
@@ -489,14 +556,32 @@ public final class SceneEvaluator: Sendable {
         } else {
             (branches, wait) = scheduler.map(ids: meshIDs, quality: quality, cancellation: cancellation, evaluate: prepare)
         }
-        for oid in meshIDs {
+        var collections: [CollectionID: (viewport: Bool, render: Bool, locked: Bool)] = [:]
+        for (oid, source) in hosts {
             guard cancellation?.isCancelled != true else { return nil }
             guard let obj = snapshot.objects[oid] else { continue }
             guard case .mesh(let meshData) = obj.kind, let worldMatrix = worldMatrices[oid] else { continue }
 
-            let viewportVisible = snapshot.effectiveViewportVisible(objectID: oid)
-            let renderVisible = snapshot.effectiveRenderVisible(objectID: oid)
-            let locked = snapshot.effectiveLocked(objectID: oid)
+            let viewportVisible, renderVisible, locked: Bool
+            if reference {
+                viewportVisible = snapshot.effectiveViewportVisible(objectID: oid)
+                renderVisible = snapshot.effectiveRenderVisible(objectID: oid)
+                locked = snapshot.effectiveLocked(objectID: oid)
+            } else {
+                let collection = obj.collectionID
+                let flags: (viewport: Bool, render: Bool, locked: Bool)
+                if let known = collections[collection] {
+                    flags = known
+                } else {
+                    flags = (snapshot.collectionChainViewportVisible(collection),
+                             snapshot.collectionChainRenderVisible(collection),
+                             snapshot.collectionChainLocked(collection))
+                    collections[collection] = flags
+                }
+                viewportVisible = obj.viewportVisible && flags.viewport
+                renderVisible = obj.renderVisible && flags.render
+                locked = obj.locked || flags.locked
+            }
             let isSelected = selectedSet.contains(oid)
             let isActive = (selection.activeObjectID == oid)
             let relevantForOutput = (quality == .full) ? renderVisible : (viewportVisible || renderVisible)
@@ -516,7 +601,7 @@ public final class SceneEvaluator: Sendable {
                 continue
             }
 
-            guard let branch = branches[oid] else { continue }
+            guard let branch = branches[source] else { continue }
             let stackResult = branch.result
             let stackKey = branch.key
             let evaluatedMeshHash = branch.hash
@@ -529,7 +614,7 @@ public final class SceneEvaluator: Sendable {
             }
             reusedModifierStages += branch.reusedStages
             allocatedMeshBytes += branch.allocatedBytes
-            if branch.hit {
+            if branch.hit || source != oid {
                 meshCacheHits += 1
             } else {
                 meshEvaluations += 1
@@ -1410,6 +1495,33 @@ public final class SceneEvaluator: Sendable {
         return result
     }
 
+    private static func editorCamera(_ override: CameraOverride) -> EvaluatedCamera {
+        let v = override.viewMatrix
+        let up = SIMD3<Double>(v.columns.0.y, v.columns.1.y, v.columns.2.y).normalized() ?? SIMD3<Double>(0, 1, 0)
+        let forward = SIMD3<Double>(-v.columns.0.z, -v.columns.1.z, -v.columns.2.z).normalized() ?? SIMD3<Double>(0, 0, -1)
+        let projMatrix: simd_double4x4
+        switch override.projection {
+        case .perspective(let fl):
+            projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: override.aspectRatio, near: override.near, far: override.far)
+        case .orthographic(let width):
+            projMatrix = CameraMath.orthographic(width: width, aspectRatio: override.aspectRatio, near: override.near, far: override.far)
+        }
+        return EvaluatedCamera(
+            objectID: nil,
+            name: override.name,
+            position: override.position,
+            forward: forward,
+            up: up,
+            viewMatrix: v,
+            projMatrix: projMatrix,
+            projection: override.projection,
+            near: override.near,
+            far: override.far,
+            aspectRatio: override.aspectRatio,
+            showSafeFrame: override.showSafeFrame
+        )
+    }
+
     private static func resolveActiveCamera(
         snapshot: DocumentSnapshot,
         pose: EvaluatedPose,
@@ -1420,32 +1532,7 @@ public final class SceneEvaluator: Sendable {
     ) -> EvaluatedCamera {
         let safeAspect = max(aspectRatio, 1e-6)
 
-        if let override = cameraOverride {
-            let v = override.viewMatrix
-            let up = SIMD3<Double>(v.columns.0.y, v.columns.1.y, v.columns.2.y).normalized() ?? SIMD3<Double>(0, 1, 0)
-            let forward = SIMD3<Double>(-v.columns.0.z, -v.columns.1.z, -v.columns.2.z).normalized() ?? SIMD3<Double>(0, 0, -1)
-            let projMatrix: simd_double4x4
-            switch override.projection {
-            case .perspective(let fl):
-                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: override.aspectRatio, near: override.near, far: override.far)
-            case .orthographic(let width):
-                projMatrix = CameraMath.orthographic(width: width, aspectRatio: override.aspectRatio, near: override.near, far: override.far)
-            }
-            return EvaluatedCamera(
-                objectID: nil,
-                name: override.name,
-                position: override.position,
-                forward: forward,
-                up: up,
-                viewMatrix: v,
-                projMatrix: projMatrix,
-                projection: override.projection,
-                near: override.near,
-                far: override.far,
-                aspectRatio: override.aspectRatio,
-                showSafeFrame: override.showSafeFrame
-            )
-        }
+        if let override = cameraOverride { return editorCamera(override) }
 
         // Resolve scene camera object
         let resolvedCameraID: ObjectID? = {
@@ -1538,13 +1625,13 @@ public final class SceneEvaluator: Sendable {
     }
 
     private static func evaluateLights(
-        snapshot: DocumentSnapshot,
+        snapshot: DocumentSnapshot, orderedObjectIDs: [ObjectID],
         pose: EvaluatedPose,
         worldMatrices: [ObjectID: simd_double4x4],
         cameraPositionWorld: SIMD3<Double>
     ) -> [EvaluatedLight] {
         var result: [EvaluatedLight] = []
-        for oid in orderedObjects(in: snapshot) {
+        for oid in orderedObjectIDs {
             guard let obj = snapshot.objects[oid],
                   case .light(let lightData) = obj.kind,
                   let worldMat = worldMatrices[oid] else { continue }

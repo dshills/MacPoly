@@ -1009,7 +1009,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     func maps(_ packet: RenderPacket) -> SurfaceMaps? {
-        if let hit = lock.withLock({ $0.surfaceMaps }), hit.packetIdentity == packet.packetIdentity { return hit }
+        if let hit = lock.withLock({ $0.surfaceMaps }), hit.sceneIdentity == packet.sceneIdentity { return hit }
         let epoch = lock.withLock { $0.epoch }
         do {
             let maps = try SurfaceMaps(packet: packet, cache: self)

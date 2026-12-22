@@ -158,6 +158,7 @@ public final class DocumentEditorState {
     public private(set) var snapshot: DocumentSnapshot
     public private(set) var selection: SelectionState
     public private(set) var currentPacket: RenderPacket?
+    @ObservationIgnored private var navigationSource: (request: HistoryRequest, frame: Int)?
     public private(set) var lastEvaluationStats: EvaluationStats = EvaluationStats()
     public private(set) var viewportDiagnostics: ViewportDiagnosticsSnapshot = ViewportDiagnosticsSnapshot()
 
@@ -503,13 +504,10 @@ public final class DocumentEditorState {
         } ?? 0
         let overBudget = prior > target || lastEvaluationStats.lastEvaluationMilliseconds > target ||
             viewportDiagnostics.lastFrameDurationMs > target || lastEvaluationStats.visibleTriangleCount >= 250_000
-        guard viewportDetailMode == .adaptive, !isPlaying, !hasActivePreview,
-              selection.mode == .object,
-              isNavigatingAtReducedDetail || (overBudget && canReduceSubdivision) else {
-            reevaluateScene()
-            return
-        }
-        refreshScene(deferred: false, navigating: true)
+        let reduced = viewportDetailMode == .adaptive && !isPlaying && !hasActivePreview &&
+            selection.mode == .object && (isNavigatingAtReducedDetail || (overBudget && canReduceSubdivision))
+        refreshScene(deferred: false, navigating: true, reduced: reduced)
+        guard reduced else { return }
         detailRecovery = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             guard !Task.isCancelled, let self, self.isNavigatingAtReducedDetail else { return }
@@ -542,15 +540,32 @@ public final class DocumentEditorState {
         evaluator.clearCaches()
     }
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false) {
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
-            (viewportDetailMode == .lockedFull ? .viewportFull : (navigating ? .interactive : .viewport))
+            (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
         previews.cancel()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
+        // The history request changes on selection, edits and undo, including
+        // when an undo restores an earlier revision. Transient mesh and paint
+        // overrides live outside history, so exclude them at BOTH ends of reuse.
+        let source = navigationSource
+        navigationSource = nil
+        let canReuse = !shot && !deferred && !isPlaying && !hasActivePreview &&
+            sculptPreviewMeshOverride == nil && paintTilePreview.isEmpty && paintPreviewImageOverride == nil &&
+            evaluator.resourceBroker.snapshot.pressure != .critical
+        if navigating, canReuse, let source, history.accepts(source.request), source.frame == currentFrame,
+           snapshot.generation == history.currentSnapshot.generation,
+           let packet = currentPacket, packet.quality == quality, !packet.hasBlockingErrors,
+           editorCamera.activeSceneCameraID == nil {
+            let camera = editorCamera.cameraOverride(aspectRatio: viewportAspectRatio)
+            navigationSource = source
+            publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues)
+            return
+        }
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
@@ -622,6 +637,7 @@ public final class DocumentEditorState {
                 return
             }
         }
+        let request = history.request
         let packet = evaluator.evaluate(
             snapshot: evalSnapshot,
             clipID: clipID,
@@ -633,6 +649,7 @@ public final class DocumentEditorState {
             aspectRatio: aspect,
             changes: history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
+        if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
 
@@ -668,9 +685,10 @@ public final class DocumentEditorState {
         let pose = currentPacket?.evaluatedPose
 
         for oid in snapshot.objectOrder {
+            guard let obj = snapshot.objects[oid] else { continue }
+            if case .mesh = obj.kind { continue }
             guard snapshot.effectiveViewportVisible(objectID: oid),
-                  let obj = snapshot.objects[oid] else { continue }
-            guard let worldMat = currentPacket?.worldMatrices[oid] else { continue }
+                  let worldMat = currentPacket?.worldMatrices[oid] else { continue }
             let isSel = selectedSet.contains(oid)
             switch obj.kind {
             case .camera(let cam):

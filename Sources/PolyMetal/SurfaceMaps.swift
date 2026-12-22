@@ -46,7 +46,7 @@ private struct CoordinateKey: Hashable {
 /// Each mesh/layer is uploaded once even when multiple materials choose the
 /// same UV set. All placements use the prototype's corner data.
 final class SurfaceMaps: @unchecked Sendable {
-    let packetIdentity: UUID
+    let sceneIdentity: UUID
     let materials: [MaterialID: MaterialResource]
     let layouts: [SurfaceKey: SurfaceMapUniforms]
     let coordinates: (any MTLBuffer)?
@@ -56,7 +56,7 @@ final class SurfaceMaps: @unchecked Sendable {
     let hasBlend: Bool
 
     init(packet: RenderPacket, cache: GPUResourceCache) throws {
-        packetIdentity = packet.packetIdentity
+        sceneIdentity = packet.sceneIdentity
         var resolved = packet.materials
         var warnings = Set(packet.diagnostics.filter { $0.code.hasPrefix("MATERIAL_") }.map(\.message))
         var used: [SurfaceKey: EvaluatedRenderMesh] = [:]

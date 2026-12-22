@@ -202,3 +202,64 @@ extension GeometryInstanceTests {
         XCTAssertEqual(Set(last.realizedSources.map(\.stableID)), Set(placements.map(\.stableID)))
     }
 }
+
+extension GeometryInstanceTests {
+    func testCameraMotionReusesSelectedPlacementsAndMatchesAnimatedScene() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        scene.meshes[terrain.meshID] = terrain
+        scene.objects[id]?.kind = .mesh(MeshObjectData(meshID: terrain.meshID, geometryGraph: forest()))
+        let clip = AnimationClip(name: "Orbit", tracks: [
+            AnimationTrack(target: .objectTranslation(id), keyframes: [
+                Keyframe(tick: 0, value: .vec3(.zero), interpolation: .linear),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 24, fps: 24), value: .vec3([1, 2, 3]), interpolation: .linear)
+            ])
+        ])
+        scene.clips[clip.id] = clip
+        let evaluator = SceneEvaluator()
+        let first = evaluator.evaluate(snapshot: scene, clipID: clip.id, frame: 12)
+        let placement = try XCTUnwrap(first.instanceBatches.first?.placements.last)
+        let selection = SelectionState(selectedObjectIDs: [id], activeObjectID: id, activePlacementID: placement.stableID)
+        var packet = evaluator.evaluate(snapshot: scene, clipID: clip.id, frame: 12, selection: selection)
+        XCTAssertFalse(packet.lights.isEmpty)
+        for camera in [
+            CameraOverride.lookAt(eye: [1e8, -3, 9], target: .zero),
+            CameraOverride.lookAt(eye: [1.125, 5, 0], target: .zero, projection: .orthographic(width: 4), aspectRatio: 1.5)
+        ] {
+            let moved = evaluator.reproject(packet, cameraOverride: camera)
+            let clean = SceneEvaluator(mode: .reference).evaluate(snapshot: scene, clipID: clip.id, frame: 12,
+                selection: selection, cameraOverride: camera)
+            XCTAssertTrue(moved.differences(from: clean).isEmpty)
+            XCTAssertNotEqual(moved.packetIdentity, packet.packetIdentity)
+            XCTAssertGreaterThan(moved.packetSerial, packet.packetSerial)
+            XCTAssertEqual(moved.stats.scheduledBranches, 0)
+            XCTAssertEqual(moved.stats.visibleTriangleCount, clean.stats.visibleTriangleCount)
+            XCTAssertEqual(moved.stats.placementCount, clean.stats.placementCount)
+            XCTAssertEqual(moved.placement(forPickID: placement.pickID)?.isSelected, true)
+            packet = moved
+        }
+    }
+
+    func testPlainLinksShareWorkWithoutMergingDifferentDeformations() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let vertex = try XCTUnwrap(scene.meshes[data.meshID]?.vertices.first?.id)
+        let plain = SceneObject(name: "Locked", collectionID: scene.rootCollectionID,
+            transform: Transform(translation: [3, 2, 1]), locked: true, kind: .mesh(data))
+        data.shapeKeys = [ShapeKey(name: "Lift", weight: 1, vertexDeltas: [vertex: [0, 1, 0]])]
+        let deformed = SceneObject(name: "Lifted", collectionID: scene.rootCollectionID, kind: .mesh(data))
+        for object in [plain, deformed] {
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        let packet = SceneEvaluator().evaluate(snapshot: scene)
+        XCTAssertTrue(packet.differences(from: SceneEvaluator(mode: .reference).evaluate(snapshot: scene)).isEmpty)
+        XCTAssertEqual(packet.stats.scheduledBranches, 2)
+        XCTAssertEqual(packet.stats.deformationEvaluations, 1)
+        XCTAssertEqual(packet.instances.map(\.objectID), [id, plain.id, deformed.id])
+        XCTAssertEqual(packet.instances.map(\.locked), [false, true, false])
+        XCTAssertEqual(packet.meshes.count, 2)
+    }
+}

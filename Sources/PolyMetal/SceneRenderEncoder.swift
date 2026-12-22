@@ -10,6 +10,7 @@ import PolyGeometry
 /// next frame uploads a replacement. Pick IDs are view-local, never document IDs.
 public struct ViewportDrawTable: @unchecked Sendable {
     let packetIdentity: UUID
+    let sceneIdentity: UUID
     let documentID: DocumentID
     let visible: [RenderInstance]
     let pickIDs: [ObjectID: UInt32]
@@ -39,20 +40,31 @@ public struct ViewportDrawTable: @unchecked Sendable {
         let direct = !packet.instanceBatches.isEmpty
         let reset = direct || prior?.directPicking == true || packet.instances.count >= Int(UInt32.max - next)
         if reset { next = 1 }
-        for instance in packet.instances {
-            let id = instance.objectID
-            let pick: UInt32
-            if direct {
-                pick = instance.pickID
-            } else if !reset, let stable = prior?.pickIDs[id] {
-                pick = stable
-            } else {
-                pick = next
-                next += 1
+        let cameraOnly = prior?.sceneIdentity == packet.sceneIdentity
+        if cameraOnly, let prior {
+            pickIDs = prior.pickIDs
+            packetIDs = prior.packetIDs
+            hashes = prior.meshHashes
+            next = prior.nextID
+        } else {
+            pickIDs.reserveCapacity(packet.instances.count)
+            packetIDs.reserveCapacity(packet.instances.count)
+            hashes.reserveCapacity(packet.instances.count)
+            for instance in packet.instances {
+                let id = instance.objectID
+                let pick: UInt32
+                if direct {
+                    pick = instance.pickID
+                } else if !reset, let stable = prior?.pickIDs[id] {
+                    pick = stable
+                } else {
+                    pick = next
+                    next += 1
+                }
+                pickIDs[id] = pick
+                packetIDs[pick] = instance.pickID
+                hashes[id] = packet.meshes[instance.contentKey]?.renderCacheKey
             }
-            pickIDs[id] = pick
-            packetIDs[pick] = instance.pickID
-            hashes[id] = packet.meshes[instance.contentKey]?.renderCacheKey
         }
 
         // Camera-only passes retain byte-identical transform pages. If optional residency
@@ -74,9 +86,9 @@ public struct ViewportDrawTable: @unchecked Sendable {
             }
             pages.append(page)
         }
-        return Self(packetIdentity: packet.packetIdentity, documentID: packet.documentID,
+        return Self(packetIdentity: packet.packetIdentity, sceneIdentity: packet.sceneIdentity, documentID: packet.documentID,
                     visible: visible, pickIDs: pickIDs, packetIDs: packetIDs, meshHashes: hashes,
-                    previousHashes: prior?.meshHashes ?? [:], xRay: xRay, pages: pages, nextID: next, directPicking: direct)
+                    previousHashes: cameraOnly ? [:] : (prior?.meshHashes ?? [:]), xRay: xRay, pages: pages, nextID: next, directPicking: direct)
     }
 
     /// Keep speculative buffers local to this draw. Other views and pick passes

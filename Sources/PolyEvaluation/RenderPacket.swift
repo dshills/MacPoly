@@ -189,7 +189,7 @@ public struct EvaluatedLight: Sendable, Equatable {
     public let name: String
     public let kind: LightKind
     public let worldPosition: SIMD3<Double>
-    public let cameraRelativePosition: SIMD3<Float>
+    public internal(set) var cameraRelativePosition: SIMD3<Float>
     public let worldDirection: SIMD3<Double>
     public let worldRight: SIMD3<Double>
     public let worldUp: SIMD3<Double>
@@ -307,7 +307,7 @@ public struct RenderInstance: Sendable, Equatable {
     public let contentKey: String
     public let worldMatrix: simd_double4x4
     /// Camera-relative Float32 model matrix (`T(-cameraPositionWorld) * worldMatrix`) per `SCN-01`.
-    public let cameraRelativeModelMatrix: simd_float4x4
+    public internal(set) var cameraRelativeModelMatrix: simd_float4x4
     /// Inverse-transpose upper-left 3x3 normal matrix (`SCN-01`).
     public let normalMatrix: simd_float3x3
     /// True when the world transform has negative determinant (reflected winding).
@@ -463,6 +463,9 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
 public struct RenderPacket: Sendable {
     /// In-process identity. Serials can repeat across evaluators and undo branches.
     public let packetIdentity = UUID()
+    /// Shared only by camera reprojections of this exact immutable scene.
+    /// Screen-space resources and picks must still use packetIdentity.
+    public internal(set) var sceneIdentity: UUID
     public let documentID: DocumentID
     public let documentRevision: UInt64
     public let packetSerial: UInt64
@@ -523,6 +526,7 @@ public struct RenderPacket: Sendable {
         instanceBatches: [RenderInstanceBatch] = [],
         realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:]
     ) {
+        self.sceneIdentity = packetIdentity
         self.documentID = documentID
         self.documentRevision = documentRevision
         self.packetSerial = packetSerial
