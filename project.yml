@@ -321,7 +321,9 @@ targets:
     settings:
       base:
         PRODUCT_NAME: MacPoly
-        PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.MacPoly
+        # UI test runs append a suffix, so AppKit state such as open and save panel folders stays out of the
+        # preferences of the app the user works in.
+        PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.MacPoly$(MACPOLY_BUNDLE_SUFFIX)
         INFOPLIST_FILE: Config/Info.plist
         MARKETING_VERSION: "$(MACPOLY_VERSION)"
         CURRENT_PROJECT_VERSION: "$(MACPOLY_BUILD)"

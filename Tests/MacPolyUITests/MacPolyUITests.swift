@@ -4,19 +4,25 @@ extension XCTestCase {
     /// Each test owns its checkpoint directory. Isolated preferences alone
     /// do not prevent AppKit tests from reading or writing user recovery data.
     @MainActor
-    func isolatedMacPolyApp() -> XCUIApplication {
+    func isolatedMacPolyApp(recoveryFolder: URL? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MacPolyUITests-" + UUID().uuidString, isDirectory: true)
+        let folder = recoveryFolder ?? temporaryLocation()
         app.launchEnvironment["MACPOLY_ISOLATED_DEFAULTS"] = "1"
         app.launchEnvironment["MACPOLY_RECOVERY_DIR"] = folder.path
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        return app
+    }
+
+    /// A path of this test's own. Nothing exists there yet, and whatever does afterwards is removed.
+    func temporaryLocation() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacPolyUITests-" + UUID().uuidString, isDirectory: true)
         addTeardownBlock {
-            if FileManager.default.fileExists(atPath: folder.path) {
-                try FileManager.default.removeItem(at: folder)
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
             }
         }
-        return app
+        return url
     }
 }
 
@@ -311,6 +317,145 @@ final class MacPolyUITests: XCTestCase {
         app.menuBars.menuBarItems["Edit"].click()
         app.menuItems["Undo Align Objects"].click()
         XCTAssertTrue(copy.exists && arrange.exists)
+    }
+
+    // MARK: - Build, Save, Reopen & Export a Prop
+
+    @MainActor
+    private func sceneRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object." + name).firstMatch
+    }
+
+    /// Points the open file panel at a folder or file through its Go to Folder field.
+    @MainActor
+    private func goTo(_ url: URL, in app: XCUIApplication) {
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        let field = app.descendants(matching: .any).matching(identifier: "PathTextField").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "The file panel must offer Go to Folder.")
+        field.typeKey("a", modifierFlags: [.command])
+        field.typeText(url.path)
+        field.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func saveFile(as name: String, in folder: URL, app: XCUIApplication) {
+        let nameField = app.textFields["saveAsNameTextField"].firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10), "A save panel must open.")
+        goTo(folder, in: app)
+        nameField.click()
+        nameField.typeKey("a", modifierFlags: [.command])
+        nameField.typeText(name)
+        XCTAssertEqual(nameField.value as? String, name, "Select All must select the text in a file panel.")
+        app.buttons["OKButton"].firstMatch.click()
+        XCTAssertTrue(nameField.waitForNonExistence(timeout: 10))
+    }
+
+    private func waitForFile(_ url: URL, timeout: TimeInterval = 20) -> Bool {
+        let found = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: url.path) }, object: nil)
+        return XCTWaiter().wait(for: [found], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    func testBuildSaveReopenAndExportProp() throws {
+        let folder = temporaryLocation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let project = folder.appendingPathComponent("Prop.macpoly")
+        let model = folder.appendingPathComponent("Prop.glb")
+
+        // Build: a second part and a modifier on it.
+        var app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        XCTAssertTrue(sceneRow("Cube", in: app).waitForExistence(timeout: 5))
+        app.menuBars.menuBarItems["Add"].click()
+        app.menuItems["Torus"].firstMatch.click()
+        XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 5))
+        let modifiers = app.descendants(matching: .any)
+            .matching(identifier: "macpoly.inspector.addModifier").firstMatch
+        XCTAssertTrue(modifiers.waitForExistence(timeout: 5))
+        modifiers.click()
+        app.menuItems["Simple Deform (Twist)"].firstMatch.click()
+        func modifier() -> XCUIElement {
+            app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'macpoly.inspector.modifier.applyThrough.'")).firstMatch
+        }
+        XCTAssertTrue(modifier().waitForExistence(timeout: 5))
+
+        // Save.
+        app.typeKey("s", modifierFlags: [.command])
+        saveFile(as: "Prop", in: folder, app: app)
+        XCTAssertTrue(waitForFile(project.appendingPathComponent("manifest.json")), "Saving must write the project.")
+
+        // Reopen in a new process, so nothing can come from memory.
+        app.terminate()
+        app = launchIsolatedApp()
+        _ = waitForMainWindow(in: app)
+        XCTAssertTrue(sceneRow("Cube", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(sceneRow("Torus", in: app).exists)
+        app.typeKey("o", modifierFlags: [.command])
+        XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
+        goTo(project, in: app)
+        app.buttons["OKButton"].firstMatch.click()
+        let torus = sceneRow("Torus", in: app)
+        XCTAssertTrue(torus.waitForExistence(timeout: 10), "The reopened project must contain the added part.")
+        torus.click()
+        XCTAssertTrue(modifier().waitForExistence(timeout: 5), "The reopened part must keep its modifier.")
+
+        // Export.
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Export GLB (glTF 2.0)…"].click()
+        let export = app.buttons["macpoly.exchange.confirmExport"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: export)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 20), .completed, "A simple prop must export without blockers.")
+        export.click()
+        saveFile(as: "Prop.glb", in: folder, app: app)
+        XCTAssertTrue(waitForFile(model), "Exporting must write the model.")
+        let names = try glbNodeNames(Data(contentsOf: model))
+        XCTAssertTrue(names.contains("Cube") && names.contains("Torus"), "Exported nodes: \(names)")
+    }
+
+    /// Reads node names from the JSON chunk of a binary glTF file.
+    private func glbNodeNames(_ data: Data) throws -> [String] {
+        XCTAssertEqual(data.prefix(4), Data("glTF".utf8))
+        let length = data.dropFirst(12).prefix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
+        let json = try JSONSerialization.jsonObject(with: data.dropFirst(20).prefix(length))
+        let nodes = (json as? [String: Any])?["nodes"] as? [[String: Any]]
+        return try XCTUnwrap(nodes).compactMap { $0["name"] as? String }
+    }
+
+    // MARK: - Crash Recovery
+
+    /// The warning must appear without a second edit, clear by itself once the disk works again,
+    /// and leave a checkpoint that a later session can open.
+    @MainActor
+    func testFailedCheckpointRetriesAndRecoversAfterCrash() throws {
+        let recovery = temporaryLocation()
+        try Data("A file where the recovery folder belongs".utf8).write(to: recovery)
+        var app = isolatedMacPolyApp(recoveryFolder: recovery)
+        app.launch()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["Add"].click()
+        app.menuItems["Torus"].firstMatch.click()
+        XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 5))
+        let warning = app.descendants(matching: .any)
+            .matching(identifier: "macpoly.recovery.protectionWarning").firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 20), "A failed checkpoint must show a warning.")
+
+        try FileManager.default.removeItem(at: recovery)
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 45), "The checkpoint must be retried without another edit.")
+
+        app.terminate()
+        app = isolatedMacPolyApp(recoveryFolder: recovery)
+        app.launch()
+        let open = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'macpoly.recovery.open.' OR label == 'Open Recovered Copy'")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "The next session must offer the unsaved work.")
+        open.click()
+        XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 10))
     }
 
     // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible

@@ -211,6 +211,8 @@ public final class ViewportMTKView: MTKView {
         } else {
             scheduleViewportDiagnostics()
             updateProgressivePathTraceTimer()
+            // Otherwise a new window focuses the scene search field, which swallows viewport shortcuts.
+            if window?.initialFirstResponder == nil { window?.initialFirstResponder = self }
         }
     }
 

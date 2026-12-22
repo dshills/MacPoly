@@ -30,7 +30,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         window.title = document.displayName ?? "Untitled"
         window.collectionBehavior = [.fullScreenPrimary]
         window.isRestorable = true
-        window.setFrameAutosaveName("MacPolyStudioWindow")
+        // AppKit stores frames in the user's own preferences, which an isolated session must not touch.
+        if !UserPreferences.shared.isIsolated { window.setFrameAutosaveName("MacPolyStudioWindow") }
 
         super.init(window: window)
         window.delegate = self
@@ -82,6 +83,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.canRedo
         }
 
+        // A sheet covers the scene, so nothing behind it may change.
+        if menuItem.action == #selector(selectAllAction(_:)) { return window?.attachedSheet == nil }
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
@@ -822,7 +825,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         let height = min(window.frame.height * 0.78, max(360, width / state.snapshot.renderSettings.aspectRatio + 94))
         panel.setContentSize(NSSize(width: width, height: height))
         panel.setFrameTopLeftPoint(NSPoint(x: window.frame.maxX - width - 16, y: window.frame.maxY - 92))
-        panel.setFrameAutosaveName("MacPolyRenderPreview")
+        if !UserPreferences.shared.isIsolated { panel.setFrameAutosaveName("MacPolyRenderPreview") }
         panel.delegate = self
         previewSession = session
         previewPanel = panel
@@ -854,5 +857,20 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func toggleDiagnosticsPanelAction(_ sender: Any?) {
         state.showDiagnosticsPanel.toggle()
         state.preferences.showDiagnosticsPanel = state.showDiagnosticsPanel
+    }
+}
+
+// MARK: - Select All in Text and File Panels
+
+// Select All goes to the first of these in the responder chain, and to the scene only when neither has focus.
+
+extension NSTextView {
+    @objc func selectAllAction(_ sender: Any?) { selectAll(sender) }
+}
+
+extension NSSavePanel {
+    /// The panel's fields live in another process, which understands only the standard action.
+    @objc func selectAllAction(_ sender: Any?) {
+        NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: sender)
     }
 }

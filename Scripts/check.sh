@@ -373,24 +373,24 @@ cmd_ui() {
     echo "=== MacPoly Check: ui ==="
     ensure_project
 
-    local ui_defaults_dir
-    ui_defaults_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpoly-ui-defaults.XXXXXX")"
-    trap 'rm -rf "$ui_defaults_dir"' RETURN
+    # Without this approval Xcode waits for a password dialog and every UI test fails before it starts.
+    if automationmodetool 2>&1 | grep -q 'requires user authentication'; then
+        echo "NOTE: macOS will ask for a password before UI tests can start. An administrator can allow them with:" >&2
+        echo "      automationmodetool enable-automationmode-without-authentication" >&2
+    fi
 
     local ui_log="$LOGS_DIR/ui-test.log"
     local start_ts end_ts duration rc
     start_ts="$(python3 -c 'import time; print(f"{time.time():.6f}")')"
 
-    echo "Running MacPoly-UI with isolated defaults ($ui_defaults_dir)..."
+    echo "Running MacPoly-UI as com.macpoly.MacPoly.uitests with isolated defaults..."
     set +e
-    MACPOLY_ISOLATED_DEFAULTS=1 \
-    MACPOLY_DEFAULTS_DIR="$ui_defaults_dir" \
     xcodebuild test \
         -project "$PROJECT_PATH" \
         -scheme MacPoly-UI \
         -configuration Debug \
-        -derivedDataPath "$DERIVED_DATA" \
-        ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+        -derivedDataPath "$DERIVED_DATA-ui" \
+        ARCHS=arm64 ONLY_ACTIVE_ARCH=YES MACPOLY_BUNDLE_SUFFIX=.uitests \
         -destination 'platform=macOS,arch=arm64' >"$ui_log" 2>&1
     rc=$?
     set -e

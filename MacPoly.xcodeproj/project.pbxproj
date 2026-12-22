@@ -5753,7 +5753,7 @@
 					"-lc++ $(inherited)",
 					"-ObjC",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.macpoly.MacPoly;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.macpoly.MacPoly$(MACPOLY_BUNDLE_SUFFIX)";
 				PRODUCT_NAME = MacPoly;
 				SDKROOT = macosx;
 			};
@@ -5987,7 +5987,7 @@
 					"-lc++ $(inherited)",
 					"-ObjC",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.macpoly.MacPoly;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.macpoly.MacPoly$(MACPOLY_BUNDLE_SUFFIX)";
 				PRODUCT_NAME = MacPoly;
 				SDKROOT = macosx;
 			};
