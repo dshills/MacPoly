@@ -307,8 +307,7 @@ public enum SkinningEvaluator {
            split.mesh.vertices.elementsEqual(baseVerts, by: { $0.id == $1.id }),
            case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
 
-        let vertexIDToIndex = Dictionary(uniqueKeysWithValues: baseVerts.enumerated().map { ($0.element.id, $0.offset) })
-        return (rebuildMesh(from: baseMesh, deformedPositions: positions, vertexIDToIndex: vertexIDToIndex), false)
+        return (rebuildMesh(from: baseMesh, deformedPositions: positions), false)
     }
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
@@ -745,8 +744,7 @@ public enum SkinningEvaluator {
 
     private static func rebuildMesh(
         from baseMesh: MeshHandle,
-        deformedPositions: [SIMD3<Double>],
-        vertexIDToIndex: [UInt64: Int]
+        deformedPositions: [SIMD3<Double>]
     ) -> MeshHandle {
         let baseFaces = baseMesh.faces
         let baseCorners = baseMesh.corners
@@ -775,7 +773,7 @@ public enum SkinningEvaluator {
             let end = min(cornerCount, start + Int(face.cornerCount))
             for ci in start..<end {
                 let corner = baseCorners[ci]
-                let vi = vertexIDToIndex[corner.vertexID] ?? 0
+                let vi = baseMesh.index(ofVertex: corner.vertexID) ?? 0
                 faceVertexIndices.append(UInt32(vi))
                 cornerUVs.append(SIMD2<Float>(corner.uv.x, corner.uv.y))
                 if (corner.flags & PG_CORNER_UNMAPPED_UV.rawValue) == 0 {
@@ -784,82 +782,19 @@ public enum SkinningEvaluator {
             }
         }
 
-        let builtResult = MeshHandle.buildFromRaw(
+        // Extreme skeletal twist can make a warped quad appear self-crossing when projected onto its Newell
+        // plane. The shared builder then fan-triangulates, keeping UVs, material slots and exact vertices.
+        let rebuilt = GeometryNodeEvaluator.buildValidatedMesh(
             id: baseMesh.meshID,
             positions: deformedPositions,
             faceCornerCounts: faceCornerCounts,
             faceVertexIndices: faceVertexIndices,
             cornerUVs: hasAnyMappedUV ? cornerUVs : nil,
-            cornerNormals: nil,
             faceMaterialSlots: faceMaterialSlots,
+            smoothFaceIndices: smoothFaceIndices,
             allowReadOnlyFallback: true
         )
-
-        switch builtResult {
-        case .success(let output):
-            return applySmoothFlags(to: output.mesh, smoothFaceIndices: smoothFaceIndices)
-        case .failure:
-            // Extreme skeletal twist/bend can make a warped quad appear self-crossing when projected onto its
-            // Newell plane. Fan-triangulating preserves manifoldness, UVs, material slots, and exact vertices!
-            var triCounts = [UInt32]()
-            var triIndices = [UInt32]()
-            var triUVs = [SIMD2<Float>]()
-            var triSlots = [UInt32]()
-            var triSmoothIndices = [Int]()
-            var offset = 0
-            for fi in 0..<faceCount {
-                let cnt = Int(faceCornerCounts[fi])
-                guard cnt >= 3, offset + cnt <= faceVertexIndices.count else {
-                    offset += cnt
-                    continue
-                }
-                let isSmooth = (baseFaces[fi].flags & PG_FACE_SMOOTH.rawValue) != 0
-                let slot = faceMaterialSlots[fi]
-                let v0 = faceVertexIndices[offset]
-                let uv0 = cornerUVs[offset]
-                for k in 1..<(cnt - 1) {
-                    if isSmooth {
-                        triSmoothIndices.append(triCounts.count)
-                    }
-                    triCounts.append(3)
-                    triSlots.append(slot)
-                    triIndices.append(v0)
-                    triIndices.append(faceVertexIndices[offset + k])
-                    triIndices.append(faceVertexIndices[offset + k + 1])
-                    triUVs.append(uv0)
-                    triUVs.append(cornerUVs[offset + k])
-                    triUVs.append(cornerUVs[offset + k + 1])
-                }
-                offset += cnt
-            }
-            if case .success(let triOut) = MeshHandle.buildFromRaw(
-                id: baseMesh.meshID,
-                positions: deformedPositions,
-                faceCornerCounts: triCounts,
-                faceVertexIndices: triIndices,
-                cornerUVs: hasAnyMappedUV ? triUVs : nil,
-                cornerNormals: nil,
-                faceMaterialSlots: triSlots,
-                allowReadOnlyFallback: true
-            ) {
-                return applySmoothFlags(to: triOut.mesh, smoothFaceIndices: triSmoothIndices)
-            }
-            return baseMesh
-        }
-    }
-
-    private static func applySmoothFlags(to mesh: MeshHandle, smoothFaceIndices: [Int]) -> MeshHandle {
-        guard !smoothFaceIndices.isEmpty && !mesh.isReadOnlyPreview else { return mesh }
-        let rebuiltFaces = mesh.faces
-        var smoothIDs: [UInt64] = []
-        smoothIDs.reserveCapacity(smoothFaceIndices.count)
-        for fi in smoothFaceIndices where fi < rebuiltFaces.count {
-            smoothIDs.append(rebuiltFaces[fi].id)
-        }
-        if !smoothIDs.isEmpty, case .success(let smoothed) = mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true) {
-            return smoothed.mesh
-        }
-        return mesh
+        return (try? rebuilt.get()) ?? baseMesh
     }
 
     // MARK: - Hierarchy & Math Utilities

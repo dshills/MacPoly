@@ -115,4 +115,37 @@ final class SimpleDeformStackTests: XCTestCase {
             XCTAssertTrue(repeated.mesh.validate().isValid)
         }
     }
+
+    func testDisplaceAndSmoothKeepLayersAndSharpEdges() throws {
+        let operations: [ModifierKind] = [
+            .displace(strength:0.1,scale:1.7,octaves:3,seed:421),
+            .smooth(factor:0.4,iterations:3),
+        ]
+        for source in [grid(),MeshHandle.cube()] {
+            let layered = try source.setEdgeFlags(edgeIDs:source.edges.map(\.id),setFlags:PG_EDGE_SHARP.rawValue).get().mesh
+                .addingUVLayer(name:"Text").addingColorLayer(name:"Ink")
+            for kind in operations {
+                let result = ModifierStackEvaluator.evaluate(baseMesh:layered,modifiers:[ModifierSpec(kind:kind)],quality:.full)
+                XCTAssertTrue(result.isValid,"\(kind): \(result.allDiagnostics)")
+                XCTAssertEqual(result.mesh.uvLayers,layered.uvLayers)
+                XCTAssertEqual(result.mesh.colorLayers,layered.colorLayers)
+                XCTAssertGreaterThanOrEqual(result.mesh.edges.filter { $0.flags & PG_EDGE_SHARP.rawValue != 0 }.count,layered.edgeCount)
+                XCTAssertFalse(zip(result.mesh.vertices,layered.vertices).allSatisfy { SIMD3<Double>(pgVec3d:$0.position) == SIMD3<Double>(pgVec3d:$1.position) })
+                XCTAssertTrue(result.mesh.validate().isValid)
+            }
+        }
+        let marked = MeshHandle.cube(), edges = marked.edges.map(\.id)
+        let sharp = try marked.setEdgeFlags(edgeIDs:edges,setFlags:PG_EDGE_SHARP.rawValue).get().mesh
+        for kind in operations {
+            let result = ModifierStackEvaluator.evaluate(baseMesh:sharp,modifiers:[ModifierSpec(kind:kind)]).mesh
+            XCTAssertEqual(result.faceCount,12)
+            XCTAssertEqual(result.edges.filter { $0.flags & PG_EDGE_SHARP.rawValue != 0 }.count,edges.count)
+        }
+    }
+
+    func testDisplaceAcceptsCoordinatesBeyondTheNoiseLattice() {
+        let far = MeshHandle.cube(size:SIMD3(repeating:1e18))
+        let result = ModifierStackEvaluator.evaluate(baseMesh:far,modifiers:[ModifierSpec(kind:.displace(strength:1,scale:1000,octaves:8,seed:1))])
+        XCTAssertTrue(result.isValid)
+    }
 }

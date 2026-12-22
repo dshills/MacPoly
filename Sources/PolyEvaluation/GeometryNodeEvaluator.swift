@@ -706,13 +706,7 @@ public enum GeometryNodeEvaluator {
         guard vCount > 0 && fCount > 0 else { return .success(mesh) }
 
         var positions = [SIMD3<Double>](repeating: .zero, count: vCount)
-        var vertexIDToIndex: [UInt64: Int] = [:]
-        vertexIDToIndex.reserveCapacity(vCount)
-        for i in 0..<vCount {
-            let v = baseVerts[i]
-            positions[i] = SIMD3<Double>(pgVec3d: v.position)
-            vertexIDToIndex[v.id] = i
-        }
+        for i in 0..<vCount { positions[i] = SIMD3<Double>(pgVec3d: baseVerts[i].position) }
 
         // Accumulate area-weighted smooth vertex normals from faces
         var normalAccum = [SIMD3<Double>](repeating: .zero, count: vCount)
@@ -742,7 +736,7 @@ public enum GeometryNodeEvaluator {
 
             for ci in start..<end {
                 let corner = baseCorners[ci]
-                let vi = vertexIDToIndex[corner.vertexID] ?? 0
+                let vi = mesh.index(ofVertex: corner.vertexID) ?? 0
                 faceVertexIndices.append(UInt32(vi))
                 normalAccum[vi] += weightedN
                 cornerUVs.append(SIMD2<Float>(corner.uv.x, corner.uv.y))
@@ -753,14 +747,16 @@ public enum GeometryNodeEvaluator {
         }
 
         let seedU64 = UInt64(bitPattern: Int64(seed))
-        var displacedPositions = [SIMD3<Double>](repeating: .zero, count: vCount)
-        for i in 0..<vCount {
-            let pos = positions[i]
-            let n = normalAccum[i].normalized() ?? pos.normalized() ?? SIMD3<Double>(0, 1, 0)
-            let fbm = fbmNoise3D(pos * scale, seed: seedU64, octaves: detail) // in [-1, 1]
-            let displaced = pos + n * (fbm * amplitude)
-            displacedPositions[i] = displaced.isFinite ? displaced : pos
-        }
+        let chunk = 4096
+        let displacedPositions = Array(ParallelWork.map(count: (vCount + chunk - 1) / chunk) { [positions, normalAccum] block in
+            (block * chunk..<min((block + 1) * chunk, vCount)).map { i in
+                let pos = positions[i]
+                let n = normalAccum[i].normalized() ?? pos.normalized() ?? SIMD3<Double>(0, 1, 0)
+                let fbm = fbmNoise3D(pos * scale, seed: seedU64, octaves: detail) // in [-1, 1]
+                let displaced = pos + n * (fbm * amplitude)
+                return displaced.isFinite ? displaced : pos
+            }
+        }.joined())
 
         return buildValidatedMesh(
             id: MeshID(),
@@ -1184,14 +1180,15 @@ public enum GeometryNodeEvaluator {
 
     // MARK: - Mesh Builder & Math Helpers
 
-    private static func buildValidatedMesh(
+    static func buildValidatedMesh(
         id: MeshID,
         positions: [SIMD3<Double>],
         faceCornerCounts: [UInt32],
         faceVertexIndices: [UInt32],
         cornerUVs: [SIMD2<Float>]?,
         faceMaterialSlots: [UInt32],
-        smoothFaceIndices: [Int]
+        smoothFaceIndices: [Int],
+        allowReadOnlyFallback: Bool = false
     ) -> Result<MeshHandle, PolyCoreError> {
         let primary = MeshHandle.buildFromRaw(
             id: id,
@@ -1201,7 +1198,7 @@ public enum GeometryNodeEvaluator {
             cornerUVs: cornerUVs,
             cornerNormals: nil,
             faceMaterialSlots: faceMaterialSlots,
-            allowReadOnlyFallback: false
+            allowReadOnlyFallback: allowReadOnlyFallback
         )
         switch primary {
         case .success(let output):
@@ -1250,7 +1247,7 @@ public enum GeometryNodeEvaluator {
                 cornerUVs: cornerUVs != nil ? triUVs : nil,
                 cornerNormals: nil,
                 faceMaterialSlots: triSlots,
-                allowReadOnlyFallback: false
+                allowReadOnlyFallback: allowReadOnlyFallback
             ) {
             case .success(let triOut):
                 return .success(applySmoothFlags(to: triOut.mesh, smoothFaceIndices: triSmoothIndices))

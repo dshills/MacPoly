@@ -976,6 +976,25 @@ final class PolyJobsTests: XCTestCase {
 
     // MARK: - 9. Serial Queue Execution, Queued Job Cancellation, and hasUnfinishedJobs()
 
+    func testFinishedJobsReleaseTheirInputs() async throws {
+        let queue = RenderJobQueue(backend: MockFrameRenderBackend())
+        let fixture = makeWindmillFixture(width: 32, height: 32, samplesPerPixel: 1)
+        var backend: MockFrameRenderBackend? = MockFrameRenderBackend()
+        weak var released = backend
+        let request = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 1, outputDirectory: try makeTempDirectory(), filenamePrefix: "Turn"))
+        let job = try await queue.submit(request, backend: backend)
+        backend = nil
+        let state = await queue.waitForJob(job).state
+        XCTAssertEqual(state, .completed)
+        // The worker lets go just after it reports the result.
+        for _ in 0..<200 where released != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(released, "A finished job must not keep its backend or snapshot alive")
+        let kept = await queue.progress(for: job)
+        XCTAssertEqual(kept?.completedFrames, 2)
+    }
+
     func testQueueSerialExecutionAndHasUnfinishedJobs() async throws {
         let dir = try makeTempDirectory()
         let fixture = makeWindmillFixture(width: 64, height: 64)

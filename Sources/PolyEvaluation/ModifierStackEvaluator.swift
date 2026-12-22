@@ -1075,36 +1075,36 @@ public struct ModifierStackEvaluator: Sendable {
         guard !verts.isEmpty, !edges.isEmpty, factor > 1e-6, iterations >= 1 else {
             return .success(mesh: mesh, diagnostics: [])
         }
-        var idToIdx: [UInt64: Int] = [:]
-        idToIdx.reserveCapacity(verts.count)
-        var pos: [SIMD3<Double>] = []
-        pos.reserveCapacity(verts.count)
-        for (i, v) in verts.enumerated() {
-            idToIdx[v.id] = i
-            pos.append(SIMD3<Double>(v.position.x, v.position.y, v.position.z))
+        var pos = verts.map { SIMD3<Double>(pgVec3d: $0.position) }
+        // Neighbors of vertex i are neighbors[offsets[i]..<offsets[i + 1]], in edge order.
+        let pairs = edges.compactMap { edge -> (Int, Int)? in
+            guard let a = mesh.index(ofVertex: edge.v0), let b = mesh.index(ofVertex: edge.v1), a != b else { return nil }
+            return (a, b)
         }
-        var neighbors = [[Int]](repeating: [], count: verts.count)
-        for e in edges {
-            if let a = idToIdx[e.v0], let b = idToIdx[e.v1], a != b {
-                neighbors[a].append(b)
-                neighbors[b].append(a)
-            }
+        var offsets = [Int](repeating: 0, count: verts.count + 1)
+        for (a, b) in pairs { offsets[a + 1] += 1; offsets[b + 1] += 1 }
+        for i in 0..<verts.count { offsets[i + 1] += offsets[i] }
+        var next = offsets
+        var neighbors = [Int](repeating: 0, count: pairs.count * 2)
+        for (a, b) in pairs {
+            neighbors[next[a]] = b; next[a] += 1
+            neighbors[next[b]] = a; next[b] += 1
         }
         let lambda = max(0.0, min(1.0, factor))
         let iters = max(1, min(50, iterations))
         var nextPos = pos
         for _ in 0..<iters {
             for i in 0..<pos.count {
-                let adj = neighbors[i]
-                guard !adj.isEmpty else { continue }
+                let adjacent = offsets[i]..<offsets[i + 1]
+                guard !adjacent.isEmpty else { continue }
                 var sum = SIMD3<Double>.zero
-                for nIdx in adj { sum += pos[nIdx] }
-                let avg = sum / Double(adj.count)
+                for k in adjacent { sum += pos[neighbors[k]] }
+                let avg = sum / Double(adjacent.count)
                 nextPos[i] = pos[i] + (avg - pos[i]) * lambda
             }
             pos = nextPos
         }
-        return rebuildDeformedMesh(baseMesh: mesh, newPositions: pos, modifier: modifier)
+        return deformed(mesh, positions: pos, modifier: modifier)
     }
 
     private static func applyWireframeStruts(
@@ -1420,18 +1420,7 @@ public struct ModifierStackEvaluator: Sendable {
             newPositions.append(fromAxisFrame(dq))
         }
 
-        // A triangular cage already has the exact fan topology needed here.
-        // Keep its IDs and corner attributes, and let the geometry kernel
-        // revalidate every deformed edge and area on a shared-topology clone.
-        // Authored split normals need a separate normal-space transform, so
-        // retain the existing normal reconstruction for that input class.
-        if pg_mesh_supports_triangle_deform(mesh.rawRef) {
-            switch mesh.rebuildingWithPositions(newPositions) {
-            case .success(let result): return .success(mesh: result, diagnostics: [])
-            case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
-            }
-        }
-        return rebuildDeformedMesh(baseMesh: mesh, newPositions: newPositions, modifier: modifier)
+        return deformed(mesh, positions: newPositions, modifier: modifier)
     }
 
     private static func applyNoiseDisplace(
@@ -1447,30 +1436,26 @@ public struct ModifierStackEvaluator: Sendable {
         let corners = mesh.corners
         let faces = mesh.faces
 
-        var idToIdx: [UInt64: Int] = [:]
-        idToIdx.reserveCapacity(verts.count)
-        for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
-
         // Accumulate smooth area-weighted vertex normals
         var normals = [SIMD3<Double>](repeating: .zero, count: verts.count)
         for f in faces {
             let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
             guard cnt >= 3, start + cnt <= corners.count else { continue }
-            guard let i0 = idToIdx[corners[start].vertexID],
-                  let i1 = idToIdx[corners[start + 1].vertexID],
-                  let i2 = idToIdx[corners[start + 2].vertexID] else { continue }
+            guard let i0 = mesh.index(ofVertex: corners[start].vertexID),
+                  let i1 = mesh.index(ofVertex: corners[start + 1].vertexID),
+                  let i2 = mesh.index(ofVertex: corners[start + 2].vertexID) else { continue }
             let p0 = SIMD3<Double>(verts[i0].position.x, verts[i0].position.y, verts[i0].position.z)
             let p1 = SIMD3<Double>(verts[i1].position.x, verts[i1].position.y, verts[i1].position.z)
             let p2 = SIMD3<Double>(verts[i2].position.x, verts[i2].position.y, verts[i2].position.z)
             let fn = simd_cross(p1 - p0, p2 - p0)
             for k in 0..<cnt {
-                if let vi = idToIdx[corners[start + k].vertexID] {
+                if let vi = mesh.index(ofVertex: corners[start + k].vertexID) {
                     normals[vi] += fn
                 }
             }
         }
 
-        func hash3(_ ix: Int, _ iy: Int, _ iz: Int, _ s: UInt32) -> Double {
+        @Sendable func hash3(_ ix: Int, _ iy: Int, _ iz: Int, _ s: UInt32) -> Double {
             var h = UInt64(bitPattern: Int64(ix)) &* 374761393
             h &+= UInt64(bitPattern: Int64(iy)) &* 668265263
             h &+= UInt64(bitPattern: Int64(iz)) &* 2147483647
@@ -1480,18 +1465,19 @@ public struct ModifierStackEvaluator: Sendable {
             return Double(h & 0xFFFFFF) / Double(0xFFFFFF)
         }
 
-        func valueNoise3D(_ p: SIMD3<Double>, _ s: UInt32) -> Double {
+        @Sendable func valueNoise3D(_ p: SIMD3<Double>, _ s: UInt32) -> Double {
             let fx = floor(p.x), fy = floor(p.y), fz = floor(p.z)
-            let ix = Int(fx), iy = Int(fy), iz = Int(fz)
+            // The lattice cannot be addressed at extreme coordinates, where the noise is constant.
+            guard let ix = Int(exactly: fx), let iy = Int(exactly: fy), let iz = Int(exactly: fz) else { return 0 }
             let tx = p.x - fx, ty = p.y - fy, tz = p.z - fz
             let u = tx * tx * (3.0 - 2.0 * tx)
             let v = ty * ty * (3.0 - 2.0 * ty)
             let w = tz * tz * (3.0 - 2.0 * tz)
 
-            let c000 = hash3(ix, iy, iz, s), c100 = hash3(ix + 1, iy, iz, s)
-            let c010 = hash3(ix, iy + 1, iz, s), c110 = hash3(ix + 1, iy + 1, iz, s)
-            let c001 = hash3(ix, iy, iz + 1, s), c101 = hash3(ix + 1, iy, iz + 1, s)
-            let c011 = hash3(ix, iy + 1, iz + 1, s), c111 = hash3(ix + 1, iy + 1, iz + 1, s)
+            let c000 = hash3(ix, iy, iz, s), c100 = hash3(ix &+ 1, iy, iz, s)
+            let c010 = hash3(ix, iy &+ 1, iz, s), c110 = hash3(ix &+ 1, iy &+ 1, iz, s)
+            let c001 = hash3(ix, iy, iz &+ 1, s), c101 = hash3(ix &+ 1, iy, iz &+ 1, s)
+            let c011 = hash3(ix, iy &+ 1, iz &+ 1, s), c111 = hash3(ix &+ 1, iy &+ 1, iz &+ 1, s)
 
             let x00 = c000 + (c100 - c000) * u
             let x10 = c010 + (c110 - c010) * u
@@ -1502,7 +1488,7 @@ public struct ModifierStackEvaluator: Sendable {
             return (y0 + (y1 - y0) * w) * 2.0 - 1.0
         }
 
-        func fbm(_ p: SIMD3<Double>) -> Double {
+        @Sendable func fbm(_ p: SIMD3<Double>) -> Double {
             var sum = 0.0, amp = 0.5, freq = scale, norm = 0.0
             for oct in 0..<octaves {
                 sum += valueNoise3D(p * freq, seed &+ UInt32(oct * 1013)) * amp
@@ -1513,16 +1499,36 @@ public struct ModifierStackEvaluator: Sendable {
             return norm > 0 ? sum / norm : 0.0
         }
 
-        var newPositions: [SIMD3<Double>] = []
-        newPositions.reserveCapacity(verts.count)
-        for i in 0..<verts.count {
-            let p = SIMD3<Double>(verts[i].position.x, verts[i].position.y, verts[i].position.z)
-            let nLen = simd_length(normals[i])
-            let n = nLen > 1e-9 ? (normals[i] / nLen) : SIMD3<Double>(0, 1, 0)
-            let disp = fbm(p) * strength
-            newPositions.append(p + n * disp)
+        let positions = verts.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let chunk = 4096
+        let chunks = ParallelWork.map(count: (positions.count + chunk - 1) / chunk) { [normals] block in
+            (block * chunk..<min((block + 1) * chunk, positions.count)).map { i in
+                let nLen = simd_length(normals[i])
+                let n = nLen > 1e-9 ? (normals[i] / nLen) : SIMD3<Double>(0, 1, 0)
+                return positions[i] + n * (fbm(positions[i]) * strength)
+            }
         }
-        return rebuildDeformedMesh(baseMesh: mesh, newPositions: newPositions, modifier: modifier)
+        let newPositions = Array(chunks.joined())
+        return deformed(mesh, positions: newPositions, modifier: modifier)
+    }
+
+    /// Moves vertices in place where possible, which keeps IDs, edge marks, UV and color layers. Authored
+    /// split normals need reconstruction, and quads or n-gons are triangulated so that no face can warp.
+    private static func deformed(
+        _ mesh: MeshHandle,
+        positions: [SIMD3<Double>],
+        modifier: ModifierSpec
+    ) -> StageOutcome {
+        if pg_mesh_supports_triangle_deform(mesh.rawRef) {
+            if case .success(let result) = mesh.rebuildingWithPositions(positions) {
+                return .success(mesh: result, diagnostics: [])
+            }
+        } else if mesh.hasCustomLayers || mesh.edges.contains(where: { $0.flags != 0 }), case .success(let split) = mesh.commitTriangulate(),
+                  split.mesh.vertices.elementsEqual(mesh.vertices, by: { $0.id == $1.id }),
+                  case .success(let result) = split.mesh.rebuildingWithPositions(positions) {
+            return .success(mesh: result, diagnostics: [])
+        }
+        return rebuildDeformedMesh(baseMesh: mesh, newPositions: positions, modifier: modifier)
     }
 
     private static func rebuildDeformedMesh(
@@ -1530,13 +1536,8 @@ public struct ModifierStackEvaluator: Sendable {
         newPositions: [SIMD3<Double>],
         modifier: ModifierSpec
     ) -> StageOutcome {
-        let verts = baseMesh.vertices
         let corners = baseMesh.corners
         let faces = baseMesh.faces
-        var idToIdx: [UInt64: Int] = [:]
-        idToIdx.reserveCapacity(verts.count)
-        for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
-
         var faceCounts: [UInt32] = []
         var faceIndices: [UInt32] = []
         var cornerUVs: [SIMD2<Float>] = []
@@ -1560,9 +1561,9 @@ public struct ModifierStackEvaluator: Sendable {
                 if isSmooth { smoothTriIndices.append(faceCounts.count) }
                 faceCounts.append(3)
                 faceSlots.append(f.materialSlot)
-                faceIndices.append(UInt32(idToIdx[c0.vertexID] ?? 0))
-                faceIndices.append(UInt32(idToIdx[c1.vertexID] ?? 0))
-                faceIndices.append(UInt32(idToIdx[c2.vertexID] ?? 0))
+                faceIndices.append(UInt32(baseMesh.index(ofVertex: c0.vertexID) ?? 0))
+                faceIndices.append(UInt32(baseMesh.index(ofVertex: c1.vertexID) ?? 0))
+                faceIndices.append(UInt32(baseMesh.index(ofVertex: c2.vertexID) ?? 0))
                 cornerUVs.append(SIMD2<Float>(c0.uv.x, c0.uv.y))
                 cornerUVs.append(SIMD2<Float>(c1.uv.x, c1.uv.y))
                 cornerUVs.append(SIMD2<Float>(c2.uv.x, c2.uv.y))
@@ -1652,5 +1653,13 @@ public struct ModifierStackEvaluator: Sendable {
             suggestedAction: "Adjust parameters on '\(modifier.name)' or disable it to let downstream modifiers evaluate.",
             rawDetails: rawDetails
         )
+    }
+}
+
+extension MeshHandle {
+    /// Position of a vertex in `vertices`, from the kernel's own index.
+    func index(ofVertex id: UInt64) -> Int? {
+        let index = pg_mesh_vertex_index(rawRef, id)
+        return index == .max ? nil : Int(index)
     }
 }

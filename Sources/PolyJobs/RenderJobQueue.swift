@@ -42,10 +42,14 @@ private final class ProgressBroadcaster: Sendable {
 /// - Immediate preflight validation in `submit(_:)` and fast cooperative cancellation (`<= 250ms`).
 public actor RenderJobQueue {
     private struct JobRecord {
-        let id: RenderJobID
-        let request: RenderJobRequest
-        let preflight: RenderPreflightSummary
-        let backend: any FrameRenderBackend
+        /// Inputs of a queued job. The request holds a whole document snapshot, so the record gives it up
+        /// when the job starts or is cancelled, and only `progress` outlives the job.
+        struct Work {
+            let request: RenderJobRequest
+            let preflight: RenderPreflightSummary
+            let backend: any FrameRenderBackend
+        }
+        var work: Work?
         let cancellationToken: RenderCancellationToken
         var progress: RenderJobProgress
         var task: Task<Void, Never>?
@@ -144,10 +148,7 @@ public actor RenderJobQueue {
         )
 
         let record = JobRecord(
-            id: jobID,
-            request: request,
-            preflight: preflight,
-            backend: resolvedBackend,
+            work: .init(request: request, preflight: preflight, backend: resolvedBackend),
             cancellationToken: RenderCancellationToken(),
             progress: initialProgress,
             task: nil
@@ -176,6 +177,7 @@ public actor RenderJobQueue {
         if let pendingIdx = pendingQueue.firstIndex(of: jobID) {
             // Job has not started yet: finalize immediately as cancelled.
             pendingQueue.remove(at: pendingIdx)
+            record.work = nil
             record.progress.state = .cancelled
             record.progress.currentFrame = nil
             jobs[jobID] = record
@@ -253,16 +255,14 @@ public actor RenderJobQueue {
     private func pumpQueue() {
         while runningJobIDs.count < maxConcurrentJobs && !pendingQueue.isEmpty {
             let nextID = pendingQueue.removeFirst()
-            guard var record = jobs[nextID], !record.progress.state.isTerminal else { continue }
-            let backend = record.backend
+            guard var record = jobs[nextID], let work = record.work else { continue }
+            record.work = nil
 
             runningJobIDs.insert(nextID)
             record.progress.state = .running
             jobs[nextID] = record
             broadcaster.yield(record.progress)
 
-            let request = record.request
-            let preflight = record.preflight
             let token = record.cancellationToken
             let fs = self.fileSystem
             let eval = self.evaluator
@@ -270,9 +270,9 @@ public actor RenderJobQueue {
             let workerTask = Task.detached(priority: .utility) { [weak self] in
                 let finalProgress = RenderJobRunner.execute(
                     jobID: nextID,
-                    request: request,
-                    preflight: preflight,
-                    backend: backend,
+                    request: work.request,
+                    preflight: work.preflight,
+                    backend: work.backend,
                     fileSystem: fs,
                     evaluator: eval,
                     cancellationToken: token,
