@@ -9,6 +9,19 @@ private typealias Pixel = SIMD4<Float>
 
 /// Calibrated camera and opaque surface sampling. All densities are per steradian.
 enum CalibratedGloss {
+    // Sample white reflection and tinted transmission in proportion to
+    // their mean channel energy. For reflectance R and tint mean T, the
+    // proposal probabilities are R/Z and (1-R)*T/Z. The corresponding
+    // throughput factors Z and Z/T recover the original Fresnel terms
+    // without dividing by a difference that vanishes near total reflection.
+    static func glassProposal(reflectance r: Float, tint: SIMD3<Float>) ->
+        (probability: Float, reflection: Float, transmission: Float) {
+        // Give very dark or saturated transmission a bounded weight.
+        let t = max(0.05, simd_reduce_add(tint) / 3)
+        let z = r + (1-r)*t
+        return (r/z, z, z/t)
+    }
+
     // Invert the integrated, normalized four-term Blackman-Harris response once.
     // With width 1.5, support extends 1.5 pixels on either side of the center.
     private static let filter: [Double] = (0...4096).map { index in
@@ -639,14 +652,20 @@ private struct CPUIntegrator: Sendable {
                 let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                 let next = simd_refract(d,h,eta)
                 let reflectance = interfaceReflectance(-simd_dot(d,h),eta: eta)
-                if simd_length_squared(next) < 1e-10 || decision.y < reflectance {
+                let tint = simd_max(color, RGB.zero).squareRoot()
+                let tir = simd_length_squared(next) < 1e-10
+                let proposal = rough >= 0.04 && !tir
+                    ? CalibratedGloss.glassProposal(reflectance: reflectance, tint: tint)
+                    : (probability: reflectance, reflection: Float(1), transmission: Float(1))
+                if tir || decision.y < proposal.probability {
+                    throughput *= proposal.reflection
                     let ray = simd_reflect(d,h)
                     d = simd_normalize(simd_dot(ray,ng) > 0 ? ray : simd_reflect(d,ng))
                     if bounce == 0 { firstLobe = .glossy }
                 } else {
                     guard simd_dot(next,ng) < 0 else { break }
                     d = simd_normalize(next)
-                    throughput *= simd_max(color, RGB.zero).squareRoot() * (eta*eta)
+                    throughput *= tint * (eta*eta * proposal.transmission)
                     rouletteEta /= eta*eta
                     transmitted = (p - ng*epsilon, hit.pickID)
                     if bounce == 0 { firstLobe = .transmission }
@@ -825,7 +844,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:integrator.calibrated ? "cpu-v6" : "cpu-v3",initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:integrator.calibrated ? "cpu-v7" : "cpu-v3",initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

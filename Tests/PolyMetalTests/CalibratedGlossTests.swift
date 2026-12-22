@@ -5,6 +5,26 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class CalibratedGlossTests: XCTestCase {
+    func testTintWeightedGlassPreservesFresnelEnergy() {
+        let tints: [SIMD3<Float>] = [.zero, [0.001,0,0], [0.12,0.76,0.65], .one]
+        for tint in tints {
+            for r: Float in [0, 0.04, 0.5, 0.999999, 1] {
+                let proposal = CalibratedGloss.glassProposal(reflectance: r, tint: tint)
+                XCTAssertTrue((0...1).contains(proposal.probability))
+                XCTAssertLessThanOrEqual(proposal.transmission, 20)
+                XCTAssertEqual(proposal.probability * proposal.reflection, r, accuracy: 2e-6)
+                let transmitted = tint * ((1-proposal.probability) * proposal.transmission)
+                XCTAssertLessThan(simd_length(transmitted - tint * (1-r)), 2e-6)
+                if tint == .one { XCTAssertEqual(proposal.probability, r, accuracy: 1e-7) }
+            }
+        }
+        // For equal incoming radiance the mean-channel contribution of either
+        // branch should be identical, removing the Bernoulli variance.
+        let proposal = CalibratedGloss.glassProposal(reflectance: 0.04, tint: [0.4,0.6,0.8])
+        XCTAssertGreaterThan(proposal.probability, 0.04)
+        XCTAssertEqual(proposal.reflection, 0.6 * proposal.transmission, accuracy: 1e-6)
+    }
+
     func testCameraResponseAndGGXWeights() {
         // Integrate the inverse samples and compare with the analytic second
         // moment of the normalized four-term window on [-1.5, 1.5].

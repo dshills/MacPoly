@@ -261,6 +261,27 @@ final class TransportPassTests: XCTestCase {
         try checkStratifiedFresnel(tracer())
     }
 
+    func testPortableTintedRoughTransmission() throws {
+        try checkTintedRoughTransmission(nil)
+    }
+
+    func testMetalTintedRoughTransmission() throws {
+        try checkTintedRoughTransmission(tracer())
+    }
+
+    private func checkTintedRoughTransmission(_ renderer: MetalPathTracer?) throws {
+        // The tiny continuous lobe sees an almost uniform emitter. The
+        // reflected branch now receives more samples than the 4% Fresnel
+        // energy, but expected transmission must still carry 96%.
+        let pane = try window(renderer, roughness: 0.05, ior: 1.5, samples: 256)
+        let pass = try XCTUnwrap(pane.passes["Transmission"])
+        let mean = pass.reduce(.zero,+) / Float(pass.count)
+        let expected = SIMD3<Float>(0.4, 0.6, 0.8) * (4 * 0.96 / 2.25)
+        for channel in 0..<3 {
+            XCTAssertEqual(mean[channel], expected[channel], accuracy: 0.005)
+        }
+    }
+
     private func checkStratifiedFresnel(_ renderer: MetalPathTracer?) throws {
         // At normal incidence Fresnel reflects 4% for IOR 1.5. In a complete
         // 256-stratum block each pixel must transmit either 245 or 246 rays.

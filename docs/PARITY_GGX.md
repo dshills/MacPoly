@@ -1,5 +1,28 @@
 # Calibrated reflections and the camera response
 
+## Tint-weighted glass in CPU v7 and Metal v6
+
+A rough dielectric reflects white light but transmits the material tint. Previously both calibrated engines chose the reflection branch with probability equal to the Fresnel reflectance alone. On saturated glass that can spend many rays tracing a dim transmission while missing bright reflected highlights.
+
+The new sampler uses the mean of the linear RGB transmission tint at a single interface, bounded below by 0.05. Denote that mean by T, the Fresnel reflectance by R and the normalizer by Z = R + (1 − R)T. Reflection is selected with probability R/Z and multiplied by Z. Transmission receives the remaining probability and is multiplied by Z/T in addition to tint and the normal index-of-refraction factor. The expected contributions are still R and (1 − R) times the tint. This equality holds before any optional nonlinear indirect clamp. Equal incident radiance on both sides gives equal mean-channel branch weights for tint means above the lower bound, excluding reversible index factors. Total internal reflection, ideal interfaces, legacy transport and the number of camera samples are unchanged.
+
+The energy identity is checked across black, near-black, saturated and white tints. A simulated window with roughness 0.05 and IOR 1.5 recovered the expected red, green and blue transmission to within 0.00004 on both engines. Two independent 256-sample blocks still transmitted 245–246 rays at every ideal-interface pixel. The calibrated checkpoint IDs change for both still and shutter renders.
+
+### Local comparison
+
+The same frozen Solstice reference, 800 × 560 image, eight bounces, sample start zero, indirect clamp 10 and disabled denoiser were used on an M4 Pro. Render times are single runs on a shared machine.
+
+| Engine | Samples | Seconds | Frame RMS | Glass RMS | Cap RMS | Shadow RMS | Display SSIM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| CPU v6 | 256 | 53.02 | 3.85% | 8.54% | 6.27% | 2.81% | 0.97268 |
+| CPU v7 | 256 | 61.04 | 3.78% | 7.87% | 6.28% | 2.83% | 0.97229 |
+| Metal v5 | 256 | 9.94 | 3.83% | 8.55% | 6.20% | 2.74% | 0.97334 |
+| Metal v6 | 256 | 9.84 | 3.75% | 7.80% | 6.20% | 2.75% | 0.97296 |
+| Metal v5 | 1024 | 39.60 | 3.07% | 6.30% | 4.02% | 2.29% | 0.98968 |
+| Metal v6 | 1024 | 40.98 | 2.97% | 5.39% | 4.02% | 2.30% | 0.98954 |
+
+The 256-sample results improve glass error on both engines, with a slight reduction in structural similarity. Shadow error increased by less than 0.02 percentage points. The candidate CPU run overlapped other build and rendering work. At 1,024 samples Metal reached the 3% whole-frame and 0.98 display thresholds, while glass remained above the 5% regional target. That comparison uses the previous recorded v5 run. All 256-sample images had exact alpha and silhouette agreement, with a maximum absolute beauty reconstruction residual below 0.000012.
+
 ## Calibrated transport in CPU v6 and Metal v5
 
 Smooth normals shape reflections. Triangle normals determine which side of a surface the path occupies. The CPU now uses the latter for visibility, ray offsets, refraction and rejection of glossy samples below the surface. This prevents false bright reflections at grazing angles. Both engines evaluate the GGX energy correction at the roughness actually sampled after an indirect diffuse bounce.

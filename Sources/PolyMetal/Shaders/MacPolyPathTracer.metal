@@ -3588,7 +3588,14 @@ kernel void pathtrace_rows_kernel(
                 float Fr = calibrated ? ptInterfaceReflectance(cosI, eta) : ptFresnelSchlickScalar(cosI, f0Disp);
 
                 bool tir = (sin2T >= 1.0f);
-                if (tir || (calibrated ? decision.y : rngNextFloat(rng)) < Fr) {
+                // Match CalibratedGloss.glassProposal. Importance sample a
+                // white reflection against the tinted transmission. Keep
+                // the ideal interface, TIR and legacy sampling unchanged.
+                float3 interfaceTint = sqrt(max(baseColor, float3(0.0f)));
+                float tintWeight = calibrated && roughness >= 0.04f && !tir
+                    ? max(0.05f, dot(interfaceTint, float3(1.0f/3.0f))) : 1.0f;
+                float normalization = Fr + (1.0f - Fr)*tintWeight;
+                if (tir || (calibrated ? decision.y : rngNextFloat(rng)) < Fr/normalization) {
                     nextDir = reflect(-V, H);
                     if (dot(Ng, nextDir) <= 0.0f) {
                         nextDir = reflect(-V, Ng);
@@ -3596,7 +3603,7 @@ kernel void pathtrace_rows_kernel(
                     float3 reflTint = (iridFactor > 1e-4f)
                         ? mix(float3(1.0f), ptEvalThinFilmIridescence(cosI, iridThicknessNM, 1.38f) * 1.35f, iridFactor)
                         : float3(1.0f);
-                    throughput *= reflTint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
+                    throughput *= reflTint * (calibrated ? baseAtten * normalization : baseAtten / max(transmission, 1e-4f));
                 } else {
                     nextDir = refract(-V, H, eta);
                     if (dot(nextDir, nextDir) < 1e-6f) {
@@ -3614,7 +3621,7 @@ kernel void pathtrace_rows_kernel(
                         nextOrigin = worldP - Ng * insideOffset;
                         // A surface color is independent of object scale. Apply
                         // half the optical density at each dielectric interface.
-                        float3 tint = calibrated ? sqrt(max(baseColor, float3(0.0f))) * (eta * eta)
+                        float3 tint = calibrated ? interfaceTint * (eta * eta * normalization / tintWeight)
                                                  : (frontFace ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f));
                         throughput *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
                     }
