@@ -3075,7 +3075,7 @@ vertex OverlayVaryings overlay_vertex(
     OverlayVaryings out;
     out.position = clipPos;
     out.color = v.color;
-    out.pointSize = max(v.position.w, 1.0f);
+    out.pointSize = max(v.position.w * frame.viewportParams.z, 1.0f);
     return out;
 }
 
@@ -3573,6 +3573,19 @@ kernel void post_fxaa_kernel(
     float lumaNE = dot(rgbNE, lumaW);
     float lumaSW = dot(rgbSW, lumaW);
     float lumaSE = dot(rgbSE, lumaW);
+
+    // An edge or thin rail already aligned to the pixel grid has no
+    // staircase to smooth. Avoid bleeding across it with the subpixel mix.
+    float alongX = max(max(abs(lumaNW - lumaN), abs(lumaNE - lumaN)),
+                       max(max(abs(lumaW0 - lumaM), abs(lumaE0 - lumaM)),
+                           max(abs(lumaSW - lumaS), abs(lumaSE - lumaS))));
+    float alongY = max(max(abs(lumaNW - lumaW0), abs(lumaSW - lumaW0)),
+                       max(max(abs(lumaN - lumaM), abs(lumaS - lumaM)),
+                           max(abs(lumaNE - lumaE0), abs(lumaSE - lumaE0))));
+    if (min(alongX, alongY) < lumaRange * 0.03125f) {
+        srgbOut.write(center, gid);
+        return;
+    }
 
     float edgeH = abs(lumaNW + lumaNE - 2.0f * lumaN) + 2.0f * abs(lumaW0 + lumaE0 - 2.0f * lumaM) + abs(lumaSW + lumaSE - 2.0f * lumaS);
     float edgeV = abs(lumaNW + lumaSW - 2.0f * lumaW0) + 2.0f * abs(lumaN + lumaS - 2.0f * lumaM) + abs(lumaNE + lumaSE - 2.0f * lumaE0);

@@ -46,7 +46,6 @@ public final class ViewportMTKView: MTKView {
     // V1.4 Progressive Path Tracing display timer (~30 Hz up to 64 spp, stops cleanly when converged)
     private static let maxProgressivePathTraceSamples: Int = 64
     private var pathTraceTimerTask: Task<Void, Never>?
-    private var pendingResizeDispatch: Bool = false
     private var pendingDiagnosticsDispatch: Bool = false
 
     public init(editorState: DocumentEditorState) {
@@ -107,31 +106,32 @@ public final class ViewportMTKView: MTKView {
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
         updateAccessibilityDescription()
+        scheduleViewportDiagnostics()
+    }
 
+    private func scheduleViewportDiagnostics() {
         // Defer any @Observable writebacks out of AppKit/SwiftUI layout & updateNSView passes
         // so we never trigger _postWindowNeedsUpdateConstraints during an active display cycle.
-        let size = bounds.size
-        let sampleCount = (editorState.displayedShading == .pathTraced) ? renderer.pathTraceSampleCount : 0
-        let diag = renderer.diagnostics()
         if !pendingDiagnosticsDispatch {
             pendingDiagnosticsDispatch = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.pendingDiagnosticsDispatch = false
-                if self.editorState.workspace != .render, size.width > 1 && size.height > 1 {
-                    if self.editorState.viewportSizePoints != size {
-                        self.editorState.viewportSizePoints = size
-                    }
+                let size = self.bounds.size
+                let sampleCount = self.editorState.displayedShading == .pathTraced ? self.renderer.pathTraceSampleCount : 0
+                if self.window != nil, self.editorState.workspace != .render, size.width > 1 && size.height > 1 {
                     let aspect = Double(size.width / size.height)
-                    if abs(self.editorState.viewportAspectRatio - aspect) > 1e-4 {
+                    if self.editorState.viewportSizePoints != size || abs(self.editorState.viewportAspectRatio - aspect) > 1e-4 {
+                        self.editorState.viewportSizePoints = size
                         self.editorState.viewportAspectRatio = aspect
+                        self.editorState.reevaluateScene()
                     }
                 }
                 if self.editorState.pathTraceSampleCount != sampleCount {
                     self.editorState.pathTraceSampleCount = sampleCount
                 }
                 self.updateProgressivePathTraceTimer()
-                self.editorState.updateViewportDiagnostics(diag)
+                self.editorState.updateViewportDiagnostics(self.renderer.diagnostics())
             }
         }
     }
@@ -199,6 +199,7 @@ public final class ViewportMTKView: MTKView {
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         renderer.backingPropertiesChanged()
+        scheduleViewportDiagnostics()
     }
 
     public override func viewDidMoveToWindow() {
@@ -207,6 +208,7 @@ public final class ViewportMTKView: MTKView {
         if window == nil {
             stopProgressivePathTraceTimer()
         } else {
+            scheduleViewportDiagnostics()
             updateProgressivePathTraceTimer()
         }
     }
@@ -238,23 +240,7 @@ public final class ViewportMTKView: MTKView {
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         guard newSize.width > 1 && newSize.height > 1 else { return }
-        guard !pendingResizeDispatch else { return }
-        pendingResizeDispatch = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.pendingResizeDispatch = false
-            guard self.editorState.workspace != .render else { return }
-            let currentSize = self.bounds.size
-            guard currentSize.width > 1 && currentSize.height > 1 else { return }
-            let aspect = Double(currentSize.width / currentSize.height)
-            let sizeChanged = self.editorState.viewportSizePoints != currentSize
-            let aspectChanged = abs(self.editorState.viewportAspectRatio - aspect) > 1e-4
-            if sizeChanged || aspectChanged {
-                self.editorState.viewportSizePoints = currentSize
-                self.editorState.viewportAspectRatio = aspect
-                self.editorState.reevaluateScene()
-            }
-        }
+        scheduleViewportDiagnostics()
     }
 
     // MARK: - Mouse & Trackpad Input (UI-02 / UI-03 / GEO-04)

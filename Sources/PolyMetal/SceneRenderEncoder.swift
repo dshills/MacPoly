@@ -943,6 +943,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         depthTarget: any MTLTexture,
         overlayContext: ViewportOverlayContext,
         xRay: Bool,
+        pixelsPerPoint: Float = 1,
         viewportTable: ViewportDrawTable? = nil
     ) {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -950,7 +951,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
             opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
-            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil
+            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil ||
+            !overlayContext.weightHeatmapPoints.isEmpty
         // Only one previous frame is resident. Encoded commands hold their own references.
         var current = OverlayBuffers()
         let prior = overlayBuffers.withLock { $0 }
@@ -972,7 +974,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.label = "MacPoly.OverlaysPass"
 
         var frame = frameUniforms
-        frame.viewportParams.z = 0.0
+        // Overlays never jitter. Reuse the jitter slot for point diameters
+        // so a display change can reuse the same logical vertex buffers.
+        frame.viewportParams.z = pixelsPerPoint
         frame.viewportParams.w = 0.0
 
         let camPos = packet.cameraPositionWorld

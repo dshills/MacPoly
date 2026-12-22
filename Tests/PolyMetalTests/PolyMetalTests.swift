@@ -2613,3 +2613,111 @@ extension PolyMetalTests {
         }
     }
 }
+
+private final class ScaleTestView: MTKView {
+    var simulatedScale: CGFloat = 1
+    override var preferredDrawableSize: CGSize {
+        CGSize(width: bounds.width * simulatedScale, height: bounds.height * simulatedScale)
+    }
+}
+
+extension PolyMetalTests {
+    @MainActor
+    func testBackingScaleChangeWithoutLayoutRefreshesTargetsAndPickContext() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = ScaleTestView(frame: CGRect(x: 0, y: 0, width: 320, height: 240), device: device)
+        renderer.attach(to: view)
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: .makeDefault())
+        let before = try XCTUnwrap(renderer.currentPickContextToken())
+        XCTAssertEqual(before.drawableWidth, 320)
+        view.draw()
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 1)
+        view.simulatedScale = 2
+        renderer.backingPropertiesChanged()
+        XCTAssertEqual(view.drawableSize, CGSize(width: 640, height: 480))
+        XCTAssertEqual(renderer.diagnostics().backingScaleFactor, 2)
+        XCTAssertEqual(renderer.viewportMetrics.toDrawablePixel(SIMD2(160, 120))?.x, 320)
+        view.draw()
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 2)
+        guard case .stale = renderer.pickObject(at: SIMD2(160, 120), expectedContext: before) else {
+            return XCTFail("A 1x pick must not be used after migrating to 2x")
+        }
+        view.simulatedScale = 1
+        renderer.backingPropertiesChanged()
+        XCTAssertEqual(view.drawableSize, CGSize(width: 320, height: 240))
+        XCTAssertNotEqual(before, renderer.currentPickContextToken())
+        view.draw()
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 3)
+        view.setFrameSize(CGSize(width: 325.75, height: 240.25))
+        renderer.backingPropertiesChanged()
+        XCTAssertEqual(view.drawableSize, CGSize(width: 326, height: 240))
+        XCTAssertEqual(renderer.viewportMetrics.drawableWidth, 326)
+        XCTAssertEqual(renderer.viewportMetrics.drawableHeight, 240)
+    }
+
+    @MainActor
+    func testPointOverlayKeepsLogicalDiameterOnRetina() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let encoder = try XCTUnwrap(renderer.sceneEncoder)
+        let queue = try XCTUnwrap(renderer.commandQueue)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), aspectRatio: 1)
+        let context = ViewportOverlayContext(options: .none, weightHeatmapPoints: [
+            WeightHeatmapPoint(worldPosition: .zero, weight: 0)
+        ])
+        for scale in [1, 2] {
+            let size = 64 * scale
+            let region = MTLRegionMake2D(0, 0, size, size)
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size, height: size, mipmapped: false)
+            desc.storageMode = .shared
+            desc.usage = .renderTarget
+            let color = try XCTUnwrap(device.makeTexture(descriptor: desc))
+            desc.pixelFormat = .depth32Float
+            desc.storageMode = .private
+            let depth = try XCTUnwrap(device.makeTexture(descriptor: desc))
+            var pixels = [UInt32](repeating: 0, count: size * size)
+            pixels.withUnsafeBytes { color.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: size * 4) }
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let frame = encoder.buildLightingAndFrame(packet: packet, width: size, height: size, shadingMode: .solid).frame
+            encoder.encodeOverlaysPass(commandBuffer: command, packet: packet, frameUniforms: frame,
+                colorTarget: color, depthTarget: depth, overlayContext: context, xRay: false, pixelsPerPoint: Float(scale))
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            pixels.withUnsafeMutableBytes { color.getBytes($0.baseAddress!, bytesPerRow: size * 4, from: region, mipmapLevel: 0) }
+            let columns = Set(pixels.indices.filter { pixels[$0] != 0 }.map { $0 % size })
+            XCTAssertEqual(Double(columns.count), 7 * Double(scale), accuracy: 1)
+        }
+    }
+
+    @MainActor
+    func testFXAAPreservesAlignedHairlinesAndStillSmoothsDiagonals() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let encoder = try XCTUnwrap(renderer.sceneEncoder)
+        let queue = try XCTUnwrap(renderer.commandQueue)
+        let size = 16
+        let region = MTLRegionMake2D(0, 0, size, size)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: size, height: size, mipmapped: false)
+        desc.usage = [.shaderRead, .shaderWrite]
+        desc.storageMode = .shared
+        let src = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        let dst = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        func filter(_ white: (Int, Int) -> Bool) throws -> Bool {
+            let input: [UInt32] = (0..<(size * size)).map { white($0 % size, $0 / size) ? 0xffffffff : 0xff000000 }
+            input.withUnsafeBytes { src.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: size * 4) }
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            encoder.encodeFXAAPass(commandBuffer: command, srgbIn: src, srgbOut: dst)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            var output = [UInt32](repeating: 0, count: input.count)
+            output.withUnsafeMutableBytes { dst.getBytes($0.baseAddress!, bytesPerRow: size * 4, from: region, mipmapLevel: 0) }
+            return input == output
+        }
+        XCTAssertTrue(try filter { x, _ in x == 8 })
+        XCTAssertTrue(try filter { _, y in y == 8 })
+        XCTAssertFalse(try filter { x, y in x >= y })
+    }
+}

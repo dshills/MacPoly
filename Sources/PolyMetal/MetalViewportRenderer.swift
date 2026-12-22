@@ -371,7 +371,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         view.autoResizeDrawable = true
         view.delegate = self
 
-        updateViewportMetrics(from: view)
+        synchronizeDrawable(in: view)
         requestRedraw()
     }
 
@@ -393,9 +393,23 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     public func backingPropertiesChanged() {
+        if let view = attachedView { synchronizeDrawable(in: view) }
         viewportMetrics.surfaceID = UUID()
         invalidateRenderMode()
+        pathTraceViewportState.resetAccumulation()
+        pathTraceSampleCount = 0
         requestRedraw()
+    }
+
+    // MetalKit normally tracks the backing automatically. A scale change without
+    // a layout change can arrive before the layer has adopted the new pixel size.
+    private func synchronizeDrawable(in view: MTKView) {
+        let native = view.preferredDrawableSize
+        if view.autoResizeDrawable, native.width > 0, native.height > 0 {
+            let pixels = CGSize(width: max(1, native.width.rounded()), height: max(1, native.height.rounded()))
+            if view.drawableSize != pixels { view.drawableSize = pixels }
+        }
+        updateViewportMetrics(from: view)
     }
 
     /// Reject input against a pending frame. Headless/offscreen users may pick a packet directly.
@@ -445,7 +459,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     private func drawViewport(in view: MTKView) {
         let drawTime = CACurrentMediaTime()
-        updateViewportMetrics(from: view)
+        synchronizeDrawable(in: view)
         guard isDeviceAvailable,
               let dev = device,
               let queue = commandQueue,
@@ -455,9 +469,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         let before = encoder.cache.uploadCounters
-        let drawableW = Int(view.drawableSize.width)
-        let drawableH = Int(view.drawableSize.height)
-        guard drawableW >= 1, drawableH >= 1 else {
+        guard !view.bounds.isEmpty, view.drawableSize.width >= 1, view.drawableSize.height >= 1 else {
             skippedNilDrawableCount += 1
             return
         }
@@ -473,6 +485,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         defer { if !committed { inFlightSemaphore.signal() } }
         guard let drawable = view.currentDrawable else {
             skippedNilDrawableCount += 1
+            return
+        }
+        // A drawable acquired before a resize can survive until this display
+        // pass ends. Never resolve into it or pair it with a different depth size.
+        let drawableW = drawable.texture.width
+        let drawableH = drawable.texture.height
+        guard drawableW == viewportMetrics.drawableWidth, drawableH == viewportMetrics.drawableHeight else {
+            Task { @MainActor [weak self] in self?.requestRedraw() }
             return
         }
 
@@ -649,6 +669,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 depthTarget: depthTex,
                 overlayContext: overlayContext,
                 xRay: xRay,
+                pixelsPerPoint: Float(viewportMetrics.backingScaleY),
                 viewportTable: drawing
             )
         }
