@@ -349,7 +349,7 @@ PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_
                 return static_cast<uint32_t>(i);
             return mesh->vertIndex.at(id);
         };
-        auto cornerVertex = [&](uint32_t c) {
+        auto cornerVertex = [&](size_t c) {
             const uint32_t v = mesh->cornerVert[c];
             return v == kInvalidIdx ? vertex(mesh->corners[c].vertexID) : v;
         };

@@ -87,3 +87,44 @@ paired run (3.37 to 4.35 ms). A follow-up repeated that same 20-view loop
 After the first loop, both builds sustained about 3.2 ms per frame. Short
 runs varied most at startup. The linked-scene orbit gain depends on reusing
 an unchanged scene across camera moves.
+
+
+## Mesh editing, inspection and export
+
+Use the same derived data layout as above. This run compares a second group
+of workloads with the same probe programs linked to each build.
+
+```sh
+Scripts/Performance/hotspots.sh .build/previous .build/current .build/hotspot-run
+```
+
+The table gives median milliseconds on an Apple M4 Pro, starting at
+`cea0adc` and including all five subsequent optimizations. The measurements
+cover the underlying operations and exclude interactive UI latency.
+
+| Workload | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| OBJ export, 10,000 reflected triangles | 1,677.38 | 8.45 | 198.4× |
+| Shrink 500,000 faces | 109.14 | 2.21 | 49.4× |
+| Grow 500,000 faces | 72.88 | 2.25 | 32.3× |
+| Convert 500,000 faces to edges | 91.66 | 3.00 | 30.6× |
+| Select all connected faces from one seed | 58.06 | 25.41 | 2.3× |
+| First ray on a fresh mesh | 33.43 | 29.40 | 1.1× |
+| 12 rays including index construction | 392.09 | 29.41 | 13.3× |
+| Complete mesh inspection | 144.10 | 48.80 | 3.0× |
+| 4K EXR, 256 px tiles | 3,852.39 | 286.66 | 13.4× |
+| 4K EXR, full width | 1,538.60 | 133.87 | 11.5× |
+
+* OBJ covers preflight, evaluation and in-memory serialization in five trials.
+  The harness compares every output byte, including winding and UV records.
+* Selection uses seven trials on one million triangles. The dense tests start
+  with a contiguous selection. All four sorted ID lists matched.
+* Rays and inspection each use five 250,000-triangle grids. The ray cache holds
+  one immutable mesh index at a time. Switching targets requires another build.
+  Inspection constructs its own index and performs full validation. The harness
+  compares hit records, diagnostic IDs, surface area and signed volume.
+* EXR measures three synchronized file exports after warmup with 12 float
+  channels at 3840 × 2160. Both tile layouts decode to the expected values
+  and produce identical file digests across versions. Input generation and
+  decoding are outside the timer. Tiled export uses up to 64 MiB of scanline
+  scratch space, with direct writes for bands exceeding that budget.
