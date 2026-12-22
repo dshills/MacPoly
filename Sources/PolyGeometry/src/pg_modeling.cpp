@@ -1416,6 +1416,33 @@ PGStatus pg_mesh_loop_cut(
         std::vector<FaceSpec> newFaces;
         newFaces.reserve(mesh->faces.size() + strip.size() * cutCount);
 
+        // A split vertex can have different values on each incident face.
+        // Record the source corners in output order, including terminal fans.
+        struct Sample {
+            uint32_t a, b;
+            double t;
+
+            uint32_t flags(uint32_t left, uint32_t right) const {
+                return a == b ? left & kPGMapFlags : (left | right) & PG_CORNER_UNMAPPED_UV;
+            }
+            PGVec2f uv(PGVec2f left, PGVec2f right) const {
+                return a == b ? left : lerpUV(left, right, t);
+            }
+        };
+        std::vector<Sample> samples;
+        if (mesh->layers) {
+            const size_t minimum = mesh->corners.size() + strip.size() * cutCount * 4;
+            if (!mesh->layers->withinBudget(minimum)) return PG_ERR_LIMIT_EXCEEDED;
+            samples.reserve(minimum);
+        }
+        auto appendSample = [&](FaceSpec& face, const Sample& sample) {
+            const auto& left = mesh->corners[sample.a];
+            const auto& right = mesh->corners[sample.b];
+            face.uvs.push_back(sample.uv(left.uv, right.uv));
+            face.cornerFlags.push_back(sample.flags(left.flags, right.flags));
+            if (mesh->layers) samples.push_back(sample);
+        };
+
         std::unordered_set<EdgeKey, EdgeKeyHash> newCutEdgeKeys;
 
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
@@ -1434,22 +1461,27 @@ PGStatus pg_mesh_loop_cut(
                 }
                 if (!touchedSplit) {
                     newFaces.push_back(faceToSpec(*mesh, fi, false));
+                    if (mesh->layers) {
+                        for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                            const auto c = f.cornerStart + k;
+                            samples.push_back({c, c, 0});
+                        }
+                    }
                 } else {
                     // Fan/subdivide the end face cleanly to avoid T-junctions by inserting split vertices on its boundary edge
                     // (and triangulating if it would create collinear n-gon)
-                    FaceSpec fs;
-                    fs.id = f.id;
-                    fs.materialSlot = f.materialSlot;
-                    fs.flags = f.flags;
+                    std::vector<Sample> ring;
+                    std::vector<uint64_t> ids;
+                    std::vector<PGVec3d> pts;
                     for (uint32_t k = 0; k < f.cornerCount; ++k) {
                         uint32_t c0 = f.cornerStart + k;
                         uint32_t c1 = f.cornerStart + ((k + 1) % f.cornerCount);
                         const auto& cr0 = mesh->corners[c0];
                         const auto& cr1 = mesh->corners[c1];
-                        fs.vertexIDs.push_back(cr0.vertexID);
-                        fs.uvs.push_back(cr0.uv);
-                        fs.splitNormals.push_back(cr0.splitNormal);
-                        fs.cornerFlags.push_back(cr0.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
+                        ring.push_back({c0, c0, 0});
+                        ids.push_back(cr0.vertexID);
+                        const auto& start = mesh->vertices[mesh->cornerVert[c0]].position;
+                        pts.push_back(start);
 
                         EdgeKey ek(cr0.vertexID, cr1.vertexID);
                         auto eit = splitEdges.find(ek);
@@ -1458,24 +1490,20 @@ PGStatus pg_mesh_loop_cut(
                             bool forward = (cr0.vertexID == eit->second.leftV);
                             for (uint32_t m = 0; m < mids.size(); ++m) {
                                 double t = forward ? tVals[m] : (1.0 - tVals[cutCount - 1 - m]);
-                                fs.vertexIDs.push_back(mids[m]);
-                                fs.uvs.push_back(lerpUV(cr0.uv, cr1.uv, t));
-                                fs.splitNormals.push_back({0, 0, 0});
-                                fs.cornerFlags.push_back(PG_CORNER_NONE);
+                                ring.push_back({c0, c1, t});
+                                ids.push_back(mids[m]);
+                                pts.push_back(lerp(start, mesh->vertices[mesh->cornerVert[c1]].position, t));
                             }
                         }
                     }
-                    // If this face is a triangle whose 1 edge got split, fan-triangulate from opposite vertex
-                    // so every sub-triangle is strictly non-collinear and valid!
-                    std::vector<PGVec3d> pts;
-                    pts.reserve(fs.vertexIDs.size());
-                    // Build lookup for newVerts
-                    std::unordered_map<uint64_t, PGVec3d> posMap;
-                    for (const auto& nv : newVerts) posMap[nv.id] = nv.position;
-                    for (uint64_t vid : fs.vertexIDs) pts.push_back(posMap.at(vid));
                     PGVec3d fn = computeNewellNormal(pts);
                     std::vector<std::array<uint32_t, 3>> tris;
-                    triangulateFaceLocal(pts, fn, tris);
+                    if (!triangulateFaceLocal(pts, fn, tris) || tris.size() + 2 != pts.size()) {
+                        DiagBuilder db;
+                        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, "Could not triangulate the end of the loop cut");
+                        db.flush(outDiagnostics);
+                        return PG_ERR_DEGENERATE_GEOMETRY;
+                    }
                     remap.deletedFaces.push_back(f.id);
                     for (const auto& lt : tris) {
                         FaceSpec tfs;
@@ -1483,9 +1511,8 @@ PGStatus pg_mesh_loop_cut(
                         tfs.materialSlot = f.materialSlot;
                         tfs.flags = f.flags;
                         for (int j = 0; j < 3; ++j) {
-                            tfs.vertexIDs.push_back(fs.vertexIDs[lt[j]]);
-                            tfs.uvs.push_back(fs.uvs[lt[j]]);
-                            tfs.cornerFlags.push_back(PG_CORNER_NONE);
+                            tfs.vertexIDs.push_back(ids[lt[j]]);
+                            appendSample(tfs, ring[lt[j]]);
                         }
                         remap.faceRemaps.push_back({f.id, tfs.id});
                         remap.createdFaces.push_back(tfs.id);
@@ -1498,10 +1525,14 @@ PGStatus pg_mesh_loop_cut(
             // Strip quad face: split into (cutCount + 1) quads with independent per-face UV interpolation
             const auto& f = mesh->faces[fi];
             uint32_t k0 = sit->second - f.cornerStart;
-            const auto& cr0 = mesh->corners[f.cornerStart + k0];
-            const auto& cr1 = mesh->corners[f.cornerStart + ((k0 + 1) % 4)];
-            const auto& cr2 = mesh->corners[f.cornerStart + ((k0 + 2) % 4)];
-            const auto& cr3 = mesh->corners[f.cornerStart + ((k0 + 3) % 4)];
+            const uint32_t c0 = f.cornerStart + k0;
+            const uint32_t c1 = f.cornerStart + ((k0 + 1) % 4);
+            const uint32_t c2 = f.cornerStart + ((k0 + 2) % 4);
+            const uint32_t c3 = f.cornerStart + ((k0 + 3) % 4);
+            const auto& cr0 = mesh->corners[c0];
+            const auto& cr1 = mesh->corners[c1];
+            const auto& cr2 = mesh->corners[c2];
+            const auto& cr3 = mesh->corners[c3];
 
             const auto& botInfo = splitEdges.at(EdgeKey(cr0.vertexID, cr1.vertexID));
             const auto& topInfo = splitEdges.at(EdgeKey(cr3.vertexID, cr2.vertexID));
@@ -1511,20 +1542,20 @@ PGStatus pg_mesh_loop_cut(
             bool botFwd = (cr0.vertexID == botInfo.leftV);
             bool topFwd = (cr3.vertexID == topInfo.leftV);
 
-            std::vector<uint64_t> botRow(cutCount + 2), topRow(cutCount + 2);
-            std::vector<PGVec2f> botUV(cutCount + 2), topUV(cutCount + 2);
-            botRow[0] = cr0.vertexID; botUV[0] = cr0.uv;
-            botRow[cutCount + 1] = cr1.vertexID; botUV[cutCount + 1] = cr1.uv;
-            topRow[0] = cr3.vertexID; topUV[0] = cr3.uv;
-            topRow[cutCount + 1] = cr2.vertexID; topUV[cutCount + 1] = cr2.uv;
+            std::array<uint64_t, 34> botRow, topRow; // at most 32 cuts plus endpoints
+            std::array<Sample, 34> bot, top;
+            botRow[0] = cr0.vertexID; bot[0] = {c0, c0, 0};
+            botRow[cutCount + 1] = cr1.vertexID; bot[cutCount + 1] = {c1, c1, 0};
+            topRow[0] = cr3.vertexID; top[0] = {c3, c3, 0};
+            topRow[cutCount + 1] = cr2.vertexID; top[cutCount + 1] = {c2, c2, 0};
 
             for (uint32_t i = 0; i < cutCount; ++i) {
                 double tb = botFwd ? tVals[i] : (1.0 - tVals[cutCount - 1 - i]);
                 double tt = topFwd ? tVals[i] : (1.0 - tVals[cutCount - 1 - i]);
                 botRow[i + 1] = botMids[i];
                 topRow[i + 1] = topMids[i];
-                botUV[i + 1] = lerpUV(cr0.uv, cr1.uv, tb);
-                topUV[i + 1] = lerpUV(cr3.uv, cr2.uv, tt);
+                bot[i + 1] = {c0, c1, tb};
+                top[i + 1] = {c3, c2, tt};
                 newCutEdgeKeys.insert(EdgeKey(botMids[i], topMids[i]));
             }
 
@@ -1535,8 +1566,12 @@ PGStatus pg_mesh_loop_cut(
                 qfs.materialSlot = f.materialSlot;
                 qfs.flags = f.flags;
                 qfs.vertexIDs = {botRow[s], botRow[s + 1], topRow[s + 1], topRow[s]};
-                qfs.uvs = {botUV[s], botUV[s + 1], topUV[s + 1], topUV[s]};
-                qfs.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+                qfs.uvs.reserve(4);
+                qfs.cornerFlags.reserve(4);
+                appendSample(qfs, bot[s]);
+                appendSample(qfs, bot[s + 1]);
+                appendSample(qfs, top[s + 1]);
+                appendSample(qfs, top[s]);
                 remap.faceRemaps.push_back({f.id, qfs.id});
                 remap.createdFaces.push_back(qfs.id);
                 newFaces.push_back(std::move(qfs));
@@ -1553,8 +1588,46 @@ PGStatus pg_mesh_loop_cut(
             }
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
+        for (size_t e = 0; e < mesh->edges.size(); ++e) {
+            if (mesh->edgeCorners[e].empty()) candidate->edges.push_back(mesh->edges[e]);
+        }
+        if (candidate->edgeIndex.size() != candidate->edges.size()) candidate->rebuildTopology();
+
+        if (mesh->layers) {
+            if (samples.size() != candidate->corners.size()) return PG_ERR_TOPOLOGY_INVARIANT;
+            if (!mesh->layers->withinBudget(samples.size())) return PG_ERR_LIMIT_EXCEEDED;
+            auto layers = std::make_shared<PGMeshLayers>(*mesh->layers);
+            for (auto& layer : layers->uv.maps) {
+                if (!layer.data) continue; // Active UVs already live in the corner records.
+                const auto& src = *layer.data;
+                auto dst = std::make_shared<PGMapSample>();
+                dst->uv.reserve(samples.size());
+                dst->flags.reserve(samples.size());
+                for (const auto& sample : samples) {
+                    const auto a = sample.a, b = sample.b;
+                    dst->uv.push_back(sample.uv(src.uv[a], src.uv[b]));
+                    dst->flags.push_back(sample.flags(src.flags[a], src.flags[b]));
+                }
+                layer.data = std::move(dst);
+            }
+            for (auto& layer : layers->color.maps) {
+                const auto& src = layer.data->color;
+                auto dst = std::make_shared<PGMapSample>();
+                dst->color.reserve(samples.size());
+                for (const auto& sample : samples) {
+                    const auto& a = src[sample.a];
+                    const auto& b = src[sample.b];
+                    const auto t = float(sample.t);
+                    dst->color.push_back({std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t),
+                                          std::lerp(a.z, b.z, t), std::lerp(a.w, b.w, t)});
+                }
+                layer.data = std::move(dst);
+            }
+            candidate->layers = std::move(layers);
+        }
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

@@ -375,3 +375,78 @@ extension MeshLayerTests {
         }
     }
 }
+
+extension MeshLayerTests {
+    func testLoopCutInterpolatesPerFaceAtSeamsAndPreservesPins() throws {
+        // The two sides share positions along x=1 but have different map offsets.
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[2,0,0],[2,1,0],[8,9,0]],
+            faceCornerCounts: [4,4], faceVertexIndices: [0,1,2,3, 1,4,5,2],
+            cornerUVs: [[0,0],[1,0],[1,1],[0,1], [2,0],[3,0],[3,1],[2,1]],
+            faceMaterialSlots: [1,2]
+        ).get().mesh
+        let seam = mesh.corners[1].edgeID
+        let detail = (0..<8).map { i in SIMD2<Float>(i < 4 ? 4 : 7, Float((i%4)/2)) }
+        let tint = detail.map { SIMD4<Float>($0.x/8, $0.y, 0.25, 1 - $0.y) }
+        let first = try mesh.setEdgeFlags(edgeIDs: [seam], setFlags: 2).get().mesh
+            .uvSetPins(cornerIDs: [mesh.corners[1].id], pinned: true).get().mesh
+            .addingUVLayer(name: "Lightmap", coordinates: detail)
+            .addingColorLayer(name: "Paint", colors: tint)
+            .activatingUVLayer(1)
+        let source = try first.uvSetPins(cornerIDs: [first.corners[7].id], pinned: true).get().mesh
+        let result = try source.loopCut(startEdgeID: seam, cutCount: 2, slide: 0.5).get()
+        let cut = result.mesh
+        XCTAssertTrue(cut.validate().isValid)
+        XCTAssertEqual(cut.faceCount, 6)
+        XCTAssertEqual(cut.vertexCount, 13)
+        XCTAssertEqual(cut.edges.filter { $0.flags & 2 != 0 }.count, 3)
+        XCTAssertEqual(cut.uvLayers, source.uvLayers)
+        XCTAssertEqual(cut.colorLayers, source.colorLayers)
+        XCTAssertEqual(try cut.selectTopology(.loose(.vertex)), try source.selectTopology(.loose(.vertex)))
+        let original = try cut.activatingUVLayer(0)
+        let tintAfter = try XCTUnwrap(cut.cornerColors())
+        let positions = Dictionary(uniqueKeysWithValues: cut.vertices.map { ($0.id, $0.position) })
+        for face in cut.faces {
+            let left = face.materialSlot == 1
+            for i in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) {
+                let c = cut.corners[i]
+                let p = try XCTUnwrap(positions[c.vertexID])
+                XCTAssertEqual(c.uv.x, left ? 4 : 7)
+                XCTAssertEqual(c.uv.y, Float(p.y), accuracy: 1e-6)
+                XCTAssertEqual(original.corners[i].uv.x, Float(p.x) + (left ? 0 : 1))
+                XCTAssertEqual(original.corners[i].uv.y, Float(p.y), accuracy: 1e-6)
+                XCTAssertEqual(tintAfter[i].x, c.uv.x/8)
+                XCTAssertEqual(tintAfter[i].y, Float(p.y), accuracy: 1e-6)
+                XCTAssertEqual(tintAfter[i].w, Float(1-p.y), accuracy: 1e-6)
+                XCTAssertEqual(c.flags & 4 != 0, !left && p.x == 1 && p.y == 1)
+                XCTAssertEqual(original.corners[i].flags & 4 != 0, left && p.x == 1 && p.y == 0)
+            }
+        }
+        XCTAssertEqual(try MeshHandle.decodeMPMesh(data: cut.encodeMPMesh().get()).get().mesh, cut)
+    }
+
+    func testLoopCutInterpolatesTriangulatedEndFaces() throws {
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,2,0]],
+            faceCornerCounts: [4,3], faceVertexIndices: [0,1,2,3, 3,2,4],
+            faceMaterialSlots: [0,1]
+        ).get().mesh
+        let uv: [SIMD2<Float>] = [[0,0],[1,0],[1,1],[0,1], [5,1],[6,1],[5,2]]
+        let meshWithMaps = try mesh.addingUVLayer(name: "Bake", coordinates: uv)
+            .addingColorLayer(name: "Mask", colors: uv.map { SIMD4($0.x/8, 0, 0, 1) })
+        let result = try meshWithMaps.loopCut(startEdgeID: mesh.corners[0].edgeID, cutCount: 2, slide: -0.5).get().mesh
+        XCTAssertTrue(result.validate().isValid)
+        let triangles = result.faces.filter { $0.materialSlot == 1 }
+        XCTAssertEqual(triangles.count, 3)
+        let map = try XCTUnwrap(result.uvCoordinates(layerID: 1))
+        let color = try XCTUnwrap(result.cornerColors())
+        for f in triangles {
+            XCTAssertEqual(f.cornerCount, 3)
+            for i in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+                let p = try XCTUnwrap(result.findVertex(id: result.corners[i].vertexID)).position
+                XCTAssertEqual(map[i].x, Float(p.x) + 5, accuracy: 1e-6)
+                XCTAssertEqual(color[i].x, Float(p.x+5)/8, accuracy: 1e-6)
+            }
+        }
+    }
+}
