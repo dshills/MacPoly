@@ -1,5 +1,25 @@
 import XCTest
 
+extension XCTestCase {
+    /// Each test owns its checkpoint directory. Isolated preferences alone
+    /// do not prevent AppKit tests from reading or writing user recovery data.
+    @MainActor
+    func isolatedMacPolyApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacPolyUITests-" + UUID().uuidString, isDirectory: true)
+        app.launchEnvironment["MACPOLY_ISOLATED_DEFAULTS"] = "1"
+        app.launchEnvironment["MACPOLY_RECOVERY_DIR"] = folder.path
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        addTeardownBlock {
+            if FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.removeItem(at: folder)
+            }
+        }
+        return app
+    }
+}
+
 final class MacPolyUITests: XCTestCase {
 
     override func setUpWithError() throws {
@@ -8,9 +28,7 @@ final class MacPolyUITests: XCTestCase {
 
     @MainActor
     private func launchIsolatedApp() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment["MACPOLY_ISOLATED_DEFAULTS"] = "1"
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        let app = isolatedMacPolyApp()
         app.launch()
         return app
     }

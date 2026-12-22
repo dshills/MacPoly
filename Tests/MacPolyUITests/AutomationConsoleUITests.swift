@@ -4,9 +4,7 @@ final class AutomationConsoleUITests: XCTestCase {
     @MainActor
     func testReviewApplyAndOneUndoGroup() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment["MACPOLY_ISOLATED_DEFAULTS"] = "1"
-        app.launchArguments = ["-ApplePersistenceIgnoreState","YES"]
+        let app = isolatedMacPolyApp()
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
