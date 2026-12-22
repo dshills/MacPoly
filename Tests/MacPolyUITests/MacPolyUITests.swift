@@ -101,8 +101,8 @@ final class MacPolyUITests: XCTestCase {
         let picker = window.descendants(matching: .any).matching(identifier: "macpoly.inspector.transformSpace").firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertLessThan(picker.frame.height, 40, "Transform space should occupy one row.")
-        let heading = window.staticTexts["Transform"].firstMatch
-        XCTAssertTrue(heading.exists)
+        let heading = window.buttons["macpoly.section.Transform"].firstMatch
+        XCTAssertTrue(heading.exists, "The Transform section should have a heading that opens and closes it.")
         XCTAssertGreaterThan(picker.frame.minY, heading.frame.maxY)
         let modifiers = window.descendants(matching: .any).matching(identifier: "macpoly.inspector.addModifier").firstMatch
         XCTAssertTrue(modifiers.exists)
