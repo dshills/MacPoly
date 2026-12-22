@@ -8,7 +8,11 @@ struct MacPolyBootstrapApp {
 
     static func main() {
         let app = NSApplication.shared
+        #if DEBUG
+        app.setActivationPolicy(InterfaceSnapshots.isRunning ? .accessory : .regular)
+        #else
         app.setActivationPolicy(.regular)
+        #endif
         let delegate = AppDelegate()
         delegateStorage = delegate
         app.delegate = delegate

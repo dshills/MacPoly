@@ -270,6 +270,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         UserPreferences.shared.appearance.apply()
         NSApp.mainMenu = MainMenuBuilder.buildMainMenu(appDelegate: self)
+        #if DEBUG
+        if InterfaceSnapshots.isRunning { return InterfaceSnapshots.start() }
+        #endif
         NSApp.activate(ignoringOtherApps: true)
 
         if needsStartupDocument(notification) {
@@ -295,6 +298,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        #if DEBUG
+        if InterfaceSnapshots.isRunning { return true }
+        #endif
         guard documentController.canOpenStarter else { return true }
         if ProcessInfo.processInfo.arguments.contains("--empty") {
             documentController.newEmptyDocumentAction(nil)
