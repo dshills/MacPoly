@@ -129,8 +129,8 @@ public final class MacPolyDocumentController: NSDocumentController {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.treatsFilePackagesAsDirectories = false
-        let macpolyType = UTType(filenameExtension: "macpoly") ?? MacPolyDocument.sceneUTType
-        panel.allowedContentTypes = [macpolyType]
+        // A lookup by extension only finds flat-file types. For a package it returns a dynamic type that disables every scene.
+        panel.allowedContentTypes = [MacPolyDocument.sceneUTType]
         guard panel.runModal() == .OK else { return }
         for (idx, url) in panel.urls.enumerated() {
             forceNextOpenInNewWindow = inNewWindow && (idx == 0)

@@ -396,7 +396,12 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertFalse(sceneRow("Torus", in: app).exists)
         app.typeKey("o", modifierFlags: [.command])
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
-        goTo(project, in: app)
+        // Click the project itself: Go to Folder can open a file that the panel's type filter disables.
+        goTo(folder, in: app)
+        let file = app.textFields.matching(NSPredicate(format: "value BEGINSWITH 'Prop'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 5), "The open panel must list the saved project.")
+        file.click()
+        XCTAssertTrue(app.buttons["OKButton"].firstMatch.isEnabled, "The saved project must be selectable.")
         app.buttons["OKButton"].firstMatch.click()
         let torus = sceneRow("Torus", in: app)
         XCTAssertTrue(torus.waitForExistence(timeout: 10), "The reopened project must contain the added part.")
