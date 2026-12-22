@@ -24,7 +24,8 @@ struct BlendSchema: Sendable {
     static let textured = BlendSchema(optics: true, animated: true, stack: true, textured: true)
 
     /// The profile for every new file. It adds the complete scene and render
-    /// settings that Blender needs. The profiles above stay readable.
+    /// settings that Blender needs, shaded materials, armatures, deform
+    /// weights, shape keys and constraints. The profiles above stay readable.
     static let current = BlendSchema(optics: true, animated: true, stack: true, textured: true, complete: true)
 
     /// Sizes are resolved in order, so an embedded structure precedes its owner.
@@ -65,9 +66,9 @@ struct BlendSchema: Sendable {
             ("Attribute","char:*name short:data_type int8_t:domain int8_t:storage_type void:*data"),
             ("AttributeArray","void:*data ImplicitSharingInfoHandle:*sharing_info int64_t:size"),
             ("AttributeStorage","Attribute:*dna_attributes int:dna_attributes_num"),
-            ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute" + (complete ? BlendSceneDefaults.meshFields : "")),
-            ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype" + (complete ? BlendSceneDefaults.objectFields : "")),
-            ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree" + (textured ? " char:use_nodes" : "")),
+            ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute" + (complete ? " Key:*key CustomData:vdata ListBase:vertex_group_names int:vertex_group_active_index" : "") + (complete ? BlendSceneDefaults.meshFields : "")),
+            ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype" + (complete ? " float:rot[3] float:rotAxis[3] float:rotAngle bPose:*pose short:shapenr" : "") + (complete ? BlendSceneDefaults.objectFields : "")),
+            ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree" + (textured ? " char:use_nodes" : "") + (complete ? " char:surface_render_method char:blend_method char:blend_flag float:alpha_threshold" : "")),
             ("Camera","ID:id char:type float:clipsta float:clipend float:lens float:ortho_scale float:sensor_x float:sensor_y" + (optics ? " char:sensor_fit float:drawsize" : "")),
             ("Lamp","ID:id short:type int:mode float:r float:g float:b float:radius float:spotsize float:spotblend short:area_shape float:area_size float:area_sizey float:sun_angle float:energy_new" + (optics ? " float:att_dist float:diff_fac float:spec_fac float:transmission_fac float:volume_fac float:area_spread" : "")),
             ("ModifierData","ModifierData:*next ModifierData:*prev int:type int:mode int:persistent_uid char:name[64]"),
@@ -95,13 +96,13 @@ struct BlendSchema: Sendable {
         if textured {
             definitions += [
                 ("ColorManagedColorspaceSettings","char:name[64]"),
-                ("Image","ID:id char:name[1024] short:source short:seam_margin PackedFile:*packedfile ListBase:packedfiles int:gen_x int:gen_y float:aspx float:aspy ColorManagedColorspaceSettings:colorspace_settings ListBase:tiles Stereo3dFormat:*stereo3d_format"),
+                ("Image","ID:id char:name[1024] short:source short:seam_margin PackedFile:*packedfile ListBase:packedfiles int:gen_x int:gen_y float:aspx float:aspy ColorManagedColorspaceSettings:colorspace_settings ListBase:tiles Stereo3dFormat:*stereo3d_format" + (complete ? " short:type char:alpha_mode" : "")),
                 ("ImageTile","ImageTile:*next ImageTile:*prev int:tile_number int:gen_x int:gen_y short:gen_depth float:gen_color[4]"),
                 ("Stereo3dFormat","short:flag char:display_mode"),
                 ("ImagePackedFile","ImagePackedFile:*next ImagePackedFile:*prev PackedFile:*packedfile int:tile_number char:filepath[1024]"),
                 ("PackedFile","int:size int:seek void:*data"),
                 ("bNodeTree","ID:id ID:*owner_id char:idname[64] int:next_node_identifier_seed ListBase:nodes ListBase:links int:type int:default_group_node_width"),
-                ("bNode","bNode:*next bNode:*prev ListBase:inputs ListBase:outputs char:name[64] int:identifier int:flag char:idname[64] short:type short:ui_order short:custom1 short:custom2 ID:*id void:*storage float:location[2] float:width float:height float:locx float:locy float:color[3]"),
+                ("bNode","bNode:*next bNode:*prev ListBase:inputs ListBase:outputs char:name[64] int:identifier int:flag char:idname[64] short:type short:ui_order short:custom1 short:custom2 ID:*id void:*storage float:location[2] float:width float:height float:locx float:locy float:color[3]" + (complete ? " char:label[64]" : "")),
                 ("bNodeSocket","bNodeSocket:*next bNodeSocket:*prev char:identifier[64] char:name[64] short:type short:flag short:limit short:in_out char:idname[64] void:*default_value bNodeLink:*link"),
                 ("bNodeLink","bNodeLink:*next bNodeLink:*prev bNode:*fromnode bNode:*tonode bNodeSocket:*fromsock bNodeSocket:*tosock int:flag"),
                 ("bNodeSocketValueRGBA","float:value[4]"),
@@ -113,7 +114,7 @@ struct BlendSchema: Sendable {
                 ("NodeTexImage","NodeTexBase:base ImageUser:iuser int:projection int:interpolation int:extension")
             ]
         }
-        if complete { definitions = Self.embeddedFirst(definitions + BlendSceneDefaults.definitions) }
+        if complete { definitions = Self.embeddedFirst(definitions + Self.characterDefinitions + BlendSceneDefaults.definitions) }
         let primitives = [("char",1),("uchar",1),("short",2),("ushort",2),("int",4),("long",4),("ulong",4),
                           ("float",4),("double",8),("int64_t",8),("uint64_t",8),("void",0),("int8_t",1)]
         var types = primitives.map(\.0) + definitions.map(\.0)
@@ -166,6 +167,37 @@ struct BlendSchema: Sendable {
         entries = layouts
         data = bytes
     }
+
+    private static let characterDefinitions = [
+        ("CustomDataLayer","int:type int:offset int:flag int:active int:active_rnd int:uid char:name[68] void:*data"),
+        ("CustomData","CustomDataLayer:*layers int:totlayer int:maxlayer int:totsize"),
+        ("NodeShaderNormalMap","int:space char:uv_map[64] char:convention char:base"),
+        ("NodeShaderUVMap","char:uv_map[64]"),
+        ("NodeCombSepColor","int8_t:mode"),
+        ("NodeShaderMix","short:data_type int8_t:factor_mode int8_t:clamp_factor int8_t:clamp_result int8_t:blend_type"),
+        ("bNodeSocketValueVector","int:subtype float:value[4] float:min float:max int:dimensions"),
+        ("BoneCollectionMember","BoneCollectionMember:*next BoneCollectionMember:*prev Bone:*bone"),
+        ("BoneCollection","BoneCollection:*next BoneCollection:*prev char:name[64] ListBase:bones uchar:flags int:child_index int:child_count"),
+        ("Bone","Bone:*next Bone:*prev Bone:*parent ListBase:childbase char:name[64] float:roll float:head[3] float:tail[3] float:bone_mat[3][3] int:flag int8_t:drawtype char:inherit_scale_mode float:arm_head[3] float:arm_tail[3] float:arm_mat[4][4] float:arm_roll float:dist float:weight float:xwidth float:length float:zwidth float:rad_head float:rad_tail float:ease1 float:ease2 float:scale_in[3] float:scale_out[3] float:size[3] short:segments"),
+        ("bArmature","ID:id AnimData:*adt ListBase:bonebase int:flag int:drawtype short:deformflag short:pathflag ListBase:collections int:collection_array_num int:collection_root_count int:layer"),
+        ("bPose","ListBase:chanbase short:flag int:iksolver"),
+        ("bPoseChannel","bPoseChannel:*next bPoseChannel:*prev ListBase:constraints char:name[64] short:flag short:ikflag short:protectflag char:constflag bPoseChannel:*parent bPoseChannel:*child float:custom_scale_xyz[3] float:custom_shape_wire_width float:loc[3] float:size[3] float:eul[3] float:quat[4] float:rotAxis[3] float:rotAngle short:rotmode float:chan_mat[4][4] float:pose_mat[4][4] float:constinv[4][4] float:pose_head[3] float:pose_tail[3] float:limitmin[3] float:limitmax[3] float:scale_in[3] float:scale_out[3]"),
+        ("bDeformGroup","bDeformGroup:*next bDeformGroup:*prev char:name[64] char:flag"),
+        ("MDeformWeight","int:def_nr float:weight"),
+        ("MDeformVert","MDeformWeight:*dw int:totweight int:flag"),
+        ("ArmatureModifierData","ModifierData:modifier short:deformflag short:multi Object:*object char:defgrp_name[64]"),
+        ("KeyBlock","KeyBlock:*next KeyBlock:*prev float:pos float:curval short:type short:relative short:flag int:totelem int:uid void:*data char:name[64] char:vgroup[64] float:slidermin float:slidermax"),
+        ("Key","ID:id AnimData:*adt KeyBlock:*refkey char:elemstr[32] int:elemsize ListBase:block ID:*from int:totkey short:flag char:type float:ctime int:uidgen"),
+        ("bConstraint","bConstraint:*next bConstraint:*prev void:*data short:type short:flag char:ownspace char:tarspace short:ui_expand_flag Object:*space_object char:space_subtarget[64] char:name[64] float:enforce float:headtail"),
+        ("bKinematicConstraint","Object:*tar short:iterations short:flag short:rootbone short:max_rootbone char:subtarget[64] Object:*poletar char:polesubtarget[64] float:poleangle float:weight float:orientweight float:grabtarget[3] short:type short:mode float:dist"),
+        ("bChildOfConstraint","Object:*tar int:flag float:invmat[4][4] char:subtarget[64]"),
+        ("bTrackToConstraint","Object:*tar int:reserved1 int:reserved2 int:flags char:subtarget[64]"),
+        ("bLocateLikeConstraint","Object:*tar int:flag int:reserved1 char:subtarget[64]"),
+        ("bRotateLikeConstraint","Object:*tar int:flag char:euler_order char:mix_mode char:subtarget[64]"),
+        ("bSizeLikeConstraint","Object:*tar int:flag float:power char:subtarget[64]"),
+        ("bLocLimitConstraint","float:xmin float:xmax float:ymin float:ymax float:zmin float:zmax short:flag short:flag2"),
+        ("bRotLimitConstraint","float:xmin float:xmax float:ymin float:ymax float:zmin float:zmax short:flag short:flag2 char:euler_order")
+    ]
 
     enum Value {
         case i(Int), str(String), f(Double), floats([Double]), raw(Data)

@@ -10,6 +10,8 @@ mode, source, target = sys.argv[sys.argv.index("--") + 1:]
 if source != "factory":
     bpy.ops.wm.open_mainfile(filepath=source, load_ui=False, use_scripts=False)
 scene = bpy.context.scene
+missing = [i.name for i in bpy.data.images if i.source in {"FILE", "TILED"} and 0 in i.size]
+assert not missing, f"Images did not load: {missing}"
 if mode == "author":
     bpy.ops.wm.save_as_mainfile(filepath=target)
 elif mode == "settings":
@@ -30,8 +32,6 @@ elif mode == "bake":
         obj.data.uv_layers.new(name="UVMap")
     image = bpy.data.images.new("Bake", 32, 32, float_buffer=True)
     for slot in obj.material_slots:
-        if slot.material.node_tree is None:
-            slot.material = bpy.data.materials.new("Bake")
         nodes = slot.material.node_tree.nodes
         node = nodes.new("ShaderNodeTexImage")
         node.image = image

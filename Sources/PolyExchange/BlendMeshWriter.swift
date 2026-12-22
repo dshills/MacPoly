@@ -74,9 +74,21 @@ extension BlendWriter {
                 throw ExchangeError.invalidInput("Missing corner UVs in \(name).")
             }
             var data = Data()
-            for uv in coordinates {
-                try data.blendFloat(Double(uv.x))
-                try data.blendFloat(1-Double(uv.y))
+            if plan.tiledMaps[mesh.meshID]?.contains(layer.id) == true {
+                // UDIM rows count upward in both apps, but V flips inside a row.
+                for face in faces {
+                    let range = Int(face.cornerStart)..<(Int(face.cornerStart)+Int(face.cornerCount))
+                    let row = BlendUDIM.row(coordinates[range])
+                    for i in range {
+                        try data.blendFloat(Double(coordinates[i].x))
+                        try data.blendFloat(2*row+1-Double(coordinates[i].y))
+                    }
+                }
+            } else {
+                for uv in coordinates {
+                    try data.blendFloat(Double(uv.x))
+                    try data.blendFloat(1-Double(uv.y))
+                }
             }
             try append(layer.name,kind:6,domain:3,count:corners.count,data)
             // Switching the active layer exposes that map's own pin flags

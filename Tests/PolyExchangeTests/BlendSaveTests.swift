@@ -311,7 +311,8 @@ extension BlendSaveTests {
         XCTAssertNil(saved.range(of:Data("Private-".utf8)))
         let project = try BlendProject(from:first)
         XCTAssertEqual(project.inventory.structures["Image"],1)
-        XCTAssertEqual(project.inventory.structures["bNodeTree"],2)
+        // Every material has a tree: Paint, Shared and the untextured Study slot.
+        XCTAssertEqual(project.inventory.structures["bNodeTree"],project.inventory.structures["Material"])
         let copy = try project.convert(acceptLosses:true)
         XCTAssertEqual(copy.images.count,1)
         XCTAssertEqual(copy.images.values.first?.encodedBytes,png)
@@ -324,23 +325,101 @@ extension BlendSaveTests {
         XCTAssertEqual(copy.objects.values.compactMap { $0.kind.meshData?.modifiers.first?.name }.first,"Reflect")
     }
 
-    func testPackedTextureFallbackIsReviewedAndDamagedImagesNeverPublish() throws {
+    /// Every slot returns through its Blender nodes with the same numbers.
+    func testEveryMaterialSlotRoundTrips() throws {
+        let (scene,mat,colorID) = try texturedScene()
+        var input = scene
+        func image(_ name: String, _ texel: [UInt8]) throws -> ImageID {
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8:Data((0..<4).flatMap { _ in texel }),width:2,height:2).get()
+            let item = ImageResource(name:name,format:.png,width:2,height:2,encodedBytes:png)
+            input.images[item.id] = item
+            return item.id
+        }
+        let orm = try image("orm",[200,90,40,255]), bumps = try image("bumps",[140,100,250,255]), glow = try image("glow",[9,80,160,255])
+        var paint = try XCTUnwrap(input.materials[mat])
+        paint.baseColorFactor = [0.9,0.6,0.3,0.8]
+        paint.metallicFactor = 0.75
+        paint.roughnessFactor = 0.5
+        paint.occlusionStrength = 0.6
+        paint.normalScale = 1.5
+        paint.emissiveFactor = [3,1.5,0.6]
+        paint.alphaMode = .mask(cutoff:0.35)
+        paint.doubleSided = true
+        paint.clearcoatFactor = 0.5
+        paint.clearcoatRoughness = 0.25
+        paint.transmissionFactor = 0.3
+        paint.ior = 1.33
+        paint.metallicRoughnessTexture = .init(imageID:orm)
+        paint.occlusionTexture = .init(imageID:orm)
+        paint.normalTexture = .init(imageID:bumps)
+        paint.emissiveTexture = .init(imageID:glow,wrapS:.clampToEdge,wrapT:.clampToEdge)
+        input.materials[mat] = paint
+        let url = try scratch().appendingPathComponent("Slots.blend")
+        let report = try BlendSave.write(snapshot:input,to:url,acceptLosses:true)
+        XCTAssertEqual(report.losses.filter { $0.contains("Paint") }.count,1,"Only normal strength is reviewed. \(report.losses)")
+        let project = try BlendProject(from:url)
+        XCTAssertEqual(project.inventory.structures["Image"],4,"Roughness, metallic and occlusion share one image.")
+        let copy = try project.convert(acceptLosses:true)
+        let result = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+        for slot in BlendSurface.Slot.allCases {
+            let old = try XCTUnwrap(paint[keyPath:slot.path]), new = try XCTUnwrap(result[keyPath:slot.path],slot.label)
+            XCTAssertEqual(copy.images[new.imageID]?.sha256,input.images[old.imageID]?.sha256,slot.label)
+            XCTAssertEqual(new.wrapS,old.wrapS,slot.label)
+        }
+        XCTAssertNotNil(input.images[colorID])
+        for i in 0..<4 { XCTAssertEqual(result.baseColorFactor[i],paint.baseColorFactor[i],accuracy:1e-6) }
+        for i in 0..<3 { XCTAssertEqual(result.emissiveFactor[i],paint.emissiveFactor[i],accuracy:1e-6) }
+        for key in [\MaterialResource.metallicFactor,\.roughnessFactor,\.occlusionStrength,\.normalScale,\.clearcoatFactor,
+                    \.clearcoatRoughness,\.transmissionFactor,\.ior] {
+            XCTAssertEqual(result[keyPath:key],paint[keyPath:key],accuracy:1e-6)
+        }
+        guard case .mask(let cutoff) = result.alphaMode else { return XCTFail("Expected a cutout.") }
+        XCTAssertEqual(cutoff,0.35,accuracy:1e-6)
+        XCTAssertTrue(result.doubleSided)
+
+        // The same file with Blender's default convention holds inverted green.
+        var bytes = try Data(contentsOf:url)
+        let archive = try BlendArchive(bytes)
+        let settings = try archive.record(try XCTUnwrap(archive.blocks.first {
+            archive.layouts[$0.schema].name == "NodeShaderNormalMap"
+        }))
+        let field = try settings.field("convention")
+        XCTAssertEqual(bytes[field],1)
+        bytes[field] = 0
+        let other = url.deletingLastPathComponent().appendingPathComponent("OpenGL.blend")
+        try bytes.write(to:other)
+        let flipped = try BlendProject(from:other).convert(acceptLosses:true)
+        let normal = try XCTUnwrap(flipped.materials.values.first { $0.name == "Paint" }?.normalTexture)
+        let pixels = try XCTUnwrap(ColorService.decodeRGBA8(data:XCTUnwrap(flipped.images[normal.imageID]).encodedBytes,isSRGB:false)).bytes
+        XCTAssertEqual(Array(pixels.prefix(4)),[140,155,250,255])
+    }
+
+    func testTintSamplerAndTilesSurviveAndDamagedImagesNeverPublish() throws {
         let (input,mat,id) = try texturedScene()
         let directory = try scratch()
         for i in 0..<4 {
             var scene = input
             switch i {
             case 0: scene.materials[mat]?.baseColorFactor.x = 0.5
-            case 1: scene.materials[mat]?.baseColorTexture?.minFilter = .nearest
+            case 1:
+                scene.materials[mat]?.baseColorTexture?.minFilter = .nearest
+                scene.materials[mat]?.baseColorTexture?.magFilter = .nearest
             case 2: scene.materials[mat]?.baseColorTexture?.uvLayerID = 999
             default: scene.materials[mat]?.baseColorTexture?.udimTiles = [1002:id]
             }
-            let url = directory.appendingPathComponent("Fallback-\(i).blend")
+            let url = directory.appendingPathComponent("Bound-\(i).blend")
             let report = BlendSave.preflight(snapshot:scene)
-            XCTAssertTrue(report.losses.contains { $0.contains("Base color image on Paint") })
+            // Only the missing UV layer changes what the artist sees.
+            XCTAssertEqual(report.losses.contains { $0.contains("Paint") },i == 2,"\(report.losses)")
             XCTAssertThrowsError(try BlendSave.write(snapshot:scene,to:url))
             _ = try BlendSave.write(snapshot:scene,to:url,acceptLosses:true)
-            XCTAssertTrue(try BlendProject(from:url).convert(acceptLosses:true).images.isEmpty)
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            let paint = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+            let binding = try XCTUnwrap(paint.baseColorTexture)
+            XCTAssertEqual(copy.images[binding.imageID]?.sha256,scene.images[id]?.sha256)
+            XCTAssertEqual(paint.baseColorFactor.x,i == 0 ? 0.5 : 1,accuracy:1e-6)
+            XCTAssertEqual(binding.magFilter == .nearest,i == 1)
+            XCTAssertEqual(binding.udimTiles?.keys.sorted(),i == 3 ? [1001,1002] : nil)
         }
         for i in 0..<4 {
             var scene = input

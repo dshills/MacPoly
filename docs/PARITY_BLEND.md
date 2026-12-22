@@ -4,13 +4,28 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
-## Packed base color images
+## Materials and packed images
 
-The native converter can recover a packed local sRGB PNG or JPEG when Image Texture Color feeds Principled Base Color directly. Use flat projection, linear repeat sampling, the default UVs and no other connected Principled inputs. It also reads roughness, metallic and constant alpha. It ignores external paths, linked images, custom mappings, UDIMs and unsupported graphs. Review conversion losses before saving.
+Every material becomes a Principled node tree, and the same patterns are read back:
 
-**File → Save Blender Scene Copy** and `macpoly blend save` now embed supported base color images directly. Blender and Python are unnecessary for writing. The writer emits Image Texture → Principled BSDF → Material Output, restores metallic, roughness and constant alpha, and shares identical encoded images across materials. Each unpack path uses the digest and extension relative to the Blender file. The writer never stores the original image path or fetches external data.
+| MacPoly | Blender nodes |
+|---|---|
+| Base color image × tint | Image Texture → Mix (Multiply) → Base Color |
+| Occlusion (red) with strength | Mix (Multiply, Factor = strength) on Base Color, labeled Occlusion |
+| Roughness (green) and metallic (blue) × factors | Image Texture → Separate Color → Math (Multiply). An ORM image stays one image. |
+| Normal map and strength | Normal Map (tangent space, named UV map, DirectX convention, Strength) |
+| Emission image × color | Mix (Multiply) → Emission Color. Values above 1 go to Emission Strength. |
+| Opacity | Image Alpha → Math → Alpha, with a threshold for cutouts and Blended rendering for transparency |
 
-Use an untinted RGB multiplier, the render UV map, linear repeat sampling and one PNG or JPEG per binding. Explicit UV layer IDs must match every mesh using the material. Custom graphs, tinting, other channels, per-pixel opacity, HDR and UDIMs remain outside the profile. Review the listed losses before saving. Unsupported bindings retain viewport factors. Missing or damaged required image data prevents publication. Encoded images count toward the 256 MiB file limit. The writer also enforces the document's decoded texture memory limit, verifies that each packed image decodes and compares material bindings and image digests after native readback.
+Color images use sRGB. All others use Non-Color. Separate UV maps, repeat, mirror and extend, nearest or linear filtering, UDIM tiles, backface culling and the coat, sheen, transmission, subsurface, anisotropy, IOR and thin film factors also transfer.
+
+MacPoly reads green in a normal map as pointing down the image, which Blender calls DirectX. The writer sets that convention. On import an OpenGL normal map has its green channel inverted, so it looks the same in both programs. Separate roughness and metallic images combine into one PNG on import, and a color image on a scalar input is read by luminance as in Blender. Both changes are reported.
+
+**File → Save Blender Scene Copy** and `macpoly blend save` embed the encoded PNG or JPEG bytes unchanged and share identical images across materials. Blender and Python are unnecessary for writing. Each unpack path uses the digest and extension relative to the Blender file. The writer never stores the original image path or fetches external data.
+
+MacPoly names each material setting that has no Principled counterpart: surface patterns, volume density, node programs (their baked maps transfer instead), HDR images, UDIM sets with mixed formats and samplers with different horizontal and vertical wrapping. A Mapping node with a transform is reported on import, because MacPoly materials have no texture transform. Missing or damaged image data prevents publication. Encoded images count toward the 256 MiB file limit. The writer enforces the document's decoded texture memory limit, verifies that each packed image decodes and compares material bindings and image digests after native readback.
+
+`python3 Scripts/Parity/blend_materials.py --output .build/parity/materials.json` bakes each Principled input in Blender and compares it with MacPoly's value at every texel. The largest difference was 0.0043 over 14 channels of four materials, including normals, tint, occlusion, cutout alpha and UDIMs. A copy saved again by Blender read back identically.
 
 `Scripts/packed_blend.py` remains available for stricter verification of the original UV0 profile. Supply `--blender` for an additional independent check of the native stream in background mode. The parity script creates paired images in Blender, verifies shared packed PNG and JPEG bytes, shader links, roughness, metallic, unlinked external images and deterministic output, and runs the direct save with an empty executable search path.
 
@@ -43,8 +58,8 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | --- | --- |
 | Objects | One local scene and collection, empties, parenting, shared meshes with equal slot counts and object-specific material overrides, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
 | Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, weighted creases, up to eight UV sets including pins and independent active and render links, face slot indices. Ordered stacks can retain boundary-preserving Catmull–Clark, single-axis Mirror and translation-only Array. See [supported settings](#editable-edge-marks-and-uv-pins). |
-| Appearance | Named viewport materials with RGBA, metallic and roughness plus supported packed base color textures. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
-| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, custom shader graphs, unsupported textures, emission, drawing, tracking, compositing and editing timelines. |
+| Appearance | Principled materials with all five image slots and their factors. See [materials](#materials-and-packed-images). Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
+| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, custom shader graphs, drawing, tracking, compositing and editing timelines. |
 | Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
 | Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
@@ -167,7 +182,7 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Cameras and lights | Active scene camera, perspective and orthographic projection, clip planes, point, sun, spot and rectangular or square area lamps | Panorama, custom projection, disk and ellipse shapes block conversion. See the [optics profile](#camera-and-lamp-round-trips) for framing and energy limits. |
 | Meshes | Direct position and polygon arrays, material slots, sharp edges, seams, weighted creases, up to eight UV sets and their pins, live Catmull–Clark levels 0–6, local Mirror and fixed-count constant Array | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
 | Scenes | Active scene, names and shared object membership grouped into native collections | Per-scene frame ranges, layer restrictions and original nested collection structure remain in Blender. |
-| Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups and direct packed base color images | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
+| Materials | Principled factors, packed images on base color, metallic, roughness, normal, emission and alpha, occlusion multiplied into base color, and simple scalar value groups | Other node patterns and external images stay in Blender and are named per material. Native groups are local to their material. |
 | Motion | A shared integer-rate timeline for local object actions with location, scale and sampled rotation. Constant, linear and weighted cubic location and scale controls survive conversion. | Bake unsupported enabled channels, constraints, NLA, drivers, parent inverses and layered or multi-slot actions before conversion. |
 | Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
 | Bundled scripts | Text stays inert on import. Native conversion preserves local embedded text as [document blocks](PARITY_TEXT.md). It ignores module flags and never resolves external script paths. | No Python execution or third-party add-on compatibility is inferred. |

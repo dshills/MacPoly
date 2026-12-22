@@ -14,7 +14,7 @@ extension BlendProject {
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
         var actionUsers = [(ObjectID,BlendRecord)]()
-        var packedColors = BlendPackedColors()
+        var images = BlendImages()
         let a = archive
         let scenes = try a.sceneList()
         let optics = try BlendOptics(scene:scenes?.active)
@@ -29,13 +29,7 @@ extension BlendProject {
                 if [10,11].contains(try r.short("type")) { opticalAxes.insert(b.address) }
             }
             if b.code == "MA" {
-                let color = try SIMD4(r.float("r"),r.float("g"),r.float("b"),r.float("a"))
-                var mat = try MaterialResource(name:String(id.string("name").dropFirst(2)),
-                    baseColorFactor:simd_clamp(color,.zero,.init(repeating:1)),
-                    metallicFactor:min(1,max(0,r.float("metallic"))),
-                    roughnessFactor:min(1,max(0,r.float("roughness"))))
-                mat.shaderGraph = try r.surface()
-                if mat.shaderGraph == nil { try packedColors.apply(r, to: &mat, document: &doc) }
+                let mat = try images.apply(BlendSurfaceRecord(r),archive:a,to:&doc)
                 doc.materials[mat.id] = mat
                 materials[b.address] = mat.id
             }
@@ -94,6 +88,8 @@ extension BlendProject {
                 }
             }
         }
+        images.resolveMaps(in:&doc)
+        try BlendUDIM.restore(in:&doc)
         try importRigs(objects:&objects,document:&doc,libraryRoot:libraryRoot)
         for id in doc.objectOrder {
             var visited = Set<ObjectID>(), current: ObjectID? = id

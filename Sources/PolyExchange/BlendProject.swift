@@ -59,6 +59,7 @@ public struct BlendProject {
         var paths = [String:Binding](), losses = Set<String>()
         var owners = [Int:String]()
         var totalPathBytes = 0
+        var surfaces = [UInt64:BlendSurfaceRecord]()
         func add(_ path:String, _ offset:Int, _ kind:Binding.Kind = .float, min:Double = -1e7, max:Double = 1e7) throws {
             totalPathBytes += path.utf8.count
             try BlendLimits.check(paths.count < 250_000 && totalPathBytes <= 32 << 20,
@@ -89,15 +90,19 @@ public struct BlendProject {
                 switch type {
                 case "bAction": losses.insert("Object transform actions share one timeline. XYZ Euler and quaternion curves become sampled shortest-arc keys. Bake unsupported active actions, NLA and drivers before conversion. Unassigned actions stay in Blender.")
                 case "bArmature": losses.insert("Rig conversion retains rest joints and up to four weights per vertex. Constraints and poses stay in the Blender copy.")
-                case "bNodeTree": losses.insert("Only direct scalar value groups on Principled inputs are converted.")
+                case "bNodeTree": losses.insert("Reusable node groups convert only as direct scalar values on Principled inputs.")
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
-                case "Material": losses.insert("Only viewport factors or a direct Principled surface are converted.")
+                case "Material":
+                    guard !linked && !overrides else { break }
+                    if let surface = try? BlendSurfaceRecord(record) {
+                        surfaces[block.address] = surface
+                        losses.formUnion(surface.losses)
+                    } else { losses.insert("Material \(name.dropFirst(2)): its node tree could not be read.") }
                 case "Camera":
                     losses.insert("Static perspective and ortho cameras use the active scene's framing. Shift, depth of field and lens animation remain in Blender. Linked cameras stay empty.")
                 case "Light","Lamp":
                     losses.insert("Sun, point, spot and rectangular lamp energy maps numerically after exposure. Shader nodes, physical falloff and light animation remain in Blender. Linked lamps stay empty.")
                 case "Collection": losses.insert("Collection membership is flattened.")
-                case "Image": losses.insert("Only packed sRGB PNG or JPEG directly feeding Principled Base Color with default UV sampling can transfer. External images are never resolved.")
                 default: break
                 }
             }
@@ -159,6 +164,7 @@ public struct BlendProject {
                 } else if type.hasSuffix("ModifierData") { losses.insert("\(type) stays in the Blender copy.") }
             }
         }
+        losses.formUnion(try a.uvMapLosses(surfaces))
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
         self.bindings = paths
         inventory = .init(format:"Blender 5.3 64-bit LE 01",compression:a.compression,sourceSHA256:a.digest,

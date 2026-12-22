@@ -43,7 +43,7 @@ public enum BlendSave {
             check.materials.count == report.materials &&
             check.meshes.values.reduce(0,{ $0+$1.faceCount }) == report.polygons,
             "Blender copy failed native verification.")
-        try plan.verifyPackedImages(in: check)
+        try plan.verifySurfaces(in:check)
         var kinds = [String:ObjectKind]()
         for object in check.objects.values { kinds[object.name] = object.kind }
         for object in plan.objects {
@@ -104,12 +104,13 @@ struct BlendSavePlan {
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
     var slotOverrides = Set<ObjectID>()
-    var packedBindings = [MaterialID:ImageID]()
-    var packedImages = [ImageResource]()
-    var imageAddresses = [ImageID:Int]()
+    /// Named maps and image blocks per material slot. See BlendSurfacePlan.
+    var surfaceMaps = [MaterialID:[BlendSurface.Slot:SurfaceMap]]()
+    var packedImages = [PackedImage]()
+    var tiledMaps = [MeshID:Set<UInt32>]()
     var polygons = 0
     var motion: BlendMotion?
-    private var errors = Set<String>(), losses = Set<String>()
+    var errors = Set<String>(), losses = Set<String>()
     var report: BlendSaveReport {
         .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
               polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
@@ -117,7 +118,7 @@ struct BlendSavePlan {
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
                 "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera."
               ] + (motion?.notes ?? []) + (packedImages.isEmpty ? [] : [
-                  "Embedding \(packedImages.count) local sRGB image(s) in \(packedBindings.count) Principled base color material(s)."
+                  "Embedding \(packedImages.count) packed image(s) in Principled materials. Color maps use sRGB and data maps use Non-Color."
               ]))
     }
 
@@ -305,7 +306,7 @@ struct BlendSavePlan {
         if instances > BlendLimits.evaluatedCorners { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }
         if slotsByMesh.count != doc.meshes.count { errors.insert("Remove unreferenced meshes before saving.") }
         if !doc.materials.isEmpty {
-            losses.insert("Materials retain viewport RGBA, roughness, metallic and face slots. Shader graphs, emission and rendered appearance stay in MacPoly.")
+            losses.insert("Materials become Principled node trees. Blender's lighting model can render them differently.")
         }
         used.removeAll()
         for id in doc.materials.keys.sorted() {
@@ -316,97 +317,19 @@ struct BlendSavePlan {
                 errors.insert("Check material names and viewport factors in the 0–1 range.")
                 continue
             }
+            let (surface,loss) = BlendSurface.resolve(material)
+            if let loss { losses.insert(loss) }
+            losses.formUnion(BlendSurface.losses(surface))
+            guard surface.emissiveFactor.isFinite, surface.emissiveFactor.min() >= 0, surface.emissiveFactor.max() <= 1e6,
+                  surface.normalScale.isFinite, (0...1000).contains(surface.normalScale),
+                  (0...1).contains(surface.occlusionStrength), (1...3).contains(surface.ior) else {
+                errors.insert("Check emission, normal, occlusion and IOR values on \(material.name).")
+                continue
+            }
             materialAddresses[id] = 900_000+materials.count*64
-            materials.append(material)
+            materials.append(surface)
         }
-        planPackedImages()
-    }
-
-    private mutating func planPackedImages() {
-        // The unconnected Vector socket uses Blender's render UV map. Explicit
-        // UV selections are representable only if all material users agree.
-        guard materials.contains(where: { !$0.allTextureBindings.isEmpty }) else {
-            if !doc.images.isEmpty { losses.insert("Images outside the supported base color bindings stay in MacPoly.") }
-            return
-        }
-        var unsupportedUV = Set<MaterialID>()
-        for object in objects {
-            guard let mesh = object.kind.meshData, let source = doc.meshes[mesh.meshID] else { continue }
-            let layers = source.uvLayers
-            let render = layers.first(where: \.render) ?? layers.first(where: \.active) ?? layers.first
-            for case let id? in mesh.materialSlots {
-                if let selected = doc.materials[id]?.baseColorTexture?.uvLayerID, selected != render?.id {
-                    unsupportedUV.insert(id)
-                }
-            }
-        }
-        var encoded = 0, decoded: UInt64 = 0
-        var canonical = [String:ImageID]()
-        for mat in materials {
-            if mat.allTextureBindings.count > (mat.baseColorTexture == nil ? 0 : 1) {
-                losses.insert("Non-base-color texture channels stay in MacPoly.")
-            }
-            guard let binding = mat.baseColorTexture else { continue }
-            guard let image = doc.images[binding.imageID], image.id == binding.imageID, !image.isMissingOrCorrupt else {
-                errors.insert("Repair the missing or damaged base color image on \(mat.name).")
-                continue
-            }
-            let color = mat.baseColorFactor
-            guard mat.shaderGraph == nil, color.x == 1, color.y == 1, color.z == 1,
-                  !unsupportedUV.contains(mat.id), image.format != .hdr,
-                  binding == TextureBinding(imageID:image.id,uvLayerID:binding.uvLayerID) else {
-                losses.insert("Base color image on \(mat.name) stays in MacPoly. Use an untinted PNG or JPEG on the render UV map with linear repeat sampling and no node graph or UDIM tiles.")
-                continue
-            }
-            if let existing = canonical[image.sha256], let shared = doc.images[existing],
-               shared.format == image.format, shared.width == image.width, shared.height == image.height,
-               existing == image.id || shared.encodedBytes == image.encodedBytes {
-                imageAddresses[image.id] = imageAddresses[existing]
-            } else {
-                guard image.encodedBytes.count <= BlendLimits.packed - encoded,
-                      let header = try? ExchangeImageValidator.validateImageHeader(data:image.encodedBytes,expectedFormat:image.format),
-                      header.width == image.width, header.height == image.height,
-                      header.decodedRGBABytes <= ExchangeLimits.maxDecodedTextureBytes - decoded,
-                      ImageResource.computeSHA256Hex(image.encodedBytes) == image.sha256 else {
-                    errors.insert("Repair the base color image or reduce the texture budget on \(mat.name).")
-                    continue
-                }
-                encoded += image.encodedBytes.count
-                decoded += header.decodedRGBABytes
-                imageAddresses[image.id] = 2_000_000 + packedImages.count * 64
-                canonical[image.sha256] = image.id
-                packedImages.append(image)
-            }
-            packedBindings[mat.id] = image.id
-        }
-        if imageAddresses.count < doc.images.count {
-            losses.insert("Images outside the supported base color bindings stay in MacPoly.")
-        }
-        if !packedBindings.isEmpty {
-            losses.insert("Packed images feed color only. Per-pixel opacity and custom texture settings stay in MacPoly.")
-        }
-    }
-
-    func verifyPackedImages(in copy: DocumentSnapshot) throws {
-        try BlendLimits.check(copy.images.count == packedImages.count,"Blender image count changed.")
-        for image in packedImages {
-            try Task.checkCancellation()
-            guard let pixels = ColorService.decodeRGBA8(data:image.encodedBytes,isSRGB:true),
-                  pixels.width == image.width, pixels.height == image.height else {
-                throw ExchangeError.invalidInput("Cannot decode packed base color image.")
-            }
-        }
-        for mat in materials {
-            guard let id = packedBindings[mat.id] else { continue }
-            guard let result = copy.materials.values.first(where: { $0.name == mat.name }),
-                  let imageID = result.baseColorTexture?.imageID,
-                  let image = copy.images[imageID], image.sha256 == doc.images[id]?.sha256,
-                  abs(result.metallicFactor - mat.metallicFactor) < 1e-6,
-                  abs(result.roughnessFactor - mat.roughnessFactor) < 1e-6,
-                  abs(result.baseColorFactor.w - mat.baseColorFactor.w) < 1e-6 else {
-                throw ExchangeError.invalidInput("Blender packed color verification failed on \(mat.name).")
-            }
-        }
+        planSurfaces()
     }
 
     private func validName(_ name: String, limit: Int = 255) -> Bool {
