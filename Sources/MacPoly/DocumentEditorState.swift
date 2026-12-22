@@ -287,6 +287,7 @@ public final class DocumentEditorState {
 
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
+    var collectionMove: CollectionMove?
     var renameSelection: RenameSelection?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
@@ -4098,6 +4099,11 @@ public final class DocumentEditorState {
             return
         }
         switch id {
+        case "edit.moveToCollection":
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.beginCollectionMove()
+            }
         case "edit.batchRename":
             Task { @MainActor [weak self] in
                 await Task.yield()

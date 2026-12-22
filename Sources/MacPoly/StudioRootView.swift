@@ -83,6 +83,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.deletionReview) { review in
             ObjectDeletionSheet(editor: editorState, review: review)
         }
+        .sheet(item: $editorState.collectionMove) { target in
+            CollectionMoveSheet(editor: editorState, move: target)
+        }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }

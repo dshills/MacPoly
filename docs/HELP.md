@@ -96,11 +96,17 @@ In Object mode, **Select Matches** replaces your selection with all unlocked mat
 
 ### Rename several objects
 
-In Object mode, Shift-click rows or search and choose **Select Matches**. Choose **Edit → Batch Rename** or **Rename** above the tree. Review all selected objects, including selected rows outside the current filter. Choose a base name, start and minimum digits to number in document order, add a prefix or suffix, or replace exact text. New names must be nonempty and distinct. **Cancel** leaves the project untouched. **⌘Z** reverses the entire rename.
+In Object mode, Shift-click rows or search and choose **Select Matches**. Choose **Edit → Batch Rename** or the pencil above the tree. Review all selected objects, including selected rows outside the current filter. Choose a base name, start and minimum digits to number in document order, add a prefix or suffix, or replace exact text. New names must be nonempty and distinct. **Cancel** leaves the project untouched. **⌘Z** reverses the entire rename.
 
 ### Edit transforms precisely
 
 In **Object → Transform**, change a field and press Return. Unchanged fields retain their underlying precision. Positions accept `m`, `cm` and `mm`. World values include the placement of root collections. If the parent introduces shear that cannot be represented by position, rotation and scale, switch to **Local**.
+
+### Organize selected objects
+
+Use **Edit → Move to Collection** or the folder button above the tree. The row menu moves all selected objects when you click a selected row. An unselected row moves on its own. Search for a destination by path, or check **Create a new collection** to add a child there. Undo restores the original memberships and removes a newly created collection together.
+
+Moves preserve parent links, transforms and scene membership. Destinations must be unlocked and in the current scene. MacPoly blocks moves between incompatible placements or collections shared by different scenes, and reports visibility changes before you apply.
 
 ### Save a selection
 

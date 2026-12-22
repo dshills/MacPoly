@@ -884,6 +884,66 @@ struct KeyboardSmoke {
                     && editor.snapshot == scene && !editor.isDirty && !editor.canUndo, "Delete failed or changed the scene")
     }
 
+    static func checkCollectionMoves() throws {
+        try require(NSImage(systemSymbolName: "folder", accessibilityDescription: nil) != nil, "Missing move symbol")
+        var scene = DocumentSnapshot.makeDefault()
+        let ids = Array(scene.objectOrder.prefix(2))
+        let root = scene.rootCollectionID
+        scene.objects[ids[1]]?.parentID = ids[0]
+        let destination = CollectionNode(name: "Assembly", parentID: root)
+        scene.collections[destination.id] = destination
+        scene.collections[root]?.childCollectionIDs.append(destination.id)
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        editor.updateSelection { $0.selectedObjectIDs = ids.reversed(); $0.activeObjectID = ids[0] }
+        let selection = editor.selection
+        editor.beginCollectionMove()
+        guard let move = editor.collectionMove else { throw Failure("Missing move request") }
+        func reject(_ operation: () throws -> Void) throws {
+            do { try operation(); throw Failure("Invalid collection move allowed") }
+            catch PolyCoreError.invalidOperation {}
+        }
+        try reject { _ = try move.plan(in: scene, destination: root, newName: nil) }
+        try reject { _ = try move.plan(in: scene, destination: root, newName: "  ") }
+        try reject { _ = try move.plan(in: scene, destination: root, newName: "assembly") }
+        var unavailable = scene
+        unavailable.collections[destination.id]?.locked = true
+        try reject { _ = try move.plan(in: unavailable, destination: destination.id, newName: nil) }
+        unavailable = scene
+        unavailable.objects[ids[0]]?.locked = true
+        try reject { _ = try move.plan(in: unavailable, destination: destination.id, newName: nil) }
+        unavailable = scene
+        unavailable.collections[destination.id]?.renderVisible = false
+        let warning = try move.plan(in: unavailable, destination: destination.id, newName: nil)
+        try require(warning.visibilityChanges == 2, "Render visibility changes not reported")
+        var shared = scene
+        var layout = shared.editableSceneLayout()
+        layout.scenes.append(SceneDefinition(name: "Close-up", placements: [destination.id: .identity]))
+        shared.sceneLayout = layout
+        try reject { _ = try move.plan(in: shared, destination: destination.id, newName: nil) }
+        try require(!editor.isDirty && !editor.canUndo, "Planning edited the scene")
+        try require(try editor.applyCollectionMove(move, destination: destination.id, newName: nil), "Move rejected")
+        try require(editor.snapshot.collections[destination.id]?.objectIDs == ids && editor.snapshot.objectOrder == scene.objectOrder &&
+                    editor.snapshot.worldMatrix(objectID: ids[1]) == scene.worldMatrix(objectID: ids[1]) &&
+                    editor.selection == selection, "Lost membership, parent, order, pose or selection")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.collections == scene.collections && !editor.canUndo, "Move did not undo together")
+        try reject { _ = try editor.applyCollectionMove(move, destination: root, newName: "Stale") }
+        editor.beginCollectionMove()
+        guard let new = editor.collectionMove else { throw Failure("Missing request for a new collection") }
+        try require(try editor.applyCollectionMove(new, destination: destination.id, newName: "  Parts "),
+                    "Could not create nested collection")
+        guard let child = editor.snapshot.collections[destination.id]?.childCollectionIDs.first else {
+            throw Failure("Collection created at wrong level")
+        }
+        try require(editor.snapshot.collections[child]?.name == "Parts" && editor.snapshot.collections[child]?.objectIDs == ids,
+                    "New collection missed selected objects")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.collections == scene.collections && editor.snapshot.objects == scene.objects &&
+                    !editor.canUndo, "Undo did not restore membership and remove new collection together")
+        _ = try editor.performRedoThrowing()
+        try require(editor.snapshot.collections[child]?.objectIDs == ids, "Redo lost collection identity")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -909,6 +969,7 @@ struct KeyboardSmoke {
         try checkObjectDeletion()
         try checkInspectorTransforms()
         try checkSelectionSets()
+        try checkCollectionMoves()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)

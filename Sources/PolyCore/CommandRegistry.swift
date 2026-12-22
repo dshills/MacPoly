@@ -368,6 +368,22 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.register(CommandDescriptor(
+            id: "edit.moveToCollection",
+            title: "Move to Collection",
+            category: "Edit",
+            tooltip: "Move selected objects to an existing or new collection.",
+            scope: .global,
+            menuPath: "Edit > Move to Collection"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            guard ctx.mode == .object, ctx.selection.activePlacementID == nil, ctx.selection.selectedObjectIDs.count >= 1 else {
+                return .disabled(reason: "Select objects in Object mode.")
+            }
+            return .enabled
+        }
+
         // Viewport navigation & framing
         reg.register(CommandDescriptor(
             id: "viewport.frameSelection",

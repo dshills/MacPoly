@@ -237,6 +237,32 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(cube.exists && rename.exists)
     }
 
+    @MainActor
+    func testCreateCollectionAndMoveSelectionTogether() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Select All"].click()
+        let move = window.buttons["macpoly.sceneTree.move"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        move.click()
+        let create = app.checkBoxes["macpoly.move.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 4))
+        create.click()
+        let name = app.textFields["macpoly.move.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 4))
+        name.click()
+        name.typeText("Contents")
+        app.buttons["macpoly.move.apply"].click()
+        let collection = window.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.collection.Contents").firstMatch
+        XCTAssertTrue(collection.waitForExistence(timeout: 4))
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems["Undo Move to Collection"].click()
+        XCTAssertTrue(collection.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(window.buttons["macpoly.sceneTree.batchRename"].exists)
+    }
+
     // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible
 
     @MainActor

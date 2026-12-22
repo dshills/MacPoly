@@ -211,11 +211,25 @@ public struct SceneTreeView: View {
                     Spacer()
                     if editorState.canBatchRename {
                         Button("Rename…", systemImage: "pencil", action: editorState.beginBatchRename)
+                            .labelStyle(.iconOnly)
                             .controlSize(.small)
                             .buttonStyle(.borderless)
                             .help("Batch Rename selected objects")
                             .accessibilityLabel("Batch Rename")
                             .accessibilityIdentifier("macpoly.sceneTree.batchRename")
+                    }
+                    if editorState.canMoveSelection {
+                        Button {
+                            editorState.beginCollectionMove()
+                        } label: {
+                            Image(systemName: "folder")
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Move selection to a collection")
+                        .accessibilityLabel("Move to Collection")
+                        .accessibilityIdentifier("macpoly.sceneTree.move")
                     }
                     SelectionSetsButton(editor: editorState)
                     Button {
@@ -684,13 +698,11 @@ public struct SceneTreeView: View {
                     _ = editorState.commit(.reparentObject(objectID: object.id, newParentID: activeID, preserveWorld: true))
                 }
             }
-            Menu("Move to Collection") {
-                ForEach(Array(editorState.snapshot.collections.values).sorted(by: { $0.name < $1.name }), id: \.id) { col in
-                    Button(col.name) {
-                        _ = editorState.commit(.moveObjectToCollection(objectIDs: [object.id], targetCollectionID: col.id))
-                    }
-                }
+            Button(isSelected && editorState.selection.selectedObjectIDs.count > 1
+                   ? "Move Selection to Collection…" : "Move to Collection…") {
+                editorState.beginCollectionMove(isSelected ? nil : [object.id])
             }
+            .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
             Divider()
             Button("Delete", role: .destructive) {
                 editorState.requestObjectDeletion([object.id])
