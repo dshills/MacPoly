@@ -38,7 +38,8 @@ typedef enum PGStatus {
     PG_ERR_NONFINITE = 13,
     PG_ERR_OUT_OF_MEMORY = 14,
     PG_ERR_UNSUPPORTED_JUNCTION = 15,
-    PG_ERR_EMPTY_RESULT = 16
+    PG_ERR_EMPTY_RESULT = 16,
+    PG_ERR_CANCELLED = 17
 } PGStatus;
 
 // Eulerian, cubic, cell-centered scalar fields with staggered face velocity.
@@ -1113,6 +1114,40 @@ PGStatus pg_mesh_voxel_remesh(
     PGMeshRef* outMesh,
     PGDiagnosticList* outDiagnostics
 );
+
+// Field-aligned quad remesh. The result follows curvature and feature lines, has
+// the topology of the input, and is always an editable manifold mesh. Inputs may
+// be open, disconnected, inconsistently wound or non-manifold: edges with more
+// than two faces are cut into separate borders.
+typedef enum PGQuadMode {
+    PG_QUAD_PURE = 0,    // quads only
+    PG_QUAD_DOMINANT = 1 // fewer irregular vertices, some triangles remain
+} PGQuadMode;
+typedef struct PGQuadRemeshOptions {
+    uint32_t targetFaces;
+    PGQuadMode mode;
+    uint32_t symmetryAxes;     // bits 0-2 for local X, Y, Z. The positive side is mirrored.
+    double sharpAngle;         // radians. Steeper folds become edge lines. 0 turns this off.
+    bool keepMarkedEdges;      // authored sharp and crease edges become edge lines
+    bool keepMaterialBorders;
+    bool transferUVs;          // resample every UV map and keep seams. Off leaves UVs unmapped.
+    double curvatureAlignment; // 0 smoothest flow, 1 strongest pull to principal directions
+    uint32_t triangleLimit;    // working triangle budget, 0 for the default
+} PGQuadRemeshOptions;
+typedef struct PGQuadRemeshReport {
+    size_t quadCount, triangleCount;
+    size_t irregularVertexCount; // interior vertices without exactly four edges
+    size_t featureEdgeCount;     // edges on creases, attribute borders and open boundaries
+    size_t cutEdgeCount;         // non-manifold source edges that were cut
+    size_t workingTriangles;
+    double edgeLength;           // intended edge length
+} PGQuadRemeshReport;
+// Called on the calling thread with a nondecreasing fraction. Return false to cancel.
+typedef bool (*PGQuadRemeshProgress)(void* context, double fraction);
+PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
+                             PGQuadRemeshProgress progress, void* context,
+                             PGMeshRef* outMesh, PGQuadRemeshReport* outReport,
+                             PGDiagnosticList* outDiagnostics);
 
 // Garland-Heckbert Quadric Error Metrics (QEM) topology-preserving mesh decimation.
 PGStatus pg_mesh_decimate_qem(

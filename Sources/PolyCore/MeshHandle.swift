@@ -26,6 +26,7 @@ public enum MeshStatus: Int32, Sendable, Hashable, Codable, CustomStringConverti
     case outOfMemory = 14
     case unsupportedJunction = 15
     case emptyResult = 16
+    case cancelled = 17
 
     public init(pgStatus: PGStatus) {
         self = MeshStatus(rawValue: Int32(pgStatus.rawValue)) ?? .invalidArgument
@@ -52,6 +53,7 @@ public enum MeshStatus: Int32, Sendable, Hashable, Codable, CustomStringConverti
         case .outOfMemory: return "Out of memory"
         case .unsupportedJunction: return "Unsupported bevel junction"
         case .emptyResult: return "Empty geometry result"
+        case .cancelled: return "Cancelled"
         }
     }
 }
