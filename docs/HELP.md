@@ -344,3 +344,5 @@ macpoly mcp --live
 In Edit mode, see [Weld by Distance and Bridge Edge Loops](MESH_EDITING.md) for adjustable mesh joins. Under **Edit → Mesh Selection**, [Select Similar](SELECT_SIMILAR.md) finds matching vertices, edges or faces. [Region to Boundary Loop and Loop to Region](SELECT_REGION.md) switch between a patch of faces and its perimeter.
 
 In the UV editor, use the **Point**, **Face** and **Island** picker and [UV Tools](UV_ISLANDS.md) to select, align or flip UVs. The face picker remains the default.
+
+See [Editing meshes with multiple UV maps and colors](LAYER_EDITING.md) for how cuts, bevels, extrusion, Separate and Join handle seams, pins and texture assignments.

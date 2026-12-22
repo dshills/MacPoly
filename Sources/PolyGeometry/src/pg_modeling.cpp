@@ -4052,30 +4052,52 @@ PGStatus pg_mesh_separate_faces(
             return PG_ERR_INVALID_ARGUMENT;
         }
 
-        auto preservedEdges = collectPreservedEdges(*mesh);
-        std::vector<FaceSpec> remFaces, sepFaces;
-        for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-            if (sel.count(fi)) sepFaces.push_back(faceToSpec(*mesh, fi, false));
-            else remFaces.push_back(faceToSpec(*mesh, fi, false));
-        }
-
-        auto* remCand = buildMeshFromSpecs(mesh->uuid, mesh->nextID, mesh->vertices, remFaces, &preservedEdges, true);
-        auto* sepCand = buildMeshFromSpecs(newMeshUUID ? newMeshUUID : mesh->uuid, mesh->nextID, mesh->vertices, sepFaces, &preservedEdges, true);
-
-        PGStatus st1 = pg_mesh_validate(remCand, outDiagnostics);
-        if (st1 != PG_OK) {
-            pg_mesh_release(remCand);
-            pg_mesh_release(sepCand);
-            return st1;
-        }
-        PGStatus st2 = pg_mesh_validate(sepCand, outDiagnostics);
-        if (st2 != PG_OK) {
-            pg_mesh_release(remCand);
-            pg_mesh_release(sepCand);
-            return st2;
-        }
-        *outRemaining = remCand;
-        *outSeparated = sepCand;
+        // Traverse each original buffer in order. Shared boundary vertices and
+        // edges belong to both parts. Unselected points and wires stay home.
+        auto partition = [&](bool separate) {
+            auto out = std::make_unique<PGMeshOpaque>();
+            std::memcpy(out->uuid, separate && newMeshUUID ? newMeshUUID : mesh->uuid, 16);
+            out->nextID = mesh->nextID;
+            std::vector<uint8_t> vertices(mesh->vertices.size()), edges(mesh->edges.size());
+            std::vector<uint32_t> source;
+            for (uint32_t i = 0; i < mesh->faces.size(); ++i) {
+                if (sel.contains(i) != separate) continue;
+                auto face = mesh->faces[i];
+                auto start = face.cornerStart;
+                face.cornerStart = static_cast<uint32_t>(out->corners.size());
+                out->faces.push_back(face);
+                for (uint32_t j = start; j < start + face.cornerCount; ++j) {
+                    const auto& corner = mesh->corners[j];
+                    out->corners.push_back(corner);
+                    edges[mesh->edgeIndex.at(corner.edgeID)] = 1;
+                    vertices[mesh->cornerVert[j]] = 1;
+                    if (mesh->layers) source.push_back(j);
+                }
+            }
+            for (size_t i = 0; i < edges.size(); ++i) {
+                const auto& edge = mesh->edges[i];
+                if (!separate && mesh->edgeCorners[i].empty()) {
+                    vertices[mesh->vertIndex.at(edge.v0)] = 1;
+                    vertices[mesh->vertIndex.at(edge.v1)] = 1;
+                } else if (!edges[i]) continue;
+                out->edges.push_back(edge);
+            }
+            for (size_t i = 0; i < vertices.size(); ++i) {
+                if (vertices[i] || (!separate && mesh->vertexEdges[i].empty()))
+                    out->vertices.push_back(mesh->vertices[i]);
+            }
+            out->rebuildTopology();
+            transferMapLayers(*mesh, *out, source);
+            return out;
+        };
+        auto remaining = partition(false);
+        auto separated = partition(true);
+        auto status = pg_mesh_validate(remaining.get(), outDiagnostics);
+        if (status != PG_OK) return status;
+        status = pg_mesh_validate(separated.get(), outDiagnostics);
+        if (status != PG_OK) return status;
+        *outRemaining = remaining.release();
+        *outSeparated = separated.release();
         return PG_OK;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
@@ -4087,6 +4109,81 @@ PGStatus pg_mesh_separate_faces(
 // ============================================================================
 // pg_mesh_join_meshes
 // ============================================================================
+
+// Layer IDs are local to a mesh. Match by name, retain the destination's
+// identities and append new names without stealing an existing binding.
+static bool joinLayers(const PGMeshOpaque& a, const PGMeshOpaque& b, PGMeshOpaque& dst,
+                       const std::vector<uint32_t>& secondaryOrder) {
+    if (!a.layers && !b.layers) return true;
+    const PGMeshLayers defaults;
+    const auto& left = a.layers ? *a.layers : defaults;
+    const auto& right = b.layers ? *b.layers : defaults;
+    auto out = std::make_shared<PGMeshLayers>(left);
+    auto named = [](const PGMapList& list, const std::string& name) -> const PGMeshLayer* {
+        for (const auto& map : list.maps) if (map.name == name) return &map;
+        return nullptr;
+    };
+    auto extend = [&](PGMapList& target, const PGMapList& from) {
+        if (target.maps.empty()) { target = from; return true; }
+        for (const auto& map : from.maps) {
+            if (named(target, map.name)) continue;
+            if (target.maps.size() >= kPGMaxLayerCount || target.next == UINT32_MAX) return false;
+            const uint32_t id = map.id >= target.next ? map.id : target.next;
+            target.maps.push_back({id, map.name, nullptr});
+            target.next = id + 1;
+        }
+        target.next = std::max(target.next, from.next);
+        return true;
+    };
+    const size_t n = dst.corners.size();
+    if (!extend(out->uv, right.uv) || !extend(out->color, right.color) || !out->withinBudget(n)) return false;
+    for (bool color : {false, true}) {
+        auto& list = color ? out->color : out->uv;
+        for (auto& map : list.maps) {
+            const bool active = !color && list.active == map.id;
+            auto data = std::make_shared<PGMapSample>();
+            if (color) data->color.resize(n, {1,1,1,1});
+            else if (!active) {
+                data->uv.resize(n);
+                data->flags.resize(n, PG_CORNER_UNMAPPED_UV);
+            }
+            auto append = [&](const PGMeshOpaque& src, const PGMeshLayers& layers, bool second) {
+                const auto* input = named(color ? layers.color : layers.uv, map.name);
+                const size_t start = second ? a.corners.size() : 0;
+                if (!input && !active) return;
+                for (size_t i = 0; i < src.corners.size(); ++i) {
+                    const size_t j = second ? secondaryOrder[i] : i;
+                    if (color) {
+                        data->color[start+i] = input->data->color[j];
+                        continue;
+                    }
+                    PGVec2f uv{};
+                    uint32_t flags = PG_CORNER_UNMAPPED_UV;
+                    if (input && input->data) {
+                        uv = input->data->uv[j];
+                        flags = input->data->flags[j];
+                    } else if (input) {
+                        uv = src.corners[j].uv;
+                        flags = src.corners[j].flags & kPGMapFlags;
+                    }
+                    if (active) {
+                        auto& corner = dst.corners[start+i];
+                        corner.uv = uv;
+                        corner.flags = (corner.flags & ~kPGMapFlags) | flags;
+                    } else {
+                        data->uv[start+i] = uv;
+                        data->flags[start+i] = static_cast<uint8_t>(flags);
+                    }
+                }
+            };
+            append(a, left, false);
+            append(b, right, true);
+            if (!active) map.data = std::move(data);
+        }
+    }
+    dst.layers = std::move(out);
+    return true;
+}
 
 PGStatus pg_mesh_join_meshes(
     PGMeshRef primary,
@@ -4121,56 +4218,76 @@ PGStatus pg_mesh_join_meshes(
         bool reverseWinding = (det < 0.0);
 
         RemapBuilder remap;
-        uint64_t nextID = primary->nextID;
-
-        std::vector<PGVertexRecord> verts = primary->vertices;
-        std::unordered_map<uint64_t, uint64_t> secVertMap;
-        for (const auto& sv : secondary->vertices) {
-            uint64_t nid = nextID++;
-            PGVertexRecord nv = sv;
-            nv.id = nid;
-            nv.position = mat4TransformPoint(secondaryToPrimary, sv.position);
-            verts.push_back(nv);
-            secVertMap[sv.id] = nid;
-            remap.vertexRemaps.push_back({sv.id, nid});
-            remap.createdVertices.push_back(nid);
-        }
-
-        auto preservedEdges = collectPreservedEdges(*primary);
-        for (const auto& se : secondary->edges) {
-            uint64_t nid = nextID++;
-            preservedEdges[EdgeKey(secVertMap.at(se.v0), secVertMap.at(se.v1))] = {nid, se.flags};
-            remap.edgeRemaps.push_back({se.id, nid});
-            remap.createdEdges.push_back(nid);
-        }
-
-        std::vector<FaceSpec> faces;
+        std::unique_ptr<PGMeshOpaque> candidate = std::make_unique<PGMeshOpaque>();
+        std::memcpy(candidate->uuid, primary->uuid, 16);
+        candidate->nextID = primary->nextID;
+        auto& verts = candidate->vertices;
+        auto& edges = candidate->edges;
+        auto& faces = candidate->faces;
+        auto& corners = candidate->corners;
+        verts.reserve(primary->vertices.size() + secondary->vertices.size());
+        edges.reserve(primary->edges.size() + secondary->edges.size());
         faces.reserve(primary->faces.size() + secondary->faces.size());
-        for (uint32_t fi = 0; fi < primary->faces.size(); ++fi) {
-            faces.push_back(faceToSpec(*primary, fi, false));
+        corners.reserve(primary->corners.size() + secondary->corners.size());
+        verts = primary->vertices;
+        edges = primary->edges;
+        faces = primary->faces;
+        corners = primary->corners;
+        // Allocate the secondary domains in buffer order, including loose
+        // geometry. The existing topology indices then give constant-time remaps.
+        const uint64_t firstVertex = candidate->nextID;
+        for (auto vertex : secondary->vertices) {
+            const auto old = vertex.id;
+            vertex.id = candidate->allocID();
+            vertex.position = mat4TransformPoint(secondaryToPrimary, vertex.position);
+            verts.push_back(vertex);
+            remap.vertexRemaps.push_back({old, vertex.id});
+            remap.createdVertices.push_back(vertex.id);
         }
-        for (uint32_t fi = 0; fi < secondary->faces.size(); ++fi) {
-            FaceSpec fs = faceToSpec(*secondary, fi, reverseWinding);
-            uint64_t oldFID = fs.id;
-            fs.id = nextID++;
-            fs.materialSlot += materialSlotOffset;
-            for (auto& vid : fs.vertexIDs) vid = secVertMap.at(vid);
-            for (auto& cid : fs.cornerIDs) cid = nextID++;
-            for (size_t k = 0; k < fs.cornerFlags.size(); ++k) {
-                if (fs.cornerFlags[k] & PG_CORNER_HAS_SPLIT_NORMAL) {
-                    PGVec3d sn = toVec3d(fs.splitNormals[k]);
-                    if (reverseWinding) sn = neg(sn);
-                    sn = normalize(applyMat3RowMajor(nMat, sn));
-                    fs.splitNormals[k] = toVec3f(sn);
-                }
+        const uint64_t firstEdge = candidate->nextID;
+        for (auto edge : secondary->edges) {
+            const auto old = edge.id;
+            edge.id = candidate->allocID();
+            edge.v0 = firstVertex + secondary->vertIndex.at(edge.v0);
+            edge.v1 = firstVertex + secondary->vertIndex.at(edge.v1);
+            edges.push_back(edge);
+            remap.edgeRemaps.push_back({old, edge.id});
+            remap.createdEdges.push_back(edge.id);
+        }
+        std::vector<uint32_t> source;
+        const bool layered = primary->layers || secondary->layers;
+        if (layered) source.reserve(secondary->corners.size());
+        for (auto face : secondary->faces) {
+            const auto start = face.cornerStart;
+            const auto old = face.id;
+            face.id = candidate->allocID();
+            if (face.materialSlot > UINT32_MAX - materialSlotOffset) return PG_ERR_OVERFLOW;
+            face.materialSlot += materialSlotOffset;
+            face.cornerStart = static_cast<uint32_t>(corners.size());
+            faces.push_back(face);
+            remap.faceRemaps.push_back({old, face.id});
+            remap.createdFaces.push_back(face.id);
+            for (uint32_t k = 0; k < face.cornerCount; ++k) {
+                const auto ci = start + (reverseWinding ? face.cornerCount - 1 - k : k);
+                if (layered) source.push_back(ci);
+                auto c = secondary->corners[ci];
+                c.id = candidate->allocID();
+                c.vertexID = firstVertex + secondary->cornerVert[ci];
+                const auto edge = secondary->corners[reverseWinding ? secondary->cornerPrev[ci] : ci].edgeID;
+                c.edgeID = firstEdge + secondary->edgeIndex.at(edge);
+                if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL)
+                    c.splitNormal = toVec3f(normalize(applyMat3RowMajor(nMat, toVec3d(c.splitNormal))));
+                corners.push_back(c);
             }
-            remap.faceRemaps.push_back({oldFID, fs.id});
-            remap.createdFaces.push_back(fs.id);
-            faces.push_back(std::move(fs));
         }
-
-        auto* candidate = buildMeshFromSpecs(primary->uuid, nextID, verts, faces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outJoined, outDiagnostics);
+        if (!joinLayers(*primary, *secondary, *candidate, source)) {
+            DiagBuilder db;
+            db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, 0, "Joined UV or color maps exceed the eight-layer or memory limit");
+            db.flush(outDiagnostics);
+            return PG_ERR_LIMIT_EXCEEDED;
+        }
+        candidate->rebuildTopology();
+        PGStatus st = validateAndPublish(candidate.release(), outJoined, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

@@ -506,3 +506,80 @@ extension MeshLayerTests {
         XCTAssertTrue(output.validate().isValid)
     }
 }
+
+extension MeshLayerTests {
+    @MainActor func testLayeredSeparateAndJoinTravelThroughHistory() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let raw = try XCTUnwrap(scene.meshes.values.first)
+        let coords = raw.corners.indices.map { SIMD2<Float>(Float($0), 0.4) }
+        let colors = coords.map { SIMD4<Float>($0.x / 24, 0.7, 0.5, 0.3) }
+        let mesh = try raw.addingUVLayer(name: "Decal", coordinates: coords)
+            .addingColorLayer(name: "Tint", colors: colors).settingRenderUVLayer(1)
+            .uvSetPins(cornerIDs: [raw.corners[1].id], pinned: true).get().mesh
+        scene.meshes[mesh.meshID] = mesh
+        var selection = scene.defaultInitialSelection
+        let active = try XCTUnwrap(selection.activeObjectID)
+        selection.mode = .edit
+        selection.domain = .face
+        selection.selectedFaceIDs = [mesh.faces[0].id]
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        let split = try MeshEditOperation.separate(snapshot: scene, selection: selection)
+        XCTAssertTrue(history.commit(command: split).isCommitted)
+        let parts = history.committedSnapshot
+        XCTAssertEqual(parts.meshes.count, 2)
+        for part in parts.meshes.values {
+            XCTAssertEqual(part.uvLayers, mesh.uvLayers)
+            XCTAssertEqual(part.renderUVLayerID, 1)
+            let indices = try part.corners.map { c in try XCTUnwrap(mesh.corners.firstIndex { $0.id == c.id }) }
+            XCTAssertEqual(part.uvCoordinates(), indices.map { coords[$0] })
+            XCTAssertEqual(part.cornerColors(), indices.map { colors[$0] })
+            XCTAssertEqual(part.corners.map(\.flags), indices.map { mesh.corners[$0].flags })
+        }
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot, scene)
+        _ = try history.redo().get()
+        let ids = parts.objects.values.filter { $0.kind.meshData != nil }.map(\.id)
+        let pair = SelectionState(selectedObjectIDs: ids, activeObjectID: active)
+        let join = try MeshEditOperation.join(snapshot: parts, selection: pair)
+        let edit = TransactionHistory(initialSnapshot: parts, initialSelection: pair)
+        XCTAssertTrue(edit.commit(command: join).isCommitted)
+        let joined = try XCTUnwrap(edit.committedSnapshot.meshes[mesh.meshID])
+        XCTAssertEqual(joined.uvLayers, mesh.uvLayers)
+        XCTAssertEqual(joined.cornerColors(), Array(colors.dropFirst(4)) + colors.prefix(4))
+        _ = try edit.undo().get()
+        XCTAssertEqual(edit.committedSnapshot, parts)
+
+        // Explicitly bound textures must not silently sample a different map
+        // when two meshes have both used the same local ID.
+        var conflict = parts
+        let second = try XCTUnwrap(ids.first { $0 != active })
+        var data = try XCTUnwrap(parts.objects[second]?.kind.meshData)
+        let paint = MaterialResource(name: "Paint", baseColorTexture: TextureBinding(imageID: ImageID(), uvLayerID: 1))
+        conflict.materials[paint.id] = paint
+        data.materialSlots = [paint.id]
+        conflict.objects[second]?.kind = .mesh(data)
+        conflict.meshes[data.meshID] = try MeshHandle.cube(id: data.meshID).addingUVLayer(name: "Mask")
+        XCTAssertThrowsError(try MeshEditOperation.join(snapshot: conflict, selection: pair)) {
+            XCTAssertTrue(String(describing: $0).contains("Paint"))
+        }
+    }
+
+    func testMirroredJoinUnifiesNamesAndFillsMissingMaps() throws {
+        let plane = MeshHandle.plane(width: 2, depth: 2, segX: 1, segZ: 1)
+        let left = try plane.addingUVLayer(name: "Left").settingRenderUVLayer(1)
+        let coords: [SIMD2<Float>] = [[2,1],[3,1],[3,2],[2,2]]
+        let colors = coords.map { SIMD4<Float>($0.x / 4, $0.y / 4, 0.2, 0.8) }
+        let right = try plane.addingUVLayer(name: "Right", coordinates: coords)
+            .addingColorLayer(name: "Ink", colors: colors).activatingUVLayer(0)
+        let reflection = Transform(translation: [4,0,0], scale: [-1,1,1]).matrix
+        let result = try left.join(secondary: right, secondaryToPrimary: reflection).get().mesh
+        XCTAssertEqual(result.uvLayers.map(\.name), ["UVMap", "Left", "Right"])
+        XCTAssertEqual(result.renderUVLayerID, 1)
+        XCTAssertEqual(result.uvCoordinates(layerID: 2), Array(repeating: .zero, count: 4) + coords.reversed())
+        XCTAssertEqual(result.cornerColors(), Array(repeating: .one, count: 4) + colors.reversed())
+        XCTAssertTrue(result.validate().isValid)
+        var full = left
+        for i in 2..<8 { full = try full.addingUVLayer(name: "Map \(i)") }
+        XCTAssertThrowsError(try full.join(secondary: right, secondaryToPrimary: reflection).get())
+    }
+}

@@ -191,3 +191,25 @@ Keep separate Release products for `a90d967` and the updated checkout. Run `Scri
 | [UV island](../../docs/UV_ISLANDS.md), 1,024 faces | 1,024 simulated face picks, 2.63 ms | 1 pick, 0.24 ms |
 
 The region rows compare selection accuracy against the closest previous command. Generic domain switching remains available for its original purpose. Individual pick counts describe selected workflows, not measured user time. The weld input stresses coincident points. Other distributions have different costs.
+
+## Layered mesh editing
+
+Run `Scripts/Performance/attributes.sh OLD_DERIVED_DATA NEW_DERIVED_DATA NEW_OUTPUT_DIRECTORY` with two arm64 Release builds. The fixture adds a second UV map, selects it for rendering and adds per-corner RGBA. Each row times one geometry operation after a warm-up and reports the median of seven calls. Outside timing, the harness checks mesh validity, layer metadata, active and render UV choices and sample counts. See `MeshLayerTests` for sample values, pinning, seams, map name collisions and transaction checks.
+
+Local timings in milliseconds against 4bed2c9. The plane has 10,000 quads. Separate takes half and Join appends a second grid. Extrude and Inset use one cube face, Bevel uses all twelve cube edges and three segments.
+
+| Operation | Before (layers missing) | After (layers retained) |
+| --- | ---: | ---: |
+| Apply scale | 7.6230 | 3.5353 |
+| Reflect | 7.2805 | 4.5395 |
+| Move one corner | 1.0816 | 1.2285 |
+| Flip normals | 7.2886 | 4.6351 |
+| Recalculate normals | 7.8852 | 4.0278 |
+| Extrude | 0.0145 | 0.0132 |
+| Inset | 0.0107 | 0.0109 |
+| Loop cut, three cuts | 7.8723 | 8.2285 |
+| Bevel | 0.0793 | 0.0702 |
+| Separate | 9.3733 | 6.1382 |
+| Join | 17.0772 | 11.7126 |
+
+The earlier geometry results failed the layer check in all eleven cases. The editor guarded against committing missing layers and blocked layered joins and separations. These measurements exclude the editor and undo history. Small cube operations are particularly sensitive to timing noise. The comparison ran during a local build.

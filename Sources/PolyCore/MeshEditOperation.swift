@@ -528,9 +528,6 @@ private extension DocumentSnapshot {
               !mesh.isReadOnlyPreview, !effectiveLocked(objectID: id), effectiveViewportVisible(objectID: id) else {
             throw PolyCoreError.invalidOperation("Choose editable, visible meshes.")
         }
-        guard !mesh.hasCustomLayers else {
-            throw PolyCoreError.invalidOperation("Join and Separate cannot yet transfer custom UV or color layers.")
-        }
         guard geometrySources[data.meshID] == nil, data.geometryGraph == nil else {
             throw PolyCoreError.invalidOperation("Convert an editable copy to mesh before separating or joining it.")
         }
@@ -630,14 +627,27 @@ public extension MeshEditOperation {
             guard triangles <= MeshBudget.triangles else { throw PolyCoreError.invalidOperation("Join exceeds the mesh budget.") }
             combined = try combined.join(secondary: mesh, secondaryToPrimary: inverse * snapshot.worldMatrix(objectID: id),
                                          materialSlotOffset: UInt32(slots)).get().mesh
+            // Material layer IDs are local to the source. A shared resource
+            // cannot be rebound to a different ID without changing its other users.
             for material in added {
+                if let material, let resource = snapshot.materials[material] {
+                    for binding in resource.allTextureBindings {
+                        let from = binding.uvLayerID ?? mesh.renderUVLayerID
+                        let to = binding.uvLayerID ?? combined.renderUVLayerID
+                        guard let original = mesh.uvLayers.first(where: { $0.id == from }),
+                              combined.uvLayers.contains(where: { $0.id == to && $0.name == original.name }) else {
+                            throw PolyCoreError.invalidOperation("Join would change the UV map for '\(resource.name)'. Match the map names and texture assignments first.")
+                        }
+                    }
+                }
                 assignments.append(.assignMaterial(objectID: active, slotIndex: slots, materialID: material))
                 slots += 1
             }
         }
         var next = selection
         next.selectSingleObject(active)
-        assignments.append(.replaceMesh(meshID: data.meshID, newMesh: combined, label: "Join Meshes", newSelection: next))
+        // Newly introduced UV layers must exist before assigning their materials.
+        assignments.insert(.replaceMesh(meshID: data.meshID, newMesh: combined, label: "Join Meshes", newSelection: next), at: 0)
         assignments.append(.deleteObjects(objectIDs: other, keepChildren: true))
         return .batch(commands: assignments, label: "Join Meshes")
     }
