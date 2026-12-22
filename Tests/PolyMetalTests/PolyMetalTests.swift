@@ -2721,3 +2721,50 @@ extension PolyMetalTests {
         XCTAssertFalse(try filter { x, y in x >= y })
     }
 }
+
+extension PolyMetalTests {
+    func testParallelPNGPreservesEveryPixelAcrossPartialBands() throws {
+        let width = 1021, height = 563
+        var state: UInt32 = 421
+        var input = [UInt8](repeating: 0, count: width * height * 4)
+        for i in input.indices {
+            state = state &* 1664525 &+ 1013904223
+            input[i] = UInt8(state >> 24)
+        }
+        for alpha in [true, false] {
+            let direct = try XCTUnwrap(ParallelPNG.encode(input, width: width, height: height, alpha: alpha))
+            let bytes = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: input, width: width,
+                                                            height: height, transparentBackground: alpha)
+            XCTAssertTrue(direct == bytes)
+            let decoded = try decodePNGInfo(bytes)
+            XCTAssertEqual(decoded.width, width)
+            XCTAssertEqual(decoded.height, height)
+            XCTAssertEqual(decoded.colorSpaceName, CGColorSpace.sRGB as String)
+            var expected = input
+            if !alpha { for i in stride(from: 3, to: input.count, by: 4) { expected[i] = 255 } }
+            XCTAssertTrue(decoded.rgba == expected)
+        }
+        XCTAssertThrowsError(try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: [], width: Int.max,
+                                                                  height: 2, transparentBackground: false))
+    }
+
+    func testLargeCompositeStraightToLinearAndBack() throws {
+        let width = 997, height = 401
+        let rgba = (0..<(width * height * 4)).map { UInt8(truncatingIfNeeded: $0 &* 13) }
+        let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: rgba, width: width,
+                                                       height: height, transparentBackground: true)
+        let film = try CompositeIO.image(png)
+        for (index, channel) in ["R", "G", "B", "A"].enumerated() {
+            guard case .float(let plane) = film.channels["ViewLayer.Combined." + channel] else {
+                return XCTFail("Missing image channel")
+            }
+            let exact = plane.indices.allSatisfy { i in
+                let a = Float(rgba[i * 4 + 3]) / 255
+                return plane[i] == (index == 3 ? a : ColorService.sRGBToLinear(Float(rgba[4*i + index]) / 255) * a)
+            }
+            XCTAssertTrue(exact, channel)
+        }
+        let output = try decodePNGInfo(CompositeIO.png(film))
+        XCTAssertTrue(output.rgba == rgba)
+    }
+}

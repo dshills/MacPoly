@@ -75,3 +75,41 @@ extension FilmColorTests {
         XCTAssertEqual(history.currentSnapshot.semanticHash(),first)
     }
 }
+
+extension FilmColorTests {
+    func testParallelDisplayWithPaddedRowsMatchesScalarSamples() throws {
+        var processor = try configuration()
+        processor.exposure = -0.75
+        let width = 257, height = 137
+        let samples: [SIMD4<Float>] = [
+            SIMD4(-1, 0.125, 2, 0.5), SIMD4(0, 1, 0.5, 1),
+            SIMD4(4, 5, 6, 0), SIMD4(0.015625, -0.125, 0.25, 0.25)
+        ]
+        let pixels = (0..<(width * height)).map { samples[$0 % samples.count] }
+        let reference: [UInt8] = pixels.flatMap { p -> [UInt8] in
+            let result = processor.displayRGB(p.w > 0 ? SIMD3(p.x, p.y, p.z) / p.w : .zero)
+            return [result.x, result.y, result.z, p.w].map(ColorService.linearToUInt8)
+        }
+        XCTAssertTrue(processor.displayRGBA8(pixels, premultiplied: true) == reference)
+        for half in [true, false] {
+            let rowBytes = (width + 3) * (half ? 8 : 16)
+            var data = Data()
+            for y in 0..<height {
+                let row = Array(pixels[(y * width)..<((y+1) * width)])
+                if half { row.map { SIMD4<Float16>($0) }.withUnsafeBytes { data.append(contentsOf: $0) } }
+                else { row.withUnsafeBytes { data.append(contentsOf: $0) } }
+                data.append(Data(repeating: 255, count: 3 * (half ? 8 : 16)))
+            }
+            let display = data.withUnsafeBytes {
+                processor.displayRGBA8(linearRows: $0, width: width, height: height,
+                                       rowBytes: rowBytes, halfPrecision: half)
+            }
+            XCTAssertTrue(display == reference)
+            data.removeLast()
+            XCTAssertTrue(data.withUnsafeBytes {
+                processor.displayRGBA8(linearRows: $0, width: width, height: height,
+                                       rowBytes: rowBytes, halfPrecision: half).isEmpty
+            })
+        }
+    }
+}

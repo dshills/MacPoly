@@ -209,7 +209,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.HDR")
         let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.Depth")
-        let outTex = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Offscreen.OutRGBA8")
+
 
         let baseSetup = sceneEncoder.buildLightingAndFrame(
             packet: packet,
@@ -351,23 +351,17 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 throw TraceBatchFailure(cause: cmdBuf.error as NSError?,
                                         message: cmdBuf.error?.localizedDescription ?? "Film readback failed.")
             }
-            var rgba = [UInt8]()
-            rgba.reserveCapacity(width*height*4)
-            for y in 0..<height {
-                let row = buffer.contents().advanced(by:y*rowBytes)
-                let pixels: [SIMD4<Float>]
-                if half {
-                    let data = UnsafeBufferPointer(start:row.assumingMemoryBound(to:SIMD4<Float16>.self),count:width)
-                    pixels = data.map { SIMD4<Float>($0) }
-                } else {
-                    pixels = Array(UnsafeBufferPointer(start:row.assumingMemoryBound(to:SIMD4<Float>.self),count:width))
-                }
-                rgba += color.displayRGBA8(pixels,premultiplied:true)
+            // Convert directly from the padded readback. Keep the MTLBuffer
+            // alive through the synchronous workers without copying an HDR frame.
+            return withExtendedLifetime(buffer) {
+                let source = UnsafeRawBufferPointer(start: buffer.contents(), count: buffer.length)
+                return color.displayRGBA8(linearRows: source, width: width, height: height,
+                                          rowBytes: rowBytes, halfPrecision: half)
             }
-            return rgba
         }
 
         // 2. Final linear -> exposure -> ACES tone map -> sRGB resolve (+ optional FXAA)
+        let outTex = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Offscreen.OutRGBA8")
         if allowPost && pp.fxaaEnabled {
             let preFXAA = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.PreFXAA")
             sceneEncoder.encodeResolvePass(
@@ -605,8 +599,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
         height: Int,
         transparentBackground: Bool
     ) throws -> Data {
-        guard width > 0, height > 0, rgba8Bytes.count == width * height * 4 else {
+        guard width > 0, height > 0, width <= rgba8Bytes.count / 4 / height,
+              rgba8Bytes.count == width * height * 4 else {
             throw PolyMetalError.imageEncodingFailed("Pixel buffer size mismatch for \(width)x\(height).")
+        }
+        if let png = ParallelPNG.encode(rgba8Bytes, width: width, height: height, alpha: transparentBackground) {
+            return png
         }
         guard let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
             throw PolyMetalError.imageEncodingFailed("Failed to create sRGB CGColorSpace.")

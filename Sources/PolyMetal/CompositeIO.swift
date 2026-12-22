@@ -17,13 +17,37 @@ public enum CompositeIO {
         guard let decoded = ColorService.decodeRGBA8(data: data, isSRGB: true) else {
             throw CompositeError("Cannot decode image into sRGB.")
         }
-        let pixels = stride(from: 0, to: decoded.bytes.count, by: 4).map { i in
-            let a = Float(decoded.bytes[i+3]) / 255
-            return SIMD4<Float>(ColorService.sRGBToLinear(Float(decoded.bytes[i]) / 255) * a,
-                                ColorService.sRGBToLinear(Float(decoded.bytes[i+1]) / 255) * a,
-                                ColorService.sRGBToLinear(Float(decoded.bytes[i+2]) / 255) * a, a)
+        // Decode each byte value once. Write straight into the destination
+        // planes, avoiding an additional full-size SIMD4<Float> image.
+        let rgb = (0...255).map { ColorService.sRGBToLinear(Float($0) / 255) }
+        let alpha = (0...255).map { Float($0) / 255 }
+        let count = decoded.width * decoded.height
+        var film = LinearFilm(width: decoded.width, height: decoded.height,
+                              metadata: ["macpoly/workingSpace": "Linear Rec.709", "macpoly/alpha": "premultiplied"])
+        for (component, channel) in ["R", "G", "B", "A"].enumerated() {
+            let values: [Float] = parallelPixels(count: count) { i in
+                let a = alpha[Int(decoded.bytes[4 * i + 3])]
+                return component == 3 ? a : rgb[Int(decoded.bytes[4 * i + component])] * a
+            }
+            film.channels["ViewLayer.Combined." + channel] = .float(values)
         }
-        return film(width: decoded.width, height: decoded.height, pixels: pixels)
+        return film
+    }
+
+    private static func parallelPixels<T: Sendable>(count: Int, pixel: @escaping @Sendable (Int) -> T) -> [T] {
+        let chunk = 32768
+        guard count > chunk else { return (0..<count).map(pixel) }
+        return Array(unsafeUninitializedCapacity: count) { buffer, initialized in
+            // Workers own non-overlapping slices and finish before this buffer escapes.
+            nonisolated(unsafe) let output = buffer.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: (count + chunk - 1) / chunk) { block in
+                let start = block * chunk
+                for i in start..<min(start + chunk, count) {
+                    (output + i).initialize(to: pixel(i))
+                }
+            }
+            initialized = count
+        }
     }
 
     static func film(width: Int, height: Int, pixels: [SIMD4<Float>]) -> LinearFilm {
@@ -40,16 +64,13 @@ public enum CompositeIO {
         let bytes: [UInt8]
         if let color { bytes = color.displayRGBA8(pixels, premultiplied: true) }
         else {
-            var rgba = [UInt8]()
-            rgba.reserveCapacity(pixels.count * 4)
-            for p in pixels {
+            let rgba: [SIMD4<UInt8>] = parallelPixels(count: pixels.count) { i in
+                let p = pixels[i]
                 let inv: Float = p.w > 0 ? 1 / p.w : 0
-                rgba.append(ColorService.linearToSRGB8(p.x * inv))
-                rgba.append(ColorService.linearToSRGB8(p.y * inv))
-                rgba.append(ColorService.linearToSRGB8(p.z * inv))
-                rgba.append(ColorService.linearToUInt8(p.w))
+                return SIMD4(ColorService.linearToSRGB8(p.x * inv), ColorService.linearToSRGB8(p.y * inv),
+                             ColorService.linearToSRGB8(p.z * inv), ColorService.linearToUInt8(p.w))
             }
-            bytes = rgba
+            bytes = rgba.withUnsafeBytes { Array($0) }
         }
         return try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: bytes, width: film.width,
                                                     height: film.height, transparentBackground: true)

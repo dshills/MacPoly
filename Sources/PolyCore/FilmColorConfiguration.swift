@@ -73,21 +73,58 @@ public struct FilmColorConfiguration: Codable, Hashable, Sendable {
     /// Input is scene-linear, output is straight display RGBA. Scalar passes
     /// and alpha are never sent through a transfer function.
     public func displayRGBA8(_ pixels: [SIMD4<Float>], premultiplied: Bool) -> [UInt8] {
-        var bytes = Array(repeating: UInt8.zero, count: pixels.count * 4)
-        let gain = exp2f(Float(exposure))
-        cube.withUnsafeBytes { data in
-            for (i, pixel) in pixels.enumerated() {
-                var rgb = SIMD3(pixel.x, pixel.y, pixel.z)
-                if premultiplied { rgb = pixel.w > 0 ? rgb / pixel.w : .zero }
-                let result = transform(rgb, data: data, gain: gain)
-                let p = i * 4
-                bytes[p] = ColorService.linearToUInt8(result.x)
-                bytes[p+1] = ColorService.linearToUInt8(result.y)
-                bytes[p+2] = ColorService.linearToUInt8(result.z)
-                bytes[p+3] = ColorService.linearToUInt8(pixel.w)
+        convert(count: pixels.count, premultiplied: premultiplied) { pixels[$0] }
+    }
+
+    /// Convert premultiplied RGBA16F or RGBA32F readback, including row padding.
+    /// The caller retains the immutable source until the synchronous conversion returns.
+    public func displayRGBA8(linearRows source: UnsafeRawBufferPointer, width: Int, height: Int,
+                             rowBytes: Int, halfPrecision: Bool) -> [UInt8] {
+        let stride = halfPrecision ? 8 : 16
+        guard width > 0, height > 0, width <= rowBytes / stride, height <= source.count / rowBytes else { return [] }
+        // All workers read the same immutable buffer and join before returning.
+        nonisolated(unsafe) let rows = source
+        if halfPrecision {
+            return convert(count: width * height, premultiplied: true) { i in
+                let offset = i / width * rowBytes + i % width * 8
+                return SIMD4<Float>(rows.loadUnaligned(fromByteOffset: offset, as: SIMD4<Float16>.self))
             }
         }
-        return bytes
+        return convert(count: width * height, premultiplied: true) { i in
+            let offset = i / width * rowBytes + i % width * 16
+            return rows.loadUnaligned(fromByteOffset: offset, as: SIMD4<Float>.self)
+        }
+    }
+
+    private func convert(count: Int, premultiplied: Bool,
+                         read: @escaping @Sendable (Int) -> SIMD4<Float>) -> [UInt8] {
+        guard count > 0 else { return [] }
+        let gain = exp2f(Float(exposure))
+        return [UInt8](unsafeUninitializedCapacity: count * 4) { storage, initialized in
+            // Each synchronous worker writes four bytes per pixel in its own
+            // disjoint range. Never dispatch an individual row or small tile.
+            nonisolated(unsafe) let bytes = storage.baseAddress!
+            let chunk = 16384
+            let process: @Sendable (Int) -> Void = { block in
+                cube.withUnsafeBytes { data in
+                    let start = block * chunk
+                    for i in start..<min(start + chunk, count) {
+                        let pixel = read(i)
+                        var rgb = SIMD3(pixel.x, pixel.y, pixel.z)
+                        if premultiplied { rgb = pixel.w > 0 ? rgb / pixel.w : .zero }
+                        let result = transform(rgb, data: data, gain: gain)
+                        let p = i * 4
+                        bytes[p] = ColorService.linearToUInt8(result.x)
+                        bytes[p+1] = ColorService.linearToUInt8(result.y)
+                        bytes[p+2] = ColorService.linearToUInt8(result.z)
+                        bytes[p+3] = ColorService.linearToUInt8(pixel.w)
+                    }
+                }
+            }
+            if count <= chunk { process(0) }
+            else { DispatchQueue.concurrentPerform(iterations: (count + chunk - 1) / chunk, execute: process) }
+            initialized = count * 4
+        }
     }
 
     // Signed asinh shaper gives dense coverage around zero. Tetrahedral
