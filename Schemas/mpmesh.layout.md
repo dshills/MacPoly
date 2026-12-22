@@ -98,17 +98,16 @@ Matches `PGVertexRecord` in `poly_geometry.h` plus explicit 4-byte tail zero pad
 
 Canonical ordering: ascending `id`.
 
-### 5.2 `EDGES` (`sectionType = 2`, stride = 32 bytes)
+### 5.2 `EDGES` (`sectionType = 2`, stride = 28 bytes)
 
-Matches `PGEdgeRecord` in `poly_geometry.h` plus explicit 4-byte tail zero padding.
+The wire record stores the fields of `PGEdgeRecord` without ABI tail padding.
 
 | Offset | Size | Type | Field | Constraints |
 | --- | --- | --- | --- | --- |
 | `+0x00` | 8 | `uint64` | `id` | Unique non-zero persistent edge ID (`1 <= id < nextElementID`). |
 | `+0x08` | 8 | `uint64` | `v0` | Endpoint vertex ID (must exist in `VERTICES`). |
 | `+0x10` | 8 | `uint64` | `v1` | Endpoint vertex ID (must exist in `VERTICES`, `v1 != v0`). |
-| `+0x18` | 4 | `uint32` | `flags` | Bitmask of `PGEdgeFlag`. Unknown bits outside `0x00000003` are invalid. |
-| `+0x1C` | 4 | `uint32` | `reserved` | Must be `0`. |
+| `+0x18` | 4 | `uint32` | `flags` | Two edge marks and a 30-bit crease code. |
 
 #### `PGEdgeFlag` Bitmask
 
@@ -116,6 +115,9 @@ Matches `PGEdgeRecord` in `poly_geometry.h` plus explicit 4-byte tail zero paddi
 | --- | --- | --- | --- |
 | 0 | `0x00000001` | `PG_EDGE_SHARP` | Edge breaks smooth shading across incident faces. |
 | 1 | `0x00000002` | `PG_EDGE_SEAM` | UV chart seam boundary edge. |
+| 2–31 | `flags >> 2` | Crease code | 0 is smooth and 1 is fully creased (legacy `PG_EDGE_CREASE`). |
+
+For a fractional weight, the code is the unsigned IEEE 754 binary32 bit pattern plus one, occupying bits 2–31. Valid fractional codes range from `2` through `0x3f800000`. Packages containing them require `weighted-creases.v1`. Use `pg_edge_crease_weight` to decode all three cases.
 
 Canonical ordering: ascending `id`.
 

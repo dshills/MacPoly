@@ -92,7 +92,7 @@ typedef enum PGEdgeFlag {
     PG_EDGE_NONE = 0,
     PG_EDGE_SHARP = 1 << 0,
     PG_EDGE_SEAM = 1 << 1,
-    PG_EDGE_CREASE = 1 << 2
+    PG_EDGE_CREASE = 1 << 2 // full crease. Read weights with pg_edge_crease_weight.
 } PGEdgeFlag;
 
 typedef enum PGFaceFlag {
@@ -826,6 +826,12 @@ PGStatus pg_mesh_recalculate_normals(
     PGMeshRef* outMesh,
     PGDiagnosticList* outDiagnostics
 );
+
+// Bits 0 and 1 remain independent sharp and seam bits. The upper 30 bits
+// carry a normalized crease. Set/clear PG_EDGE_CREASE resets the whole field.
+float pg_edge_crease_weight(uint32_t flags);
+PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                  const float* weights, size_t count, PGMeshRef* outMesh);
 
 PGStatus pg_mesh_set_edge_flags(
     PGMeshRef mesh,

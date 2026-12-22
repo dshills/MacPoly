@@ -5,7 +5,7 @@ This is a local Apple silicon test build. It is intended for hands-on evaluation
 ## Suggested walkthrough
 
 1. Follow the [hinged case exercise](PARITY_ARTIST_CASE.md). Test the knife across the two front faces, cycle vertex rails, extrude the connected boundary and enter a bevel in millimeters. Cancel once, then confirm and undo. Save, reopen and revise the handle path and lid angle.
-2. Open an editable Blender mesh with two UV maps. Pin different corners in each map, mark a seam, set a binary edge crease and inspect the [round trip](PARITY_BLEND.md) in Blender. Fractional creases require an explicit edit in a separate copy.
+2. Open an editable Blender mesh with two UV maps. Pin different corners in each map, mark a seam, set a fractional edge crease and inspect the [round trip](PARITY_BLEND.md) in Blender. Check the crease weight, modifier order and disabled modifiers after reopening.
 3. Try [both Godot delivery routes](PARITY_CONSUMERS.md). Use the original hierarchy with the bundled 240 Hz script for a script-bound scene. Use Godot 30 Hz pivots for compatible rigid roots when the receiver needs the default GLB import settings. Check the root changes before exporting.
 4. For an image comparison see [calibrated transport](PARITY_GGX.md). Indirect clamping is opt-in. Keep the same setting on every resume.
 

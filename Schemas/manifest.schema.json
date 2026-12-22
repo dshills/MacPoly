@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["text-blocks.v1", "child-of.v1", "composite-denoise.v1", "empty-groom.v1", "geometry-sockets.v1", "connected-bones.v1", "shader-aovs.v1", "spz-cloud.v1", "ray-portal.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["weighted-creases.v1", "text-blocks.v1", "child-of.v1", "composite-denoise.v1", "empty-groom.v1", "geometry-sockets.v1", "connected-bones.v1", "shader-aovs.v1", "spz-cloud.v1", "ray-portal.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.12", "1.12.0"] } } }
     },
     {

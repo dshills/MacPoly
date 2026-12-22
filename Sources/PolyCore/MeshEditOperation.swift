@@ -148,6 +148,7 @@ public enum MeshEditOperation: Sendable {
     case flipNormals
     case recalculateNormals
     case edgeFlags(set: UInt32, clear: UInt32)
+    case edgeCrease(Float)
     case mergeFaces(FaceMergeSettings)
     case shading(MeshShadingAction)
     case triangulate
@@ -169,7 +170,7 @@ public enum MeshEditOperation: Sendable {
         case .transform, .delete, .deleteLoose, .smooth, .sphere, .shrinkFatten, .recalculateNormals, .triangulate:
             input = selection.domain; result = nil
         case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
-        case .edgeFlags: input = .edge; result = .edge
+        case .edgeFlags, .edgeCrease: input = .edge; result = .edge
         case .mergeFaces:
             guard selection.domain == .face else { throw PolyCoreError.invalidOperation("Select faces first.") }
             input = .face
@@ -343,6 +344,10 @@ public enum MeshEditOperation: Sendable {
             case .edgeFlags(let set, let clear):
                 let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()
                 outputs.append((data.meshID, edited.mesh))
+                continue
+            case .edgeCrease(let weight):
+                let edited = try mesh.settingCreases(edgeIDs: ids, weights: Array(repeating: weight, count: ids.count))
+                outputs.append((data.meshID, edited))
                 continue
             case .flipNormals, .recalculateNormals:
                 let edited: MeshHandle

@@ -51,6 +51,10 @@ public enum BlendSave {
                 let slots = mesh.materialSlots.map { $0.flatMap { snapshot.materials[$0]?.name } }
                 let copied = saved?.meshData?.materialSlots.map { $0.flatMap { check.materials[$0]?.name } }
                 try BlendLimits.check(copied == slots,"Material slot assignments changed in Blender verification.")
+                let stack = saved?.meshData?.modifiers ?? []
+                try BlendLimits.check(stack.map(\.name) == mesh.modifiers.map(\.name) &&
+                                      stack.map(\.enabled) == mesh.modifiers.map(\.enabled),
+                                      "The modifier stack changed in Blender verification.")
             }
             try BlendLimits.check((object.kind.cameraData == nil) == (saved?.cameraData == nil) &&
                                   (object.kind.lightData == nil) == (saved?.lightData == nil),
@@ -67,6 +71,29 @@ public enum BlendSave {
     }
 }
 
+extension BlendLimits {
+    static let evaluatedCorners = 16_000_000
+
+    /// Bound each multiplication before it happens, including on imported stacks.
+    static func projectedCorners(_ corners: Int, modifiers: [ModifierSpec]) -> Int? {
+        var result = corners
+        for modifier in modifiers where modifier.enabled {
+            let factor: Int
+            switch modifier.kind {
+            case .subdivide(let levels,let viewport,_,_):
+                guard (0...6).contains(levels), (0...6).contains(viewport ?? levels) else { return nil }
+                factor = 1 << (max(levels, viewport ?? levels)*2)
+            case .mirror: factor = 2
+            case .array(let count,_,_,_): factor = count
+            default: continue
+            }
+            guard factor > 0, result <= evaluatedCorners/factor else { return nil }
+            result *= factor
+        }
+        return result
+    }
+}
+
 struct BlendSavePlan {
     let doc: DocumentSnapshot
     var objects = [SceneObject]()
@@ -76,6 +103,7 @@ struct BlendSavePlan {
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
     var slotOverrides = Set<ObjectID>()
+    var needsStackSchema = false
     var polygons = 0
     var motion: BlendMotion?
     private var errors = Set<String>(), losses = Set<String>()
@@ -194,17 +222,35 @@ struct BlendSavePlan {
                     errors.insert("Resolve missing geometry and apply or remove skinning, shape keys and graph instances.")
                     continue
                 }
-                var projected = mesh.cornerCount
-                if !data.modifiers.isEmpty {
-                    guard data.modifiers.count == 1, let mod = data.modifiers.first,
-                          case .subdivide(let levels,let viewport,let preserve,_) = mod.kind,
-                          (0...6).contains(levels), (0...levels).contains(viewport ?? levels), preserve, mod.enabled,
-                          validName(mod.name,limit:63) else {
-                        errors.insert("Apply modifiers first or keep one enabled Catmull–Clark subdivision with preserved boundaries and levels 0–6.")
+                guard data.modifiers.count <= 256 else {
+                    errors.insert("Limit the editable stack to 256 modifiers per object.")
+                    continue
+                }
+                var names = Set<String>()
+                for mod in data.modifiers {
+                    guard validName(mod.name,limit:63), names.insert(mod.name).inserted else {
+                        errors.insert("Use distinct modifier names of 1–63 UTF-8 bytes per object.")
+                        break
+                    }
+                    switch mod.kind {
+                    case .subdivide(let levels,let viewport,true,_) where
+                            (0...6).contains(levels) && (0...6).contains(viewport ?? levels):
+                        losses.insert("Catmull–Clark stays live. Crease, UV, boundary and limit-surface evaluation can differ.")
+                    case .mirror(_,_,let tolerance,false) where (0...1).contains(tolerance):
+                        needsStackSchema = true
+                        losses.insert("Mirror stays live. Merge tolerances and vertex ordering can differ.")
+                    case .array(let count,let offset,let rotation,let scale) where
+                            (1...1000).contains(count) && rotation == .zero && scale == SIMD3(repeating: 1) &&
+                            (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }):
+                        needsStackSchema = true
+                    default:
+                        errors.insert("Apply unsupported modifiers first. Keep boundary-preserving Catmull–Clark (0–6 levels), single-axis Mirror without bisect (tolerance 0–1) or translation-only Array (1–1,000 copies).")
                         continue
                     }
-                    projected *= 1 << (levels*2)
-                    losses.insert("Catmull–Clark stays live. UV, boundary and limit-surface evaluation can differ.")
+                }
+                guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:data.modifiers) else {
+                    errors.insert("Reduce the modifier stack below 16 million evaluated corners.")
+                    continue
                 }
                 instances += projected
                 if let existing = slotsByMesh[data.meshID] {
@@ -253,7 +299,7 @@ struct BlendSavePlan {
                 meshes.append((mesh,name,data.materialSlots))
             }
         }
-        if instances > 16_000_000 { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }
+        if instances > BlendLimits.evaluatedCorners { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }
         if slotsByMesh.count != doc.meshes.count { errors.insert("Remove unreferenced meshes before saving.") }
         if !doc.materials.isEmpty {
             losses.insert("Materials retain viewport RGBA, roughness, metallic and face slots. Shader graphs, emission and rendered appearance stay in MacPoly.")

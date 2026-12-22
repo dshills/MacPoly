@@ -73,7 +73,7 @@ final class BlendSaveTests: XCTestCase {
         let original = try out.activatingUVLayer(0)
         XCTAssertEqual(original.corners.indices.filter { original.corners[$0].flags & pin != 0 },[0])
 
-        // Fractional weights cannot be represented by the native binary bit.
+        // A fractional weight is editable, but an out-of-range attribute is malformed.
         let a = project.archive
         let record = try a.record(XCTUnwrap(a.blocks.first { $0.code == "ME" }))
         let attributes = try record.nested("attribute_storage").target("dna_attributes")
@@ -84,12 +84,72 @@ final class BlendSaveTests: XCTestCase {
             if try a.string(n.start,n.length) == "crease_edge" {
                 let d = try a.record(item.target("data")).target("data")
                 data.replaceSubrange(d.start..<(d.start+4),with:[0,0,0,63])
+                let fractional = try BlendProject(source:url,data:data).convert(acceptLosses:true)
+                let cage = try XCTUnwrap(fractional.meshes.values.first)
+                XCTAssertTrue(cage.edges.contains { pg_edge_crease_weight($0.flags) == 0.5 })
+                data.replaceSubrange(d.start..<(d.start+4),with:[0,0,192,63])
             }
         }
-        let fractional = try BlendProject(source:url,data:data)
-        XCTAssertThrowsError(try fractional.convert(acceptLosses:true)) { error in
-            XCTAssertTrue(String(describing:error).contains("fractional"))
+        let malformed = try BlendProject(source:url,data:data)
+        XCTAssertThrowsError(try malformed.convert(acceptLosses:true)) { error in
+            XCTAssertTrue(String(describing:error).contains("crease weight"))
         }
+    }
+
+    func testWeightedCreaseEditSubdivisionAndPersistence() throws {
+        let base = try XCTUnwrap(DocumentSnapshot.makeDefault().meshes.values.first)
+        let ids = [base.edges[0].id]
+        let marks = UInt32(PG_EDGE_SEAM.rawValue | PG_EDGE_SHARP.rawValue)
+        let crease = UInt32(PG_EDGE_CREASE.rawValue)
+        let smooth = try base.setEdgeFlags(edgeIDs:ids,setFlags:marks).get().mesh
+        let half = try smooth.settingCreases(edgeIDs:ids,weights:[0.5])
+        let full = try half.setEdgeFlags(edgeIDs:ids,setFlags:crease).get().mesh
+        let cleared = try half.setEdgeFlags(edgeIDs:ids,clearFlags:crease).get().mesh
+        XCTAssertEqual(smooth.edges[0].flags,marks)
+        XCTAssertEqual(cleared.edges[0].flags,marks)
+        XCTAssertEqual(full.edges[0].flags,marks | crease)
+        XCTAssertEqual(pg_edge_crease_weight(half.edges[0].flags),0.5)
+        XCTAssertEqual(half.edges[0].flags & marks, marks)
+        for weight: Float in [-0.1,1.1,.nan,.infinity] {
+            XCTAssertThrowsError(try half.settingCreases(edgeIDs:ids,weights:[weight]))
+        }
+        let weights: [Float] = [0,0.375,0.65,0.93,Float(1).nextDown,1]
+        let varied = try half.settingCreases(edgeIDs:half.edges.prefix(weights.count).map(\.id),weights:weights)
+        let restored = try MeshHandle.decodeMPMesh(data:varied.encodeMPMesh().get()).get().mesh
+        XCTAssertEqual(restored.edges.prefix(weights.count).map { pg_edge_crease_weight($0.flags) },weights)
+        func point(_ cage:MeshHandle) throws -> SIMD3<Double> {
+            let refined = try cage.applySubdivide(levels:1,preserveBoundaries:true).get().mesh
+            let p = refined.vertices[cage.vertexCount].position
+            return [p.x,p.y,p.z]
+        }
+        let a = try point(smooth), b = try point(full)
+        XCTAssertNotEqual(a,b)
+        XCTAssertEqual(try point(half),(a+b)/2)
+    }
+
+    func testLiveStackKeepsOrderVisibilityAndSettings() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objectOrder.first)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        data.modifiers = [
+            .init(name:"Repeat",kind:.array(count:3,offset:[1,-2,3],rotationDegrees:.zero,scale:[1,1,1])),
+            .init(name:"Reflect",kind:.mirror(axis:.z,weldCenter:true,weldTolerance:0.125,bisect:false)),
+            .init(name:"Refine",kind:.subdivide(levels:2,viewportLevels:1,preserveBoundaries:true)),
+            .init(name:"Optional",enabled:false,kind:.subdivide(levels:1,viewportLevels:2,preserveBoundaries:true))
+        ]
+        scene.objects[id]?.kind = .mesh(data)
+        let url = try scratch().appendingPathComponent("Stack.blend")
+        _ = try BlendSave.write(snapshot:scene,to:url,acceptLosses:true)
+        let result = try BlendProject(from:url).convert(acceptLosses:true)
+        let stack = try XCTUnwrap(result.objects.values.compactMap { $0.kind.meshData?.modifiers }.first)
+        XCTAssertEqual(stack.map(\.name),data.modifiers.map(\.name))
+        XCTAssertEqual(stack.map(\.enabled),data.modifiers.map(\.enabled))
+        XCTAssertEqual(stack.map(\.kind),data.modifiers.map(\.kind))
+        data.modifiers = (0..<10).map { i in
+            .init(name:"Copy \(i)",kind:.array(count:1000,offset:[1,0,0],rotationDegrees:.zero,scale:[1,1,1]))
+        }
+        scene.objects[id]?.kind = .mesh(data)
+        XCTAssertTrue(BlendSave.preflight(snapshot:scene).errors.contains { $0.contains("16 million") })
     }
 
     func testFreshSceneExclusiveWriteReadAndEdit() throws {
@@ -164,7 +224,7 @@ final class BlendSaveTests: XCTestCase {
         denied(changed,"duplicate")
         changed = scene
         var data = try XCTUnwrap(changed.objects[id]?.kind.meshData)
-        data.modifiers.append(.init(kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0,bisect:false)))
+        data.modifiers.append(.init(kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0,bisect:true)))
         changed.objects[id]?.kind = .mesh(data)
         denied(changed,"unsupported modifier")
         changed = scene

@@ -29,7 +29,7 @@ import PolyStorage
             doc.collections[collection]?.objectIDs.append(obj.id)
         }
         _ = try PackageWriter().write(snapshot:doc,to:root.appendingPathComponent("Study.macpoly"))
-        data.modifiers = [.init(name:"Unapplied",kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0,bisect:false))]
+        data.modifiers = [.init(name:"Unapplied",kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0,bisect:true))]
         doc.objects[id]?.kind = .mesh(data)
         _ = try PackageWriter().write(snapshot:doc,to:root.appendingPathComponent("Unsupported.macpoly"))
     }

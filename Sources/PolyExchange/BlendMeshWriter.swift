@@ -62,10 +62,9 @@ extension BlendWriter {
                 try append(label,kind:0,domain:1,count:edges.count,Data(edges.map { $0.flags & bit == 0 ? 0 : 1 }))
             }
         }
-        let crease = UInt32(PG_EDGE_CREASE.rawValue)
-        if edges.contains(where:{ $0.flags & crease != 0 }) {
+        if edges.contains(where:{ pg_edge_crease_weight($0.flags) > 0 }) {
             var weights = Data()
-            for edge in edges { try weights.blendFloat(edge.flags & crease == 0 ? 0 : 1) }
+            for edge in edges { try weights.blendFloat(Double(pg_edge_crease_weight(edge.flags))) }
             try append("crease_edge",kind:5,domain:1,count:edges.count,weights)
         }
         if !slots.isEmpty { try append("material_index",kind:3,domain:2,count:faces.count,slotIndex) }

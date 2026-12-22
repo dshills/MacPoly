@@ -16,7 +16,10 @@ struct BlendSchema: Sendable {
 
     static let animated = BlendSchema(optics: true, animated: true)
 
-    private init(optics: Bool, animated: Bool = false) {
+    static let stack = BlendSchema(optics: true, stack: true)
+    static let animatedStack = BlendSchema(optics: true, animated: true, stack: true)
+
+    private init(optics: Bool, animated: Bool = false, stack: Bool = false) {
         var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
@@ -46,6 +49,12 @@ struct BlendSchema: Sendable {
             ("ModifierData","ModifierData:*next ModifierData:*prev int:type int:mode int:persistent_uid char:name[64]"),
             ("SubsurfModifierData","ModifierData:modifier short:subdivType short:levels short:renderLevels short:uv_smooth short:quality short:boundary_smooth short:flags")
         ]
+        if stack {
+            definitions += [
+                ("MirrorModifierData","ModifierData:modifier short:flag float:tolerance float:bisect_threshold uchar:use_correct_order_on_merge float:uv_offset[2] float:uv_offset_copy[2] Object:*mirror_ob"),
+                ("ArrayModifierData","ModifierData:modifier Object:*start_cap Object:*end_cap Object:*curve_ob Object:*offset_ob float:offset[3] float:scale[3] float:merge_dist int:fit_type int:offset_type int:flags int:count float:uv_offset[2]")
+            ]
+        }
         if animated {
             definitions += [
                 ("AnimData","bAction:*action int:slot_handle char:slot_name[258] ListBase:nla_tracks ListBase:drivers short:act_blendmode float:act_influence"),

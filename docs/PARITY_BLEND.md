@@ -4,6 +4,18 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
+## Packed base color images
+
+The native converter can recover a packed local sRGB PNG or JPEG when Image Texture Color feeds Principled Base Color directly. Use flat projection, linear repeat sampling, the default UVs and no other connected Principled inputs. It also reads roughness, metallic and constant alpha. It ignores external paths, linked images, custom mappings, UDIMs and unsupported graphs. Review conversion losses before saving.
+
+For a textured Blender copy, use the optional bridge with Blender 5.3 and the current MacPoly CLI. The native Save Blender Scene Copy command still writes viewport factors only for textured materials. The bridge requires distinct material names, a white RGB multiplier and the default UV0 sampler. It rebuilds the supported nodes, embeds the original bytes and reopens the result in both applications before publishing a new file. Other channels and unsupported features remain subject to the native preflight losses.
+
+```sh
+macpoly blend preflight Study.macpoly
+python3 Scripts/packed_blend.py Study.macpoly Painted.blend --accept-losses
+Scripts/Parity/blend_packed.sh .build/packed-check
+```
+
 ## Save a new Blender scene
 
 Choose **File → Save Blender Scene Copy** for the open native document. Review the exact blockers or losses before selecting a new filename. This path writes an editable static or animated scene directly. It leaves the MacPoly package untouched.
@@ -19,7 +31,7 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | Authored data | What the new file contains |
 | --- | --- |
 | Objects | One local scene and collection, empties, parenting, shared meshes with equal slot counts and object-specific material overrides, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
-| Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, binary creases, up to eight UV sets including pins and independent active and render links, face slot indices. A single enabled boundary-preserving Catmull–Clark modifier per mesh object can remain live with separate viewport and render levels from 0 to 6. Surface rules may differ. |
+| Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, weighted creases, up to eight UV sets including pins and independent active and render links, face slot indices. Ordered stacks can retain boundary-preserving Catmull–Clark, single-axis Mirror and translation-only Array. See [supported settings](#editable-edge-marks-and-uv-pins). |
 | Appearance | Named viewport materials with RGBA, metallic and roughness. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
 | Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
 | Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
@@ -35,7 +47,7 @@ The Swift writer generates a compact SDNA table from its own field declarations 
 python3 Scripts/Parity/blend_save.py --output .build/parity/blend-save.json
 ```
 
-The Q32 fixture creates a native document with no source Blender project. With executable search disabled, two CLI saves produced identical 15,556-byte files. The probe checks refusal without approval, an unapplied mirror modifier and an existing destination. Only then does it start Blender 5.3.1 build `6dba84d904e6`. Blender found five objects, one six-quad cage shared by two objects, an active UV set, a named material, a camera and a sun. Mesh validation made no repairs. The largest measured vector error across parent placement, transformed point, camera location and camera direction was below 1.4 × 10⁻⁷. Blender translated the shared mesh in Edit Mode, edited a UV, material roughness and the live subdivision level, saved and reopened. Evaluated vertex count changed from 26 to 98. MacPoly inspected and converted both the compact output and Blender's subsequent full-schema save.
+The Q32 fixture creates a native document with no source Blender project. With executable search disabled, two CLI saves produced identical 15,556-byte files. The probe checks refusal without approval, a mirror modifier with bisect and an existing destination. Only then does it start Blender 5.3.1 build `6dba84d904e6`. Blender found five objects, one six-quad cage shared by two objects, an active UV set, a named material, a camera and a sun. Mesh validation made no repairs. The largest measured vector error across parent placement, transformed point, camera location and camera direction was below 1.4 × 10⁻⁷. Blender translated the shared mesh in Edit Mode, edited a UV, material roughness and the live subdivision level, saved and reopened. Evaluated vertex count changed from 26 to 98. MacPoly inspected and converted both the compact output and Blender's subsequent full-schema save.
 
 ## Object action round trips
 
@@ -140,9 +152,9 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Storage | Uncompressed, gzip and Zstandard. | 256 MiB source, 512 MiB expanded, 500,000 blocks, 250,000 controls. Copy output must fit the 256 MiB reader budget. |
 | Objects | Shared mesh data, local XYZ or quaternion transforms, supported parent inverses, metres, right-handed Y up | Shear, delta transforms, linked object hierarchies and unsupported rotations can block conversion. |
 | Cameras and lights | Active scene camera, perspective and orthographic projection, clip planes, point, sun, spot and rectangular or square area lamps | Panorama, custom projection, disk and ellipse shapes block conversion. See the [optics profile](#camera-and-lamp-round-trips) for framing and energy limits. |
-| Meshes | Direct position and polygon arrays, material slots, sharp edges, seams, binary creases, up to eight UV sets and their pins, live Catmull–Clark levels 0–6 | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
+| Meshes | Direct position and polygon arrays, material slots, sharp edges, seams, weighted creases, up to eight UV sets and their pins, live Catmull–Clark levels 0–6, local Mirror and fixed-count constant Array | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
 | Scenes | Active scene, names and shared object membership grouped into native collections | Per-scene frame ranges, layer restrictions and original nested collection structure remain in Blender. |
-| Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
+| Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups and direct packed base color images | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
 | Motion | A shared integer-rate timeline for local object actions with location, scale and sampled rotation. Constant, linear and weighted cubic location and scale controls survive conversion. | Bake unsupported enabled channels, constraints, NLA, drivers, parent inverses and layered or multi-slot actions before conversion. |
 | Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
 | Bundled scripts | Text stays inert on import. Native conversion preserves local embedded text as [document blocks](PARITY_TEXT.md). It ignores module flags and never resolves external script paths. | No Python execution or third-party add-on compatibility is inferred. |
@@ -230,9 +242,13 @@ The [first replay](milestones/Iris-Initial.json) through Blender 5.3.1 had 1.71%
 
 The reader preserves Blender’s per-face smooth state and linked sharp edges. A missing `sharp_face` attribute means smooth. Uniform and array Boolean storage are supported. Sharp edges, UV seams and creases follow the corner-to-edge table. Changing the order of the edge buffer keeps each mark on the intended edge. The writer emits each attribute independently, so an edge can carry any combination of the three.
 
-MacPoly represents edge creases as on or off. A fractional Blender crease stops conversion. To preserve the original, resolve fractional weights to 0 or 1 in a separate copy before converting. UV pin masks belong to individual maps, including inactive maps. Active and render map choices can differ. Custom split normals remain outside this profile.
+MacPoly preserves finite Blender Float32 edge crease weights from 0 to 1. Select edges and use the subdivision inspector’s Weight menu for 25%, 50% or 75%. Crease and Clear Crease set the endpoints. The native subdivision evaluator interpolates smooth, ridge and corner masks at each level. Blender copies use finite subdivision. Export turns off Use Limit Surface, which can change the evaluated positions.
 
-Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. The probe checks all 18 faces and 36 edges after native conversion and export. Its mixed mesh carries overlapping edge marks, different pins in two UV sets and separate edit and render maps.
+Live stacks retain names, order and enabled state. Use boundary-preserving Catmull–Clark with separate viewport and render levels from 0 to 6, Mirror about a single local axis with no bisect and merge tolerance from 0 to 1, or fixed-count Array with constant translation and 1 to 1,000 copies. Mirror and Array require matching viewport and render visibility. Object offsets, relative offsets, caps and array welding stay in Blender. Merge behavior and vertex ordering can differ. Conversion and saving check a maximum of 256 modifiers per object and a conservative limit of 16 million evaluated corners across the scene.
+
+UV pin masks belong to individual maps, including inactive maps. Active and render map choices can differ. Custom split normals remain outside this profile.
+
+Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. The probe checks all 18 faces and 36 edges after native conversion and export. Its mixed mesh carries overlapping edge marks, different pins in two UV sets and separate edit and render maps. The extended check in Blender 5.3.0 also matched six nonzero crease weights, including three fractional values, and the settings of an Array, a Mirror and two Catmull–Clark modifiers, one disabled. With Use Limit Surface off, Blender evaluated the same 144 faces and 156 vertex positions to five decimal places before and after the round trip.
 
 The [second Iris replay](milestones/Iris-Shading.json) reused the same compressed Blender file, original EXR and sample settings. Debug and Release both reduced the relative RGB error from 1.71% to 0.39%. Display SSIM rose to 0.99997 and 99.98% of pixels were within two display levels in every channel. Alpha and silhouette disagreement stayed zero.
 

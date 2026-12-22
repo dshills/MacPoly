@@ -1575,6 +1575,16 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
+    public func settingCreases(edgeIDs: [UInt64], weights: [Float]) throws -> MeshHandle {
+        var outMesh: PGMeshRef?
+        guard edgeIDs.count == weights.count,
+              pg_mesh_set_edge_creases(rawRef, edgeIDs, weights, weights.count, &outMesh) == PG_OK,
+              let ref = outMesh else {
+            throw PolyCoreError.invalidOperation("Use existing editable edges and crease weights from 0 to 1.")
+        }
+        return MeshHandle(takingOwnership: ref)
+    }
+
     public func setEdgeFlags(
         edgeIDs: [UInt64],
         setFlags: UInt32 = 0,

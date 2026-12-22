@@ -97,7 +97,7 @@ public struct BlendProject {
                 case "Light","Lamp":
                     losses.insert("Sun, point, spot and rectangular lamp energy maps numerically after exposure. Shader nodes, physical falloff and light animation remain in Blender. Linked lamps stay empty.")
                 case "Collection": losses.insert("Collection membership is flattened.")
-                case "Image": losses.insert("Images are not resolved.")
+                case "Image": losses.insert("Only packed sRGB PNG or JPEG directly feeding Principled Base Color with default UV sampling can transfer. External images are never resolved.")
                 default: break
                 }
             }
@@ -120,6 +120,12 @@ public struct BlendProject {
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
                     }
+                }
+            case "MirrorModifierData", "ArrayModifierData":
+                if try record.editableModifier() == nil {
+                    losses.insert("\(type) with unsupported settings stays in the Blender copy.")
+                } else if type == "MirrorModifierData" {
+                    losses.insert("Mirror merge behavior and vertex ordering can differ.")
                 }
             case "SubsurfModifierData":
                 let name = try record.nested("modifier").string("name")

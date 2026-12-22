@@ -6,7 +6,10 @@ import PolyCore
 final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
-    var schema: BlendSchema { plan.motion == nil ? .profile : .animated }
+    var schema: BlendSchema {
+        if plan.needsStackSchema { return plan.motion == nil ? .stack : .animatedStack }
+        return plan.motion == nil ? .profile : .animated
+    }
     var bytes = Data(BlendArchive.header.utf8)
     init(plan: BlendSavePlan) { self.plan = plan }
 
@@ -119,7 +122,10 @@ final class BlendWriter {
         }
         let mesh = object.kind.meshData
         let slots = mesh?.materialSlots.count ?? 0
-        let modifier = mesh?.modifiers.first
+        let modifiers = mesh?.modifiers ?? []
+        // Addresses are local to each Object's DATA blocks, above animation
+        // and slot arrays. Zero marks both ends of the embedded linked list.
+        func linkAt(_ i:Int) -> Int { modifiers.indices.contains(i) ? 128 + i*16 : 0 }
         let identity = (0..<16).map { $0%5 == 0 ? 1.0 : 0.0 }
         let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
         let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
@@ -131,7 +137,7 @@ final class BlendWriter {
             "quat":.floats([orientation.w,orientation.x,orientation.y,orientation.z]),"dquat":.floats([1,0,0,0]),
             "parentinv":.floats(identity),"constinv":.floats(identity),"flag":.i(2048),"dt":.i(5),
             "duplicator_visibility_flag":.i(3),"base_flag":.i(214),"base_local_view_bits":.i(-1),
-            "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(modifier == nil ? 0 : 64),
+            "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(linkAt(0),linkAt(modifiers.count - 1)),
             "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
             "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)])
         if animated {
@@ -149,12 +155,29 @@ final class BlendWriter {
                 try raw(Data(count:slots),96)
             }
         }
-        if let modifier, case .subdivide(let levels,let viewport,_,let pin) = modifier.kind {
-            let base = try schema.record("ModifierData",["type":.i(1),"mode":.i(3),
-                "persistent_uid":.i(1),"name":.str(modifier.name)])
-            try block("DATA","SubsurfModifierData",64,["modifier":.raw(base),"levels":.i(viewport ?? levels),
-                "renderLevels":.i(levels),"boundary_smooth":.i(pin ? 1 : 0),"quality":.i(3),
-                "flags":.i(0x54),"uv_smooth":.i(4)])
+        for (i,modifier) in modifiers.enumerated() {
+            func base(_ type:Int) throws -> Value {
+                try .raw(schema.record("ModifierData",[
+                    "next":.i(linkAt(i+1)), "prev":.i(linkAt(i-1)), "type":.i(type),
+                    "mode":.i(modifier.enabled ? 3 : 0), "persistent_uid":.i(i+1), "name":.str(modifier.name)]))
+            }
+            switch modifier.kind {
+            case .subdivide(let levels,let viewport,_,let pin):
+                try block("DATA","SubsurfModifierData",linkAt(i),["modifier":try base(1),"levels":.i(viewport ?? levels),
+                    "renderLevels":.i(levels),"boundary_smooth":.i(pin ? 1 : 0),"quality":.i(3),
+                    "flags":.i(0x54),"uv_smooth":.i(4)])
+            case .mirror(let axis,let weld,let tolerance,_):
+                let bit = axis == .x ? 8 : (axis == .y ? 32 : 16)
+                try block("DATA","MirrorModifierData",linkAt(i),["modifier":try base(5),
+                    "flag":.i(bit | 64 | (weld ? 0 : 128)), "tolerance":.f(tolerance),
+                    "bisect_threshold":.f(0.001), "use_correct_order_on_merge":.i(1)])
+            case .array(let count,let offset,_,_):
+                try block("DATA","ArrayModifierData",linkAt(i),["modifier":try base(12),
+                    "offset":.floats([offset.x,-offset.z,offset.y]), "scale":.floats([1,0,0]),
+                    "merge_dist":.f(0.01), "offset_type":.i(1), "count":.i(count)])
+            default:
+                throw ExchangeError.unsupportedFeature("Apply unsupported modifiers before saving.")
+            }
         }
         switch object.kind {
         case .camera(let camera):

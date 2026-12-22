@@ -2934,7 +2934,7 @@ PGStatus applyVertexMergeMap(
     remap.discardedSplitNormals = !modifierMasks && meshHasSplitNormals(*mesh);
     remap.mergedCount = mergeToTarget.size();
 
-    // Preserve edge flags (OR flags when multiple edges merge into one)
+    // Preserve edge marks and the stronger crease across merged edges.
     std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash> preservedEdges;
     for (const auto& e : mesh->edges) {
         uint64_t a = mergeToTarget.count(e.v0) ? mergeToTarget.at(e.v0) : e.v0;
@@ -2948,8 +2948,9 @@ PGStatus applyVertexMergeMap(
         if (it == preservedEdges.end()) {
             preservedEdges.emplace(ek, std::make_pair(e.id, e.flags));
         } else {
-            // Preserve seams and sharp flags across merged edges
-            it->second.second |= e.flags;
+            auto& prior = it->second.second;
+            prior = ((prior | e.flags) & kEdgeMarks) |
+                    creaseBits(std::max(creaseWeight(prior), creaseWeight(e.flags)));
             remap.edgeRemaps.push_back({e.id, it->second.first});
         }
     }
@@ -3966,6 +3967,33 @@ PGStatus pg_mesh_recalculate_normals(
     }
 }
 
+float pg_edge_crease_weight(uint32_t flags) {
+    return creaseWeight(flags);
+}
+
+PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                  const float* weights, size_t count, PGMeshRef* outMesh) {
+    if (!outMesh) return PG_ERR_INVALID_ARGUMENT;
+    *outMesh = nullptr;
+    if (!mesh || (count && (!edgeIDs || !weights))) return PG_ERR_INVALID_ARGUMENT;
+    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
+    try {
+        std::unique_ptr<PGMeshOpaque> copy(pg_mesh_clone(mesh));
+        if (!copy) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) {
+            auto it = copy->edgeIndex.find(edgeIDs[i]);
+            if (it == copy->edgeIndex.end() || !(weights[i] >= 0 && weights[i] <= 1))
+                return PG_ERR_INVALID_ARGUMENT;
+            auto& flags = copy->edges[it->second].flags;
+            flags = (flags & kEdgeMarks) | creaseBits(weights[i]);
+        }
+        *outMesh = copy.release();
+        return PG_OK;
+    } catch (...) {
+        return PG_ERR_OUT_OF_MEMORY;
+    }
+}
+
 PGStatus pg_mesh_set_edge_flags(
     PGMeshRef mesh,
     const uint64_t* edgeIDs,
@@ -3976,9 +4004,11 @@ PGStatus pg_mesh_set_edge_flags(
     PGDiagnosticList* outDiagnostics
 ) {
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    if ((setFlags | clearFlags) & ~(kEdgeMarks | PG_EDGE_CREASE)) return PG_ERR_INVALID_ARGUMENT;
     try {
         PGMeshRef copy = pg_mesh_clone(mesh);
         if (!copy) return PG_ERR_OUT_OF_MEMORY;
+        if ((setFlags | clearFlags) & PG_EDGE_CREASE) clearFlags |= ~kEdgeMarks;
         if (edgeIDs) {
             for (size_t i = 0; i < edgeCount; ++i) {
                 auto it = copy->edgeIndex.find(edgeIDs[i]);

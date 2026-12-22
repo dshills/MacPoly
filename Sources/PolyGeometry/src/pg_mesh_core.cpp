@@ -1248,6 +1248,9 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
 
         for (uint32_t i = 0; i < mesh->edges.size(); ++i) {
             const auto& e = mesh->edges[i];
+            if ((e.flags >> 2) > 0x3f800000u) {
+                recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, 0, 0, "Invalid edge crease weight");
+            }
             if (duplicate(e.id)) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, e.id, 0, 0, "Duplicate or zero edge ID");
             }

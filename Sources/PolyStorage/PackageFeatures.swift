@@ -6,6 +6,7 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case edgeCreases = "weighted-creases.v1"
     case childOf = "child-of.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
@@ -39,7 +40,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
-        case .childOf, .geometrySockets: return "1.12.0"
+        case .edgeCreases, .childOf, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .textBlocks: return "1.12.0"
         case .drawing: return "1.10.0"
@@ -64,6 +65,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -100,7 +102,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     static func requirements(for snapshot: DocumentSnapshot, limits: StorageLimits) throws
         -> (minimumReader: String, features: [String]) {
         let links = try PackageLinks.inventory(in: snapshot, limits: limits)
-        let extended = snapshot.objects.values.contains { object in
+        var hasCrease = false
+        let weighted = snapshot.meshes.values.contains { mesh in
+            mesh.edges.contains { edge in
+                let code = edge.flags >> 2
+                if code != 0 { hasCrease = true }
+                return code > 1
+            }
+        }
+        let extended = hasCrease || snapshot.objects.values.contains { object in
             guard let data = object.kind.meshData else { return false }
             if data.geometryGraph?.nodes.contains(where: {
                 $0.kind == .subdivide && ($0.parameters["levels"]?.intValue ?? 1) > 3
@@ -113,11 +123,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 default: return false
                 }
             }
-        } || snapshot.meshes.values.contains { mesh in
-            mesh.edges.contains { $0.flags & UInt32(PG_EDGE_CREASE.rawValue) != 0 }
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }

@@ -3,6 +3,21 @@ import PolyCore
 import PolyStorage
 
 final class SurfacePackageTests: XCTestCase {
+    func testWeightedCreasesRequireFeatureOnlyForFractionalValues() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let mesh = try XCTUnwrap(scene.meshes.values.first)
+        for weight: Float in [0, 1, 0.65] {
+            let edited = try mesh.settingCreases(edgeIDs: [mesh.edges[0].id], weights: [weight])
+            scene.meshes[mesh.meshID] = edited
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let saved = try PackageWriter().write(snapshot: scene, to: url)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("weighted-creases.v1"), weight > 0 && weight < 1)
+            let restored = try XCTUnwrap(PackageReader().read(at: url).snapshot.meshes[mesh.meshID])
+            XCTAssertEqual(restored.edges[0].flags, edited.edges[0].flags)
+        }
+    }
+
     func testQ11SurfaceSettingsRoundTripAndReaderFence() throws {
         var scene = DocumentSnapshot.makeDefault()
         let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })

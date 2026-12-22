@@ -14,6 +14,7 @@ extension BlendProject {
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
         var actionUsers = [(ObjectID,BlendRecord)]()
+        var packedColors = BlendPackedColors()
         let a = archive
         let scenes = try a.sceneList()
         let optics = try BlendOptics(scene:scenes?.active)
@@ -34,6 +35,7 @@ extension BlendProject {
                     metallicFactor:min(1,max(0,r.float("metallic"))),
                     roughnessFactor:min(1,max(0,r.float("roughness"))))
                 mat.shaderGraph = try r.surface()
+                if mat.shaderGraph == nil { try packedColors.apply(r, to: &mat, document: &doc) }
                 doc.materials[mat.id] = mat
                 materials[b.address] = mat.id
             }
@@ -41,6 +43,7 @@ extension BlendProject {
         try BlendLimits.check((!objects.isEmpty || !doc.textBlocks.isEmpty) && objects.count <= 100_000,
                               "No editable local objects or texts, or too many objects.")
         var cornersLeft = 12_000_000
+        var evaluatedLeft = BlendLimits.evaluatedCorners
         for b in a.blocks where b.code == "OB" {
             guard let id = objects[b.address] else { continue }
             let r = try a.record(b), parent = try r.pointer("parent")
@@ -61,9 +64,17 @@ extension BlendProject {
                     doc.meshes[handle.meshID] = handle
                     doc.meshNames[handle.meshID] = String(try source.nested("id").string("name").dropFirst(2))
                 }
-                guard let (meshID,slots) = meshes[ref] else { throw ExchangeError.invalidInput("Missing mesh.") }
+                guard let (meshID,slots) = meshes[ref], let mesh = doc.meshes[meshID] else {
+                    throw ExchangeError.invalidInput("Missing mesh.")
+                }
                 let assigned = try r.materialSlots(defaults:slots,materials:materials)
-                kind = .mesh(try .init(meshID:meshID,materialSlots:assigned,modifiers:r.modifiers()))
+                let modifiers = try r.modifiers()
+                guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:modifiers),
+                      projected <= evaluatedLeft else {
+                    throw ExchangeError.invalidInput("Reduce instancing or modifiers below 16 million evaluated corners.")
+                }
+                evaluatedLeft -= projected
+                kind = .mesh(.init(meshID:meshID,materialSlots:assigned,modifiers:modifiers))
             }
             let flags = try r.int("restrictflag")
             let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
@@ -160,16 +171,51 @@ extension BlendRecord {
             let base = item.layout.name == "ModifierData" ? item : try item.nested("modifier")
             try BlendLimits.check(base.layout.name == "ModifierData")
             next = try base.pointer("next")
-            guard item.layout.name == "SubsurfModifierData", try item.short("subdivType") == 0 else { continue }
-            let viewport = try item.short("levels"), render = try item.short("renderLevels")
-            try BlendLimits.check((0...6).contains(viewport) && (0...6).contains(render),"Unsafe subdivision count.")
-            let mode = try base.int("mode")
-            let kind = try ModifierKind.subdivide(levels:mode & 2 != 0 ? render : 0,
-                viewportLevels:mode & 1 != 0 ? viewport : 0,preserveBoundaries:true,
-                pinBoundaryCorners:item.short("boundary_smooth") != 0)
-            output.append(try .init(name:base.string("name"),enabled:mode & 3 != 0,kind:kind))
+            if let kind = try item.editableModifier() {
+                output.append(try .init(name:base.string("name"),enabled:base.int("mode") & 3 != 0,kind:kind))
+            }
         }
         return output
+    }
+
+    func editableModifier() throws -> ModifierKind? {
+        guard ["SubsurfModifierData","MirrorModifierData","ArrayModifierData"].contains(layout.name) else { return nil }
+        let mode = try nested("modifier").int("mode") & 3
+        func zeroUV(_ fieldName: String) throws -> Bool {
+            let p = try field(fieldName,size:8)
+            return try archive.float(p) == 0 && archive.float(p+4) == 0
+        }
+        switch layout.name {
+        case "SubsurfModifierData":
+            guard try short("subdivType") == 0 else { return nil }
+            let viewport = try short("levels"), render = try short("renderLevels")
+            try BlendLimits.check((0...6).contains(viewport) && (0...6).contains(render),"Unsafe subdivision count.")
+            return try .subdivide(levels:mode == 1 ? 0 : render,viewportLevels:mode == 2 ? 0 : viewport,
+                preserveBoundaries:true,pinBoundaryCorners:short("boundary_smooth") != 0)
+        case "MirrorModifierData":
+            let flags = try short("flag"), tolerance = try float("tolerance")
+            guard mode == 0 || mode == 3, (0...1).contains(tolerance), flags & ~(8|16|32|64|128) == 0,
+                  try pointer("mirror_ob") == 0, try zeroUV("uv_offset"), try zeroUV("uv_offset_copy") else { return nil }
+            let axis: Axis3D
+            switch flags & (8|16|32) {
+            case 8: axis = .x
+            case 16: axis = .z
+            case 32: axis = .y
+            default: return nil
+            }
+            return .mirror(axis:axis,weldCenter:flags & 128 == 0,weldTolerance:tolerance,bisect:false)
+        case "ArrayModifierData":
+            let count = try int("count")
+            guard mode == 0 || mode == 3, (1...1000).contains(count), try int("fit_type") == 0,
+                  try int("offset_type") == 1, try int("flags") == 0, try zeroUV("uv_offset"),
+                  try pointer("start_cap") == 0, try pointer("end_cap") == 0, try pointer("curve_ob") == 0,
+                  try pointer("offset_ob") == 0 else { return nil }
+            let p = try field("offset",size:12)
+            let offset = try SIMD3(archive.float(p),archive.float(p+8),-archive.float(p+4))
+            guard (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }) else { return nil }
+            return .array(count:count,offset:offset,rotationDegrees:.zero,scale:SIMD3(repeating:1))
+        default: return nil
+        }
     }
 
     func mesh(materials:[UInt64:MaterialID],cornersLeft:inout Int) throws -> (MeshHandle,[MaterialID?]) {
@@ -198,6 +244,7 @@ extension BlendRecord {
         try BlendLimits.check((0...12_000_000).contains(edges),"Unsupported edge count.")
         var flat: [UInt8]?, edgeByCorner: BlendBlock?
         var edgeFlags = [UInt32:[UInt8]]()
+        var creaseWeights = [Float]()
         var pins = [String:[UInt8]]()
         let flags = ["sharp_edge": UInt32(PG_EDGE_SHARP.rawValue), "uv_seam": UInt32(PG_EDGE_SEAM.rawValue),
                      "crease_edge": UInt32(PG_EDGE_CREASE.rawValue)]
@@ -229,9 +276,9 @@ extension BlendRecord {
                 for i in 0..<count {
                     if crease {
                         let value = try a.float(data.start+4*i)
-                        try BlendLimits.check(value == 0 || value == 1,
-                            "MacPoly only represents edge crease weights 0 and 1. Resolve fractional weights in a Blender copy.")
-                        bits.append(UInt8(value))
+                        try BlendLimits.check((0...1).contains(value), "Expected an edge crease weight from 0 to 1.")
+                        creaseWeights.append(Float(value))
+                        bits.append(value > 0 ? 1 : 0)
                     } else {
                         let value = try a.value(data.start+i,UInt8.self)
                         try BlendLimits.check(value <= 1,"Invalid mesh flag.")
@@ -327,7 +374,13 @@ extension BlendRecord {
                                           "An edge mark did not resolve uniquely to the polygon cage.")
                 }
                 if !marked.isEmpty {
-                    mesh = try mesh.setEdgeFlags(edgeIDs:marked.sorted(),setFlags:flag).get().mesh
+                    if flag == UInt32(PG_EDGE_CREASE.rawValue) {
+                        let selected = bits.indices.filter { bits[$0] != 0 }
+                        mesh = try mesh.settingCreases(edgeIDs:selected.map { ids[$0] },
+                            weights:selected.map { creaseWeights.count == 1 ? creaseWeights[0] : creaseWeights[$0] })
+                    } else {
+                        mesh = try mesh.setEdgeFlags(edgeIDs:marked.sorted(),setFlags:flag).get().mesh
+                    }
                 }
             }
         }

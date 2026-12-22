@@ -1192,7 +1192,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
     out->nextID = corner + 4 * nc;
     std::vector<SubdivisionAttributes> faceValues;
     std::vector<PGVec3d> midpoints;
-    std::vector<uint8_t> sharp;
+    std::vector<float> sharp;
     {
         PGTraceSpan trace("Subdivide.allocate");
         out->vertices.resize(nv + ne + nf);
@@ -1233,12 +1233,13 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
             const auto& b = src.vertices[indices.b];
             const PGVec3d midpoint = lerp(a.position, b.position, 0.5);
             midpoints[i] = midpoint;
-            sharp[i] = indices.left == kInvalidIdx || (e.flags & PG_EDGE_CREASE);
+            sharp[i] = indices.left == kInvalidIdx ? 1.0f : creaseWeight(e.flags);
             PGVec3d point = midpoint;
-            if (!sharp[i]) {
+            if (sharp[i] < 1) {
                 const auto& left = out->vertices[nv + ne + indices.left];
                 const auto& right = out->vertices[nv + ne + indices.right];
                 point = mul(add(add(a.position, b.position), add(left.position, right.position)), 0.25);
+                if (sharp[i] > 0) point = lerp(point, midpoint, sharp[i]);
             }
             out->vertices[nv + i] = {edgePoint + i, point, (a.mask + b.mask) * 0.5f};
             out->edges[2 * i] = {halfEdge + 2 * i, e.v0, edgePoint + i, e.flags};
@@ -1252,21 +1253,32 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
             uint32_t creases = 0;
             bool explicitCrease = false;
             PGVec3d neighbors{}, edgeSum{};
+            // Blend the smooth, two-edge and corner rules at the second
+            // and third highest incident weights. Full creases and open
+            // boundaries keep their original sharp masks.
+            float first = 0, second = 0, third = 0;
+            PGVec3d firstNeighbor{}, secondNeighbor{};
             for (uint32_t ei : edges) {
                 edgeSum = add(edgeSum, midpoints[ei]);
                 if (!sharp[ei]) continue;
-                explicitCrease |= bool(src.edges[ei].flags & PG_EDGE_CREASE);
+                explicitCrease |= (src.edges[ei].flags >> 2) != 0;
                 const auto& edge = stencil->inputs[ei];
-                neighbors = add(neighbors, src.vertices[edge.a == i ? edge.b : edge.a].position);
+                const auto neighbor = src.vertices[edge.a == i ? edge.b : edge.a].position;
+                neighbors = add(neighbors, neighbor);
+                if (sharp[ei] > first) {
+                    third = second; second = first; first = sharp[ei];
+                    secondNeighbor = firstNeighbor; firstNeighbor = neighbor;
+                } else if (sharp[ei] > second) {
+                    third = second; second = sharp[ei]; secondNeighbor = neighbor;
+                } else if (sharp[ei] > third) {
+                    third = sharp[ei];
+                }
                 ++creases;
             }
             PGVec3d position = p.position;
-            if (creases == 2) {
-                if (!pinBoundaryCorners || corners.size() != 1)
-                    position = add(mul(p.position, 0.75), mul(neighbors, 0.125));
-            } else if (creases && !explicitCrease && !preserveBoundaries) {
+            if (creases && creases != 2 && !explicitCrease && !preserveBoundaries) {
                 position = lerp(p.position, mul(neighbors, 1.0 / creases), 0.25);
-            } else if (creases < 2 && !corners.empty() && !edges.empty()) {
+            } else if (second < 1 && !corners.empty() && !edges.empty()) {
                 PGVec3d faceSum{};
                 for (uint32_t c : corners)
                     faceSum = add(faceSum, out->vertices[nv + ne + src.cornerFace[c]].position);
@@ -1274,6 +1286,15 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
                 const auto f = mul(faceSum, 1.0 / n);
                 const auto r = mul(edgeSum, 1.0 / edges.size());
                 position = mul(add(add(f, mul(r, 2.0)), mul(p.position, n - 3.0)), 1.0 / n);
+            }
+            if (second > third && (explicitCrease || creases == 2)) {
+                const auto ridge = pinBoundaryCorners && corners.size() == 1 ? p.position :
+                    add(mul(p.position, 0.75), mul(add(firstNeighbor, secondNeighbor), 0.125));
+                if (second == 1 && third == 0) position = ridge;
+                else position = add(mul(position, 1 - double(second)),
+                                    add(mul(ridge, double(second) - third), mul(p.position, third)));
+            } else if (third > 0 && third < 1) {
+                position = lerp(position, p.position, third);
             }
             out->vertices[i] = {p.id, position, p.mask};
         });

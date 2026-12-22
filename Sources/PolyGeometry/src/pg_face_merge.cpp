@@ -119,7 +119,7 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
             if (options.compareMaterials && f.materialSlot != g.materialSlot) continue;
             const auto& edge = mesh->edges[ei];
             if (options.compareSeams && (edge.flags & PG_EDGE_SEAM)) continue;
-            if (options.compareSharp && ((edge.flags & (PG_EDGE_SHARP | PG_EDGE_CREASE)) || f.flags != g.flags)) continue;
+            if (options.compareSharp && ((edge.flags & ~uint32_t(PG_EDGE_SEAM)) || f.flags != g.flags)) continue;
             if (!sameCorner(*mesh, a, mesh->cornerNext[b], options) ||
                 !sameCorner(*mesh, b, mesh->cornerNext[a], options)) continue;
             const double cosine = std::clamp(dot(normals[i], normals[j]), -1.0, 1.0);
@@ -340,7 +340,7 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
             const auto uses = mesh->edgeCorners[ei];
             if (uses.empty()) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
                 "Dissolve requires a surface or isolated vertices. Deselect wire edges.");
-            if (e.flags & (PG_EDGE_SEAM | PG_EDGE_SHARP | PG_EDGE_CREASE))
+            if (e.flags != 0)
                 return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
                     "Dissolve would remove a seam, sharp edge or crease. Deselect its endpoints.");
             remap.deletedEdges.push_back(e.id);

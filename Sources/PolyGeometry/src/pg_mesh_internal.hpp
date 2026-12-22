@@ -3,6 +3,7 @@
 #include "poly_geometry.h"
 #include "pg_math.hpp"
 #include <atomic>
+#include <bit>
 #include <type_traits>
 #include <cstdlib>
 #include <cstring>
@@ -343,6 +344,23 @@ struct PGMeshLayers {
         return map && map->data ? map->data->uv.data() : nullptr;
     }
 };
+
+// Preserve legacy MPMS flags and the 28-byte edge record. Positive
+// IEEE Float32 values below 1 occupy less than 30 bits. Reserve codes 0
+// and 1 for the original smooth and full-crease bits, respectively.
+namespace pg {
+constexpr uint32_t kEdgeMarks = PG_EDGE_SEAM | PG_EDGE_SHARP;
+inline uint32_t creaseBits(float weight) {
+    if (weight == 0) return 0;
+    if (weight == 1) return PG_EDGE_CREASE;
+    return (std::bit_cast<uint32_t>(weight) + 1u) << 2;
+}
+inline float creaseWeight(uint32_t flags) {
+    const uint32_t code = flags >> 2;
+    if (code <= 1) return static_cast<float>(code);
+    return std::bit_cast<float>(code - 1u);
+}
+} // namespace pg
 
 struct PGMeshOpaque {
     std::atomic<uint32_t> refCount{1};

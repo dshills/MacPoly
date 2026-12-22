@@ -1276,6 +1276,13 @@ public struct InspectorView: View {
             if !editorState.selection.selectedEdgeIDs.isEmpty {
                 HStack {
                     Button("Crease") { editorState.creaseSelectedEdges(true) }
+                    Menu("Weight") {
+                        ForEach([25, 50, 75], id: \.self) { percent in
+                            Button("\(percent)%") {
+                                editorState.applyMeshOperation(.edgeCrease(Float(percent) / 100), label: "Set Edge Crease")
+                            }
+                        }
+                    }
                     Button("Clear Crease") { editorState.creaseSelectedEdges(false) }
                 }
             }
