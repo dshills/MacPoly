@@ -12,6 +12,15 @@ final class BlendSaveTests: XCTestCase {
         return dir
     }
 
+    func testDetailLevelsAreReportedAsLost() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.objectOrder.first { doc.objects[$0]?.kind.meshData != nil })
+        func reported() -> Bool { BlendSave.preflight(snapshot: doc).losses.contains { $0.contains("Detail levels") } }
+        XCTAssertFalse(reported())
+        doc.objects[id]?.gameAsset = GameAssetSpec(levels: GameAssetSpec.generatedLevels())
+        XCTAssertTrue(reported())
+    }
+
     func testTextBlocksNeverSilentlyLeaveTheDocument() throws {
         var scene = DocumentSnapshot.makeDefault()
         scene.textBlocks = [.init(name:"Notes", language:.python, body:"print('private text')")]
