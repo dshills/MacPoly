@@ -318,7 +318,22 @@ public struct SketchOverlayState: Sendable {
 }
 
 /// Complete transient overlay state supplied by the editor to `MetalViewportRenderer`.
+public struct ViewportBackdrop: Sendable, Equatable {
+    public var top: SIMD4<Float>
+    public var bottom: SIMD4<Float>
+
+    public init(top: SIMD3<Float>, bottom: SIMD3<Float>) {
+        self.top = SIMD4(top, 1)
+        self.bottom = SIMD4(bottom, 1)
+    }
+
+    /// Lines drawn on a light gradient have to be darker than it.
+    var isLight: Bool { bottom.y > 0.2 }
+}
+
 public struct ViewportOverlayContext: Sendable {
+    /// Linear colours of a gradient behind the scene while editing. Finished pictures never use it.
+    public var backdrop: ViewportBackdrop? = nil
     public var options: OverlayOptions
     public var selection: SelectionState
     public var gizmo: GizmoOverlayState?

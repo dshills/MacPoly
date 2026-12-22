@@ -13,186 +13,204 @@ public struct SculptPanelView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                SculptLevelsView(editor: editorState)
-                Text("Sculpt Brushes")
-                    .font(.headline)
-
-                // Non-triangulated mesh requirement + one-click undoable Triangulate offer (GEO-04)
-                if editorState.activeMeshNeedsTriangulationForSculpt {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("Triangulated Base Required", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.orange)
-                            Text("Fixed-resolution sculpting preserves connectivity on triangles. Convert this base mesh to triangles in one undoable step.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Button("Triangulate Base Mesh") {
-                                editorState.triangulateActiveForSculpt()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .accessibilityIdentifier("macpoly.sculpt.triangulateButton")
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                notices
+                brushShelf
+                brushSettings
+                StudioSection("Detail", systemImage: "square.grid.4x3.fill", open: true, identifier: "macpoly.sculpt.detail") {
+                    SculptLevelsView(editor: editorState)
                 }
-
-                // Shared instance warning (GEO-04)
-                if editorState.activeMeshSharedCount > 1, let activeObj = editorState.activeObject {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("Shared Mesh (\(editorState.activeMeshSharedCount) instances)", systemImage: "link")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.orange)
-                            Text("Sculpting edits the shared base mesh across all linked instances.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Button("Make Unique Before Sculpting") {
-                                _ = editorState.commit(.makeMeshUnique(objectID: activeObj.id))
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                }
-
-                // Brush shelf
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                    ForEach(SculptBrushKind.allCases, id: \.self) { brush in
-                        let selected = editorState.sculptSettings.brush == brush
-                        Button {
-                            editorState.sculptSettings.brush = brush
-                            if editorState.selection.mode != .sculpt {
-                                editorState.setInteractionMode(.sculpt)
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: icon(for: brush))
-                                Text(brush.displayName)
-                                    .font(.caption.weight(selected ? .semibold : .regular))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(selected ? .accentColor : .secondary)
-                        .accessibilityIdentifier("macpoly.sculpt.brush.\(brush.rawValue)")
-                    }
-                }
-
-                GroupBox("Brush Controls") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Radius").font(.caption)
-                            Slider(value: $editorState.sculptSettings.radiusMeters, in: 0.02...2.0)
-                            Text(editorState.snapshot.displayUnit.format(editorState.sculptSettings.radiusMeters))
-                                .font(.caption.monospacedDigit())
-                        }
-                        HStack {
-                            Text("Strength").font(.caption)
-                            Slider(value: $editorState.sculptSettings.strength, in: 0.05...1.0)
-                            Text(String(format: "%.0f%%", editorState.sculptSettings.strength * 100))
-                                .font(.caption.monospacedDigit())
-                        }
-                        Text("Falloff: Smooth Soft (Arc-Length Resampled ≤ r/4)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-
-                        Toggle("X Symmetry", isOn: $editorState.sculptSettings.symmetryX)
-                            .font(.caption)
-                            .accessibilityIdentifier("macpoly.sculpt.symmetryX")
-
-                        HStack(spacing: 6) {
-                            Stepper(
-                                "Radial: \(editorState.sculptSettings.radialSymmetryCount)×",
-                                value: $editorState.sculptSettings.radialSymmetryCount,
-                                in: 1...16
-                            )
-                            .font(.caption.monospacedDigit())
-                            Picker("Axis", selection: $editorState.sculptSettings.radialSymmetryAxis) {
-                                Text("X").tag(Axis3D.x)
-                                Text("Y").tag(Axis3D.y)
-                                Text("Z").tag(Axis3D.z)
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 78)
-                            .controlSize(.mini)
-                        }
-
-                        Toggle("Front Faces Only (Back-Face Exclusion)", isOn: $editorState.sculptSettings.frontFaceOnly)
-                            .font(.caption)
-                            .accessibilityIdentifier("macpoly.sculpt.frontFaceOnly")
-                        Toggle("Invert Brush Direction", isOn: $editorState.sculptSettings.invert)
-                            .font(.caption)
-                        Toggle("Tablet Pressure Mapping", isOn: $editorState.sculptSettings.pressureSensitivity)
-                            .font(.caption)
-                    }
-                }
-
-                GroupBox("Global Mesh Filters") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                        Button("Smooth") { editorState.applySculptMeshFilter(.smooth, strength: 0.45, iterations: 3) }
-                        Button("Inflate +") { editorState.applySculptMeshFilter(.inflate, strength: 0.06, iterations: 1) }
-                        Button("Sharpen") { editorState.applySculptMeshFilter(.sharpen, strength: 0.35, iterations: 2) }
-                        Button("Relax") { editorState.applySculptMeshFilter(.relax, strength: 0.5, iterations: 3) }
-                        Button("Surface Noise") { editorState.applySculptMeshFilter(.surfaceNoise, strength: 0.04, iterations: 1) }
-                        Button("Deflate −") { editorState.applySculptMeshFilter(.inflate, strength: -0.06, iterations: 1) }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-
-                GroupBox("Sculpt Voxel Remesh") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Voxel Size").font(.caption)
-                            Slider(value: $editorState.sculptSettings.voxelRemeshSize, in: 0.03...0.25)
-                            Text(String(format: "%.2fm", editorState.sculptSettings.voxelRemeshSize))
-                                .font(.caption.monospacedDigit())
-                        }
-                        Button {
-                            editorState.voxelRemeshActiveForSculpt()
-                        } label: {
-                            Label("Voxel Remesh Now", systemImage: "cube.transparent")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .accessibilityIdentifier("macpoly.sculpt.voxelRemeshButton")
-                    }
-                }
-                .disabled(editorState.activeMeshObjectData.flatMap { editorState.snapshot.sculpts[$0.meshID] } != nil)
-
-                GroupBox("Vertex Mask") {
+                StudioSection("Mirror and Repeat", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right", open: true) {
+                    Toggle("Mirror left and right", isOn: $editorState.sculptSettings.symmetryX)
+                        .accessibilityIdentifier("macpoly.sculpt.symmetryX")
                     HStack(spacing: 8) {
-                        Button("Invert Mask") {
-                            guard let obj = editorState.activeObject, case .mesh(let mData) = obj.kind,
-                                  let mesh = editorState.snapshot.sculpts[mData.meshID]?.activeMesh ?? editorState.snapshot.meshes[mData.meshID] else { return }
-                            if case .success(let updated) = mesh.invertMask() {
-                                editorState.commitSculptSurface(updated, id: mData.meshID, label: "Invert Sculpt Mask")
-                            }
+                        Stepper(editorState.sculptSettings.radialSymmetryCount == 1 ? "Repeat around: off"
+                                    : "Repeat around: \(editorState.sculptSettings.radialSymmetryCount) times",
+                                value: $editorState.sculptSettings.radialSymmetryCount, in: 1...16)
+                            .monospacedDigit()
+                        Spacer(minLength: 0)
+                        Picker("Repeat around axis", selection: $editorState.sculptSettings.radialSymmetryAxis) {
+                            Text("X").tag(Axis3D.x)
+                            Text("Y").tag(Axis3D.y)
+                            Text("Z").tag(Axis3D.z)
                         }
-                        .controlSize(.small)
-                        .accessibilityIdentifier("macpoly.sculpt.invertMask")
-
-                        Button("Clear Mask") {
-                            guard let obj = editorState.activeObject, case .mesh(let mData) = obj.kind,
-                                  let mesh = editorState.snapshot.sculpts[mData.meshID]?.activeMesh ?? editorState.snapshot.meshes[mData.meshID] else { return }
-                            if case .success(let updated) = mesh.clearMask() {
-                                editorState.commitSculptSurface(updated, id: mData.meshID, label: "Clear Sculpt Mask")
-                            }
-                        }
-                        .controlSize(.small)
-                        .accessibilityIdentifier("macpoly.sculpt.clearMask")
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 90)
+                        .disabled(editorState.sculptSettings.radialSymmetryCount == 1)
                     }
+                }
+                StudioSection("Protect Areas", systemImage: "theatermask.and.paintbrush") {
+                    StudioHint("Paint with the Mask brush. Other brushes leave the painted area alone.")
+                    HStack {
+                        Button("Swap Protected Area") { changeMask("Invert Sculpt Mask") { $0.invertMask() } }
+                            .accessibilityIdentifier("macpoly.sculpt.invertMask")
+                        Button("Clear") { changeMask("Clear Sculpt Mask") { $0.clearMask() } }
+                            .accessibilityIdentifier("macpoly.sculpt.clearMask")
+                    }
+                }
+                StudioSection("Change the Whole Surface", systemImage: "circle.dashed") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                        filter("Smooth", .smooth, 0.45, 3)
+                        filter("Sharpen", .sharpen, 0.35, 2)
+                        filter("Even Out", .relax, 0.5, 3)
+                        filter("Puff Up", .inflate, 0.06, 1)
+                        filter("Shrink", .inflate, -0.06, 1)
+                        filter("Roughen", .surfaceNoise, 0.04, 1)
+                    }
+                }
+                StudioSection("Rebuild the Surface", systemImage: "cube.transparent") {
+                    StudioHint("Replaces the surface with even, connected pieces. Useful after stretching it a lot or joining shapes.")
+                    StudioSlider(title: "Piece size", value: editorState.sculptSettings.voxelRemeshSize, range: 0.03...0.25,
+                                 format: { editorState.snapshot.displayUnit.format($0) }) { editorState.sculptSettings.voxelRemeshSize = $0 }
+                    Button("Rebuild Surface") { editorState.voxelRemeshActiveForSculpt() }
+                        .disabled(hasLevels)
+                        .accessibilityIdentifier("macpoly.sculpt.voxelRemeshButton")
+                    if hasLevels { StudioHint("Not available while the object has detail levels.") }
                 }
             }
+            .font(.system(size: 12))
             .padding(10)
         }
-        .groupBoxStyle(AppleStudioGroupBoxStyle())
         .background(colors.sidebar)
         .accessibilityIdentifier("macpoly.sculpt.panel")
+    }
+
+    private var hasLevels: Bool {
+        editorState.activeMeshObjectData.flatMap { editorState.snapshot.sculpts[$0.meshID] } != nil
+    }
+
+    private func filter(_ title: String, _ kind: SculptMeshFilterKind, _ strength: Double, _ passes: Int) -> some View {
+        Button { editorState.applySculptMeshFilter(kind, strength: strength, iterations: passes) } label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func changeMask(_ label: String, _ change: (MeshHandle) -> Result<MeshHandle, PolyCoreError>) {
+        guard let id = editorState.activeMeshObjectData?.meshID,
+              let mesh = editorState.snapshot.sculpts[id]?.activeMesh ?? editorState.snapshot.meshes[id] else { return }
+        if case .success(let updated) = change(mesh) {
+            editorState.commitSculptSurface(updated, id: id, label: label)
+        }
+    }
+
+    // MARK: - Notices
+
+    @ViewBuilder
+    private var notices: some View {
+        if editorState.activeMeshObjectData == nil {
+            notice("Pick something to sculpt", "Click a shape in the canvas or in the Scene list.", symbol: "cursorarrow.click") { EmptyView() }
+        }
+        if editorState.activeMeshNeedsTriangulationForSculpt, let mesh = editorState.activeMeshHandle,
+           mesh.faceCount <= 15_000, mesh.faces.allSatisfy({ $0.cornerCount == 4 }) {
+            notice("Give this shape some detail first", "Brushes need many small faces to work on. The simple shape is kept underneath.",
+                   symbol: "square.grid.3x3") {
+                Button("Add Detail and Sculpt") {
+                    // Each level makes four times as many faces. Stop where brushes stay quick.
+                    var levels = 1
+                    while levels < 5, mesh.faceCount << (2 * (levels + 1)) <= 60_000 { levels += 1 }
+                    editorState.changeSculpt { _, cage in try MultiresSculpt(cage: cage, levels: levels) }
+                }
+                .buttonStyle(.studioPrimary)
+                .accessibilityIdentifier("macpoly.sculpt.addDetail")
+                Button("Use Triangles Instead") { editorState.triangulateActiveForSculpt() }
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("macpoly.sculpt.triangulateButton")
+            }
+        } else if editorState.activeMeshNeedsTriangulationForSculpt {
+            notice("Prepare this shape first", "Brushes need a surface made of triangles. This is one step that you can undo.",
+                   symbol: "triangle") {
+                Button("Prepare for Sculpting") { editorState.triangulateActiveForSculpt() }
+                    .buttonStyle(.studioPrimary)
+                    .accessibilityIdentifier("macpoly.sculpt.triangulateButton")
+            }
+        }
+        if editorState.activeMeshSharedCount > 1, let object = editorState.activeObject {
+            notice("\(editorState.activeMeshSharedCount) objects share this shape", "Sculpting changes all of them.", symbol: "link") {
+                Button("Change Only This One") { _ = editorState.commit(.makeMeshUnique(objectID: object.id)) }
+            }
+        }
+    }
+
+    private func notice<Actions: View>(_ title: String, _ detail: String, symbol: String,
+                                       @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(colors.accent).frame(width: 20)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.system(size: 12.5, weight: .semibold))
+                StudioHint(detail)
+                actions()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // MARK: - Brushes
+
+    private var brushShelf: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Brushes").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach(SculptBrushKind.allCases, id: \.self) { brush in
+                    let chosen = editorState.sculptSettings.brush == brush
+                    Button {
+                        editorState.sculptSettings.brush = brush
+                        if editorState.selection.mode != .sculpt { editorState.setInteractionMode(.sculpt) }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: icon(for: brush)).font(.system(size: 16, weight: .medium)).frame(height: 20)
+                            Text(brush.displayName).font(.system(size: 10.5, weight: chosen ? .semibold : .medium))
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                        }
+                        .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.85))
+                        .frame(maxWidth: .infinity).frame(height: 54)
+                        .background(chosen ? colors.accent : Color.primary.opacity(0.055),
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(purpose(of: brush))
+                    .accessibilityLabel(brush.displayName)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .accessibilityIdentifier("macpoly.sculpt.brush.\(brush.rawValue)")
+                }
+            }
+            StudioHint(purpose(of: editorState.sculptSettings.brush))
+        }
+        .padding(.horizontal, 2).padding(.bottom, 4)
+    }
+
+    private var brushSettings: some View {
+        StudioSection("Brush Settings", systemImage: "slider.horizontal.3", open: true) {
+            StudioSlider(title: "Size", value: editorState.sculptSettings.radiusMeters, range: 0.02...2,
+                         format: { editorState.snapshot.displayUnit.format($0) }) { editorState.sculptSettings.radiusMeters = $0 }
+            StudioSlider(title: "Strength", value: editorState.sculptSettings.strength, range: 0.05...1,
+                         format: { "\(Int(($0 * 100).rounded()))%" }) { editorState.sculptSettings.strength = $0 }
+            Toggle("Push in instead of out", isOn: $editorState.sculptSettings.invert)
+            Toggle("Only the side facing me", isOn: $editorState.sculptSettings.frontFaceOnly)
+                .accessibilityIdentifier("macpoly.sculpt.frontFaceOnly")
+            Toggle("Press harder for a stronger stroke", isOn: $editorState.sculptSettings.pressureSensitivity)
+                .help("Works with a drawing tablet")
+        }
+    }
+
+    private func purpose(of brush: SculptBrushKind) -> String {
+        switch brush {
+        case .draw: "Builds the surface up where you drag."
+        case .smooth: "Softens bumps and hard edges."
+        case .grab: "Pulls a whole area along with the pointer."
+        case .inflate: "Swells the surface outward, like air."
+        case .mask: "Protects the area you paint from other brushes."
+        case .crease: "Cuts a sharp groove."
+        case .pinch: "Draws the surface together into a tight ridge."
+        case .clayStrips: "Lays down flat strips of clay."
+        case .flatten: "Presses the surface toward a flat plane."
+        case .snakeHook: "Pulls out long shapes such as horns and tails."
+        case .twist: "Turns the surface around the pointer."
+        case .elasticGrab: "Pulls the surface as if it were rubber."
+        case .scrape: "Shaves off high spots."
+        case .clothFold: "Pushes the surface into folds like cloth."
+        }
     }
 
     private func icon(for brush: SculptBrushKind) -> String {

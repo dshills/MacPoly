@@ -220,7 +220,7 @@ public struct RenderCompareSheetView: View {
                     } label: {
                         Label("Save Path-Traced PNG…", systemImage: "square.and.arrow.down")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .controlSize(.small)
                     .disabled(pathTracedPNG == nil)
                 } else if mode == .lookboard {
@@ -229,7 +229,7 @@ public struct RenderCompareSheetView: View {
                     } label: {
                         Label("Save 2×2 Lookboard PNG…", systemImage: "square.and.arrow.down")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .controlSize(.small)
                     .disabled(lookboardTiles.count < 4)
                 } else {
@@ -238,7 +238,7 @@ public struct RenderCompareSheetView: View {
                     } label: {
                         Label("Save 4-Angle Sheet PNG…", systemImage: "square.and.arrow.down")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .controlSize(.small)
                     .disabled(angleTiles.count < 4)
                 }
@@ -380,7 +380,7 @@ public struct RenderCompareSheetView: View {
                             _ = editorState.commit(.updateEnvironment(env))
                             statusBanner = "Applied AgX + \(tile.title) to live scene!"
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                         .tint(isCurrent ? .green : .accentColor)
                         .controlSize(.mini)
                     }
@@ -422,7 +422,7 @@ public struct RenderCompareSheetView: View {
                         Button("Jump Camera") {
                             jumpViewportCamera(to: tile.camPosition, target: tile.camTarget, label: tile.title)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                         .controlSize(.mini)
                     }
                     .padding(.horizontal, 10)

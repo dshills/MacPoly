@@ -217,7 +217,7 @@ struct ProjectSettingsView: View {
                     error = ""
                 }
                 Spacer()
-                Button("Apply \(plan.library.method.rawValue)") { apply(plan) }.buttonStyle(.borderedProminent)
+                Button("Apply \(plan.library.method.rawValue)") { apply(plan) }.buttonStyle(.studioPrimary)
             }
         }
     }

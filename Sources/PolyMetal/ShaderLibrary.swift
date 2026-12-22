@@ -79,6 +79,7 @@ public enum ShaderLibraryLoader {
             "fullscreen_vertex",
             "skybox_vertex",
             "skybox_fragment",
+            "backdrop_fragment",
             "accumulate_linear_fragment",
             "resolve_linear_to_srgb_fragment",
             "post_ssao_kernel",
@@ -108,6 +109,7 @@ public final class PipelineCatalog: @unchecked Sendable {
 
     // Main HDR linear scene pipelines (RGBA16Float + Depth32Float)
     public let skyboxHDRPipeline: any MTLRenderPipelineState
+    let backdropPipeline: any MTLRenderPipelineState
     let studioPipeline: any MTLRenderPipelineState
     public let pbrOpaquePipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
@@ -196,6 +198,14 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.skyboxHDRPipeline = try buildPipeline("MacPoly.Skybox.HDR") { desc in
             desc.vertexFunction = skyV
             desc.fragmentFunction = skyF
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        let backdropF = try requireFunction("backdrop_fragment")
+        self.backdropPipeline = try buildPipeline("MacPoly.Backdrop") { desc in
+            desc.vertexFunction = skyV
+            desc.fragmentFunction = backdropF
             desc.colorAttachments[0].pixelFormat = .rgba16Float
             desc.depthAttachmentPixelFormat = .depth32Float
         }

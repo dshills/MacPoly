@@ -102,12 +102,21 @@ public final class ViewportMTKView: MTKView {
         renderer.isShotPreview = editorState.workspace == .render
         renderer.shadingMode = editorState.displayedShading
         renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
-        renderer.overlayContext = editorState.buildOverlayContext()
+        var overlays = editorState.buildOverlayContext()
+        let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+        let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
+        overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
+        renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
         updateAccessibilityDescription()
         scheduleViewportDiagnostics()
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncRendererFromState()
     }
 
     private func scheduleViewportDiagnostics() {

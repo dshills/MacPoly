@@ -235,7 +235,7 @@ private struct SelectionSetsPopover: View {
                     Button("Cancel") { self.draft = nil; error = nil }
                         .keyboardShortcut(.cancelAction)
                     Button("Save") { submit(draft) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

@@ -75,14 +75,13 @@ struct DeliveryPanel: View {
     @State private var cutFrame = 24
 
     var body: some View {
-        GroupBox("Shot delivery") {
-            VStack(alignment: .leading) {
-                DisclosureGroup("Create a portable job") {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioHint("Collect shots in a list and render them all, here or on another Mac.")
+                DisclosureGroup("Make a Shot List") {
                     VStack(alignment: .leading) {
-                        Text("Each shot captures the active scene, layer, camera and clip. Saving the job freezes the current document.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        TextField("Generation", text: $generation)
-                        TextField("Filename", text: $filename)
+                        StudioHint("A shot remembers the scene, camera and animation in use now. Saving the list also saves a copy of the project.")
+                        TextField("Version", text: $generation).help("Name of the output folder")
+                        TextField("File names", text: $filename).help("{shot} and {frame} are filled in for you")
                         HStack {
                             TextField("Start", value: $start, format: .number)
                             TextField("End", value: $end, format: .number)
@@ -93,11 +92,11 @@ struct DeliveryPanel: View {
                             TextField("Denominator", value: $denominator, format: .number).labelsHidden()
                         }
                         if editor.snapshot.drawing != nil {
-                            Toggle("Composite document drawing", isOn: $includeDrawing)
+                            Toggle("Include the drawing", isOn: $includeDrawing)
                         }
-                        Toggle("Linear EXR", isOn: $exr)
+                        Toggle("EXR files for compositing", isOn: $exr)
                         if exr {
-                            Toggle("Include render passes", isOn: $passes)
+                            Toggle("Include separate layers", isOn: $passes)
                         } else {
                             Picker("Movie", selection: $movie) {
                                 ForEach(MovieOutputFormat.allCases, id: \.self) { Text($0.displayName).tag($0) }
@@ -105,7 +104,7 @@ struct DeliveryPanel: View {
                         }
                         HStack {
                             Button("Add Shot") { addShot() }
-                            Button("Undo Shot") { _ = shots.popLast() }.disabled(shots.isEmpty)
+                            Button("Remove Last") { _ = shots.popLast() }.disabled(shots.isEmpty)
                         }
                         ForEach(shots, id: \.name) { shot in
                             Text("\(shot.name) · \(shot.start)…\(shot.end) · \(shot.cuts?.count ?? 0) cuts")
@@ -114,15 +113,15 @@ struct DeliveryPanel: View {
                         if !shots.isEmpty {
                             HStack {
                                 TextField("Frame", value: $cutFrame, format: .number)
-                                Button("Cut to Active Camera") { addCut() }
+                                Button("Switch Camera Here") { addCut() }
                             }
-                            Button("Save Job and Source…") { save() }
+                            Button("Save Shot List…") { save() }
                         }
                     }
                 }
                 HStack {
-                    Button("Queue Job…") { open(resume: false) }
-                    Button("Resume…") { open(resume: true) }
+                    Button("Render a List…") { open(resume: false) }
+                    Button("Continue…") { open(resume: true) }
                     Button("Clear") { queue.clear() }.disabled(queue.jobs.isEmpty)
                 }
                 ForEach(queue.jobs) { job in
@@ -142,7 +141,7 @@ struct DeliveryPanel: View {
                     }
                 }
                 if let message { Text(message).font(.caption).textSelection(.enabled) }
-                DisclosureGroup("Compare frames and passes") {
+                DisclosureGroup("Compare Two Results") {
                     HStack(alignment: .top) {
                         DeliverySlot(title: "A")
                         DeliverySlot(title: "B")
@@ -150,7 +149,7 @@ struct DeliveryPanel: View {
                 }
             }
             .controlSize(.small)
-        }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func addShot() {
@@ -191,7 +190,7 @@ struct DeliveryPanel: View {
             let folder = parent.appendingPathComponent("\(generation)-\(UUID().uuidString.prefix(8))", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let file = folder.appendingPathComponent("job.json")
-            message = "Saving job…"
+            message = "Saving the shot list…"
             Task {
                 do {
                     try await Task.detached(priority: .userInitiated) {

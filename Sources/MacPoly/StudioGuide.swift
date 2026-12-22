@@ -1,0 +1,104 @@
+import Foundation
+import PolyCore
+
+/// Decides the one line of help at the bottom of the window: what to do next, given what the artist is doing now.
+/// It has no interface code, so the unit tests can check every situation.
+struct StudioGuide: Equatable {
+    struct Step: Equatable {
+        /// The key to press, when the active keymap has one.
+        var key: String?
+        var text: String
+        /// A command from the registry, which makes the step a button.
+        var command: String?
+
+        init(_ text: String, key: String? = nil, command: String? = nil) {
+            self.text = text
+            self.key = key
+            self.command = command
+        }
+    }
+
+    enum Subject: Equatable { case nothing, mesh, camera, light, other }
+
+    struct Situation {
+        var workspace: WorkspaceKind = .model
+        var mode: InteractionMode = .object
+        var domain: ComponentDomain = .face
+        var componentCount = 0
+        var subject: Subject = .nothing
+        var sceneIsEmpty = false
+        var toolPreview: String?
+        var viewingCamera: String?
+        /// Set while a brush paints color onto the object.
+        var isPainting = false
+        var isUnwrapping = false
+        var tool = "Move"
+        var shortcut: (String) -> String? = { _ in nil }
+    }
+
+    var steps: [Step]
+
+    init(_ now: Situation) {
+        func command(_ text: String, _ id: String) -> Step { Step(text, key: now.shortcut(id), command: id) }
+
+        if let tool = now.toolPreview {
+            steps = [Step("Move the pointer or type a value to set \(tool)"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+        } else if now.workspace == .render {
+            steps = [Step("Choose the shot, size and quality, then render")]
+        } else if let camera = now.viewingCamera {
+            steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+        } else if now.workspace == .animate {
+            steps = now.subject == .nothing
+                ? [Step("Click an object to animate it")]
+                : [Step("Move the playhead, pose the object, then add a key"), command("Add Key", "animate.insertKey"),
+                   command("Play", "animate.playPause")]
+        } else if now.isPainting {
+            steps = [Step("Drag on the object to paint. Hold Option and drag to look around"), Step("Stop Painting", key: "⎋")]
+        } else if now.mode == .sculpt {
+            steps = [Step("Drag on the surface to sculpt. Choose a brush and its size on the right")]
+        } else if now.mode == .edit {
+            steps = Self.editing(now, command)
+        } else if now.workspace == .uvMaterials, now.isUnwrapping, now.subject == .mesh {
+            steps = [Step("Follow the steps on the right to lay the surface flat"), command("Edit Shape", "mode.toggleEdit")]
+        } else if now.workspace == .uvMaterials, now.subject == .mesh {
+            steps = [Step("Pick a material on the right to change how the object looks")]
+        } else if now.sceneIsEmpty {
+            steps = [Step("Your scene is empty. Choose Add in the toolbar to place your first shape")]
+        } else {
+            switch now.subject {
+            case .nothing: steps = [Step("Click an object to select it, or choose Add in the toolbar")]
+            case .mesh:
+                let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
+                            "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
+                steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"), command("Frame", "viewport.frameSelection")]
+            case .camera: steps = [Step("Move the camera here, or set its lens on the right"), command("Frame", "viewport.frameSelection")]
+            case .light: steps = [Step("Move the light here, or set its brightness on the right"), command("Frame", "viewport.frameSelection")]
+            case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
+            }
+        }
+    }
+
+    private static func editing(_ now: Situation, _ command: (String, String) -> Step) -> [Step] {
+        let name: String = switch now.domain { case .vertex: "point"; case .edge: "edge"; case .face: "face" }
+        let done = command("Done Editing", "mode.toggleEdit")
+        guard now.componentCount > 0 else {
+            return [Step("Click \(now.domain == .edge ? "an" : "a") \(name) to select it. Hold Shift to select more"), done]
+        }
+        switch now.domain {
+        case .face: return [command("Extrude", "model.extrude"), command("Inset", "model.inset"), done]
+        case .edge: return [command("Bevel", "model.bevel"), command("Loop Cut", "model.loopCut"), done]
+        case .vertex: return [command("Move", "transform.move"), command("Connect", "model.connect"), done]
+        }
+    }
+
+    static func countText(objects: Int, faces: Int) -> String {
+        "\(objects.formatted()) \(objects == 1 ? "object" : "objects"), \(faces.formatted()) \(faces == 1 ? "face" : "faces")"
+    }
+
+    static func problemText(errors: Int, warnings: Int) -> String {
+        var parts: [String] = []
+        if errors > 0 { parts.append("\(errors) \(errors == 1 ? "problem" : "problems")") }
+        if warnings > 0 { parts.append("\(warnings) \(warnings == 1 ? "warning" : "warnings")") }
+        return parts.isEmpty ? "No problems" : parts.joined(separator: ", ")
+    }
+}

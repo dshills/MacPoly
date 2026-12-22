@@ -76,7 +76,7 @@ public struct RecoveryDialogView: View {
                         recoverableItems.removeAll { $0.documentID == item.documentID }
                         if recoverableItems.isEmpty { onDismiss() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .controlSize(.small)
                     .accessibilityIdentifier("macpoly.recovery.open.\(item.documentName)")
                 }

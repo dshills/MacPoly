@@ -5,11 +5,10 @@ import PolyEvaluation
 struct PropertyAnimationInspector: View {
     @Bindable var editor: DocumentEditorState
     let host: ObjectID
-    @State private var expanded = false
 
     var body: some View {
-        DisclosureGroup("Properties and Drivers", isExpanded: $expanded) {
-            if expanded { PropertyControls(editor: editor, host: host) }
+        StudioSection("Animate a Value", systemImage: "waveform.path") {
+            PropertyControls(editor: editor, host: host)
         }
     }
 }

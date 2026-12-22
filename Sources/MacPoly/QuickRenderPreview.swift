@@ -155,7 +155,7 @@ final class QuickRenderSession {
                 // Let the first image land before spending time on refinement.
                 await draftTask?.value
                 try Task.checkCancellation()
-                status = "Rendering full resolution…"
+                status = "Drawing the sharp picture…"
                 let data = try await worker.render(request, draft: false)
                 try Task.checkCancellation()
                 guard let rendered = NSImage(data: data) else {
@@ -164,8 +164,8 @@ final class QuickRenderSession {
                 image = rendered
                 result = data
                 let settings = request.key.settings
-                let engine = request.key.engine == .pathTracer ? "Path Trace" : "Raster"
-                status = "\(settings.width) × \(settings.height)  ·  \(engine)"
+                let quality = request.key.engine == .pathTracer ? "Realistic" : "Quick"
+                status = "\(settings.width) × \(settings.height), \(quality)"
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
@@ -247,6 +247,7 @@ struct QuickRenderPreview: View {
             .frame(height: 39)
         }
         .background(colors.window)
+        .environment(\.studioColors, colors)
         .tint(colors.accent)
         .frame(minWidth: 500, minHeight: 320)
         .onChange(of: request.key, initial: true) { _, _ in
@@ -275,13 +276,13 @@ struct QuickRenderPreview: View {
             .accessibilityIdentifier("macpoly.preview.live")
             .help(session.live ? "Pause updates to compare against your edits" : "Resume automatic updates")
             if request.hasCamera {
-                HStack(spacing: 2) {
-                    framingButton("Current View", symbol: "viewfinder", camera: false)
-                    framingButton("Camera", symbol: "video", camera: true)
-                }
-                .padding(3)
-                .background(colors.field, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.1), lineWidth: 0.7))
+                StudioSegments(items: [
+                    .init(value: true, title: "Shot Camera", systemImage: "video", help: "Shows what the camera in your scene sees. Renders use this.",
+                          identifier: "macpoly.preview.shotCamera"),
+                    .init(value: false, title: "My View", systemImage: "cursorarrow.motionlines", help: "Follows the main window as you look around.",
+                          identifier: "macpoly.preview.myView")
+                ], selection: session.useCamera) { session.useCamera = $0 }
+                .background(colors.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             Spacer(minLength: 0)
             StudioDirectorPillButton("Refresh", systemImage: "arrow.clockwise") { show(request) }
@@ -298,26 +299,6 @@ struct QuickRenderPreview: View {
         .lineLimit(1)
         .padding(.horizontal, 12)
         .frame(height: 50)
-    }
-
-    private func framingButton(_ name: String, symbol: String, camera: Bool) -> some View {
-        let selected = session.useCamera == camera
-        return Button {
-            session.useCamera = camera
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                Text(name)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .background(selected ? Color.primary.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(camera ? "Use the scene’s shot camera" : "Follow the view as you orbit, pan and zoom")
     }
 
     private func show(_ request: QuickRenderRequest) {

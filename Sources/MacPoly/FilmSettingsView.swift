@@ -9,14 +9,14 @@ struct FilmSettingsView: View {
     @State private var showingGraph = false
 
     var body: some View {
-        GroupBox("Lighting and film") {
+        Group {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Physical lighting units", isOn: Binding(
+                Toggle("Real-world light units", isOn: Binding(
                     get: { editor.snapshot.calibratedLighting },
                     set: { _ = editor.commit(.setCalibratedLighting($0)) }))
                 Text(editor.snapshot.calibratedLighting
                      ? "Directional lights use W/m². Point, spot and area lights use watts."
-                     : "Keep the original light intensities for legacy projects.")
+                     : "Lights use simple brightness values.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let film = editor.snapshot.filmColor {
                     Text("\(film.display) · \(film.view) · \(film.workingSpace)").font(.callout)
@@ -30,17 +30,17 @@ struct FilmSettingsView: View {
                     Text("OCIO \(film.configDigest.prefix(16)) · \(film.dimension)³ LUT")
                         .font(.caption.monospaced()).textSelection(.enabled)
                 } else {
-                    Text("Legacy display transform").font(.callout)
+                    Text("Color: standard").font(.callout)
                 }
                 HStack {
-                    Button("Load display profile…", action: load)
+                    Button("Load Color Profile…", action: load)
                     if editor.snapshot.filmColor != nil {
-                        Button("Use legacy view") { _ = editor.commit(.setFilmColor(nil)) }
+                        Button("Use Standard Color") { _ = editor.commit(.setFilmColor(nil)) }
                     }
                 }
-                Button("Linear compositor…") { showingGraph = true }
+                Button("Compositor…") { showingGraph = true }
                     .sheet(isPresented: $showingGraph) { CompositeStudio(editor: editor) }
-                Text("Final renders use the embedded display profile. EXR data stays scene-linear.")
+                Text("Renders use the color profile saved in the project. EXR files keep the raw light values.")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading)
         }

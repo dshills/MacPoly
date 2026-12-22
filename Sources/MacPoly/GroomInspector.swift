@@ -137,10 +137,10 @@ struct GroomInspector: View {
 
     var body: some View {
         @Bindable var tool = editor.groomTool
-        DisclosureGroup("Groom") {
+        StudioSection("Hair and Fur", systemImage: "comb") {
             VStack(alignment: .leading, spacing: 6) {
                 if let groom {
-                    Text("\(groom.guides.count) guides • \(groom.segmentCount) segments").font(.caption)
+                    Text("\(groom.guides.count) guides · \(groom.segmentCount) segments").font(.caption)
                     if groom.guides.isEmpty {
                         Text("Plant individual guides or add a batch to this surface.").font(.caption)
                         newGuides(groom)

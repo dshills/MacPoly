@@ -1,0 +1,56 @@
+import SwiftUI
+import XCTest
+import PolyCore
+
+/// The parts of the interface that can be checked without opening a window.
+final class StudioInterfaceTests: XCTestCase {
+    private func guide(_ change: (inout StudioGuide.Situation) -> Void) -> [String] {
+        var now = StudioGuide.Situation()
+        change(&now)
+        return StudioGuide(now).steps.map(\.text)
+    }
+
+    func testEverySituationHasSomethingToDoNext() {
+        for workspace in WorkspaceKind.allCases {
+            for mode in InteractionMode.allCases {
+                for empty in [true, false] {
+                    let steps = guide { $0.workspace = workspace; $0.mode = mode; $0.sceneIsEmpty = empty }
+                    XCTAssertFalse(steps.isEmpty, "\(workspace) \(mode)")
+                    XCTAssertFalse(steps.contains(""), "\(workspace) \(mode)")
+                }
+            }
+        }
+    }
+
+    func testGuideFollowsTheArtist() {
+        XCTAssertTrue(guide { $0.sceneIsEmpty = true }[0].contains("Choose Add"))
+        XCTAssertTrue(guide { $0.subject = .mesh; $0.tool = "Rotate" }[0].contains("rings"))
+        XCTAssertTrue(guide { $0.mode = .edit; $0.domain = .edge }[0].contains("an edge"))
+        XCTAssertTrue(guide { $0.mode = .edit; $0.domain = .face; $0.componentCount = 1 }.contains("Extrude"))
+        XCTAssertTrue(guide { $0.workspace = .uvMaterials; $0.isPainting = true; $0.subject = .mesh }[0].contains("paint"))
+        XCTAssertTrue(guide { $0.workspace = .uvMaterials; $0.isUnwrapping = true; $0.subject = .mesh }[0].contains("flat"))
+    }
+
+    /// A running tool is the most urgent thing, whatever else is going on.
+    func testRunningToolComesFirst() {
+        let steps = guide { $0.workspace = .animate; $0.isPainting = true; $0.toolPreview = "Bevel" }
+        XCTAssertTrue(steps[0].contains("Bevel"))
+        XCTAssertEqual(steps.suffix(2), ["Apply", "Cancel"])
+    }
+
+    func testCountsReadAsSentences() {
+        XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
+        XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))
+    }
+
+    /// Chosen buttons are filled with the accent color, so its label has to be readable in every appearance.
+    func testChosenControlsAreReadableInEveryAppearance() {
+        for appearance in StudioAppearance.allCases {
+            for scheme in [ColorScheme.light, .dark] {
+                let colors = appearance.palette(scheme: scheme)
+                XCTAssertGreaterThanOrEqual(colors.accentContrast, 4.5, "\(appearance) \(scheme)")
+                XCTAssertGreaterThanOrEqual(colors.accentAgainstPanel, 3, "\(appearance) \(scheme)")
+            }
+        }
+    }
+}

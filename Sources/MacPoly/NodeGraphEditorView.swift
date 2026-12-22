@@ -628,7 +628,7 @@ public struct NodeGraphEditorView: View {
             Label("Bake & Apply to Material", systemImage: "wand.and.stars")
         }
         .controlSize(.small)
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.studioPrimary)
         .disabled(activeShaderGraph == nil || currentCycleError != nil)
         .accessibilityIdentifier("macpoly.nodeEditor.bakeAndApplyButton")
 
@@ -1988,7 +1988,7 @@ public struct NodeGraphEditorView: View {
                     Button("Noise Displace Preset") {
                         editorState.applyGeometryNodePreset(.makeNoiseDisplacePreset())
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .controlSize(.small)
 
                     Button("Scatter Instances Preset") {

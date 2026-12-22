@@ -17,28 +17,28 @@ Opening a `.macpoly` project from Finder starts directly in that project. **File
 
 ### Window Layout
 
-- **Left Sidebar:** Scene Tree (collections, parent-child hierarchy, visibility/render/lock toggles, search).
-- **Center Canvas:** Real-time Metal viewport with orientation widget, shading switcher, and overlays.
-- **Trailing Inspector:** Selection properties, transform fields, modifier stack, material slots, and active tool parameters.
-- **Bottom Drawer (Collapsible):** Timeline, dope sheet, and value curves.
-- **Top Toolbar:** Mode (`Object` / `Edit`), active tool, transform space (`Local` / `World`), snapping, shading mode, and **Render**.
-- **Status Strip:** Selection counts, active axis/snap constraints, background job progress, and clickable diagnostics.
+- **Top Toolbar:** **Add** and **Library**, the five stages, **Find a Command**, **Preview** and **Export**.
+- **Scene panel (left):** Every object, with search, filters and visibility, render and lock buttons.
+- **Canvas:** Object, Edit and Sculpt at the top left, how the scene is drawn at the top, the axis compass and view buttons at the top right, tools on the left, and lighting, materials, effects, lens and pictures along the bottom.
+- **Panel on the right:** Settings for the selection or the current stage.
+- **Timeline (bottom):** Opens in Animate, or with **Timeline** at the bottom right.
+- **Guide line (bottom):** What is selected and a useful next step. The scene check is at its right end.
 
 ### Five Workspaces
 
 Switching workspaces keeps your model, selection, and undo history intact:
 
-1. **Model** — Object and component editing, scene tree, and modifier stack inspector.
+1. **Model** — Object and component editing, scene panel and modifiers.
 2. **Sculpt** — Brush shelf (`Draw`, `Smooth`, `Grab`, `Inflate`, `Mask`), radius/strength/falloff, X symmetry, and masks.
-3. **UV & Materials** — Split 2D UV editor synchronized with the 3D viewport, image well, checker overlay, and PBR material slots.
+3. **UV & Materials** — Three tasks: **Materials** for color and finish, **Paint** to brush on the object, and **Unwrap** to lay the surface out flat beside the 3D view.
 4. **Animate** — Camera preview, timeline, dope sheet, and Hermite value curves.
-5. **Render** — Active camera framing, output resolution (`16..4096`), `1×`/`4×` sampling, job queue, and rendered results.
+5. **Render** — Choose **Image** or **Movie**, then the shot, quality and size. The canvas shows the shot with the lighting of the chosen quality.
 
 ### Quick Studio Features (V1.1–V2.0)
 
 - **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
-- **Real-Time Cinema Post-FX (`FX` toolbar button) & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (`Add → Area Light`).
-- **Asset & Look-Dev Library (`Assets` toolbar button):** One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
+- **Real-Time Cinema Post-FX & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (**Add → Soft Light**).
+- **Asset & Look-Dev Library:** Click **Library** in the toolbar. One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
 - **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, [Quad Remesh and Quad Draw](RETOPOLOGY.md), QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
 - **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
 - **Procedural Geometry & Shader Nodes:** Interactive node graph editor with deterministic surface scattering, 3D fBM noise displacement, live Metal Shading Language (MSL) compilation, and PBR texture baking.
@@ -64,19 +64,19 @@ Every workflow in MacPoly works comfortably on a MacBook trackpad or two-button 
 | **Zoom about cursor** | Pinch-to-zoom, or scroll wheel | Scroll wheel |
 | **Frame selected** | Press `F` | Press `F` |
 | **Frame visible scene** | Press `Shift-F` | Press `Shift-F` |
-| **Axis & Camera Views** | Click the **Orientation Widget** in the top-right viewport corner (Front, Back, Left, Right, Top, Bottom, Perspective/Ortho, Active Camera) | Same |
+| **Axis & Camera Views** | Click an end of the **compass** in the top-right canvas corner, or use **Perspective** and **Shot View** below it | Same |
 
 ### Set up the workspace
 
 In **MacPoly → Settings → General → Workspace Theme**, choose System to follow macOS or pick a theme such as Graphite, Blueprint or High Contrast. The choice applies across document windows. It leaves scene materials, lighting and rendered colors unchanged.
 
-Select a mesh and open the **Object** inspector. Choose **Local** or **World** above Position, Rotation and Scale. The modifier stack sits directly below Transform. Expand **Geometry Nodes** to start a graph.
+Select a mesh and open the **Object** inspector. Choose **Local** or **World** above Position, Rotation and Scale. The modifier stack sits directly below Transform. Expand **Procedural Shape** to start a graph.
 
-Use **Frame Selection** to work on one part. **Fit All** includes the whole visible set, even large studio floors. Both commands sit next to projection and axis controls in the upper-right corner.
+Use **Frame** to work on one part. **Fit All** includes the whole visible set, even large studio floors. Both sit below the compass in the upper-right corner. A saved project opens on its shot camera view, and moving around there never moves the camera.
 
 ### Save a viewpoint
 
-Choose **Views → Save Current View** in the editing toolbar. Give the view a unique name. Use the menu beside a saved view to rename, update or delete it. The four quick slots in **Lens** share the same list. Save up to 32 views per document on this Mac. Copies with the same document ID share this list.
+Choose **Views → Save Current View** below the compass. Give the view a unique name. Use the menu beside a saved view to rename, update or delete it. The four quick slots in **Lens** share the same list. Save up to 32 views per document on this Mac. Copies with the same document ID share this list.
 
 Return to editor view before saving a viewpoint. Recalling a view restores your framing, projection and lens without editing shot cameras or adding an undo step.
 
@@ -84,23 +84,27 @@ Return to editor view before saving a viewpoint. Recalling a view restores your 
 
 Click **Preview** in the top toolbar or press **⇧⌘R**. Move the window beside your model. A fast draft follows your edits, then resolves to the full output size when you pause. You can try an edit, inspect the result and cancel the edit without saving a file.
 
-- **Current View** follows your orbit, pan and zoom. **Camera** keeps the shot framed while you work from another angle. A document with an active shot camera starts there. Without a camera, Preview uses your current view.
+- **My View** follows your orbit, pan and zoom. **Shot Camera** keeps the shot framed while you work from another angle. A document with an active shot camera starts there. Without a camera, Preview uses My View.
 - Click **Live** to hold the image for comparison. **Refresh** updates it once. Click **Paused** to resume automatic updates.
 - **100%** shows one image pixel per display pixel. Scroll to inspect detail, then click **Fit**. **Copy Image** copies the finished PNG.
 
-Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose an engine and quality settings in **Render → Output**. The preview follows your choices for this editing session. The shutter icon beside Preview still opens Snap for export.
+Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose **Quick** or **Realistic** in **Render → Quality**. The preview follows your choices for this editing session. **Picture** below the canvas saves a finished picture of the current view.
 
-### Set up a shot and export
+### Set up a shot and render
 
-Select **Render** to frame the scene through the shot camera at the output aspect ratio. Finish any active modeling preview first. Select the camera, clip and frame in Render Studio. **Viewport Preview** changes how the shot is displayed. **Output → Engine** determines how the file will render.
+Select **Render** to see the scene through the shot camera at the output shape. Finish any active modeling preview first. Choose **Image** or **Movie**, then the camera and frames under **Shot**, **Quick** or **Realistic** under **Quality**, and the size and file type under **Size and File**. The button at the bottom starts the render, and the line above it says what you will get.
 
-Choose **Hide Controls** to examine the composition. **Show Controls** brings back the settings and **Render Current Frame**. Expand **Sequence & Movie** for animated output. Return to **Model** to resume editing with the previous viewport camera and shading.
+The panel button at the right end of the toolbar hides the controls so you can examine the composition. Choose **Model** to go back to editing.
 
-Under **Advanced → Existing Files**, **Keep Existing** protects files by default. **Resume Sequence** verifies PNG sequences and keeps existing movies and single frames. To replace a movie, explicitly select **Overwrite**. MacPoly checks the destination and codec dimensions before rendering, then publishes the movie only after encoding succeeds.
+Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
+
+### Export to another app
+
+Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
 
 ### Find objects in a large scene
 
-Type words from a collection, parent and object name together in **Search scene**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.
+Type words from a collection, parent and object name together in **Find an object**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.
 
 In Object mode, **Select Matches** replaces your selection with all unlocked matches, including those in collapsed branches. Clearing filters preserves the selection. In Edit mode, page through component IDs in groups of 200 or enter the exact ID to bring it to the top.
 
@@ -136,7 +140,7 @@ The row menu deletes the object you clicked. The Delete key acts on the selectio
 
 ### Keyboard-Only & VoiceOver Accessibility
 
-- **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.
+- **Find a Command** in the toolbar opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.
 - **Scene Tree & Component List:** Tab into the Scene Tree to browse objects and collections by keyboard. In Edit mode, open the **Searchable Component List** to select vertices, edges, or faces by persistent 64-bit ID.
 - **Focus Priority:** Typing in an inspector field, sheet, or dialog always takes priority over single-key viewport shortcuts.
 - **Visual Accessibility:** Selection, active, and hover states combine shape/line-weight cues with color. MacPoly respects macOS **Increase Contrast** and **Reduce Motion** settings.
@@ -252,7 +256,7 @@ Build a beveled, mirrored, textured crate prop from scratch and export it as a g
 ### Minute 5 — Export to GLB
 
 1. Choose **File → Export → glTF Binary (.glb)…**
-2. Review the **Conversion Preflight** dialog:
+2. Look at what the file cannot hold in the export window:
    - Notice the `lighting` loss notice (glTF carries directional, point and spot lights, but not area lights or the studio environment).
    - Notice the informational note that the Mirror modifier will be evaluated at full quality on export while keeping your native stack intact.
 3. Check the approval box for **`lighting`**, click **Export**, and save `Crate.glb`. You can drop `Crate.glb` directly into Godot or Blender.

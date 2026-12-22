@@ -105,7 +105,7 @@ struct ShaderAOVPanel: View {
                     } else { updated.append(pass) }
                     apply(updated)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("macpoly.shaderAOV.apply")
                 .disabled(editing == nil && outputs.count >= ShaderAOV.limit)

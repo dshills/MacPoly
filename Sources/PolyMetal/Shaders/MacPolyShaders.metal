@@ -601,6 +601,24 @@ vertex SkyboxVaryings skybox_vertex(uint vid [[vertex_id]]) {
     return out;
 }
 
+struct BackdropUniforms {
+    float4 top;
+    float4 bottom;
+};
+
+// Soft gradient behind the scene in the editor. Finished pictures never use it.
+fragment float4 backdrop_fragment(
+    SkyboxVaryings in [[stage_in]],
+    constant BackdropUniforms& colors [[buffer(0)]]
+) {
+    float height = saturate(in.ndc.y * 0.5f + 0.5f);
+    float vignette = 1.0f - 0.16f * saturate(dot(in.ndc, in.ndc) * 0.5f);
+    // Half a display step of noise keeps the slow gradient from showing bands.
+    float noise = fract(sin(dot(in.position.xy, float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f;
+    float3 color = mix(colors.bottom.rgb, colors.top.rgb, smoothstep(0.0f, 1.0f, height)) * vignette;
+    return float4(max(color * (1.0f + noise * 0.02f), 0.0f), 1.0f);
+}
+
 static inline float computeHeightFogFactor(
     float3 startPosRel,
     float3 rayDir,

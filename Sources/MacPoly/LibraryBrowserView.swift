@@ -146,7 +146,7 @@ struct LibraryBrowserView: View {
                             commit { command }
                             if self.error.isEmpty { review = nil; resolutions = [:] }
                         }
-                    }.buttonStyle(.borderedProminent).disabled(resolutions.count != plan.conflicts.count)
+                    }.buttonStyle(.studioPrimary).disabled(resolutions.count != plan.conflicts.count)
                 }
                 Text(item.url.path).font(.caption).textSelection(.enabled)
                 Text("\(counts.added) new · \(counts.updated) updated · \(counts.removed) removed · \(counts.retainedOverrides) local fields kept before choices")

@@ -169,7 +169,7 @@ struct TextStudioView: View {
                 Button("Cancel Review") { invalidate() }
                 Spacer()
                 Button("Run Reviewed Script") { run(plan) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .disabled(editor.hasActivePreview || reading)
                     .keyboardShortcut("r",modifiers:[.option,.command])
                     .accessibilityIdentifier("textStudio.run")

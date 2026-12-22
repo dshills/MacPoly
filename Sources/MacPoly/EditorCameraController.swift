@@ -99,6 +99,23 @@ public struct EditorCameraState: Sendable, Equatable {
         )
     }
 
+    /// A free view from where a scene camera stands, orbiting whatever it looks at.
+    init?(from world: simd_double4x4, camera: CameraData, subject: SIMD3<Double>) {
+        let eye = SIMD3(world.columns.3.x, world.columns.3.y, world.columns.3.z)
+        let back = simd_normalize(SIMD3(world.columns.2.x, world.columns.2.y, world.columns.2.z))
+        guard back.x.isFinite, back.y.isFinite, back.z.isFinite else { return nil }
+        // The point on the line of sight that is level with the subject.
+        let reach = simd_dot(eye - subject, back)
+        let distance = min(max(reach > 0.1 ? reach : 5, Self.minDistance), Self.maxDistance)
+        self.init(target: eye - back * distance, yaw: atan2(back.x, back.z), pitch: asin(min(max(back.y, -1), 1)), distance: distance)
+        switch camera.projection {
+        case .perspective(let focal): focalLengthMM = focal
+        case .orthographic(let width):
+            isOrthographic = true
+            orthoWidth = width
+        }
+    }
+
     public var persisted: PersistedEditorCamera {
         PersistedEditorCamera(
             targetX: target.x,

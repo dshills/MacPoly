@@ -124,7 +124,7 @@ struct ExtensionManagerView: View {
                             selected = id
                             message = "Installed. Review permissions before enabling this document."
                         }
-                    }.disabled(safeMode || manifest.permissions.contains(.network)).buttonStyle(.borderedProminent)
+                    }.disabled(safeMode || manifest.permissions.contains(.network)).buttonStyle(.studioPrimary)
                 }
             } else {
                 if authorized {
@@ -153,11 +153,11 @@ struct ExtensionManagerView: View {
                         HStack {
                             Button("Discard") { cancel() }
                             if let exportPlan {
-                                Button("Apply and export…") { export(pending, exportPlan) }.buttonStyle(.borderedProminent)
+                                Button("Apply and export…") { export(pending, exportPlan) }.buttonStyle(.studioPrimary)
                                     .disabled(job != nil || exportPlan.report.combined.isBlocked ||
                                         !exportPlan.report.combined.requiredLossCodes.isSubset(of: approvals))
                             } else {
-                                Button("Apply once") { apply(pending) }.buttonStyle(.borderedProminent)
+                                Button("Apply once") { apply(pending) }.buttonStyle(.studioPrimary)
                             }
                             if job != nil { ProgressView().controlSize(.small) }
                         }
@@ -170,7 +170,7 @@ struct ExtensionManagerView: View {
                     } else {
                         Button(manifest.kind == .importer || manifest.permissions.contains(.image) ? "Choose input and run…" : "Run for review") {
                             run(package)
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(.studioPrimary)
                     }
                 } else {
                     Button("Grant for \(editor.snapshot.name)") {

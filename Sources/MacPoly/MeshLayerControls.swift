@@ -13,7 +13,7 @@ struct MeshLayerControls: View {
 
     var body: some View {
         if let mesh = editor.activeMeshHandle {
-            Picker("UV", selection: Binding(get: { mesh.activeUVLayerID }, set: { id in
+            Picker("Map", selection: Binding(get: { mesh.activeUVLayerID }, set: { id in
                 edit("Change Edit Map") { try $0.activatingUVLayer(id) }
             })) {
                 ForEach(mesh.uvLayers) { item in Text(item.name).tag(item.id) }
@@ -23,8 +23,8 @@ struct MeshLayerControls: View {
                 .accessibilityIdentifier("macpoly.uv.layers")
             Stepper("Tile \(String(tile))", value: $tile, in: 1001...2000)
                 .monospacedDigit().accessibilityIdentifier("macpoly.uv.tile")
-            Menu("UV Tools") {
-                Button("Select Linked UV Islands") {
+            Menu("Arrange") {
+                Button("Select Whole Pieces") {
                     do {
                         let picked = try mesh.linkedUVSelection(faceIDs: editor.selection.selectedFaceIDs,
                                                                 cornerIDs: editor.selection.selectedCornerIDs)

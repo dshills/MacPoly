@@ -39,8 +39,8 @@ enum InterfaceSnapshots {
         Task { @MainActor in
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let only = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_ONLY"]?.split(separator: ",").map(String.init)
-                for picture in InterfacePicture.all where only?.contains(picture.name) ?? true {
+                let only = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_ONLY"]?.split(separator: ",").map(String.init) ?? []
+                for picture in InterfacePicture.all where only.isEmpty || only.contains(picture.name) {
                     try await take(picture, in: folder)
                 }
             } catch {
@@ -61,7 +61,9 @@ enum InterfaceSnapshots {
                               ofType: MacPolyDocument.sceneTypeIdentifier)
             document.displayName = example
         }
+        if let stage = picture.stage { document.editorState.setWorkspace(stage) }
         let controller = StudioWindowController(document: document)
+        controller.chrome.surfaceTask = picture.surface
         document.addWindowController(controller)
         guard let window = controller.window else { return }
         window.tabbingMode = .disallowed
@@ -71,6 +73,14 @@ enum InterfaceSnapshots {
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
+        func canvases(_ view: NSView) -> [ViewportMTKView] {
+            ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
+        }
+        // Off screen, the window server shows a canvas only after it has presented a few frames.
+        for _ in 0..<4 {
+            for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
+            try await Task.sleep(for: .milliseconds(150))
+        }
         guard let image = capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
         let bitmap = NSBitmapImageRep(cgImage: image)
         try bitmap.representation(using: .png, properties: [:])?
@@ -114,22 +124,51 @@ struct InterfacePicture {
     var size = NSSize(width: 1728, height: 1080)
     var appearance: StudioAppearance = .dark
     var settle = 900
+    /// A canvas that is replaced while the window is off screen never shows its frames, so open in the right stage.
+    var stage: WorkspaceKind?
+    var surface = SurfaceTask.materials
     let prepare: @MainActor (StudioWindowController) async throws -> Void
 
     init(_ name: String, example: String? = nil, size: NSSize = NSSize(width: 1728, height: 1080),
-         appearance: StudioAppearance = .dark, settle: Int = 900,
+         appearance: StudioAppearance = .dark, settle: Int = 900, stage: WorkspaceKind? = nil, surface: SurfaceTask = .materials,
          prepare: @escaping @MainActor (StudioWindowController) async throws -> Void = { _ in }) {
         self.name = name
         self.example = example
         self.size = size
         self.appearance = appearance
         self.settle = settle
+        self.stage = stage
+        self.surface = surface
         self.prepare = prepare
     }
 
     private static func editor(_ controller: StudioWindowController) -> DocumentEditorState { controller.macPolyDocument.editorState }
 
+    /// A panel in a window of its own. A real popover needs a visible anchor, which nothing off screen has.
+    private static func panel(_ panel: StudioPanel, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000) -> InterfacePicture {
+        InterfacePicture("panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
+                         appearance: light ? .light : .dark, settle: settle) { controller in
+            let state = editor(controller)
+            let chrome = StudioChrome(editor: state)
+            if let page { chrome.libraryPage = page }
+            let host = NSHostingController(rootView: StudioPanelContent(panel: panel, editor: state, chrome: chrome)
+                .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            let size = host.sizeThatFits(in: NSSize(width: 1000, height: 700))
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20,
+                                   width: size.width, height: min(700, size.height)), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
     static let all: [InterfacePicture] = [
+        panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
+        panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
+        panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
+        panel(.library, page: .studios),
         InterfacePicture("model"),
         InterfacePicture("model-light", appearance: .light),
         InterfacePicture("model-small", size: NSSize(width: 1024, height: 728)),
@@ -141,14 +180,24 @@ struct InterfacePicture {
             editor(controller).shadingMode = .materialPreview
             editor(controller).frameVisibleScene()
         },
-        InterfacePicture("sculpt") { editor($0).setWorkspace(.sculpt) },
-        InterfacePicture("materials", example: "SculptedVaseStudio") { editor($0).setWorkspace(.uvMaterials) },
-        InterfacePicture("animate", example: "Windmill") { editor($0).setWorkspace(.animate) },
-        InterfacePicture("render", example: "SciFiSpacecraft", settle: 2500) { editor($0).setWorkspace(.render) },
+        InterfacePicture("sculpt", stage: .sculpt),
+        InterfacePicture("materials", example: "SculptedVaseStudio", settle: 4000, stage: .uvMaterials),
+        InterfacePicture("unwrap", example: "SculptedVaseStudio", settle: 4000, stage: .uvMaterials, surface: .unwrap),
+        InterfacePicture("paint", example: "SculptedVaseStudio", settle: 4000, stage: .uvMaterials, surface: .paint) { editor($0).setTexturePaintMode(true) },
+        InterfacePicture("animate", example: "Windmill", stage: .animate),
+        InterfacePicture("render", example: "SciFiSpacecraft", settle: 2500, stage: .render),
         InterfacePicture("preview", example: "SciFiSpacecraft", settle: 6000) { controller in
             controller.quickRenderPreview(nil)
             controller.previewPanel?.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 400, y: InterfaceSnapshots.origin.y + 200))
         },
+        InterfacePicture("render-movie", example: "Windmill", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500, stage: .render) {
+            $0.chrome.rendersMovie = true
+        },
+        InterfacePicture("animate-small", example: "Windmill", size: NSSize(width: 1100, height: 760), appearance: .light, stage: .animate),
+        InterfacePicture("materials-light", example: "SciFiSpacecraft", appearance: .light, settle: 5000, stage: .uvMaterials),
+        InterfacePicture("sculpt-light", size: NSSize(width: 1280, height: 800), appearance: .light, stage: .sculpt),
+        InterfacePicture("model-large", example: "SciFiSpacecraft", size: NSSize(width: 2560, height: 1400)) { editor($0).shadingMode = .sceneLit },
+        InterfacePicture("export-light", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500) { $0.exportGLBAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
     ]
 }

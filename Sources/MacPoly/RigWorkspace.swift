@@ -218,7 +218,7 @@ struct RigWorkspace: View {
         HStack {
             Button("Apply Rest") {
                 update { try $0.editBone(bone.id, name: label, parent: parent, rest: transform(bone), length: length) }
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(.studioPrimary)
             Button("Add Child") {
                 var name = "Bone"
                 var i = 1
@@ -292,7 +292,7 @@ struct RigWorkspace: View {
                         message = ""
                     } catch { message = error.localizedDescription }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .accessibilityIdentifier("macpoly.rig.extrude")
             }.textFieldStyle(.roundedBorder)
         }
@@ -303,7 +303,7 @@ struct RigWorkspace: View {
         vector("Rotation (°)", $rotation)
         HStack {
             Button("Set Pose") { update { $0.poseOverrides[bone.id] = transform(bone) } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
             Button("Clear Pose") { update { $0.poseOverrides[bone.id] = nil } }
             Menu("Retarget From") {
                 ForEach(editor.snapshot.skeletons.values.filter { $0.id != rig.id }.sorted { $0.name < $1.name }) { source in
@@ -473,7 +473,7 @@ struct RigWorkspace: View {
                         strength: strength, mode: brush, lockedIndices: rig.lockedWeightIndices)
                     guard result.result.affectedVertexCount > 0 else { message = "Brush hit no editable vertices."; return }
                     apply(.bindMeshToSkeleton(objectID: object.id, binding: result.binding))
-                }.disabled(locked || radius <= 0).buttonStyle(.borderedProminent)
+                }.disabled(locked || radius <= 0).buttonStyle(.studioPrimary)
             }
         } else {
             Text("Select a mesh bound to this armature to inspect, paint or transfer weights.")

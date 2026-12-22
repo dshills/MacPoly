@@ -117,7 +117,7 @@ struct TrackingWorkspaceView: View {
                 Spacer()
                 Button("Save Tracks") { if editor.commit(.setTracking(draft)) { dismiss() } }
                     .disabled(job != nil || editingMask)
-                Button("Apply Motion") { apply() }.buttonStyle(.borderedProminent)
+                Button("Apply Motion") { apply() }.buttonStyle(.studioPrimary)
                     .disabled(job != nil || solution.isEmpty || editingMask)
             }.padding(12)
         }

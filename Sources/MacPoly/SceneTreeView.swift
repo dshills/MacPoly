@@ -186,7 +186,15 @@ public struct SceneTreeView: View {
         editorState.snapshot.sceneLayout?.activeScene?.placements.keys.sorted() ?? [editorState.snapshot.rootCollectionID]
     }
 
+    @State private var showsLayers = false
+    @State private var showsNumbers = false
     @State private var renameText: String = ""
+
+    /// Scenes and layers take room only when the project uses them.
+    private var hasLayers: Bool {
+        guard let layout = editorState.snapshot.sceneLayout, let scene = layout.activeScene else { return false }
+        return layout.scenes.count > 1 || scene.layers.count > 1 || scene.activeLayer?.isolatedCollectionID != nil
+    }
     @State private var showingNewCollectionPopover: Bool = false
     @State private var newCollectionName: String = ""
 
@@ -200,7 +208,7 @@ public struct SceneTreeView: View {
             // Header + Search
             VStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Text(editorState.selection.mode == .edit ? "Scene & Components" : "Scene")
+                    Text("Scene")
                         .font(.system(size: 13, weight: .semibold))
                     Text("\(index.total)")
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
@@ -214,7 +222,7 @@ public struct SceneTreeView: View {
                             .labelStyle(.iconOnly)
                             .controlSize(.small)
                             .buttonStyle(.borderless)
-                            .help("Batch Rename selected objects")
+                            .help("Rename the selected objects together")
                             .accessibilityLabel("Batch Rename")
                             .accessibilityIdentifier("macpoly.sceneTree.batchRename")
                     }
@@ -241,7 +249,7 @@ public struct SceneTreeView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
-                    .help("New Collection")
+                    .help("New Collection: a folder for objects that belong together")
                     .accessibilityLabel("New Collection")
                     .accessibilityIdentifier("macpoly.sceneTree.addCollection")
                     .popover(isPresented: $showingNewCollectionPopover) {
@@ -255,50 +263,21 @@ public struct SceneTreeView: View {
                                 Spacer()
                                 Button("Cancel") { showingNewCollectionPopover = false }
                                 Button("Create") { createCollection() }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.studioPrimary)
                             }
                         }
                         .padding(12)
                     }
+                    moreMenu(index)
                 }
 
-                SceneLayoutControls(editorState: editorState)
-
-                let shortcuts = editorState.preferences.keymap.commandPaletteShortcuts
-                Button {
-                    editorState.isCommandPalettePresented = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "command")
-                            .foregroundStyle(colors.accent)
-                        Text("Find Command")
-                            .fontWeight(.medium)
-                        Spacer(minLength: 2)
-                        if let shortcut = shortcuts.first {
-                            Text(shortcut.displayString)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .foregroundStyle(colors.accent)
-                .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                .help("Search commands by name, category or shortcut")
-                .accessibilityLabel("Find Command")
-                .accessibilityHint(shortcuts.map(\.displayString).joined(separator: " or "))
-                .accessibilityIdentifier("macpoly.sceneTree.findCommand")
+                if showsLayers || hasLayers { SceneLayoutControls(editorState: editorState) }
 
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
-                    TextField("Search scene…", text: $filter.query)
+                    TextField("Find an object", text: $filter.query)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .help("Search collection, parent and object names together")
@@ -314,12 +293,13 @@ public struct SceneTreeView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear scene search")
                     }
+                    filterMenu
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5.5)
                 .background(colors.field, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.09)))
-                filterBar(index)
+                if filter.isActive { filterResult(index) }
                 if filter.isActive && editorState.selection.mode == .object && index.matched > 0 {
                     let matches = index.selectableMatches(in: editorState.snapshot)
                     Button {
@@ -370,7 +350,13 @@ public struct SceneTreeView: View {
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
             if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
-                componentListSection(mesh: mesh)
+                DisclosureGroup(isExpanded: $showsNumbers) {
+                    componentListSection(mesh: mesh)
+                } label: {
+                    Text("Find a Point, Edge or Face by Number").font(.system(size: 11.5, weight: .medium))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .accessibilityIdentifier("macpoly.componentList")
             }
         }
         .background(colors.sidebar)
@@ -387,66 +373,54 @@ public struct SceneTreeView: View {
         else { collapsedBranches = ids }
     }
 
-    private func filterBar(_ index: SceneTreeIndex) -> some View {
-        HStack(spacing: 6) {
-            Menu {
-                Picker("Object Type", selection: $filter.kind) {
-                    ForEach(SceneTreeFilter.Kind.allCases, id: \.self) { type in
-                        Text(type.rawValue).tag(type)
-                    }
-                }
-                Picker("Visibility", selection: $filter.visibility) {
-                    ForEach(SceneTreeFilter.Visibility.allCases, id: \.self) { state in
-                        Text(state.rawValue).tag(state)
-                    }
-                }
-                Toggle("Selected Only", isOn: $filter.selectedOnly)
-                Divider()
-                Button("Clear Filters") { filter = SceneTreeFilter() }.disabled(!filter.isActive)
-            } label: {
-                Label(filter.hasRestrictions ? filter.summary : "Filters", systemImage: filter.hasRestrictions
-                      ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                    .foregroundStyle(filter.hasRestrictions ? colors.accent : Color.secondary)
-                    .lineLimit(1)
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter.kind) {
+                ForEach(SceneTreeFilter.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            .menuStyle(.borderlessButton)
-            .accessibilityLabel("Scene filters")
-            .accessibilityValue(filter.hasRestrictions ? filter.summary : "All objects")
-            .help(filter.hasRestrictions ? filter.summary : "Filter by type, visibility or selection")
-            .accessibilityIdentifier("macpoly.sceneTree.filters")
+            Picker("State", selection: $filter.visibility) {
+                ForEach(SceneTreeFilter.Visibility.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Toggle("Selected Only", isOn: $filter.selectedOnly)
+            Button("Clear Filters") { filter = SceneTreeFilter() }.disabled(!filter.isActive)
+        } label: {
+            Image(systemName: filter.hasRestrictions ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .foregroundStyle(filter.hasRestrictions ? colors.accent : Color.secondary)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("Scene filters")
+        .accessibilityValue(filter.hasRestrictions ? filter.summary : "All objects")
+        .help(filter.hasRestrictions ? "Showing only: \(filter.summary)" : "Show only some kinds of object")
+        .accessibilityIdentifier("macpoly.sceneTree.filters")
+    }
 
+    private func moreMenu(_ index: SceneTreeIndex) -> some View {
+        Menu {
+            Button("Open All Collections") { setCollapsed([]) }
+            Button("Close All Collections") { setCollapsed(Set(index.rows.lazy.filter(\.hasChildren).map(\.id))) }
+            Divider()
+            Toggle("Scenes and View Layers", isOn: $showsLayers)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("More for this panel")
+        .accessibilityLabel("Scene panel options")
+        .accessibilityIdentifier("macpoly.sceneTree.branches")
+    }
+
+    private func filterResult(_ index: SceneTreeIndex) -> some View {
+        HStack(spacing: 6) {
+            Text("\(index.matched) of \(index.total)")
+                .monospacedDigit()
+                .accessibilityLabel("\(index.matched) of \(index.total) objects match")
+                .accessibilityIdentifier("macpoly.sceneTree.count")
+            if filter.hasRestrictions { Text(filter.summary).lineLimit(1) }
             Spacer(minLength: 0)
-            if filter.isActive {
-                Text("\(index.matched) of \(index.total)")
-                    .monospacedDigit()
-                    .layoutPriority(1)
-                    .lineLimit(1)
-                    .accessibilityLabel("\(index.matched) of \(index.total) objects match")
-                    .accessibilityIdentifier("macpoly.sceneTree.count")
-                Button {
-                    filter = SceneTreeFilter()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
+            Button("Clear") { filter = SceneTreeFilter() }
+                .buttonStyle(.plain).foregroundStyle(colors.accent)
                 .accessibilityLabel("Clear search and filters")
                 .accessibilityIdentifier("macpoly.sceneTree.clearFilters")
-                .help("Clear search and filters")
-            }
-            Menu {
-                Button("Expand All") { setCollapsed([]) }
-                Button("Collapse All") {
-                    setCollapsed(Set(index.rows.lazy.filter(\.hasChildren).map(\.id)))
-                }
-            } label: {
-                Image(systemName: "chevron.up.chevron.down")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Expand or collapse branches")
-            .accessibilityIdentifier("macpoly.sceneTree.branches")
-            .help("Expand or collapse branches")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -527,7 +501,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(col.viewportVisible ? Color.primary : Color.secondary)
             }
             .buttonStyle(.plain)
-            .help("Toggle Collection Viewport Visibility")
+            .help(col.viewportVisible ? "Hide while working" : "Show while working")
             .accessibilityLabel("Collection \(col.name) Viewport Visibility")
             .accessibilityValue(col.viewportVisible ? "Visible" : "Hidden")
 
@@ -539,7 +513,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(col.renderVisible ? Color.primary : Color.orange)
             }
             .buttonStyle(.plain)
-            .help("Toggle Collection Render Inclusion")
+            .help(col.renderVisible ? "Leave out of final pictures" : "Include in final pictures")
             .accessibilityLabel("Collection \(col.name) Render Inclusion")
             .accessibilityValue(col.renderVisible ? "Included" : "Excluded")
 
@@ -551,7 +525,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(col.locked ? Color.orange : Color.secondary)
             }
             .buttonStyle(.plain)
-            .help("Toggle Collection Lock")
+            .help(col.locked ? "Unlock" : "Lock so it cannot be changed")
             .accessibilityLabel("Collection \(col.name) Lock")
             .accessibilityValue(col.locked ? "Locked" : "Unlocked")
         }
@@ -593,8 +567,8 @@ public struct SceneTreeView: View {
         return HStack(spacing: 6) {
             Image(systemName: iconName(for: object.kind))
                 .foregroundStyle(isActive ? colors.accent : iconTint(for: object.kind))
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 16)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 18)
 
             if renamingObjectID == object.id {
                 TextField("Name", text: $renameText)
@@ -730,7 +704,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(effectiveVis ? Color.primary : Color.secondary)
             }
             .buttonStyle(.plain)
-            .help("Toggle Viewport Visibility")
+            .help(object.viewportVisible ? "Hide while working" : "Show while working")
             .accessibilityLabel("\(object.name) Viewport Visibility")
             .accessibilityValue(object.viewportVisible ? "Visible" : "Hidden")
 
@@ -742,7 +716,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(effectiveRender ? Color.primary : Color.orange)
             }
             .buttonStyle(.plain)
-            .help("Toggle Render Inclusion")
+            .help(object.renderVisible ? "Leave out of final pictures" : "Include in final pictures")
             .accessibilityLabel("\(object.name) Render Inclusion")
             .accessibilityValue(object.renderVisible ? "Included" : "Excluded")
 
@@ -754,7 +728,7 @@ public struct SceneTreeView: View {
                     .foregroundStyle(effectiveLocked ? Color.orange : Color.secondary)
             }
             .buttonStyle(.plain)
-            .help("Toggle Edit Lock")
+            .help(object.locked ? "Unlock" : "Lock so it cannot be changed")
             .accessibilityLabel("\(object.name) Edit Lock")
             .accessibilityValue(object.locked ? "Locked" : "Unlocked")
         }
@@ -771,23 +745,7 @@ public struct SceneTreeView: View {
         }
 
         return VStack(spacing: 6) {
-            HStack {
-                Text("Components").font(.caption.weight(.semibold))
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { editorState.selection.domain },
-                    set: { editorState.setComponentDomain($0) }
-                )) {
-                    Text("V").tag(ComponentDomain.vertex)
-                    Text("E").tag(ComponentDomain.edge)
-                    Text("F").tag(ComponentDomain.face)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 90)
-                .accessibilityLabel("Component Domain")
-            }
-
-            TextField("Search component by ID…", text: $componentSearchQuery)
+            TextField("Number", text: $componentSearchQuery)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .accessibilityIdentifier("macpoly.componentList.search")

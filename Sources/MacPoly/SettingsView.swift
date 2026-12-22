@@ -173,7 +173,7 @@ public struct SettingsView: View {
                             Button("Save") {
                                 applyRebind(for: cmd)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.studioPrimary)
                             .controlSize(.small)
                             Button("Cancel") {
                                 editingCommandID = nil
@@ -291,7 +291,7 @@ public struct SettingsView: View {
                     Button("Copy Live MCP Config") {
                         copyMCPConfigToPasteboard(live: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .accessibilityIdentifier("macpoly.settings.mcpCopyLive")
 
                     Button("Copy Headless MCP Config") {

@@ -78,7 +78,7 @@ public final class UserPreferences {
         static let openDocumentsInTabs = "macpoly.window.openDocumentsInTabs"
     }
 
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     @ObservationIgnored private var savedViewsByDocument: [DocumentID: SavedEditorViews] = [:]
 
     func savedViews(for documentID: DocumentID) -> SavedEditorViews {
@@ -319,7 +319,7 @@ final class SavedEditorViews {
 
     static let limit = 32
     static let slots = 1...4
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private let key: String
     private(set) var entries: [Entry] = []
 

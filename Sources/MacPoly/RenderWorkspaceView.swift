@@ -6,10 +6,11 @@ import PolyJobs
 
 // MARK: - Render Workspace Panel & Global Job Queue (REND-02 / REND-03)
 
-public struct RenderWorkspaceView: View {
+struct RenderWorkspaceView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
     @Bindable var jobManager: RenderJobManager
+    @Bindable var chrome: StudioChrome
 
     @State private var rangeStart: Int = 0
     @State private var rangeEnd: Int = 47
@@ -22,11 +23,6 @@ public struct RenderWorkspaceView: View {
     @State private var showingShaderPasses = false
     @State private var showingCompositorStudio: Bool = false
 
-    public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
-        self.editorState = editorState
-        self.jobManager = jobManager
-    }
-
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
     private var cameras: [SceneObject] {
@@ -38,50 +34,44 @@ public struct RenderWorkspaceView: View {
     }
 
     private var renderBlocker: String? {
-        if !editorState.isMetalAvailable { return "Rendering requires Metal." }
-        if editorState.requiresRepair { return "Repair missing or damaged images to render." }
-        if cameras.isEmpty { return "Create a shot camera to render." }
+        if !editorState.isMetalAvailable { return "This Mac cannot render because Metal is not available." }
+        if editorState.requiresRepair { return "Fix the missing or damaged images first." }
+        if cameras.isEmpty { return "Add a camera first. It decides what the picture shows." }
         return nil
     }
 
-    public var body: some View {
+    private var isMovie: Bool { chrome.rendersMovie }
+
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    shotControls
-                    Divider()
-                    outputControls
-                    Divider()
-                    advancedControls
-                    DisclosureGroup {
-                        sequenceControls
-                            .padding(.vertical, 8)
-                    } label: {
-                        Label("Sequence & Movie", systemImage: "film")
-                    }
-                    DisclosureGroup {
-                        finishingControls
-                            .padding(.vertical, 8)
-                    } label: {
-                        Label("Finishing", systemImage: "wand.and.stars")
-                    }
-                    DeliveryPanel(queue: jobManager.deliveries, editor: editorState)
+                VStack(alignment: .leading, spacing: 8) {
+                    StudioSegments(items: [
+                        .init(value: false, title: "Image", systemImage: "photo", help: "Render one picture", identifier: "macpoly.render.image"),
+                        .init(value: true, title: "Movie", systemImage: "film", help: "Render the animation", identifier: "macpoly.render.movie")
+                    ], selection: isMovie, height: 30, fill: true) { chrome.rendersMovie = $0 }
+                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     activity
+                    StudioSection("Shot", systemImage: "video", open: true) { shotControls }
+                    StudioSection("Quality", systemImage: "sparkles", open: true) { qualityControls }
+                    StudioSection("Size and File", systemImage: "aspectratio", open: true) { fileControls }
+                    StudioSection("More Options", systemImage: "slider.horizontal.3") { advancedControls }
+                    StudioSection("Finish the Footage", systemImage: "wand.and.stars") { finishingControls }
+                    StudioSection("Render Several Shots", systemImage: "square.stack.3d.up") {
+                        DeliveryPanel(queue: jobManager.deliveries, editor: editorState)
+                    }
                 }
-                .controlSize(.small)
-                .padding(12)
+                .font(.system(size: 12))
+                .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
             renderFooter
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .groupBoxStyle(AppleStudioGroupBoxStyle())
         .background(colors.sidebar)
         .onAppear {
-            if let clip = editorState.activeClip {
-                configureSequence(for: clip)
-            }
+            if let clip = editorState.activeClip { configureSequence(for: clip) }
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
         .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
@@ -105,8 +95,8 @@ public struct RenderWorkspaceView: View {
 
     private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-                .frame(width: 54, alignment: .leading)
+            Text(title)
+                .frame(width: 72, alignment: .leading)
                 .accessibilityHidden(true)
             control()
                 .labelsHidden()
@@ -125,22 +115,13 @@ public struct RenderWorkspaceView: View {
             }
         )
         return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Label("Render Studio", systemImage: "camera.aperture")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                Button("Model", systemImage: "cube") { editorState.setWorkspace(.model) }
-                    .help("Return to the modeling workspace")
-            }
-
             if let first = available.first {
                 row("Camera") {
                     Picker("Shot Camera", selection: Binding<ObjectID?>(
                         get: { settings.activeCameraID },
                         set: { _ = editorState.commit(.setActiveCamera($0)) }
                     )) {
-                        Text("Auto · \(first.name)").tag(ObjectID?.none)
+                        Text("Automatic: \(first.name)").tag(ObjectID?.none)
                         ForEach(available, id: \.id) { camera in
                             Text(camera.name).tag(ObjectID?.some(camera.id))
                         }
@@ -150,14 +131,14 @@ public struct RenderWorkspaceView: View {
                     .accessibilityIdentifier("macpoly.render.cameraPicker")
                 }
             } else {
-                Button("Create Camera from View", systemImage: "camera.badge.ellipsis") {
+                Button("Add a Camera Here", systemImage: "video.badge.plus") {
                     editorState.createCameraFromView()
                 }
                 .accessibilityIdentifier("macpoly.render.createCamera")
             }
 
             if !clips.isEmpty {
-                row("Clip") {
+                row("Animation") {
                     Picker("Animation Clip", selection: Binding<ClipID?>(
                         get: { settings.activeClipID },
                         set: { id in
@@ -167,9 +148,9 @@ public struct RenderWorkspaceView: View {
                             }
                         }
                     )) {
-                        Text("Rest Pose").tag(ClipID?.none)
+                        Text("None").tag(ClipID?.none)
                         ForEach(clips, id: \.id) { clip in
-                            Text("\(clip.name) (\(clip.startFrame)…\(clip.endFrame))").tag(ClipID?.some(clip.id))
+                            Text(clip.name).tag(ClipID?.some(clip.id))
                         }
                     }
                     .lineLimit(1)
@@ -178,43 +159,29 @@ public struct RenderWorkspaceView: View {
                 }
             }
 
-            row("Frame") {
-                HStack(spacing: 5) {
-                    TextField("Current Frame", value: frame, format: .number.grouping(.never))
-                        .monospacedDigit()
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Current Frame")
-                        .accessibilityIdentifier("macpoly.render.currentFrameField")
-                    Stepper("Current Frame", value: frame, in: 0...1_000_000_000)
-                        .accessibilityLabel("Step Current Frame")
+            if isMovie {
+                row("Frames") {
+                    HStack(spacing: 6) {
+                        TextField("First Frame", value: $rangeStart, format: .number.grouping(.never)).accessibilityLabel("First Frame")
+                        Text("to").foregroundStyle(.secondary)
+                        TextField("Last Frame", value: $rangeEnd, format: .number.grouping(.never)).accessibilityLabel("Last Frame")
+                    }
+                    .monospacedDigit().textFieldStyle(.roundedBorder)
+                }
+            } else {
+                row("Frame") {
+                    HStack(spacing: 5) {
+                        TextField("Current Frame", value: frame, format: .number.grouping(.never))
+                            .monospacedDigit()
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("Current Frame")
+                            .accessibilityIdentifier("macpoly.render.currentFrameField")
+                        Stepper("Current Frame", value: frame, in: 0...1_000_000_000)
+                            .accessibilityLabel("Step Current Frame")
+                    }
                 }
             }
-
-            Text("Viewport Preview").font(.subheadline.weight(.semibold))
-            ViewThatFits(in: .horizontal) {
-                previewPicker.pickerStyle(.segmented).fixedSize()
-                previewPicker.pickerStyle(.menu)
-            }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .help("Preview shading changes the viewport only. Choose the output engine below.")
         }
-    }
-
-    private var previewPicker: some View {
-        Picker("Viewport Preview", selection: Binding(
-            get: { editorState.renderPreviewShading },
-            set: { mode in
-                editorState.renderPreviewShading = mode
-                editorState.reevaluateScene()
-            }
-        )) {
-            Text("Material").tag(ShadingMode.materialPreview)
-            Text("Scene Lit").tag(ShadingMode.sceneLit)
-            Text("Path Trace").tag(ShadingMode.pathTraced)
-        }
-        .accessibilityLabel("Viewport Preview")
-        .accessibilityIdentifier("macpoly.render.previewShading")
     }
 
     private func setResolution(width: Int, height: Int) {
@@ -241,97 +208,119 @@ public struct RenderWorkspaceView: View {
         .help(name + " in pixels")
     }
 
-    private var outputControls: some View {
+    private var qualityControls: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Label("Output", systemImage: "photo")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                Button("1080p") { setResolution(width: 1920, height: 1080) }
-                    .help("1920 × 1080 pixels")
-                Button("4K") { setResolution(width: 3840, height: 2160) }
-                    .help("3840 × 2160 pixels")
+            StudioSegments(items: [
+                .init(value: RenderEngineKind.raster, title: "Quick", systemImage: "hare"),
+                .init(value: RenderEngineKind.pathTracer, title: "Realistic", systemImage: "rays")
+            ], selection: editorState.renderEngine, fill: true) { engine in
+                editorState.renderEngine = engine
+                editorState.reevaluateScene()
             }
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityIdentifier("macpoly.render.enginePicker")
+            if editorState.renderEngine == .raster {
+                StudioHint("Ready in a moment. Reflections and soft light are approximate.")
+                Toggle("Smooth edges", isOn: Binding(
+                    get: { settings.samplesPerPixel > 1 },
+                    set: { on in updateSettings { $0.samplesPerPixel = on ? 4 : 1 } }
+                ))
+                .accessibilityIdentifier("macpoly.render.samplesPicker")
+            } else {
+                StudioHint("Follows real light for true shadows, glass and reflections. Takes longer.")
+                pathSampling
+            }
+        }
+    }
+
+    private static let sizes: [(name: String, width: Int, height: Int)] = [
+        ("HD, 1920 × 1080", 1920, 1080), ("4K, 3840 × 2160", 3840, 2160),
+        ("Square, 1080 × 1080", 1080, 1080), ("Vertical, 1080 × 1920", 1080, 1920), ("Small, 1280 × 720", 1280, 720)
+    ]
+
+    private var fileControls: some View {
+        VStack(alignment: .leading, spacing: 9) {
             row("Size") {
+                Picker("Size", selection: Binding<Int>(
+                    get: { Self.sizes.firstIndex { $0.width == settings.width && $0.height == settings.height } ?? -1 },
+                    set: { index in
+                        guard Self.sizes.indices.contains(index) else { return }
+                        setResolution(width: Self.sizes[index].width, height: Self.sizes[index].height)
+                    }
+                )) {
+                    ForEach(Self.sizes.indices, id: \.self) { Text(Self.sizes[$0].name).tag($0) }
+                    if !Self.sizes.contains(where: { $0.width == settings.width && $0.height == settings.height }) {
+                        Text("Custom").tag(-1)
+                    }
+                }
+                .accessibilityIdentifier("macpoly.render.sizePicker")
+            }
+            row("Pixels") {
                 HStack(spacing: 5) {
                     dimension("Width", \.width)
                     Text("×").foregroundStyle(.secondary)
                     dimension("Height", \.height)
-                    Text("px").foregroundStyle(.secondary)
                 }
             }
-            row("Engine") {
-                Picker("Render Engine", selection: $editorState.renderEngine) {
-                    Text("Raster").tag(RenderEngineKind.raster)
-                    Text("Path Trace").tag(RenderEngineKind.pathTracer)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Render Engine")
-                .accessibilityIdentifier("macpoly.render.enginePicker")
-            }
-            if editorState.renderEngine == .raster {
-                row("Samples") {
-                    Picker("Spatial Samples", selection: Binding(
-                        get: { settings.samplesPerPixel },
-                        set: { count in updateSettings { $0.samplesPerPixel = count } }
-                    )) {
-                        Text("1× Fast").tag(1)
-                        Text("4× Fine").tag(4)
+            if isMovie {
+                row("File") {
+                    Picker("Output Format", selection: $outputFormat) {
+                        Text("MP4, plays anywhere").tag(MovieOutputFormat.mp4H264)
+                        Text("MP4, smaller file (HEVC)").tag(MovieOutputFormat.mp4HEVC)
+                        Text("ProRes 422, for editing").tag(MovieOutputFormat.proRes422)
+                        Text("ProRes 4444, can be see-through").tag(MovieOutputFormat.proRes4444)
+                        Text("A folder of PNG images").tag(MovieOutputFormat.pngSequence)
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Spatial Samples")
-                    .accessibilityIdentifier("macpoly.render.samplesPicker")
+                    .accessibilityLabel("Output Format")
+                    .accessibilityIdentifier("macpoly.render.outputFormatPicker")
                 }
-            } else {
-                pathSampling
+                row("Name") {
+                    TextField("Name", text: $filenamePrefix).textFieldStyle(.roundedBorder).accessibilityLabel("File Name")
+                }
             }
-            Toggle("Transparent Background", isOn: Binding(
-                get: { settings.transparentBackground },
-                set: { value in updateSettings { $0.transparentBackground = value } }
-            ))
-            .help("Save PNG files with straight alpha.")
-            .accessibilityIdentifier("macpoly.render.transparentToggle")
+            if !isMovie || outputFormat == .pngSequence || outputFormat == .proRes4444 {
+                Toggle("See-through background", isOn: Binding(
+                    get: { settings.transparentBackground },
+                    set: { value in updateSettings { $0.transparentBackground = value } }
+                ))
+                .help("Leaves the background empty, so that you can place the picture over something else")
+                .accessibilityIdentifier("macpoly.render.transparentToggle")
+            }
         }
     }
 
     private var pathSampling: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Samples per pixel")
-                Spacer()
-                Text("\(editorState.pathTracerSettings.samplesPerPixel)")
-                    .monospacedDigit().foregroundStyle(.secondary)
+            StudioSlider(title: "Passes", value: Double(min(max(editorState.pathTracerSettings.samplesPerPixel, 8), 256)), range: 8...256,
+                         labelWidth: 72, format: { "\(Int($0))" }) { value in
+                editorState.pathTracerSettings.samplesPerPixel = max(8, min(256, Int((value / 8).rounded()) * 8))
             }
-            Slider(
-                value: Binding(
-                    get: { Double(min(max(editorState.pathTracerSettings.samplesPerPixel, 8), 256)) },
-                    set: { editorState.pathTracerSettings.samplesPerPixel = max(8, min(256, Int($0.rounded()))) }
-                ),
-                in: 8...256,
-                step: 8
-            )
-            .accessibilityLabel("Path Tracer Samples Per Pixel")
+            .help("More passes give a cleaner picture and take longer")
             .accessibilityIdentifier("macpoly.render.pathTracer.sppSlider")
-            Toggle("Denoise", isOn: $editorState.pathTracerSettings.enableDenoiser)
-                .help("Use the à-trous wavelet denoiser.")
+            Toggle("Clean up grain", isOn: $editorState.pathTracerSettings.enableDenoiser)
+                .help("Smooths the speckles that are left after the last pass")
                 .accessibilityIdentifier("macpoly.render.pathTracer.denoiserToggle")
         }
         .accessibilityIdentifier("macpoly.render.pathTracerControls")
     }
 
     private var advancedControls: some View {
-        DisclosureGroup {
             VStack(alignment: .leading, spacing: 9) {
+                Toggle("Simple preview while I set up", isOn: Binding(
+                    get: { editorState.usesDraftRenderPreview },
+                    set: { editorState.usesDraftRenderPreview = $0; editorState.reevaluateScene() }
+                ))
+                .help("Shows materials without the scene's lights. The finished render does not change.")
+                .accessibilityIdentifier("macpoly.render.previewShading")
                 if editorState.renderEngine == .pathTracer {
-                    Stepper("Max Bounces  \(editorState.pathTracerSettings.maxBounces)", value: Binding(
+                    Stepper("Light bounces: \(editorState.pathTracerSettings.maxBounces)", value: Binding(
                         get: { min(max(editorState.pathTracerSettings.maxBounces, 1), 12) },
                         set: { editorState.pathTracerSettings.maxBounces = max(1, min(12, $0)) }
                     ), in: 1...12)
                     .monospacedDigit()
                     .accessibilityIdentifier("macpoly.render.pathTracer.bouncesStepper")
 
-                    row("f-stop") {
+                    row("Blur (f-stop)") {
                         TextField("f-stop", value: Binding(
                             get: { editorState.pathTracerSettings.apertureFStop },
                             set: { editorState.pathTracerSettings.apertureFStop = max(0, $0) }
@@ -350,83 +339,32 @@ public struct RenderWorkspaceView: View {
                             Text("m").foregroundStyle(.secondary)
                         }
                     }
-                    Text("Set f-stop to zero to keep the entire scene in focus.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Shader Passes & EXR…") { showingShaderPasses = true }
+                    StudioHint("Small f-stops blur what is not in focus. Zero keeps everything sharp.")
+                    Button("Separate Layers for Compositing…") { showingShaderPasses = true }
                         .accessibilityIdentifier("macpoly.render.shaderPasses")
-                    Toggle("Save passes and HDR TIFF", isOn: $editorState.pathTracerSettings.enableAOVExport)
+                    Toggle("Also save color, normal and depth layers", isOn: $editorState.pathTracerSettings.enableAOVExport)
                         .help("Save albedo, normal, depth and 32-bit linear beauty passes alongside the current frame.")
                         .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
                 }
-                Picker("Existing Files", selection: $collisionPolicy) {
-                    Text("Keep Existing").tag(RenderCollisionPolicy.refuseExisting)
-                    Text("Resume Sequence").tag(RenderCollisionPolicy.resume)
-                    Text("Overwrite").tag(RenderCollisionPolicy.overwrite)
+                Picker("If the file exists", selection: $collisionPolicy) {
+                    Text("Keep It").tag(RenderCollisionPolicy.refuseExisting)
+                    Text("Continue Where It Stopped").tag(RenderCollisionPolicy.resume)
+                    Text("Replace It").tag(RenderCollisionPolicy.overwrite)
                 }
                 .accessibilityIdentifier("macpoly.render.collisionPolicy")
-                .help("Resume verifies PNG sequences. Movies and individual frames keep existing files unless you choose Overwrite.")
+                .help("Continuing works for a folder of PNG images. Movies and single images are kept unless you choose to replace them.")
                 FilmSettingsView(editor: editorState)
             }
             .textFieldStyle(.roundedBorder)
-            .padding(.vertical, 8)
-        } label: {
-            Label("Advanced", systemImage: "slider.horizontal.3")
-        }
-    }
-
-    private var sequenceControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Output Format", selection: $outputFormat) {
-                Text("PNG Sequence").tag(MovieOutputFormat.pngSequence)
-                Text("MP4 · H.264").tag(MovieOutputFormat.mp4H264)
-                Text("MP4 · HEVC").tag(MovieOutputFormat.mp4HEVC)
-                Text("MOV · ProRes 422").tag(MovieOutputFormat.proRes422)
-                Text("MOV · ProRes 4444").tag(MovieOutputFormat.proRes4444)
-            }
-            .labelsHidden()
-            .accessibilityLabel("Output Format")
-            .accessibilityIdentifier("macpoly.render.outputFormatPicker")
-
-            if outputFormat == .proRes4444 && !settings.transparentBackground {
-                Text("Enable Transparent Background to include alpha in ProRes 4444.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 5) {
-                Text("Start")
-                TextField("Start", value: $rangeStart, format: .number.grouping(.never))
-                Text("End")
-                TextField("End", value: $rangeEnd, format: .number.grouping(.never))
-            }
-            row("Prefix") {
-                TextField("Prefix", text: $filenamePrefix)
-                    .accessibilityLabel("Filename Prefix")
-            }
-            if outputFormat == .pngSequence {
-                Button("Render PNG Sequence…", action: submitSequence)
-                    .accessibilityLabel("Render PNG Sequence")
-                    .accessibilityIdentifier("macpoly.render.submitSequence")
-            } else {
-                Text(collisionPolicy == .overwrite
-                     ? "Overwrite will replace the selected movie after encoding."
-                     : "Existing movies are kept. Choose a new filename or select Overwrite in Advanced.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Export Movie…", systemImage: "film", action: submitMovieExport)
-                    .accessibilityLabel("Render and Export Movie")
-                    .accessibilityIdentifier("macpoly.render.submitMovie")
-            }
-        }
-        .textFieldStyle(.roundedBorder)
-        .disabled(renderBlocker != nil)
     }
 
     private var finishingControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if editorState.renderEngine == .pathTracer {
-                Button("Compositor & Pass Viewer…") { showingCompositorStudio = true }
+                Button("Combine Render Layers…") { showingCompositorStudio = true }
                     .accessibilityIdentifier("macpoly.render.openCompositorButton")
             }
-            Button("Track and Stabilize…") { showTracking = true }
+            Button("Track or Steady a Video…") { showTracking = true }
             DrawingStudioButton(editor: editorState)
             Button("Edit Video and Audio…") { showTimeline = true }
         }
@@ -436,33 +374,41 @@ public struct RenderWorkspaceView: View {
     @ViewBuilder
     private var activity: some View {
         if !jobManager.movieExports.isEmpty {
-            GroupBox("Movie Exports (\(jobManager.movieExports.count))") {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioCaption("Movies")
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(jobManager.movieExports) { exportJob in
                         movieExportRow(exportJob)
                         Divider()
                     }
                     if jobManager.movieExports.contains(where: \.isTerminal) {
-                        Button("Clear Completed Movies") { jobManager.clearFinishedMovieExports() }
+                        Button("Clear Finished") { jobManager.clearFinishedMovieExports() }
                             .accessibilityIdentifier("macpoly.render.clearMovies")
                     }
                 }
             }
+            .padding(12)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("macpoly.render.movieExportList")
         }
 
         if !jobManager.jobs.isEmpty {
-            GroupBox("Render Jobs (\(jobManager.jobs.count))") {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioCaption("Renders")
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(jobManager.jobs, id: \.id) { job in
                         renderJobRow(job)
                         Divider()
                     }
                     if jobManager.jobs.contains(where: { $0.state.isTerminal }) {
-                        Button("Clear Completed Jobs") { jobManager.clearFinishedJobs() }
+                        Button("Clear Finished") { jobManager.clearFinishedJobs() }
                     }
                 }
             }
+            .padding(12)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("macpoly.render.jobList")
         }
     }
@@ -473,7 +419,7 @@ public struct RenderWorkspaceView: View {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
             } else if editorState.hasActivePreview {
-                Label("Rendering uses the last committed edit.", systemImage: "info.circle")
+                Label("The change you are making now is not included yet.", systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let feedback = submissionFeedback {
@@ -489,25 +435,33 @@ public struct RenderWorkspaceView: View {
                         .accessibilityLabel("Dismiss render message")
                 }
             }
-            HStack {
-                Text("Frame \(editorState.currentFrame)")
-                Spacer(minLength: 4)
-                Text("\(settings.width, format: .number.grouping(.never)) × \(settings.height, format: .number.grouping(.never)) · PNG")
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-
-            Button(action: submitSingleFrame) {
-                Label("Render Current Frame…", systemImage: "photo")
-                    .frame(maxWidth: .infinity)
+            Text(summary).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary)
+            Button(action: submission.action) {
+                Label(submission.title, systemImage: isMovie ? "film" : "photo").frame(maxWidth: .infinity)
             }
             .controlSize(.large)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.studioPrimary)
             .disabled(renderBlocker != nil)
-            .accessibilityLabel("Render Current Frame")
-            .accessibilityIdentifier("macpoly.render.submitFrame")
+            .accessibilityLabel(submission.label)
+            .accessibilityIdentifier(submission.identifier)
         }
         .padding(12)
+    }
+
+    private var submission: (title: String, label: String, identifier: String, action: () -> Void) {
+        if !isMovie { return ("Render Image…", "Render Current Frame", "macpoly.render.submitFrame", submitSingleFrame) }
+        if outputFormat == .pngSequence {
+            return ("Render Images…", "Render PNG Sequence", "macpoly.render.submitSequence", submitSequence)
+        }
+        return ("Render Movie…", "Render and Export Movie", "macpoly.render.submitMovie", submitMovieExport)
+    }
+
+    private var summary: String {
+        let size = "\(settings.width) × \(settings.height)"
+        guard isMovie else { return "Frame \(editorState.currentFrame), \(size), PNG" }
+        let count = abs(Double(rangeEnd) - Double(rangeStart)) + 1
+        let fps = settings.activeClipID.flatMap { editorState.snapshot.clips[$0]?.preciseFPS } ?? 24
+        return "\(count.formatted()) \(count == 1 ? "frame" : "frames"), \(String(format: "%.1f", count / max(fps, 0.001))) seconds, \(size)"
     }
 
     private func renderJobRow(_ job: RenderJobProgress) -> some View {
@@ -536,7 +490,7 @@ public struct RenderWorkspaceView: View {
                     .controlSize(.mini)
                     .accessibilityIdentifier("macpoly.render.cancelJob")
                 }
-                Button("Reveal in Finder") {
+                Button("Show in Finder") {
                     jobManager.revealInFinder(url: job.destinationURL)
                 }
                 .controlSize(.mini)
@@ -585,11 +539,11 @@ public struct RenderWorkspaceView: View {
                     .accessibilityIdentifier("macpoly.render.cancelMovie")
                 }
                 if case .completed = exportJob.phase {
-                    Button("Reveal in Finder") {
+                    Button("Show in Finder") {
                         jobManager.revealInFinder(url: exportJob.outputURL)
                     }
                     .controlSize(.mini)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .accessibilityLabel("Reveal \(exportJob.title) in Finder")
                     .accessibilityIdentifier("macpoly.render.revealMovie")
                 }
@@ -648,7 +602,7 @@ public struct RenderWorkspaceView: View {
         switch phase {
         case .renderingFrames(let done, let total): return "Rendering \(done)/\(total)"
         case .encodingMovie: return "Encoding…"
-        case .completed: return "Completed"
+        case .completed: return "Done"
         case .cancelled: return "Cancelled"
         case .failed: return "Failed"
         }
@@ -759,10 +713,10 @@ public struct RenderWorkspaceView: View {
     private func stateLabel(_ state: RenderJobState) -> String {
         switch state {
         case .queued: return "Queued"
-        case .preflighting: return "Preflighting"
+        case .preflighting: return "Checking"
         case .running: return "Rendering"
         case .cancelling: return "Cancelling…"
-        case .completed: return "Completed"
+        case .completed: return "Done"
         case .cancelled: return "Cancelled"
         case .failed: return "Failed"
         }

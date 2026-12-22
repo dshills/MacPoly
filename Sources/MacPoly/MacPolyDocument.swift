@@ -63,6 +63,7 @@ public final class MacPolyDocument: NSDocument {
         case .defaultScene:
             let snap = DocumentSnapshot.makeDefault(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
+            editorState.frameNewScene()
         case .emptyScene:
             let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
@@ -73,6 +74,7 @@ public final class MacPolyDocument: NSDocument {
         self.init()
         replaceEditorState(with: snapshot, generation: 0, fileIdentity: nil, wasMigratedFrom: nil,
                            markDirty: !snapshot.isReadOnly)
+        editorState.adoptOpeningView()
         displayName = snapshot.isReadOnly ? snapshot.name + " (Read-Only Preview)" : snapshot.name
     }
 
@@ -125,6 +127,14 @@ public final class MacPolyDocument: NSDocument {
         let reader = PackageReader()
         let loadResult = try reader.read(at: url, recoveryAvailable: false)
         try runOnMainActorSync {
+            // Reverting to the saved version keeps the view the artist is working in.
+            let view = self.windowControllers.isEmpty ? nil : self.editorState.editorCamera
+            defer {
+                if let view {
+                    self.editorState.editorCamera = view
+                    self.editorState.reevaluateScene()
+                } else { self.editorState.adoptOpeningView() }
+            }
             self.replaceEditorState(
                 with: loadResult.snapshot,
                 generation: loadResult.manifest.generation,

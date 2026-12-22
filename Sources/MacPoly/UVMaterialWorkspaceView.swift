@@ -16,6 +16,7 @@ public struct UVCanvasView: View {
     private var tileU: Int { (tile - 1001) % 10 }
     private var tileV: Int { (tile - 1001) / 10 }
 
+    @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
     public init(editorState: DocumentEditorState) {
@@ -25,80 +26,16 @@ public struct UVCanvasView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    Picker("UV selection", selection: $pickMode) {
-                        ForEach(UVPickMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                        .help("Click a UV point, face or island. Shift-click to add or remove.")
+                HStack(spacing: 8) {
+                    StudioSegments(items: UVPickMode.allCases.map { .init(value: $0, title: $0 == .island ? "Piece" : $0.rawValue, systemImage: nil) },
+                                   selection: pickMode, height: 22) { pickMode = $0 }
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .help("Choose what a click selects. Hold Shift to select more.")
                         .accessibilityIdentifier("macpoly.uv.pickMode")
                     MeshLayerControls(editor: editorState, tile: $tile)
-                    Divider().frame(height: 16)
-                    Picker("Texture", selection: $editorState.uvOptions.packTextureSize) {
-                        ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { n in
-                            Text("\(String(n))²").tag(UInt32(n))
-                        }
-                    }.frame(width: 120)
-                    Stepper("Margin \(editorState.uvOptions.packPaddingPixels) px",
-                            value: $editorState.uvOptions.packPaddingPixels, in: 0...64)
-                }.controlSize(.small).padding(.horizontal, 8).padding(.vertical, 5)
+                }.controlSize(.small).padding(.horizontal, 10).padding(.vertical, 8)
             }
-            Divider()
-
-            // UV Toolbar
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Button("Mark Seam") { editorState.markSelectedEdgesSeam(true) }
-                        .controlSize(.small)
-                    Button("Clear Seam") { editorState.markSelectedEdgesSeam(false) }
-                        .controlSize(.small)
-                    Divider().frame(height: 16)
-                    Menu("Project") {
-                        Button("Box Projection") { editorState.projectUVBox() }
-                        Button("Planar X") { editorState.projectUVPlanar(axis: .x) }
-                        Button("Planar Y") { editorState.projectUVPlanar(axis: .y) }
-                        Button("Planar Z") { editorState.projectUVPlanar(axis: .z) }
-                        Button("Cylindrical Y") { editorState.projectUVCylindrical(axis: .y) }
-                    }
-                    .controlSize(.small)
-                    Button("Unwrap (LSCM)") { editorState.unwrapUVLSCM() }
-                        .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("macpoly.uv.unwrapButton")
-                    Button("Pin") { editorState.setUVPins(pinned: true) }
-                        .controlSize(.small)
-                    Button("Unpin") { editorState.setUVPins(pinned: false) }
-                        .controlSize(.small)
-                    Button("Pack Islands") { editorState.packUVIslands() }
-                        .controlSize(.small)
-                        .accessibilityIdentifier("macpoly.uv.packButton")
-                    Button("Equalize Density") { editorState.equalizeUVTexelDensity() }
-                        .controlSize(.small)
-                    Button("Analyze") { editorState.refreshUVAnalysis() }
-                        .controlSize(.small)
-                    Divider().frame(height: 16)
-                    Toggle("Checker", isOn: $editorState.uvOptions.showCheckerboard)
-                        .controlSize(.small)
-                    Toggle("Overlaps", isOn: $editorState.uvOptions.showOverlaps)
-                        .controlSize(.small)
-                    Toggle("Flipped", isOn: $editorState.uvOptions.showFlipped)
-                        .controlSize(.small)
-                    Divider().frame(height: 16)
-                    Toggle(isOn: Binding(
-                        get: { editorState.isTexturePaintModeEnabled },
-                        set: { editorState.setTexturePaintMode($0) }
-                    )) {
-                        Label("Paint on 3D Mesh", systemImage: "paintbrush.fill")
-                    }
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.uv.texturePaintToggle")
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-
-            Divider()
+            .fixedSize(horizontal: false, vertical: true)
 
             // 2D UV Canvas with labeled U/V axes and (0,0) at top-left (SURF-01)
             GeometryReader { geo in
@@ -111,7 +48,7 @@ public struct UVCanvasView: View {
                         let tileRect = CGRect(x: origin.x, y: origin.y, width: side, height: side)
 
                         // Background
-                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(nsColor: .underPageBackgroundColor)))
+                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(colors.sidebar))
 
                         // 4-color checkerboard inside unit [0, 1]^2 tile (SURF-01)
                         if editorState.uvOptions.showCheckerboard {
@@ -136,7 +73,7 @@ public struct UVCanvasView: View {
                                 }
                             }
                         } else {
-                            context.fill(Path(tileRect), with: .color(Color(nsColor: .windowBackgroundColor)))
+                            context.fill(Path(tileRect), with: .color(colors.field))
                         }
 
                         // Unit tile border
@@ -199,12 +136,12 @@ public struct UVCanvasView: View {
                         var uAxis = Path()
                         uAxis.move(to: CGPoint(x: tileRect.minX, y: tileRect.minY))
                         uAxis.addLine(to: CGPoint(x: tileRect.maxX + 12, y: tileRect.minY))
-                        context.stroke(uAxis, with: .color(.red), lineWidth: 2.0)
+                        context.stroke(uAxis, with: .color(.red.opacity(0.8)), lineWidth: 1.2)
 
                         var vAxis = Path()
                         vAxis.move(to: CGPoint(x: tileRect.minX, y: tileRect.minY))
                         vAxis.addLine(to: CGPoint(x: tileRect.minX, y: tileRect.maxY + 12))
-                        context.stroke(vAxis, with: .color(.green), lineWidth: 2.0)
+                        context.stroke(vAxis, with: .color(.green.opacity(0.8)), lineWidth: 1.2)
                         if pickMode == .point, let mesh = editorState.activeMeshHandle {
                             let selected = editorState.selection.selectedCornerIDs
                             var dots = Path(), highlights = Path()
@@ -245,25 +182,24 @@ public struct UVCanvasView: View {
             }
 
             if let report = editorState.uvAnalysis {
-                HStack(spacing: 12) {
-                    Text("Islands: \(report.islandCount)")
-                    Text(String(format: "Coverage: %.1f%%", report.coverage * 100))
+                HStack(spacing: 14) {
+                    Text(report.islandCount == 1 ? "1 piece" : "\(report.islandCount) pieces")
+                    Text("\(Int((report.coverage * 100).rounded()))% of the image used")
                     if !report.overlappingFaces.isEmpty {
-                        Label("Overlaps: \(report.overlappingFaces.count)", systemImage: "exclamationmark.triangle.fill")
+                        Label("\(report.overlappingFaces.count) faces overlap", systemImage: "square.on.square")
                             .foregroundStyle(.orange)
                     }
                     if !report.flippedFaces.isEmpty {
-                        Label("Flipped: \(report.flippedFaces.count)", systemImage: "xmark.octagon.fill")
+                        Label("\(report.flippedFaces.count) mirrored", systemImage: "arrow.left.and.right")
                             .foregroundStyle(.red)
                     }
                     Spacer()
                 }
-                .font(.caption2.monospacedDigit())
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color(nsColor: .controlBackgroundColor))
+                .font(.system(size: 11.5).monospacedDigit()).lineLimit(1)
+                .padding(.horizontal, 12).frame(height: 32)
             }
         }
+        .background(colors.sidebar)
         .onAppear { editorState.refreshUVAnalysis() }
         .onChange(of: editorState.snapshot.revision) { _, _ in editorState.refreshUVAnalysis() }
         .accessibilityElement(children: .contain)
@@ -280,635 +216,6 @@ public struct UVCanvasView: View {
             guard let picked = try mesh.uvPick(at: SIMD2(u, v), mode: pickMode, radius: Float(7 / tileSide)) else { return }
             editorState.updateSelection { $0.selectUV(picked, on: mesh, additive: additive) }
         } catch { editorState.reportTransientError(error.localizedDescription) }
-    }
-}
-
-// MARK: - Material Library, Preview Sphere & Image Well (SURF-02 / DOC-02 Repair)
-
-public struct MaterialEditorPanelView: View {
-    @Environment(\.studioColors) private var colors
-    @Bindable var editorState: DocumentEditorState
-    @State private var selectedMaterialID: MaterialID?
-
-    public init(editorState: DocumentEditorState) {
-        self.editorState = editorState
-    }
-
-    public var body: some View {
-        let materials = Array(editorState.snapshot.materials.values).sorted { $0.name < $1.name }
-        let activeMat = selectedMaterialID.flatMap { editorState.snapshot.materials[$0] } ?? materials.first
-
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Materials")
-                        .font(.headline)
-                    Spacer()
-                    Button("+ New") {
-                        let mat = MaterialResource(name: "Material \(materials.count + 1)")
-                        if editorState.commit(.createMaterial(material: mat)) {
-                            selectedMaterialID = mat.id
-                        }
-                    }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.materials.createButton")
-
-                    Button("Clean Unused") {
-                        _ = editorState.commit(.removeUnusedResources)
-                    }
-                    .controlSize(.small)
-                }
-
-                // Material list
-                VStack(spacing: 3) {
-                    ForEach(materials, id: \.id) { mat in
-                        let isSel = (activeMat?.id == mat.id)
-                        HStack {
-                            Circle()
-                                .fill(Color(red: mat.baseColorFactor.x, green: mat.baseColorFactor.y, blue: mat.baseColorFactor.z))
-                                .frame(width: 12, height: 12)
-                                .overlay(Circle().stroke(.secondary, lineWidth: 0.5))
-                            Text(mat.name)
-                                .font(.caption.weight(isSel ? .semibold : .regular))
-                            Spacer()
-                            Text("\(editorState.snapshot.objectsUsingMaterial(mat.id).count) users")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .background(isSel ? Color.accentColor.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                        .onTapGesture { selectedMaterialID = mat.id }
-                    }
-                }
-
-                if let mat = activeMat {
-                    Divider()
-                    materialPreviewSphere(mat)
-                    materialPropertiesEditor(mat)
-                }
-
-                Divider()
-                texturePaintSection
-                Divider()
-                imageWellSection
-            }
-            .padding(10)
-        }
-        .groupBoxStyle(AppleStudioGroupBoxStyle())
-        .background(colors.sidebar)
-        .onAppear {
-            if selectedMaterialID == nil {
-                selectedMaterialID = editorState.snapshot.materials.keys.sorted().first
-            }
-        }
-        .accessibilityIdentifier("macpoly.materials.panel")
-    }
-
-    private func materialPreviewSphere(_ mat: MaterialResource) -> some View {
-        let base = Color(
-            red: min(1, max(0, pow(mat.baseColorFactor.x, 1.0 / 2.2))),
-            green: min(1, max(0, pow(mat.baseColorFactor.y, 1.0 / 2.2))),
-            blue: min(1, max(0, pow(mat.baseColorFactor.z, 1.0 / 2.2)))
-        )
-        let highlightOpacity = max(0.15, (1.0 - mat.roughnessFactor) * (0.45 + 0.55 * mat.metallicFactor))
-        let coatOpacity = mat.clearcoatFactor * (1.0 - mat.clearcoatRoughness * 0.65) * 0.75
-        let sheenColor = Color(
-            red: min(1, max(0, pow(mat.sheenColor.x, 1.0 / 2.2))),
-            green: min(1, max(0, pow(mat.sheenColor.y, 1.0 / 2.2))),
-            blue: min(1, max(0, pow(mat.sheenColor.z, 1.0 / 2.2)))
-        )
-        let hasSheen = (mat.sheenColor.x + mat.sheenColor.y + mat.sheenColor.z) > 0.01
-
-        return HStack {
-            Spacer()
-            ZStack {
-                if mat.transmissionFactor > 0.05 {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.secondary.opacity(0.22), Color.primary.opacity(0.08)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 78, height: 78)
-                }
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color.white.opacity(highlightOpacity),
-                                base.opacity(max(0.22, 1.0 - mat.transmissionFactor * 0.72)),
-                                base.opacity(max(0.15, 0.35 * (1.0 - mat.transmissionFactor * 0.5)))
-                            ],
-                            center: UnitPoint(x: 0.34, y: 0.30),
-                            startRadius: 4,
-                            endRadius: 42
-                        )
-                    )
-                    .frame(width: 78, height: 78)
-
-                if coatOpacity > 0.05 {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Color.white.opacity(coatOpacity), Color.clear],
-                                center: UnitPoint(x: 0.28, y: 0.24),
-                                startRadius: 1,
-                                endRadius: 22
-                            )
-                        )
-                        .frame(width: 78, height: 78)
-                }
-
-                if hasSheen {
-                    Circle()
-                        .strokeBorder(sheenColor.opacity(0.75 * (1.0 - mat.sheenRoughness * 0.4)), lineWidth: 2.5)
-                        .blur(radius: 1.0)
-                        .frame(width: 76, height: 76)
-                }
-
-                Circle()
-                    .stroke(.secondary.opacity(0.4), lineWidth: 1)
-                    .frame(width: 78, height: 78)
-            }
-            .shadow(radius: 4)
-            Spacer()
-        }
-        .padding(.vertical, 4)
-        .accessibilityLabel("Material Preview Sphere for \(mat.name)")
-    }
-
-    private func materialPropertiesEditor(_ mat: MaterialResource) -> some View {
-        let images = Array(editorState.snapshot.images.values).sorted { $0.name < $1.name }
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(mat.name).font(.subheadline.weight(.semibold))
-                Spacer()
-                Button("Duplicate") {
-                    let newID = MaterialID()
-                    if editorState.commit(.duplicateMaterial(materialID: mat.id, newID: newID)) {
-                        selectedMaterialID = newID
-                    }
-                }
-                .controlSize(.mini)
-
-                Button("Select Users") {
-                    let users = editorState.snapshot.objectsUsingMaterial(mat.id)
-                    editorState.updateSelection { sel in
-                        sel.mode = .object
-                        sel.selectedObjectIDs = users
-                        sel.activeObjectID = users.last
-                    }
-                }
-                .controlSize(.mini)
-
-                if let activeObj = editorState.activeObject, activeObj.kind.meshData != nil {
-                    Button("Assign") {
-                        _ = editorState.commit(.assignMaterial(objectID: activeObj.id, slotIndex: 0, materialID: mat.id))
-                    }
-                    .controlSize(.mini)
-                    .buttonStyle(.borderedProminent)
-                }
-            }
-
-            // 1-Click PBR Material Presets (V1.1)
-            MaterialPresetsGridView(material: mat) { updated in
-                _ = editorState.commit(.updateMaterial(material: updated))
-            }
-
-            // V1.6 Procedural Shader Node Graph Section
-            shaderNodeGraphSection(mat)
-
-            // Base color sliders (linear RGB)
-            colorChannelSlider("Base R", value: mat.baseColorFactor.x) { v in
-                var copy = mat; copy.baseColorFactor.x = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            colorChannelSlider("Base G", value: mat.baseColorFactor.y) { v in
-                var copy = mat; copy.baseColorFactor.y = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            colorChannelSlider("Base B", value: mat.baseColorFactor.z) { v in
-                var copy = mat; copy.baseColorFactor.z = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-
-            colorChannelSlider("Metallic", value: mat.metallicFactor) { v in
-                var copy = mat; copy.metallicFactor = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            colorChannelSlider("Roughness", value: mat.roughnessFactor) { v in
-                var copy = mat; copy.roughnessFactor = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            colorChannelSlider("Normal Str", value: mat.normalScale, range: 0...2) { v in
-                var copy = mat; copy.normalScale = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            colorChannelSlider("Occlusion", value: mat.occlusionStrength) { v in
-                var copy = mat; copy.occlusionStrength = v
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-
-            // Collapsible Extended PBR 2.0 (Clearcoat, Transmission/Glass, IOR, Sheen)
-            AdvancedPBRMaterialSectionView(material: mat) { updated in
-                _ = editorState.commit(.updateMaterial(material: updated))
-            }
-
-            Toggle("Double-Sided", isOn: Binding(
-                get: { mat.doubleSided },
-                set: { v in var copy = mat; copy.doubleSided = v; _ = editorState.commit(.updateMaterial(material: copy)) }
-            ))
-            .font(.caption)
-
-            Picker("Alpha", selection: Binding(
-                get: { mat.alphaMode.isOpaque ? 0 : (mat.alphaMode == .blend ? 2 : 1) },
-                set: { mode in
-                    var copy = mat
-                    copy.alphaMode = mode == 0 ? .opaque : (mode == 2 ? .blend : .mask(cutoff: 0.5))
-                    _ = editorState.commit(.updateMaterial(material: copy))
-                }
-            )) {
-                Text("Opaque").tag(0)
-                Text("Cutout").tag(1)
-                Text("Blend").tag(2)
-            }
-            .font(.caption)
-
-            if case .mask(let cutoff) = mat.alphaMode {
-                colorChannelSlider("Alpha Cutoff", value: cutoff) { v in
-                    var copy = mat; copy.alphaMode = .mask(cutoff: v)
-                    _ = editorState.commit(.updateMaterial(material: copy))
-                }
-            }
-
-            // Texture map slot pickers (SURF-02)
-            textureSlotPicker("Base Color Map (sRGB)", binding: mat.baseColorTexture, images: images) { newBinding in
-                var copy = mat; copy.baseColorTexture = newBinding
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            textureSlotPicker("ORM Map (R:Occ G:Rough B:Metal)", binding: mat.metallicRoughnessTexture, images: images) { newBinding in
-                var copy = mat; copy.metallicRoughnessTexture = newBinding
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            textureSlotPicker("Occlusion Map (Linear)", binding: mat.occlusionTexture, images: images) { newBinding in
-                var copy = mat; copy.occlusionTexture = newBinding
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            textureSlotPicker("Normal Map (Linear)", binding: mat.normalTexture, images: images) { newBinding in
-                var copy = mat; copy.normalTexture = newBinding
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-            textureSlotPicker("Emissive Map (sRGB)", binding: mat.emissiveTexture, images: images) { newBinding in
-                var copy = mat; copy.emissiveTexture = newBinding
-                _ = editorState.commit(.updateMaterial(material: copy))
-            }
-        }
-    }
-
-    // MARK: - V1.6 Procedural Shader Node Graph Section
-
-    private func shaderNodeGraphSection(_ mat: MaterialResource) -> some View {
-        let presets: [(title: String, key: String)] = [
-            ("Marble", "marble"),
-            ("Voronoi", "voronoi"),
-            ("Wood", "wood"),
-            ("Brushed Metal", "brushedmetal"),
-            ("Checker", "checker")
-        ]
-        let columns = [GridItem(.adaptive(minimum: 74), spacing: 5)]
-
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Label("Shader Node Graph", systemImage: "point.3.connected.trianglepath.dotted")
-                        .font(.caption.weight(.semibold))
-                    Spacer()
-                    Button("Open Node Editor") {
-                        editorState.openNodeEditor(mode: .shader, materialID: mat.id)
-                    }
-                    .controlSize(.mini)
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("macpoly.materials.shaderNodes.openEditor")
-                }
-
-                if let graph = mat.shaderGraph {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                        Text("\(graph.name) · \(graph.nodes.count) nodes")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer()
-                        Button("Bake") {
-                            editorState.activeNodeShaderMaterialID = mat.id
-                            editorState.bakeShaderGraphToActiveMaterial(resolution: 256)
-                        }
-                        .controlSize(.mini)
-                        .buttonStyle(.bordered)
-                        .help("Bake procedural shader graph maps onto '\(mat.name)'")
-
-                        Button {
-                            editorState.setShaderGraph(nil, for: mat.id)
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Clear Shader Node Graph")
-                    }
-                } else {
-                    Text("Pick a procedural preset or open the Node Editor to author custom PBR graphs.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
-                    ForEach(presets, id: \.key) { preset in
-                        Button {
-                            editorState.activeNodeShaderMaterialID = mat.id
-                            editorState.applyShaderNodePreset(preset.key, bakeToMaterial: true)
-                        } label: {
-                            Text(preset.title)
-                                .font(.caption2.weight(.medium))
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 3)
-                                .padding(.horizontal, 6)
-                                .background(Color.orange.opacity(0.14), in: Capsule())
-                                .overlay(Capsule().stroke(Color.orange.opacity(0.35), lineWidth: 0.75))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("macpoly.materials.shaderNodes.preset.\(preset.key)")
-                    }
-                }
-            }
-        }
-        .accessibilityIdentifier("macpoly.materials.shaderNodes")
-    }
-
-    private func colorChannelSlider(
-        _ title: String,
-        value: Double,
-        range: ClosedRange<Double> = 0...1,
-        onChange: @escaping @MainActor (Double) -> Void
-    ) -> some View {
-        HStack {
-            Text(title).font(.caption).frame(width: 72, alignment: .leading)
-            Slider(value: Binding(get: { value }, set: { newVal in MainActor.assumeIsolated { onChange(newVal) } }), in: range)
-            Text(String(format: "%.2f", value)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
-        }
-    }
-
-    @ViewBuilder
-    private func textureSlotPicker(
-        _ title: String,
-        binding: TextureBinding?,
-        images: [PolyCore.ImageResource],
-        onChange: @escaping @MainActor (TextureBinding?) -> Void
-    ) -> some View {
-        HStack {
-            Text(title).font(.caption2).lineLimit(1)
-            Spacer()
-            Picker("", selection: Binding<ImageID?>(
-                get: { binding?.imageID },
-                set: { id in
-                    MainActor.assumeIsolated {
-                        if let id {
-                            var replacement = binding ?? TextureBinding(imageID: id)
-                            replacement.imageID = id
-                            if replacement.udimTiles?[1001] != nil { replacement.udimTiles?[1001] = id }
-                            onChange(replacement)
-                        } else {
-                            onChange(nil)
-                        }
-                    }
-                }
-            )) {
-                Text("None").tag(ImageID?.none)
-                ForEach(images, id: \.id) { img in
-                    Text(img.isMissingOrCorrupt ? "⚠ \(img.name) (Repair)" : img.name)
-                        .tag(ImageID?.some(img.id))
-                }
-            }
-            .labelsHidden()
-            .controlSize(.mini)
-            .frame(maxWidth: 130)
-        }
-        if let binding, let mesh = editorState.activeMeshHandle {
-            Picker("Coordinates", selection: Binding<UInt32?>(
-                get: { binding.uvLayerID },
-                set: { id in
-                    var changed = binding
-                    changed.uvLayerID = id
-                    onChange(changed)
-                }
-            )) {
-                Text("Render Map").tag(UInt32?.none)
-                ForEach(mesh.uvLayers) { layer in Text(layer.name).tag(Optional(layer.id)) }
-            }.controlSize(.mini)
-        }
-    }
-
-    // MARK: - V1.3 3D Texture Paint Controls
-
-    private var texturePaintSection: some View {
-        let brushColorBinding = Binding<Color>(
-            get: {
-                let c = editorState.paintBrushSettings.color
-                return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: Double(c.w))
-            },
-            set: { newColor in
-                if let nsColor = NSColor(newColor).usingColorSpace(.sRGB) {
-                    editorState.paintBrushSettings.color = SIMD4<Float>(
-                        Float(nsColor.redComponent),
-                        Float(nsColor.greenComponent),
-                        Float(nsColor.blueComponent),
-                        Float(nsColor.alphaComponent)
-                    )
-                }
-            }
-        )
-
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("3D Texture Paint", systemImage: "paintbrush.pointed.fill")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Toggle("Paint on 3D Mesh", isOn: Binding(
-                        get: { editorState.isTexturePaintModeEnabled },
-                        set: { editorState.setTexturePaintMode($0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.materials.paintOn3DMeshToggle")
-                }
-
-                TilePaintControls(editor: editorState)
-                if editorState.isTexturePaintModeEnabled {
-                    Text("Drag directly on the active 3D mesh in the viewport to paint onto its Base Color texture. Option-drag to orbit.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack {
-                    ColorPicker("Brush Color", selection: brushColorBinding, supportsOpacity: true)
-                        .font(.caption)
-                    Spacer()
-                    Toggle("Eraser", isOn: $editorState.paintBrushSettings.erase)
-                        .controlSize(.small)
-                        .font(.caption)
-                }
-
-                HStack {
-                    Text("Radius")
-                        .font(.caption)
-                        .frame(width: 58, alignment: .leading)
-                    Slider(
-                        value: Binding(
-                            get: { Double(editorState.paintBrushSettings.radiusPixels) },
-                            set: { editorState.paintBrushSettings.radiusPixels = Float($0) }
-                        ),
-                        in: 2.0...128.0
-                    )
-                    Text("\(Int(editorState.paintBrushSettings.radiusPixels.rounded())) px")
-                        .font(.caption2.monospacedDigit())
-                        .frame(width: 40, alignment: .trailing)
-                }
-
-                HStack {
-                    Text("Strength")
-                        .font(.caption)
-                        .frame(width: 58, alignment: .leading)
-                    Slider(
-                        value: Binding(
-                            get: { Double(editorState.paintBrushSettings.strength) },
-                            set: { editorState.paintBrushSettings.strength = Float($0) }
-                        ),
-                        in: 0.05...1.0
-                    )
-                    Text(String(format: "%.0f%%", editorState.paintBrushSettings.strength * 100.0))
-                        .font(.caption2.monospacedDigit())
-                        .frame(width: 40, alignment: .trailing)
-                }
-
-                HStack {
-                    Text("Hardness")
-                        .font(.caption)
-                        .frame(width: 58, alignment: .leading)
-                    Slider(
-                        value: Binding(
-                            get: { Double(editorState.paintBrushSettings.hardness) },
-                            set: { editorState.paintBrushSettings.hardness = Float($0) }
-                        ),
-                        in: 0.0...0.98
-                    )
-                    Text(String(format: "%.0f%%", editorState.paintBrushSettings.hardness * 100.0))
-                        .font(.caption2.monospacedDigit())
-                        .frame(width: 40, alignment: .trailing)
-                }
-            }
-        }
-        .accessibilityIdentifier("macpoly.materials.texturePaint")
-    }
-
-    // MARK: - Embedded Image Well & Repair Controls (SURF-02 / DOC-02)
-
-    private var imageWellSection: some View {
-        let images = Array(editorState.snapshot.images.values).sorted { $0.name < $1.name }
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Embedded Images (\(images.count))")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Button("Import PNG/JPEG…") {
-                        importNewImage()
-                    }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.images.importButton")
-                }
-
-                if images.isEmpty {
-                    Text("No embedded images yet. Import PNG or JPEG maps to assign them to materials.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(images, id: \.id) { img in
-                        HStack {
-                            if img.isMissingOrCorrupt {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.red)
-                            } else {
-                                Image(systemName: "photo")
-                                    .foregroundStyle(.secondary)
-                            }
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(img.name).font(.caption.weight(.medium))
-                                Text(img.isMissingOrCorrupt ? "Missing / Corrupt — Repair Required" : "\(img.width)×\(img.height) \(img.format.rawValue.uppercased())")
-                                    .font(.caption2)
-                                    .foregroundStyle(img.isMissingOrCorrupt ? .red : .secondary)
-                            }
-                            Spacer()
-                            Button(img.isMissingOrCorrupt ? "Relink / Replace…" : "Replace…") {
-                                relinkImage(existingID: img.id)
-                            }
-                            .controlSize(.mini)
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("macpoly.images.relink.\(img.name)")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func importNewImage() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        loadImageResource(from: url) { resource in
-            _ = editorState.commit(.addImage(image: resource))
-        }
-    }
-
-    private func relinkImage(existingID: ImageID) {
-        let panel = NSOpenPanel()
-        panel.title = "Relink or Replace Image"
-        panel.allowedContentTypes = [.png, .jpeg]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        loadImageResource(from: url, forcedID: existingID) { resource in
-            _ = editorState.commit(.relinkImage(imageID: existingID, newImage: resource))
-        }
-    }
-
-    private func loadImageResource(from url: URL, forcedID: ImageID? = nil, onLoaded: (PolyCore.ImageResource) -> Void) {
-        do {
-            let data = try Data(contentsOf: url)
-            let header = try ImageHeaderInspector.inspect(data: data, memberName: url.lastPathComponent)
-            let resource = PolyCore.ImageResource(
-                id: forcedID ?? ImageID(),
-                name: url.lastPathComponent,
-                format: header.format,
-                width: header.width,
-                height: header.height,
-                encodedBytes: data,
-                isMissingOrCorrupt: false
-            )
-            onLoaded(resource)
-        } catch {
-            editorState.reportTransientError("Failed to load image '\(url.lastPathComponent)': \(error.localizedDescription)")
-        }
     }
 }
 
@@ -2293,46 +1600,20 @@ public struct MaterialPresetsGridView: View {
         self.onApply = onApply
     }
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 5),
-        GridItem(.flexible(), spacing: 5)
-    ]
+    @State private var showsAll = false
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Material Presets")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            LazyVGrid(columns: columns, spacing: 5) {
-                ForEach(StudioMaterialPreset.allCases) { preset in
-                    Button {
-                        onApply(preset.apply(to: material))
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(preset.swatchColor)
-                                .frame(width: 10, height: 10)
-                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
-                            Text(preset.rawValue)
-                                .font(.caption2.weight(.medium))
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Apply \(preset.rawValue) PBR preset")
-                    .accessibilityLabel("Apply \(preset.rawValue) material preset")
-                    .accessibilityIdentifier("macpoly.material.preset.\(preset.rawValue.lowercased().replacingOccurrences(of: " ", with: "_"))")
+        let all = StudioMaterialPreset.allCases
+        VStack(alignment: .leading, spacing: 9) {
+            StudioHint("Click one to give \(material.name) this look.")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(showsAll ? Array(all) : Array(all.prefix(12))) { preset in
+                    StudioMaterialTile(preset: preset, height: 62, lines: 2) { onApply(preset.apply(to: material)) }
+                        .accessibilityLabel("Apply \(preset.rawValue) material preset")
+                        .accessibilityIdentifier("macpoly.material.preset.\(preset.rawValue.lowercased().replacingOccurrences(of: " ", with: "_"))")
                 }
             }
+            Button(showsAll ? "Show Fewer" : "Show All \(all.count) Looks") { showsAll.toggle() }
         }
     }
 }
@@ -2341,35 +1622,32 @@ public struct AdvancedPBRMaterialSectionView: View {
     public let material: MaterialResource
     public let onUpdate: @MainActor (MaterialResource) -> Void
 
-    @State private var isExpanded: Bool = false
-
     public init(material: MaterialResource, onUpdate: @escaping @MainActor (MaterialResource) -> Void) {
         self.material = material
         self.onUpdate = onUpdate
     }
 
     public var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 6) {
-                pbrSlider("Clearcoat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat") { v in
+            VStack(alignment: .leading, spacing: 7) {
+                pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat") { v in
                     var copy = material; copy.clearcoatFactor = v; onUpdate(copy)
                 }
-                pbrSlider("Coat Rough", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness") { v in
+                pbrSlider("Coat blur", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness") { v in
                     var copy = material; copy.clearcoatRoughness = v; onUpdate(copy)
                 }
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Glass Trans", value: material.transmissionFactor, range: 0...1, id: "transmission") { v in
+                pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission") { v in
                     var copy = material; copy.transmissionFactor = v; onUpdate(copy)
                 }
-                pbrSlider("IOR", value: material.ior, range: 1.0...2.5, id: "ior") { v in
+                pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior") { v in
                     var copy = material; copy.ior = v; onUpdate(copy)
                 }
-                pbrSlider("Dispersion", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
+                pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
                     var copy = material; copy.dispersion = v; onUpdate(copy)
                 }
-                pbrSlider("Iridescence", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence") { v in
+                pbrSlider("Oil sheen", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence") { v in
                     var copy = material; copy.iridescenceFactor = v; onUpdate(copy)
                 }
                 if material.iridescenceFactor > 1e-3 {
@@ -2380,22 +1658,22 @@ public struct AdvancedPBRMaterialSectionView: View {
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Subsurface", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface") { v in
+                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface") { v in
                     var copy = material; copy.subsurfaceFactor = v; onUpdate(copy)
                 }
                 if material.subsurfaceFactor > 1e-3 {
                     HStack {
-                        Text("SSS Tint")
-                            .font(.caption)
-                            .frame(width: 72, alignment: .leading)
+                        Text("Glow color")
+                            .font(.system(size: 12))
+                            .frame(width: 84, alignment: .leading)
                         ColorPicker(
                             "",
                             selection: Binding(
-                                get: { Self.linearToColor(material.subsurfaceColor) },
+                                get: { Color(linear: material.subsurfaceColor) },
                                 set: { newColor in
                                     MainActor.assumeIsolated {
                                         var copy = material
-                                        copy.subsurfaceColor = Self.colorToLinear(newColor)
+                                        copy.subsurfaceColor = newColor.linearRGB
                                         onUpdate(copy)
                                     }
                                 }
@@ -2410,9 +1688,9 @@ public struct AdvancedPBRMaterialSectionView: View {
                 Divider().padding(.vertical, 1)
 
                 HStack {
-                    Text("3D Pattern")
-                        .font(.caption)
-                        .frame(width: 72, alignment: .leading)
+                    Text("Pattern")
+                        .font(.system(size: 12))
+                        .frame(width: 84, alignment: .leading)
                     Picker(
                         "",
                         selection: Binding(
@@ -2440,7 +1718,7 @@ public struct AdvancedPBRMaterialSectionView: View {
                     .accessibilityIdentifier("macpoly.material.surfacePattern")
                 }
                 if material.surfacePattern != .none {
-                    pbrSlider("Pattern Scale", value: material.patternScale, range: 0.2...20.0, id: "patternScale") { v in
+                    pbrSlider("Pattern size", value: material.patternScale, range: 0.2...20.0, id: "patternScale") { v in
                         var copy = material; copy.patternScale = v; onUpdate(copy)
                     }
                 }
@@ -2448,17 +1726,17 @@ public struct AdvancedPBRMaterialSectionView: View {
                 Divider().padding(.vertical, 1)
 
                 HStack {
-                    Text("Sheen Color")
-                        .font(.caption)
-                        .frame(width: 72, alignment: .leading)
+                    Text("Fabric")
+                        .font(.system(size: 12))
+                        .frame(width: 84, alignment: .leading)
                     ColorPicker(
                         "",
                         selection: Binding(
-                            get: { Self.linearToColor(material.sheenColor) },
+                            get: { Color(linear: material.sheenColor) },
                             set: { newColor in
                                 MainActor.assumeIsolated {
                                     var copy = material
-                                    copy.sheenColor = Self.colorToLinear(newColor)
+                                    copy.sheenColor = newColor.linearRGB
                                     onUpdate(copy)
                                 }
                             }
@@ -2479,22 +1757,10 @@ public struct AdvancedPBRMaterialSectionView: View {
                     }
                 }
 
-                pbrSlider("Sheen Rough", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness") { v in
+                pbrSlider("Fabric blur", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness") { v in
                     var copy = material; copy.sheenRoughness = v; onUpdate(copy)
                 }
             }
-            .padding(.top, 4)
-        } label: {
-            HStack(spacing: 5) {
-                Text("Advanced PBR (Coat / Glass / Sheen)")
-                    .font(.caption.weight(.semibold))
-                if material.usesExtendedPBR {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 6, height: 6)
-                }
-            }
-        }
         .accessibilityIdentifier("macpoly.material.advancedPBR")
     }
 
@@ -2505,74 +1771,7 @@ public struct AdvancedPBRMaterialSectionView: View {
         id: String,
         onChange: @escaping @MainActor (Double) -> Void
     ) -> some View {
-        HStack {
-            Text(title)
-                .font(.caption)
-                .frame(width: 72, alignment: .leading)
-            Slider(
-                value: Binding(
-                    get: { value },
-                    set: { newVal in MainActor.assumeIsolated { onChange(newVal) } }
-                ),
-                in: range
-            )
-            .accessibilityLabel(title)
+        StudioSlider(title: title, value: value, range: range, format: { String(format: "%.2f", $0) }, change: onChange)
             .accessibilityIdentifier("macpoly.material.advanced.\(id)")
-            Text(String(format: "%.2f", value))
-                .font(.caption2.monospacedDigit())
-                .frame(width: 34, alignment: .trailing)
-        }
-    }
-
-    nonisolated private static func linearToColor(_ rgb: SIMD3<Double>) -> Color {
-        Color(
-            red: min(1.0, max(0.0, pow(max(0.0, rgb.x), 1.0 / 2.2))),
-            green: min(1.0, max(0.0, pow(max(0.0, rgb.y), 1.0 / 2.2))),
-            blue: min(1.0, max(0.0, pow(max(0.0, rgb.z), 1.0 / 2.2)))
-        )
-    }
-
-    private static func colorToLinear(_ color: Color) -> SIMD3<Double> {
-        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .black
-        return SIMD3<Double>(
-            pow(Double(max(0.0, ns.redComponent)), 2.2),
-            pow(Double(max(0.0, ns.greenComponent)), 2.2),
-            pow(Double(max(0.0, ns.blueComponent)), 2.2)
-        )
-    }
-}
-
-private struct TilePaintControls: View {
-    @Bindable var editor: DocumentEditorState
-
-    private func channel(_ title: String, _ flag: PaintChannels) -> some View {
-        Toggle(title, isOn: Binding(get: { editor.paintChannels.contains(flag) }, set: { enabled in
-            if enabled { editor.paintChannels.insert(flag) }
-            else { editor.paintChannels.remove(flag) }
-        }))
-        .toggleStyle(.button)
-        .controlSize(.small)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button("New 2 × 2 UDIM") { editor.makePaintTiles() }
-                .help("Assign four blank 2048² tiles to the active edit UV layer in slot 1. Undo restores the previous texture.")
-            HStack {
-                channel("R", .red)
-                channel("G", .green)
-                channel("B", .blue)
-                channel("A", .alpha)
-                Toggle("Clone", isOn: $editor.usePaintClone)
-            }
-            if editor.usePaintClone {
-                HStack {
-                    TextField("ΔU", value: $editor.paintCloneOffset.x, format: .number)
-                    TextField("ΔV", value: $editor.paintCloneOffset.y, format: .number)
-                }.textFieldStyle(.roundedBorder)
-            }
-        }
-        .controlSize(.small)
-        .font(.caption)
     }
 }

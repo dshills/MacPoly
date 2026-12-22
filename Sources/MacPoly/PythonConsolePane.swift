@@ -90,7 +90,7 @@ struct PythonConsolePane: View {
                     .accessibilityIdentifier("console.review")
                 Button("Run", action: run)
                     .keyboardShortcut("r", modifiers: [.command, .option])
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .disabled(review == nil || editor.hasActivePreview)
                     .accessibilityIdentifier("console.run")
             }

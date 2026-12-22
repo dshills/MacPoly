@@ -42,7 +42,7 @@ public struct HelpTutorialView: View {
                 Button("Open Windmill Example") {
                     onOpenWindmillExample()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .controlSize(.small)
                 .accessibilityIdentifier("macpoly.help.openExample")
 

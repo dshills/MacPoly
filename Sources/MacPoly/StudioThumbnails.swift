@@ -1,0 +1,199 @@
+import AppKit
+import Observation
+import simd
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+
+/// Small pictures of shapes, materials and skies, drawn by the app's own renderer.
+/// One is drawn at a time away from the main thread, and each is kept until the app quits.
+@MainActor
+@Observable
+final class StudioThumbnails {
+    static let shared = StudioThumbnails()
+
+    enum Subject: Sendable {
+        case mesh(@Sendable () throws -> MeshHandle)
+        case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
+        case sky(EnvironmentPreset)
+    }
+
+    private var pictures: [String: NSImage] = [:]
+    @ObservationIgnored private var requested: Set<String> = []
+    /// The newest finished picture of something that keeps changing, such as a material being edited.
+    @ObservationIgnored private var newest: [String: String] = [:]
+    @ObservationIgnored private var waiting: [(key: String, group: String?, subject: Subject)] = []
+    @ObservationIgnored private var isDrawing = false
+    @ObservationIgnored private let artist = Artist()
+
+    func picture(_ key: String, group: String? = nil) -> NSImage? {
+        pictures[key] ?? group.flatMap { newest[$0] }.flatMap { pictures[$0] }
+    }
+
+    /// Draws the picture unless it exists, is waiting or has failed before. What was asked for last is
+    /// drawn first, so scrolling through a long list fills in the part on screen.
+    ///
+    /// Pictures in one `group` show the same thing at different times. Only the newest is drawn and kept.
+    func request(_ key: String, group: String? = nil, _ subject: () -> Subject) {
+        guard requested.insert(key).inserted else { return }
+        if let group {
+            for old in waiting where old.group == group { requested.remove(old.key) }
+            waiting.removeAll { $0.group == group }
+        }
+        waiting.append((key, group, subject()))
+        guard !isDrawing else { return }
+        isDrawing = true
+        Task {
+            while let next = waiting.popLast() {
+                do {
+                    if let image = try await artist.draw(next.subject) {
+                        pictures[next.key] = NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))
+                        if let group = next.group {
+                            if let old = newest.updateValue(next.key, forKey: group), old != next.key {
+                                pictures[old] = nil
+                                requested.remove(old)
+                            }
+                        }
+                    }
+                } catch {
+                    #if DEBUG
+                    print("No picture for \(next.key): \(error)")
+                    #endif
+                }
+            }
+            isDrawing = false
+        }
+    }
+
+    private actor Artist {
+        private var renderer: OffscreenRenderer?
+        private let evaluator = SceneEvaluator()
+
+        func draw(_ subject: Subject) throws -> CGImage? {
+            let renderer = try self.renderer ?? OffscreenRenderer()
+            self.renderer = renderer
+            var scene = DocumentSnapshot.makeEmpty(name: "Picture")
+            var size = (width: 224, height: 224)
+            var shading = ShadingMode.materialPreview
+            var eye = SIMD3<Double>(0.52, 0.40, 0.82)
+            var target = SIMD3<Double>.zero
+            var lens = 60.0
+            var margin = 1.02
+            var transparent = true
+
+            func add(_ mesh: MeshHandle, _ material: MaterialResource) {
+                let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
+                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+                scene.meshes[mesh.meshID] = mesh
+                scene.materials[material.id] = material
+                scene.objects[object.id] = object
+                scene.objectOrder.append(object.id)
+            }
+
+            switch subject {
+            case .mesh(let make):
+                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
+                                                 metallicFactor: 0, roughnessFactor: 0.55))
+            case .material(let material, let images):
+                scene.images = images
+                add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
+                lens = 70
+                margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
+            case .sky(let preset):
+                scene.environment.preset = preset
+                scene.environment.hdriVisibleInBackground = true
+                size = (256, 144)
+                shading = .sceneLit
+                transparent = false
+                eye = .zero
+                target = SIMD3(0.35, 0.16, -1)
+                lens = 18
+            }
+            let aspect = Double(size.width) / Double(size.height)
+            if case .sky = subject {} else {
+                let bounds = evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
+                guard bounds.isValid else { return nil }
+                target = bounds.center
+                let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
+                eye = target + simd_normalize(eye) * (max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half))
+            }
+            let distance = simd_length(eye - target)
+            let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens),
+                                               near: max(distance * 0.01, 0.01), far: distance * 4 + 100, aspectRatio: aspect)
+            let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: aspect)
+            let output = try renderer.renderFrame(
+                packet: packet,
+                settings: RenderSettings(width: size.width, height: size.height, transparentBackground: transparent),
+                shadingMode: shading)
+            guard let source = CGImageSourceCreateWithData(output.pngData as CFData, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+    }
+}
+
+/// Shows a picture when it is ready, and the item's symbol until then.
+struct StudioThumbnail: View {
+    let key: String
+    var group: String?
+    let symbol: String
+    var fills = false
+    let subject: () -> StudioThumbnails.Subject
+
+    var body: some View {
+        ZStack {
+            if let image = StudioThumbnails.shared.picture(key, group: group) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: fills ? .fill : .fit)
+            } else {
+                Image(systemName: symbol).font(.system(size: 20, weight: .light)).foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+        .onAppear { StudioThumbnails.shared.request(key, group: group, subject) }
+        .onChange(of: key) { StudioThumbnails.shared.request(key, group: group, subject) }
+    }
+}
+
+/// A picture with its name below it. Used wherever something can be picked by how it looks.
+struct StudioTile: View {
+    @Environment(\.studioColors) private var colors
+    let title: String
+    let key: String
+    var group: String?
+    let symbol: String
+    var height: CGFloat = 68
+    var fills = false
+    var chosen = false
+    var help = ""
+    /// Narrow tiles give long names a second line.
+    var lines = 1
+    let subject: () -> StudioThumbnails.Subject
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                StudioThumbnail(key: key, group: group, symbol: symbol, fills: fills, subject: subject)
+                    .padding(fills ? 0 : 4)
+                    .frame(height: height)
+                    .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(chosen ? colors.accent : Color.primary.opacity(hovering ? 0.22 : 0.07), lineWidth: chosen ? 2.5 : 1)
+                    }
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                    .lineLimit(lines, reservesSpace: lines > 1).multilineTextAlignment(.center)
+                    .foregroundStyle(chosen || hovering ? .primary : .secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help.isEmpty ? title : help)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}

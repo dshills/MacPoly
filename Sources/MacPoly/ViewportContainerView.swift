@@ -33,16 +33,19 @@ private struct ViewportMTKRepresentable: NSViewRepresentable {
 
 // MARK: - ViewportContainerView (Orientation Widget + Modal HUD + Metal Fallback)
 
-public struct ViewportContainerView: View {
+struct ViewportContainerView: View {
     @Bindable var editorState: DocumentEditorState
+    let chrome: StudioChrome
+    @Environment(\.studioColors) private var colors
     @State private var selectionBox: CGRect?
     @State private var viewportView: ViewportMTKView?
 
-    public init(editorState: DocumentEditorState) {
+    init(editorState: DocumentEditorState, chrome: StudioChrome) {
         self.editorState = editorState
+        self.chrome = chrome
     }
 
-    public var body: some View {
+    var body: some View {
         if editorState.workspace == .render {
             if editorState.isMetalAvailable {
                 GeometryReader { geo in
@@ -88,40 +91,23 @@ public struct ViewportContainerView: View {
                 if let rect = selectionBox {
                     Rectangle()
                         .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                        .foregroundStyle(Color.accentColor)
-                        .background(Color.accentColor.opacity(0.12))
+                        .foregroundStyle(colors.accent)
+                        .background(colors.accent.opacity(0.12))
                         .frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: rect.midY)
                         .allowsHitTesting(false)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top, spacing: 8) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 6) { statusBadges }.fixedSize()
-                            VStack(alignment: .leading, spacing: 4) { statusBadges }
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        if editorState.isMetalAvailable {
-                            orientationWidget
-                                .fixedSize()
-                        }
-                    }
-
-                    if let gizmoReadout = editorState.activeGizmoReadout,
-                       let drag = editorState.activeGizmoDrag {
+                StudioCanvasControls(editor: editorState, chrome: chrome) {
+                    if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
-
-                    if let session = editorState.modalSession {
-                        modalHUDView(session)
+                    if let session = editorState.modalSession { modalHUDView(session) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { statusBadges }.fixedSize()
+                        VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                     }
                 }
-                .padding(.top, 10)
-                .padding(.trailing, 10)
-                .padding(.leading, editorState.viewportOnly ? 10 : 62)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
                 // Quick Radial Pie Menu Overlay (Q)
                 if editorState.isPieMenuOpen && editorState.isMetalAvailable {
@@ -134,94 +120,56 @@ public struct ViewportContainerView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 320)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(colors.window)
+        .onChange(of: editorState.preferences.appearance) { editorState.onRequestViewportRedraw?() }
     }
 
     @ViewBuilder
     private var statusBadges: some View {
-        if let camID = editorState.editorCamera.activeSceneCameraID,
-           let camName = editorState.snapshot.objects[camID]?.name {
-            Label("Camera: \(camName)", systemImage: "video.fill")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name {
+            notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
         }
-
         if editorState.usedReducedSubdivision {
-            Label(editorState.isNavigatingAtReducedDetail ? "Adaptive Subdivision" : "Reduced Viewport Subdivision",
-                  systemImage: "exclamationmark.triangle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.75))
-                .help("Viewport uses a lower subdivision level than final render/export.")
+            notice(editorState.isNavigatingAtReducedDetail ? "Simplified while moving" : "Simplified in this view", "square.3.layers.3d.down.right",
+                   help: "Renders and exports use full detail. Click to show full detail here too.") { editorState.viewportDetailMode = .lockedFull }
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
-
         if editorState.shadingMode == .pathTraced {
-            Label("Path Traced · \(editorState.pathTraceSampleCount) spp", systemImage: "rays")
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75))
-                .help("Progressive Hardware Metal Path Tracing (converges at 64 spp)")
-                .accessibilityLabel("Path Traced, \(editorState.pathTraceSampleCount) samples per pixel")
+            notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
-
         if editorState.xRayEnabled {
-            Label("X-Ray", systemImage: "square.on.square.dashed")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+            notice("Seeing through objects", "square.on.square.dashed", help: "Click to turn X-ray off") {
+                editorState.xRayEnabled = false
+                editorState.reevaluateScene()
+            }
         }
-
         if editorState.selection.mode == .edit && editorState.proportionalEditingEnabled {
-            Button {
-                editorState.toggleProportionalEditing()
-            } label: {
-                Label(
-                    String(format: "Proportional · %@ · %.2fm", editorState.proportionalFalloff.displayName, editorState.proportionalRadius),
-                    systemImage: "circle.circle.fill"
-                )
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.9))
-            }
-            .buttonStyle(.plain)
-            .help("Proportional Editing active (Press O to toggle, [ / ] to adjust radius)")
-            .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
+            notice(String(format: "Soft Select, %.2f m", editorState.proportionalRadius), "circle.circle",
+                   help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
+                .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
         }
-
         if editorState.isTurntableActive {
-            Button {
-                editorState.stopTurntable()
-            } label: {
-                Label("Turntable 30°/s", systemImage: "rotate.3d")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .help("Click to stop Turntable camera orbit")
-            .accessibilityLabel("Stop Turntable")
-            .accessibilityIdentifier("macpoly.viewport.turntableBadge")
+            notice("Turning", "rotate.3d", help: "Click to stop") { editorState.stopTurntable() }
+                .accessibilityIdentifier("macpoly.viewport.turntableBadge")
         }
+    }
+
+    /// Something that changes what the canvas shows. The cross turns it off.
+    @ViewBuilder
+    private func notice(_ text: String, _ symbol: String, help: String, dismiss: (() -> Void)? = nil) -> some View {
+        let label = HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(colors.accent)
+            Text(text).monospacedDigit()
+            if dismiss != nil { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .padding(.horizontal, 10).frame(height: 26)
+        .studioGlassPanel(cornerRadius: 8, elevated: false)
+        if let dismiss {
+            Button(action: dismiss) { label.contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityHint(help)
+        } else { label.help(help) }
     }
 
     // MARK: - Live Gizmo Drag Readout HUD (V1.1)
@@ -238,147 +186,20 @@ public struct ViewportContainerView: View {
 
         return HStack(spacing: 8) {
             Image(systemName: iconName)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(colors.accent)
                 .font(.caption.weight(.bold))
             Text(readout)
                 .font(.caption.monospacedDigit().weight(.semibold))
-            Text("· \(spaceLabel) · Esc to cancel")
+            Text("\(spaceLabel) direction. Esc cancels")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1.25)
-        )
-        .shadow(color: .black.opacity(0.16), radius: 6, y: 2)
+        .studioGlassPanel(cornerRadius: 9)
         .allowsHitTesting(false)
         .accessibilityLabel("Gizmo readout: \(readout)")
         .accessibilityIdentifier("macpoly.viewport.gizmoHUD")
-    }
-
-    // MARK: - View orientation, projection and framing
-
-    private var orientationWidget: some View {
-        VStack(spacing: 5) {
-            HStack(spacing: 7) {
-                VStack(spacing: 4) {
-                    HStack(spacing: 4) {
-                        axisButton(.right, color: AppleStudioPalette.axisX)
-                        axisButton(.top, color: AppleStudioPalette.axisY)
-                        axisButton(.front, color: AppleStudioPalette.axisZ)
-                    }
-                    HStack(spacing: 4) {
-                        axisButton(.left, color: AppleStudioPalette.axisX)
-                        axisButton(.bottom, color: AppleStudioPalette.axisY)
-                        axisButton(.back, color: AppleStudioPalette.axisZ)
-                    }
-                }
-                StudioHairlineDivider(vertical: true, length: 40)
-                VStack(spacing: 2) {
-                    projectionControls
-                    detailMenu
-                }
-            }
-            Divider()
-            HStack(spacing: 6) {
-                Button("Fit All", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    editorState.frameVisibleScene()
-                }
-                .help("Fit all visible objects (⇧F)")
-                .accessibilityIdentifier("macpoly.viewport.fitAll")
-
-                Button("Frame Selection", systemImage: "viewfinder") {
-                    editorState.frameSelection()
-                }
-                .help("Frame selected objects or mesh components (F)")
-                .accessibilityIdentifier("macpoly.viewport.frameSelection")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .labelStyle(.titleAndIcon)
-        }
-        .padding(7)
-        .studioGlassPanel(cornerRadius: 10, material: .regularMaterial, elevated: false)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Viewport navigation")
-        .accessibilityIdentifier("macpoly.viewport.orientationWidget")
-    }
-
-    private var projectionControls: some View {
-        let orthographic = editorState.editorCamera.isOrthographic
-        let activeCamera = editorState.editorCamera.activeSceneCameraID != nil
-        return HStack(spacing: 4) {
-            Button(orthographic ? "Orthographic" : "Perspective") {
-                editorState.toggleCameraProjection()
-            }
-            .font(.system(size: 11, weight: .medium))
-            .help(orthographic ? "Switch to perspective" : "Switch to orthographic")
-            .accessibilityLabel("Projection")
-            .accessibilityValue(orthographic ? "Orthographic" : "Perspective")
-            .accessibilityIdentifier("macpoly.viewport.toggleProjection")
-
-            Button {
-                editorState.toggleActiveSceneCameraView()
-            } label: {
-                Image(systemName: activeCamera ? "video.fill" : "video")
-                    .foregroundStyle(activeCamera ? Color.accentColor : Color.primary)
-                    .frame(width: 23, height: 21)
-                    .contentShape(Rectangle())
-            }
-            .help("Toggle active scene camera")
-            .accessibilityLabel("Active Camera View")
-            .accessibilityAddTraits(activeCamera ? .isSelected : [])
-            .accessibilityIdentifier("macpoly.viewport.toggleCameraView")
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var detailMenu: some View {
-        Menu {
-            Picker("Viewport Detail", selection: $editorState.viewportDetailMode) {
-                ForEach(ViewportDetailMode.allCases, id: \.self) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-        } label: {
-            Label(editorState.viewportDetailMode.rawValue,
-                  systemImage: editorState.viewportDetailMode == .lockedFull ? "lock.fill" : "square.3.layers.3d")
-                .font(.caption.weight(.medium))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Adaptive lowers subdivision during slow navigation. Full Quality locks the viewport to render detail.")
-        .accessibilityLabel("Viewport detail")
-        .accessibilityValue(editorState.viewportDetailMode.rawValue)
-        .accessibilityIdentifier("macpoly.viewport.detail")
-    }
-
-    private func axisButton(_ preset: AxisViewPreset, color: Color) -> some View {
-        let camera = editorState.editorCamera
-        let angles = preset.yawPitch
-        let active = camera.activeSceneCameraID == nil && abs(camera.pitch - angles.pitch) < 0.001
-            && cos(camera.yaw - angles.yaw) > 0.999999
-        return Button {
-            editorState.alignCamera(to: preset)
-        } label: {
-            Text(preset.axisLabel)
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .foregroundStyle(Color.primary)
-                .frame(width: 26, height: 21)
-                .background(color.opacity(active ? 0.45 : 0.18), in: RoundedRectangle(cornerRadius: 5))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 5).strokeBorder(color.opacity(active ? 1 : 0.5),
-                                                                   lineWidth: active ? 1.5 : 0.75)
-                }
-        }
-        .buttonStyle(.plain)
-        .help("\(preset.rawValue) View (\(preset.axisLabel))")
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityLabel("\(preset.rawValue) View")
-        .accessibilityIdentifier("macpoly.viewport.axis.\(preset.rawValue.lowercased())")
     }
 
     // MARK: - Modal Tool HUD (UI-01 / UI-02)
@@ -388,7 +209,7 @@ public struct ViewportContainerView: View {
             Image(systemName: "slider.horizontal.3")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Live Preview: \(session.title)")
+                Text(session.title)
                     .font(.caption.weight(.bold))
                 Text(modalDetailSummary(session))
                     .font(.caption2.monospacedDigit())
@@ -397,7 +218,7 @@ public struct ViewportContainerView: View {
             Button("Apply") {
                 _ = editorState.commitModalSession()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.studioPrimary)
             .controlSize(.small)
             .keyboardShortcut(.return, modifiers: [])
             .accessibilityIdentifier("macpoly.modal.apply")
@@ -412,11 +233,7 @@ public struct ViewportContainerView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.orange.opacity(0.65), lineWidth: 1.5)
-        )
+        .studioGlassPanel(cornerRadius: 11)
         .accessibilityIdentifier("macpoly.viewport.modalHUD")
     }
 
@@ -435,7 +252,7 @@ public struct ViewportContainerView: View {
             } else {
                 valStr = String(format: "%.3f×", value)
             }
-            return "Axis: \(axisStr) · Value: \(valStr) · Return=Apply, Esc=Cancel"
+            return "Axis: \(axisStr) · Value: \(valStr)"
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
             return "\(count) face(s) · Distance: \(unit.format(dist))"
@@ -462,9 +279,9 @@ public struct ViewportContainerView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 38))
                 .foregroundStyle(.yellow)
-            Text("Metal GPU Device Unavailable")
+            Text("3D Graphics Are Not Available")
                 .font(.title3.weight(.semibold))
-            Text(editorState.metalFailureMessage ?? "Rendering and geometry editing are disabled until a valid Metal GPU device exists. Menus, Scene Tree, Inspector, recovery checkpoints, and Save Copy remain active.")
+            Text(editorState.metalFailureMessage ?? "MacPoly cannot use the graphics processor, so it cannot draw or edit shapes. You can still look at the scene and save a copy.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -474,10 +291,10 @@ public struct ViewportContainerView: View {
                 Button("Save Copy…") {
                     _ = editorState.onRequestSaveCopy?()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .accessibilityIdentifier("macpoly.metalFallback.saveCopy")
 
-                Button("Retry Metal Device") {
+                Button("Try Again") {
                     viewportView?.retryMetalDevice()
                     if MTLCreateSystemDefaultDevice() != nil && ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] != "1" {
                         editorState.handleMetalDeviceState(available: true, message: nil)

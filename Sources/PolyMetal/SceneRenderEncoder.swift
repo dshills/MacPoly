@@ -684,6 +684,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         xRay: Bool,
         forRender: Bool,
         includeSelectionTint: Bool,
+        backdrop: ViewportBackdrop? = nil,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -733,6 +734,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
             encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        } else if var backdrop, !transparentBg, !forRender, frame.diagnosticMode == 0 {
+            encoder.setRenderPipelineState(pipelines.backdropPipeline)
+            encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setFragmentBytes(&backdrop, length: MemoryLayout<ViewportBackdrop>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
@@ -1003,7 +1010,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // 1. Depth-tested lines: Grid, World Axes, Normals, Camera/Light Icons, Origin markers
         var depthLines: [OverlayVertex] = []
         if opts.showGrid {
-            Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
+            Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost,
+                                  onLight: overlayContext.backdrop?.isLight == true)
         }
         if opts.showAxes {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
@@ -1032,7 +1040,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             )
         }
         if opts.showIcons {
-            Self.appendSceneIcons(to: &depthLines, icons: overlayContext.sceneIcons, cameraPos: camPos)
+            Self.appendSceneIcons(to: &depthLines, icons: overlayContext.sceneIcons, cameraPos: camPos,
+                                    onLight: overlayContext.backdrop?.isLight == true)
         }
         if opts.showNormals {
             Self.appendMeshNormals(to: &depthLines, packet: packet, focused: focused)
@@ -1476,12 +1485,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         SIMD3<Float>(Float(p.x - camPos.x), Float(p.y - camPos.y), Float(p.z - camPos.z))
     }
 
-    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float) {
+    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float, onLight: Bool) {
         let halfExtent = 10
         let minorAlpha = min(0.32 * contrast, 0.75)
         let majorAlpha = min(0.55 * contrast, 0.90)
-        let minorCol = SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
-        let majorCol = SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
+        let minorCol = onLight ? SIMD4<Float>(0.40, 0.42, 0.47, minorAlpha) : SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
+        let majorCol = onLight ? SIMD4<Float>(0.28, 0.30, 0.35, majorAlpha) : SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
 
         for i in -halfExtent...halfExtent {
             if i == 0 { continue } // Drawn by world axes
@@ -1553,13 +1562,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private static func appendSceneIcons(
         to lines: inout [OverlayVertex],
         icons: [SceneIconOverlayItem],
-        cameraPos: SIMD3<Double>
+        cameraPos: SIMD3<Double>,
+        onLight: Bool
     ) {
+        // Cameras and lights stay quieter than the things being made.
+        let quietCamera = onLight ? SIMD4<Float>(0.34, 0.36, 0.42, 0.62) : SIMD4<Float>(0.74, 0.77, 0.84, 0.42)
+        let quietLight = onLight ? SIMD4<Float>(0.72, 0.46, 0.05, 0.80) : SIMD4<Float>(1.0, 0.86, 0.42, 0.62)
         for item in icons {
             let m = item.worldMatrix
             let color = item.isSelected
                 ? SIMD4<Float>(1.0, 0.68, 0.18, 1.0)
-                : SIMD4<Float>(0.82, 0.84, 0.88, 0.85)
+                : quietCamera
 
             func addSeg(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ col: SIMD4<Float> = color) {
                 lines.append(OverlayVertex(position: relPos(m.transformPoint(a), cameraPos), color: col))
@@ -1584,7 +1597,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 addSeg(SIMD3<Double>(halfW * 0.4, halfH, -dist), topMid)
 
             case .directionalLight:
-                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let col = item.isSelected ? color : quietLight
                 let r = 0.22
                 for k in 0..<8 {
                     let a0 = Double(k) * .pi / 4.0
@@ -1596,14 +1609,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 addSeg(SIMD3<Double>(-r * 0.6, 0, 0), SIMD3<Double>(-r * 0.6, 0, -0.9), col)
 
             case .pointLight:
-                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let col = item.isSelected ? color : quietLight
                 let r = 0.25
                 addSeg(SIMD3<Double>(-r, 0, 0), SIMD3<Double>(r, 0, 0), col)
                 addSeg(SIMD3<Double>(0, -r, 0), SIMD3<Double>(0, r, 0), col)
                 addSeg(SIMD3<Double>(0, 0, -r), SIMD3<Double>(0, 0, r), col)
 
             case .spotLight(let outerRad):
-                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let col = item.isSelected ? color : quietLight
                 let len = 1.0
                 let rad = tan(min(max(outerRad, 0.05), 1.4)) * len
                 let segs = 12

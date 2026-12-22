@@ -38,11 +38,11 @@ File formats, the scene model, rendering output, the Model Context Protocol (MCP
 
 **UX-02 Selected state.** The selected stage, tool, mode and shading are drawn as a filled accent shape with contrasting content. An open panel uses the same fill. A setting that is on without its panel being open, such as an effect, is marked with a dot and an accessibility value, never with the selected fill.
 
-**UX-03 Toolbar.** The window uses one unified native toolbar. In order: scene panel toggle, title, Add, Library, stage picker, command search, Preview, Export, inspector toggle. The stage picker has one choice for each workspace. The order is the same in every workspace. In Render, Add and Library are hidden and the inspector toggle shows or hides the render controls.
+**UX-03 Toolbar.** The window uses one unified native toolbar. In order: scene panel toggle, title, Add, Library, stage picker, command search, Preview, Export, inspector toggle. The stage picker has one choice for each workspace. The order is the same in every workspace. In Render, the scene panel toggle, Add and Library are hidden and the inspector toggle shows or hides the render controls.
 
 **UX-04 Canvas.** The viewport keeps at least 480 by 320 points at the minimum window size of 1024 by 700. Tool rail, mode switch, view controls and look bar never overlap each other at that size. In UV & Materials they cover only the 3D view and not the texture coordinate (UV) canvas.
 
-**UX-05 Tool rail.** Shows Select, Move, Rotate and Scale. In Edit mode it adds Extrude, Inset, Bevel, Loop Cut, Soft Select and More. Snap is always last. When height is short the rail scrolls.
+**UX-05 Tool rail.** Shows Select, Move, Rotate and Scale. In Edit mode it adds Extrude, Inset, Bevel, Loop Cut, Soft Select and More. Snap is always last. In Sculpt mode the brushes replace the rail, so it is hidden. When height is short the rail scrolls.
 
 **UX-06 View controls.** A compass drawn from the live camera shows where X, Y and Z point. Clicking an axis end aligns the view to that axis. Fit All, Frame Selection, projection, and shot camera sit directly below it. Shading is chosen from Wireframe, Solid, Material, Scene Light and Ray Traced, the five existing shading modes, and the current mode's name is always visible.
 
@@ -76,15 +76,19 @@ File formats, the scene model, rendering output, the Model Context Protocol (MCP
 
 **UX-11 Export.** The Export button lists destinations by purpose: game engine or web (GLB), Apple devices and augmented reality (USDZ), other 3D apps (OBJ), Blender (.blend), 3D printing (STL), image, movie, and a delivery package. Each opens the same preflight, save panel or workspace that its menu command opens today.
 
-**UX-12 Render Preview.** The preview states which view it shows, in words, and how to change it. "Shot Camera" and "Main Window View" are the two choices. When the main window is looking through the shot camera, both choices use the same camera, and the window says so. Without an active shot camera, including when it is deleted while selected, the preview shows Main Window View, Shot Camera is disabled and the window says how to add one.
+**UX-12 Render Preview.** The preview states which view it shows, in words, and how to change it. "Shot Camera" and "My View" are the two choices. When the main window is looking through the shot camera, both choices use the same camera, and the window says so. Without an active shot camera, including when it is deleted while selected, the preview shows My View, Shot Camera is disabled and the window says how to add one.
 
-**UX-13 Render.** The panel leads with a choice of Image or Movie, then the shot, size and quality needed for it, then one primary button. Every other existing setting stays reachable in a labelled section below.
+**UX-13 Render.** The panel leads with a choice of Image or Movie, then the shot, size and quality needed for it, then one primary button. Every other existing setting stays reachable in a labelled section below. The canvas uses the lighting of the chosen quality, so it matches the finished picture.
 
 **UX-14 Themes.** All thirteen appearances keep working. Text on accent fills has a contrast ratio of at least 4.5:1 in each. With Reduce Transparency or Increase Contrast on, panels over the canvas have an opaque background. With Reduce Motion on, layout changes are not animated.
 
 **UX-15 Compatibility.** Every accessibility identifier that the UI tests use stays on a control with the same function. Where this design moves or renames a control, the test changes in the same commit. No menu command, shortcut or preference key is removed.
 
-**UX-16 First view.** Opening a saved project copies the position, direction and projection of its active shot camera into a free editor view. A project without an active shot camera is framed to fit. A new document keeps its current behaviour.
+**UX-16 First view.** Opening a saved project copies the position, direction and projection of its active shot camera into a free editor view. A project without an active shot camera is framed to fit. A new default scene keeps the angle of the last editor view and is framed to fit.
+
+**UX-17 Surface tasks.** UV & Materials offers three tasks: Materials, Paint and Unwrap. The texture coordinate canvas shows only for Unwrap. Entering this stage from Solid or Wireframe turns Material shading on, and leaving restores the earlier shading.
+
+**UX-18 Export losses.** Each kind of content that the chosen file cannot hold has its own checkbox in plain words, always visible without scrolling. Export stays disabled until every one is ticked.
 
 ## Acceptance criteria
 

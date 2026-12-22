@@ -11,6 +11,8 @@ public struct ExchangeSheetContainerView: View {
     @Bindable var editorState: DocumentEditorState
     let kind: DocumentEditorState.ExchangeSheetKind
     private let dismiss: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var colors: StudioColors { editorState.preferences.appearance.palette(scheme: scheme) }
 
     // GLB & USDZ Export state
     @State private var useAtlas = false
@@ -60,12 +62,17 @@ public struct ExchangeSheetContainerView: View {
 
             if let err = errorMessage {
                 Label(err, systemImage: "exclamationmark.octagon.fill")
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .frame(width: 540)
+        .font(.system(size: 13))
+        .padding(20)
+        .frame(width: 480)
+        .background(colors.window)
+        .environment(\.studioColors, colors)
+        .tint(colors.accent)
         .onAppear { runPreflight() }
         .onDisappear {
             checking?.cancel()
@@ -91,40 +98,48 @@ public struct ExchangeSheetContainerView: View {
         }
     }
 
+    private func sheetTitle(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text(detail).font(.system(size: 12.5)).foregroundStyle(.secondary)
+        }
+        .padding(.bottom, 4)
+    }
+
     // MARK: - Scene and current pose export (IO-01)
 
     private func sceneExportBody(format: String, currentPose: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(currentPose ? "Export Current Pose as \(format)" : "Export Scene as \(format)")
-                .font(.headline)
+            sheetTitle(currentPose ? "Export This Pose as \(format)" : "Export as \(format)",
+                       format == "GLB" ? "For games, the web and most 3D apps." : "For iPhone, iPad, Vision Pro and other Apple apps.")
 
             if editorState.hasActivePreview {
-                Label("Active live preview will be excluded — export uses the last committed revision.", systemImage: "info.circle")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                Label("The change you are making now is not included yet.", systemImage: "info.circle")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
             }
 
-            Toggle("Export Selected Objects Only (with required ancestors)", isOn: $exportSelectedOnly)
+            Toggle("Only the selected objects", isOn: $exportSelectedOnly)
+                .help("Objects that the selected ones are attached to are included too")
                 .disabled(editorState.selection.selectedObjectIDs.isEmpty)
                 .onChange(of: exportSelectedOnly) { _, _ in runPreflight() }
 
             if case .exportGLB = kind {
-                Toggle("Include Viewport-Hidden Render-Enabled Objects", isOn: $includeHiddenRenderEnabled)
+                Toggle("Include objects that are hidden here but shown in renders", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
-                if !currentPose {
-                    Picker("Motion hierarchy", selection: $useMotionPivots) {
-                        Text("Original paths").tag(false)
-                        Text("Godot 30 Hz pivots").tag(true)
+                if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
+                    Picker("Animation for", selection: $useMotionPivots) {
+                        Text("Most apps").tag(false)
+                        Text("Godot").tag(true)
                     }
                         .pickerStyle(.segmented)
                         .onChange(of: useMotionPivots) { _, _ in runPreflight() }
                         .accessibilityIdentifier("macpoly.exchange.motionPivots")
                     Text(useMotionPivots
-                        ? "Adds parents and changes local keys for supported orbits and quadratic paths. Update any paths that start with a root shown below."
-                        : "Keeps the original hierarchy. For curved motion in Godot, bake at 240 Hz and check the result.")
+                        ? "Adds helper objects so that turning and curved motion plays correctly in Godot. Objects that move to a new place are listed below."
+                        : "Keeps your objects arranged as they are.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if !useMotionPivots, let importer = Bundle.main.url(forResource: "godot_import", withExtension: "py") {
-                        Button("Show Godot 240 Hz conversion script in Finder") {
+                    if useMotionPivots, let importer = Bundle.main.url(forResource: "godot_import", withExtension: "py") {
+                        Button("Show the Godot Import Script in Finder") {
                             NSWorkspace.shared.activateFileViewerSelecting([importer])
                         }
                         .buttonStyle(.link)
@@ -137,14 +152,14 @@ public struct ExchangeSheetContainerView: View {
             if editorState.committedSnapshot.materials.values.contains(where: {
                 $0.allTextureBindings.contains(where: { $0.udimTiles != nil })
             }) {
-                Toggle("Combine 2 × 2 UDIMs in an export copy", isOn: $useAtlas)
+                Toggle("Join image tiles into one image", isOn: $useAtlas)
                     .onChange(of: useAtlas) { _, _ in runPreflight() }
                     .accessibilityIdentifier("macpoly.exchange.atlas")
-                Text("Combines 1001, 1002, 1011 and 1012. Each tile may be up to 2048². The native file keeps its tiles.")
+                Text("Works for four tiles (1001, 1002, 1011 and 1012) of up to 2048 pixels each. Your project keeps its tiles.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if currentPose {
-                Stepper("Frozen Pose Frame: \(currentPoseFrame)", value: $currentPoseFrame, in: 0...max(10_000, editorState.activeClip?.endFrame ?? 0, editorState.currentFrame))
+                Stepper("Pose at frame \(currentPoseFrame)", value: $currentPoseFrame, in: 0...max(10_000, editorState.activeClip?.endFrame ?? 0, editorState.currentFrame))
                     .accessibilityIdentifier("macpoly.exchange.poseFrame")
                     .onChange(of: currentPoseFrame) { _, _ in runPreflight() }
             }
@@ -157,7 +172,7 @@ public struct ExchangeSheetContainerView: View {
                 Button("Export \(format)…") {
                     performExport(format)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .disabled(checking != nil || preflightReport.isBlocked || !allRequiredLossesApproved)
                 .accessibilityIdentifier("macpoly.exchange.confirmExport")
             }
@@ -168,22 +183,22 @@ public struct ExchangeSheetContainerView: View {
 
     private var objExportBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Export Wavefront OBJ")
-                .font(.headline)
+            sheetTitle("Export as OBJ", "Shape and basic materials for almost any 3D app.")
 
-            Toggle("Export Selected Objects Only", isOn: $exportSelectedOnly)
+            Toggle("Only the selected objects", isOn: $exportSelectedOnly)
+                .help("Objects that the selected ones are attached to are included too")
                 .disabled(editorState.selection.selectedObjectIDs.isEmpty)
                 .onChange(of: exportSelectedOnly) { _, _ in runPreflight() }
 
             HStack {
-                Picker("Target Unit", selection: $objProfile.sourceUnit) {
+                Picker("Units", selection: $objProfile.sourceUnit) {
                     ForEach(LengthUnit.allCases, id: \.self) { u in Text(u.rawValue.capitalized).tag(u) }
                 }
-                Picker("Up Axis", selection: $objProfile.upAxis) {
-                    ForEach(Axis3D.allCases, id: \.self) { a in Text("+\(a.rawValue.uppercased()) Up").tag(a) }
+                Picker("Up is", selection: $objProfile.upAxis) {
+                    ForEach(Axis3D.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
                 }
             }
-            Toggle("Flip V Coordinate (Top-Left → Bottom-Left OBJ)", isOn: $objProfile.flipV)
+            Toggle("Flip images vertically (most apps expect this)", isOn: $objProfile.flipV)
 
             if checking != nil { ProgressView("Checking export…") } else { lossChecklistView }
 
@@ -193,7 +208,7 @@ public struct ExchangeSheetContainerView: View {
                 Button("Export OBJ…") {
                     performExport("OBJ")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .disabled(checking != nil || preflightReport.isBlocked || !allRequiredLossesApproved)
                 .accessibilityIdentifier("macpoly.exchange.confirmExportOBJ")
             }
@@ -204,32 +219,31 @@ public struct ExchangeSheetContainerView: View {
 
     private var glbImportBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Import GLB (glTF 2.0)")
-                .font(.headline)
+            sheetTitle("Import GLB", "Bring in models, materials and animation.")
 
             HStack {
-                Text(importSourceURL?.lastPathComponent ?? "No GLB file chosen")
+                Text(importSourceURL?.lastPathComponent ?? "No file chosen")
                     .foregroundStyle(importSourceURL == nil ? .secondary : .primary)
                 Spacer()
-                Button("Choose GLB…") {
+                Button("Choose File…") {
                     chooseImportFile(extensions: ["glb"])
                 }
             }
 
-            Stepper("Animation Import Rate: \(importFPS) fps", value: $importFPS, in: 1...120)
-            Toggle("Open unsupported files as read-only previews", isOn: $allowPartialPreview)
-            Toggle("Add to current scene as one undoable import", isOn: $importIntoScene)
+            Stepper("Animation speed: \(importFPS) frames a second", value: $importFPS, in: 1...120)
+            Toggle("If parts are not supported, open a view-only copy", isOn: $allowPartialPreview)
+            Toggle("Add to the scene that is open", isOn: $importIntoScene)
             if allowPartialPreview && importIntoScene {
-                Text("Partial previews always open in a separate document.").font(.caption)
+                Text("View-only copies always open in a new window.").font(.caption)
             }
 
             HStack {
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(importIntoScene ? "Import into Scene" : "Import into New Document") {
+                Button(importIntoScene ? "Add to Scene" : "Open in New Window") {
                     performImport(append: importIntoScene)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .disabled(importSourceURL == nil)
                 .accessibilityIdentifier("macpoly.exchange.confirmImportGLB")
             }
@@ -240,43 +254,43 @@ public struct ExchangeSheetContainerView: View {
 
     private var objImportBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Import Wavefront OBJ")
-                .font(.headline)
+            sheetTitle("Import OBJ", "Bring in a shape and its basic materials.")
 
             HStack {
-                Text(importSourceURL?.lastPathComponent ?? "No OBJ file chosen")
+                Text(importSourceURL?.lastPathComponent ?? "No file chosen")
                     .foregroundStyle(importSourceURL == nil ? .secondary : .primary)
                 Spacer()
-                Button("Choose OBJ…") {
+                Button("Choose File…") {
                     chooseImportFile(extensions: ["obj"])
                     refreshOBJBoundsPreview()
                 }
             }
 
             HStack {
-                Picker("Source Unit", selection: $objProfile.sourceUnit) {
+                Picker("Units", selection: $objProfile.sourceUnit) {
                     ForEach(LengthUnit.allCases, id: \.self) { u in Text(u.rawValue.capitalized).tag(u) }
                 }
                 .onChange(of: objProfile.sourceUnit) { _, _ in refreshOBJBoundsPreview() }
 
-                Picker("Up Axis", selection: $objProfile.upAxis) {
-                    ForEach(Axis3D.allCases, id: \.self) { a in Text("+\(a.rawValue.uppercased()) Up").tag(a) }
+                Picker("Up is", selection: $objProfile.upAxis) {
+                    ForEach(Axis3D.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
                 }
                 .onChange(of: objProfile.upAxis) { _, _ in refreshOBJBoundsPreview() }
             }
 
-            Toggle("Flip V Coordinate (Bottom-Left OBJ → Top-Left Native)", isOn: $objProfile.flipV)
+            Toggle("Flip images vertically (most files need this)", isOn: $objProfile.flipV)
 
-            GroupBox("Native Bounds Preview (Meters, +Y Up)") {
+            VStack(alignment: .leading, spacing: 5) {
+                StudioCaption("Size After Import")
                 if checking != nil {
                     ProgressView("Calculating bounds…")
                 } else if objPreviewBounds.isValid {
                     let ext = objPreviewBounds.extents
-                    Text(String(format: "Width (X): %.3f m · Height (Y): %.3f m · Depth (Z): %.3f m", ext.x, ext.y, ext.z))
+                    Text(String(format: "%.3f m wide, %.3f m high, %.3f m deep", ext.x, ext.y, ext.z))
                         .font(.caption.monospacedDigit())
                         .accessibilityIdentifier("macpoly.exchange.objBoundsPreview")
                 } else {
-                    Text("Choose an OBJ file to preview converted bounds before importing.")
+                    Text("Choose a file to see how big it will be.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -285,10 +299,10 @@ public struct ExchangeSheetContainerView: View {
             HStack {
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Import into Scene") {
+                Button("Add to Scene") {
                     performImport(append: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .disabled(importSourceURL == nil)
                 .accessibilityIdentifier("macpoly.exchange.confirmImportOBJ")
             }
@@ -301,70 +315,73 @@ public struct ExchangeSheetContainerView: View {
         preflightReport.requiredLossCodes.isSubset(of: approvedLosses)
     }
 
-    private var lossChecklistView: some View {
-        GroupBox("Conversion Preflight & Required Loss Approvals") {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !preflightReport.errors.isEmpty {
-                        ForEach(preflightReport.errors, id: \.id) { err in
-                            Label(err.message, systemImage: "xmark.octagon.fill")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    }
-
-                    if let changes = preflightReport.motionPathChanges {
-                        ForEach(changes, id: \.objectID) { change in
-                            Text("\(change.originalPath.joined(separator: " / ")) → \(change.exportedPath.joined(separator: " / "))")
-                                .font(.caption.monospaced()).textSelection(.enabled)
-                        }
-                    }
-                    if !preflightReport.isBlocked && preflightReport.losses.isEmpty {
-                        Label("No lossy conversions detected.", systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    } else if !preflightReport.isBlocked {
-                        Text("Approve each class of omission before writing")
-                            .font(.caption.weight(.semibold))
-                        ForEach(Array(preflightReport.requiredLossCodes).sorted(by: { $0.rawValue < $1.rawValue }), id: \.self) { code in
-                            let detail = preflightReport.losses.filter { $0.code == code }
-                                .map(\.message).joined(separator: "\n")
-                            Toggle(isOn: Binding(
-                                get: { approvedLosses.contains(code) },
-                                set: { checked in
-                                    if checked { approvedLosses.insert(code) } else { approvedLosses.remove(code) }
-                                }
-                            )) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("Approve '\(code.rawValue)' omission").font(.caption.weight(.semibold))
-                                    Text(detail).font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                            .accessibilityIdentifier("macpoly.exchange.loss.\(code.rawValue)")
-                        }
-                    }
-
-                    if !preflightReport.warnings.isEmpty {
-                        Divider()
-                        ForEach(preflightReport.warnings, id: \.id) { warn in
-                            Label(warn.message, systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-
-                    if !preflightReport.informationalNotes.isEmpty {
-                        Divider()
-                        ForEach(preflightReport.informationalNotes, id: \.self) { note in
-                            Text("• \(note)").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // A sheet shrinks a scroll view to its minimum, which hid the approvals that enable Export.
-            .frame(minHeight: preflightReport.errors.isEmpty && preflightReport.losses.isEmpty ? 40 : 140, maxHeight: 190)
+    private static func question(_ code: ExchangeLossCode) -> String {
+        switch code {
+        case .lighting: "Export without some of the lighting"
+        case .optics: "Export without some camera settings"
+        case .materials: "Export with simpler materials"
+        case .animation: "Export without some of the animation"
+        case .hierarchy: "Export with a changed object arrangement"
         }
+    }
+
+    /// What the file cannot hold. Every row has to be ticked before Export works, so the rows are always in view.
+    private var lossChecklistView: some View {
+        let codes = preflightReport.requiredLossCodes.sorted { $0.rawValue < $1.rawValue }
+        let notes = preflightReport.warnings.map(\.message) + preflightReport.informationalNotes
+        return VStack(alignment: .leading, spacing: 10) {
+            if preflightReport.isBlocked {
+                Label("This cannot be exported yet", systemImage: "xmark.octagon.fill").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.red)
+                scrolling(preflightReport.errors.map(\.message))
+            } else if codes.isEmpty, !preflightReport.losses.isEmpty {
+                Text("Some details will change in this file").font(.system(size: 13, weight: .semibold))
+                scrolling(preflightReport.losses.map(\.message))
+            } else if codes.isEmpty {
+                Label("Everything in the scene fits in this file", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.green)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("This file type cannot hold everything").font(.system(size: 13, weight: .semibold))
+                    Text(codes.count == 1 ? "Tick the box to go ahead. Your project does not change."
+                                          : "Tick each box to go ahead. Your project does not change.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                ForEach(codes, id: \.self) { code in
+                    let details = preflightReport.losses.filter { $0.code == code }.map(\.message)
+                    Toggle(isOn: Binding(
+                        get: { approvedLosses.contains(code) },
+                        set: { checked in
+                            if checked { approvedLosses.insert(code) } else { approvedLosses.remove(code) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.question(code)).font(.system(size: 13, weight: .medium))
+                            Text(details.joined(separator: "\n")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                                .lineLimit(codes.count > 2 ? 2 : 4).help(details.joined(separator: "\n"))
+                        }
+                    }
+                    .accessibilityIdentifier("macpoly.exchange.loss.\(code.rawValue)")
+                }
+            }
+            if let changes = preflightReport.motionPathChanges, !changes.isEmpty {
+                scrolling(changes.map { "\($0.originalPath.joined(separator: " / ")) is now \($0.exportedPath.joined(separator: " / "))" })
+            }
+            if !notes.isEmpty {
+                DisclosureGroup(notes.count == 1 ? "1 note" : "\(notes.count) notes") { scrolling(notes) }
+                    .font(.system(size: 12))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    /// Long reports scroll in a small area of their own and never push the choices away.
+    @ViewBuilder private func scrolling(_ lines: [String]) -> some View {
+        let text = Text(lines.joined(separator: "\n")).font(.system(size: 12)).foregroundStyle(.secondary)
+            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        if lines.count > 4 { ScrollView { text }.frame(height: 90) } else { text.fixedSize(horizontal: false, vertical: true) }
     }
 
     // MARK: - Actions
@@ -634,17 +651,17 @@ final class ExportProgress: NSObject {
         try Task.checkCancellation()
         let blocked = reports.contains { $0.1.isBlocked }
         let messages = reports.flatMap { name, report in
-            if blocked { return report.errors.map { "\(name) · \($0.message)" } }
-            return report.losses.map { "\(name) · \($0.code.rawValue) · \($0.message)" }
+            if blocked { return report.errors.map { "\(name): \($0.message)" } }
+            return report.losses.map { "\(name): \($0.message)" }
         }
         guard blocked || !messages.isEmpty else { return }
         panel.orderOut(nil)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = blocked ? "Export blocked" : "Review conversion losses"
+        alert.messageText = blocked ? "This cannot be exported yet" : "These files cannot hold everything"
         alert.informativeText = messages.joined(separator: "\n\n")
         alert.addButton(withTitle: "Cancel")
-        if !blocked { alert.addButton(withTitle: "Approve Listed Losses and Export") }
+        if !blocked { alert.addButton(withTitle: "Export Anyway") }
         guard alert.runModal() == .alertSecondButtonReturn, !blocked else { throw CancellationError() }
         panel.orderFront(nil)
     }

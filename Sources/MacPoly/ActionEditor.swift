@@ -62,7 +62,7 @@ struct ActionEditor: View {
                             Toggle("Solo", isOn: $layer.solo)
                             ForEach(layer.strips) { strip in
                                 Button(editor.snapshot.clips[strip.clipID]?.name ?? "Missing") { selected = strip.id }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.studioPrimary)
                                     .tint(selected == strip.id ? Color.accentColor : Color.gray)
                                     .accessibilityLabel("\(layer.name), \(editor.snapshot.clips[strip.clipID]?.name ?? "Missing"), starts at frame \(clip.nearestFrame(atTick: strip.start))")
                                     .accessibilityAddTraits(selected == strip.id ? .isSelected : [])

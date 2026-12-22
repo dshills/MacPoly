@@ -11,16 +11,21 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     public unowned let macPolyDocument: MacPolyDocument
     private(set) var previewPanel: NSPanel?
     private(set) var previewSession: QuickRenderSession?
+    private(set) var chrome: StudioChrome
     private var hostingController: NSHostingController<StudioRootView>
 
     public init(document: MacPolyDocument) {
         self.macPolyDocument = document
-        let rootView = StudioRootView(editorState: document.editorState)
+        let chrome = StudioChrome(editor: document.editorState)
+        self.chrome = chrome
+        let rootView = StudioRootView(editorState: document.editorState, chrome: chrome)
         self.hostingController = NSHostingController(rootView: rootView)
+        hostingController.sceneBridgingOptions = [.toolbars]
 
         let window = NSWindow(contentViewController: hostingController)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
         window.titleVisibility = .visible
         window.isMovableByWindowBackground = false
         window.tabbingIdentifier = "MacPolyDocumentTabGroup"
@@ -44,7 +49,9 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     public func rebindEditorState() {
         previewPanel?.close()
-        hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState)
+        // Panels act on the document they were opened for, so a reverted document gets a fresh set.
+        chrome = StudioChrome(editor: macPolyDocument.editorState)
+        hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
     }
 
     /// Powers the native macOS `+` button in the window tab bar!

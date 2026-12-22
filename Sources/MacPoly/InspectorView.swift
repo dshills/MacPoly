@@ -69,7 +69,10 @@ struct InspectorTransformFields {
         }
     }
 
-    private static func angleFormat(_ degrees: Double) -> String { String(format: "%.2f", degrees) }
+    private static func angleFormat(_ degrees: Double) -> String {
+        let text = String(format: "%.2f", degrees)
+        return text == "-0.00" ? "0.00" : text
+    }
     private static func scaleFormat(_ value: Double) -> String {
         abs(value) < 0.0001 ? String(value) : String(format: "%.4f", value)
     }
@@ -125,25 +128,52 @@ struct InspectorTransformFields {
     }
 }
 
+/// The object's name, changed in place.
+private struct ObjectNameField: View {
+    let editor: DocumentEditorState
+    let object: SceneObject
+    @State private var text: String
+    @FocusState private var focused: Bool
+
+    init(editor: DocumentEditorState, object: SceneObject) {
+        self.editor = editor
+        self.object = object
+        _text = State(initialValue: object.name)
+    }
+
+    var body: some View {
+        TextField("Name", text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 14, weight: .semibold))
+            .focused($focused)
+            .onSubmit(rename)
+            .onChange(of: focused) { if !focused { rename() } }
+            .onChange(of: object.name) { text = object.name }
+            .help("Click to rename")
+            .accessibilityLabel("Object name")
+            .accessibilityIdentifier("macpoly.inspector.name")
+    }
+
+    private func rename() {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != object.name else { return }
+        if name.isEmpty || !editor.commit(.renameObject(objectID: object.id, newName: name)) { text = object.name }
+    }
+}
+
 // MARK: - Trailing Context-Aware Inspector (SCN-01..04 / GEO-02 / GEO-03 / SURF-02 / SURF-03)
 
 public struct InspectorView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
-    // V8.2 Apple-Native Tabbed Inspector Sections (eliminates the vertical scroll wall!)
-    private enum InspectorTab: String, CaseIterable, Identifiable {
-        case object = "Object"
-        case surface = "Surface"
-        case scene = "Scene"
-        case create = "Create"
-        var id: String { rawValue }
+    private enum InspectorTab: String, CaseIterable {
+        case object = "Object", material = "Material", scene = "Scene"
         var icon: String {
             switch self {
-            case .object: return "cube.fill"
-            case .surface: return "paintpalette.fill"
-            case .scene: return "globe.americas.fill"
-            case .create: return "plus.circle.fill"
+            case .object: "cube"
+            case .material: "paintpalette"
+            case .scene: "globe.americas"
             }
         }
     }
@@ -157,20 +187,7 @@ public struct InspectorView: View {
     @State private var transformFields: InspectorTransformFields?
     @State private var transformIssue: String?
 
-    // Primitive creator pre-creation parameters (GEO-02)
-    @State private var primitiveChoice: Int = 0
-    @State private var primSizeX: Double = 2.0
-    @State private var primSizeY: Double = 2.0
-    @State private var primSizeZ: Double = 2.0
-    @State private var primRadius: Double = 1.0
-    @State private var primMinorRadius: Double = 0.25
-    @State private var primHeight: Double = 2.0
-    @State private var primSegments: Int = 32
-    @State private var primRings: Int = 16
-    @State private var primCapEnds: Bool = true
-
     // V1.3 Advanced Modeling Card state
-    @State private var isAdvancedModelingExpanded: Bool = false
     @State private var booleanSecondaryID: ObjectID? = nil
     @State private var booleanDeleteSecondary: Bool = false
     @State private var bisectAxis: Axis3D = .y
@@ -189,11 +206,9 @@ public struct InspectorView: View {
     @State private var bakeReach = 0.15
 
     // V1.5 Rigging & Shape Keys Card state
-    @State private var isRiggingExpanded: Bool = false
     @State private var selectedSkeletonID: SkeletonID? = nil
     @State private var showRigEditor = false
     @State private var bindUseDualQuaternion: Bool = false
-    @State private var isShapeKeysExpanded: Bool = false
 
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
@@ -201,41 +216,14 @@ public struct InspectorView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Apple Keynote / Reality Composer Pro-style Top Inspector Tab Bar
-            HStack(spacing: 3) {
-                ForEach(InspectorTab.allCases) { tab in
-                    let isSelected = activeTab == tab
-                    Button {
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-                            activeTab = tab
-                        }
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                            Text(tab.rawValue)
-                                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
-                        }
-                        .foregroundStyle(isSelected ? colors.accent : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isSelected ? colors.accent.opacity(0.13) : Color.clear)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
-            }
+            StudioSegments(items: InspectorTab.allCases.map {
+                .init(value: $0, title: $0.rawValue, systemImage: $0.icon, help: "\($0.rawValue) settings", identifier: "macpoly.inspector.tab.\($0.rawValue.lowercased())")
+            }, selection: activeTab, fill: true) { activeTab = $0 }
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 8) {
                     // Active Live Tool Preview Parameters (always visible regardless of tab!)
                     if let session = editorState.modalSession {
                         liveToolParametersSection(session)
@@ -247,7 +235,7 @@ public struct InspectorView: View {
                             objectHeaderSection(obj)
                             if editorState.canArrangeObjects {
                                 Button(action: editorState.beginArrangeObjects) {
-                                    Label("Align & Distribute…", systemImage: "align.horizontal.center")
+                                    Label("Line Up and Space Out…", systemImage: "align.horizontal.center")
                                         .frame(maxWidth: .infinity)
                                 }
                                 .help("Align bounds or space selected meshes on a world axis")
@@ -258,17 +246,11 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 modifierStackSection(obj: obj, meshData: mData)
                                 sharedMeshSection(obj: obj, meshData: mData)
-                                if mData.geometryGraph != nil {
-                                    geometryNodesSection(obj: obj, meshData: mData)
-                                } else {
-                                    DisclosureGroup("Geometry Nodes") {
-                                        geometryNodesSection(obj: obj, meshData: mData)
-                                    }
-                                    .id(obj.id)
-                                }
-                                GroomInspector(editor: editorState, host: obj.id).id(obj.id)
-                                advancedModelingSection(obj: obj)
                                 shapeKeysSection(obj: obj, meshData: mData)
+                                advancedModelingSection(obj: obj)
+                                geometryNodesSection(obj: obj, meshData: mData)
+                                GroomInspector(editor: editorState, host: obj.id).id(obj.id)
+                                riggingAndSkinningSection(activeObject: obj)
                             case .camera(let cam):
                                 cameraSection(obj: obj, camera: cam)
                             case .light(let light):
@@ -279,6 +261,7 @@ public struct InspectorView: View {
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
                             PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
+                            measurementsSection
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "cursorarrow.click.2")
@@ -286,7 +269,7 @@ public struct InspectorView: View {
                                     .foregroundStyle(.secondary)
                                 Text("Nothing Selected")
                                     .font(.system(size: 13, weight: .semibold))
-                                Text("Click any object in the 3D canvas or Scene Outliner to inspect its transform, geometry, and modifiers.")
+                                Text("Click an object in the 3D view or in the scene list to change it. To make a new one, choose Add at the top.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
@@ -296,7 +279,7 @@ public struct InspectorView: View {
                             .padding(.horizontal, 12)
                         }
 
-                    case .surface:
+                    case .material:
                         if let obj = editorState.activeObject, case .mesh(let mData) = obj.kind {
                             objectHeaderSection(obj)
                             materialSlotsSection(obj: obj, meshData: mData)
@@ -305,9 +288,9 @@ public struct InspectorView: View {
                                 Image(systemName: "paintpalette")
                                     .font(.system(size: 24, weight: .light))
                                     .foregroundStyle(.secondary)
-                                Text("Select a Mesh Surface")
+                                Text("Choose an Object First")
                                     .font(.system(size: 13, weight: .semibold))
-                                Text("Choose any mesh object to edit material slots, PBR 2.0 properties, or assign any of MacPoly's 62 built-in 3D Metal shaders.")
+                                Text("Click a shape in the 3D view to change its color, finish and pattern.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
@@ -318,18 +301,18 @@ public struct InspectorView: View {
                         }
 
                     case .scene:
-                        Button("Simulation Cache…", systemImage: "waveform.path.ecg") { showSimulationBake = true }
-                            .accessibilityIdentifier("macpoly.inspector.simulationCache")
-                            .sheet(isPresented: $showSimulationBake) { SimulationBakeView(editor: editorState) }
                         environmentSection
-                        riggingAndSkinningSection(activeObject: editorState.activeObject)
-                        measurementsSection
-
-                    case .create:
-                        primitiveCreatorSection
+                        if editorState.activeObject?.kind.meshData == nil { riggingAndSkinningSection(activeObject: nil) }
+                        StudioSection("Simulation", systemImage: "wind") {
+                            StudioHint("Work out cloth, water and falling objects once, then play them back smoothly.")
+                            Button("Open Simulation…") { showSimulationBake = true }
+                                .controlSize(.small)
+                                .accessibilityIdentifier("macpoly.inspector.simulationCache")
+                        }
+                        .sheet(isPresented: $showSimulationBake) { SimulationBakeView(editor: editorState) }
                     }
                 }
-                .padding(11)
+                .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .groupBoxStyle(AppleStudioGroupBoxStyle())
         }
@@ -454,7 +437,7 @@ public struct InspectorView: View {
                         .buttonStyle(.bordered)
                     Spacer()
                     Button("Apply") { _ = editorState.commitModalSession() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                 }
             }
         }
@@ -470,192 +453,184 @@ public struct InspectorView: View {
             .compactMap { editorState.snapshot.objects[$0] }
             .filter { $0.id != obj.id }
 
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Object Constraints")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Menu {
-                        Menu("Child Of") {
-                            ForEach(otherObjects, id: \.id) { target in
-                                Button(target.name) {
-                                    ChildOfControls.bind(editor: editorState, owner: obj.id, target: target.id)
-                                }
-                            }
+        return StudioSection("Follow and Limit", systemImage: "link", count: obj.constraints.count) {
+            Menu {
+                Menu("Child Of") {
+                    ForEach(otherObjects, id: \.id) { target in
+                        Button(target.name) {
+                            ChildOfControls.bind(editor: editorState, owner: obj.id, target: target.id)
                         }
-                        .disabled(otherObjects.isEmpty)
-                        .help("Choose a target and preserve this pose with Set Inverse.")
-                        Button("Track To (Aim At Target)") {
-                            let c = ObjectConstraint(kind: .trackTo(targetObjectID: otherObjects.first?.id, trackAxis: .negZ, upAxis: .y))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Button("Copy Location") {
-                            let c = ObjectConstraint(kind: .copyLocation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true, offset: .zero))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Button("Copy Rotation") {
-                            let c = ObjectConstraint(kind: .copyRotation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Button("Copy Scale") {
-                            let c = ObjectConstraint(kind: .copyScale(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Divider()
-                        Button("Limit Location") {
-                            let c = ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Button("Limit Rotation") {
-                            let c = ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                        Menu("Follow Curve") {
-                            ForEach(otherObjects, id: \.id) { target in
-                                if editorState.snapshot.curveSource(for: target.id) != nil {
-                                    Button(target.name) {
-                                        let c = ObjectConstraint(kind: .followCurve(targetObjectID: target.id,
-                                            speed: 0.25, phase: 0, alignToTangent: true))
-                                        _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                                    }
-                                }
-                            }
-                        }
-                        .disabled(!otherObjects.contains { editorState.snapshot.curveSource(for: $0.id) != nil })
-                        Button("Orbit Around Target") {
-                            let c = ObjectConstraint(kind: .orbitAround(targetObjectID: otherObjects.first?.id, radius: 3.0, speedDegreesPerSecond: 45.0, axis: .y, phaseDegrees: 0.0))
-                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                        }
-                    } label: {
-                        Label("Add", systemImage: "plus")
                     }
-                    .controlSize(.mini)
-                    .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
                 }
-
-                if !obj.constraints.isEmpty {
-                    ForEach(obj.constraints) { c in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 6) {
-                                Toggle("", isOn: Binding(
-                                    get: { c.enabled },
-                                    set: { on in
-                                        var updated = c
-                                        updated.enabled = on
-                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                    }
-                                ))
-                                .toggleStyle(.checkbox)
-                                .labelsHidden()
-                                .accessibilityLabel("Enable \(c.name)")
-                                Text(c.name)
-                                    .font(.caption.weight(.semibold))
-                                Spacer()
-                                Button {
-                                    _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
+                .disabled(otherObjects.isEmpty)
+                .help("Choose a target and preserve this pose with Set Inverse.")
+                Button("Track To (Aim At Target)") {
+                    let c = ObjectConstraint(kind: .trackTo(targetObjectID: otherObjects.first?.id, trackAxis: .negZ, upAxis: .y))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Button("Copy Location") {
+                    let c = ObjectConstraint(kind: .copyLocation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true, offset: .zero))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Button("Copy Rotation") {
+                    let c = ObjectConstraint(kind: .copyRotation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Button("Copy Scale") {
+                    let c = ObjectConstraint(kind: .copyScale(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Divider()
+                Button("Limit Location") {
+                    let c = ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Button("Limit Rotation") {
+                    let c = ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+                Menu("Follow Curve") {
+                    ForEach(otherObjects, id: \.id) { target in
+                        if editorState.snapshot.curveSource(for: target.id) != nil {
+                            Button(target.name) {
+                                let c = ObjectConstraint(kind: .followCurve(targetObjectID: target.id,
+                                    speed: 0.25, phase: 0, alignToTangent: true))
+                                _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
                             }
+                        }
+                    }
+                }
+                .disabled(!otherObjects.contains { editorState.snapshot.curveSource(for: $0.id) != nil })
+                Button("Orbit Around Target") {
+                    let c = ObjectConstraint(kind: .orbitAround(targetObjectID: otherObjects.first?.id, radius: 3.0, speedDegreesPerSecond: 45.0, axis: .y, phaseDegrees: 0.0))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                }
+            } label: {
+                Label("Add", systemImage: "plus")
+            }
+            .controlSize(.small).fixedSize()
+            .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
+        } content: {
+            if obj.constraints.isEmpty {
+                StudioHint("Make this object follow, aim at or orbit another one, or keep it within limits.")
+            }
+            ForEach(obj.constraints) { c in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Toggle("", isOn: Binding(
+                            get: { c.enabled },
+                            set: { on in
+                                var updated = c
+                                updated.enabled = on
+                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .labelsHidden()
+                        .accessibilityLabel("Enable \(c.name)")
+                        Text(c.name)
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Button {
+                            _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
-                            // Target Object Picker for target-based constraints
-                            switch c.kind {
-                            case .childOf(let target, let inverse):
-                                ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
-                                                target: target, inverse: inverse, choices: otherObjects)
-                            case .trackTo(let tid, let ta, let ua):
-                                Picker("Target", selection: Binding<ObjectID?>(
-                                    get: { tid },
-                                    set: { newT in
-                                        var updated = c
-                                        updated.kind = .trackTo(targetObjectID: newT, trackAxis: ta, upAxis: ua)
-                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                    }
-                                )) {
-                                    Text("None").tag(ObjectID?.none)
-                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                                }
-                                .controlSize(.mini)
+                    // Target Object Picker for target-based constraints
+                    switch c.kind {
+                    case .childOf(let target, let inverse):
+                        ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
+                                        target: target, inverse: inverse, choices: otherObjects)
+                    case .trackTo(let tid, let ta, let ua):
+                        Picker("Target", selection: Binding<ObjectID?>(
+                            get: { tid },
+                            set: { newT in
+                                var updated = c
+                                updated.kind = .trackTo(targetObjectID: newT, trackAxis: ta, upAxis: ua)
+                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                            }
+                        )) {
+                            Text("None").tag(ObjectID?.none)
+                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                        }
+                        .controlSize(.mini)
 
-                            case .copyLocation(let tid, let ux, let uy, let uz, let off):
-                                Picker("Target", selection: Binding<ObjectID?>(
-                                    get: { tid },
-                                    set: { newT in
-                                        var updated = c
-                                        updated.kind = .copyLocation(targetObjectID: newT, useX: ux, useY: uy, useZ: uz, offset: off)
-                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                    }
-                                )) {
-                                    Text("None").tag(ObjectID?.none)
-                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                                }
-                                .controlSize(.mini)
+                    case .copyLocation(let tid, let ux, let uy, let uz, let off):
+                        Picker("Target", selection: Binding<ObjectID?>(
+                            get: { tid },
+                            set: { newT in
+                                var updated = c
+                                updated.kind = .copyLocation(targetObjectID: newT, useX: ux, useY: uy, useZ: uz, offset: off)
+                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                            }
+                        )) {
+                            Text("None").tag(ObjectID?.none)
+                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                        }
+                        .controlSize(.mini)
 
-                            case .followCurve(let id, let speed, let phase, let align):
-                                FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
-                                                    speed: speed, phase: phase, align: align) { speed, phase, align in
+                    case .followCurve(let id, let speed, let phase, let align):
+                        FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
+                                            speed: speed, phase: phase, align: align) { speed, phase, align in
+                            var updated = c
+                            updated.kind = .followCurve(targetObjectID: id, speed: speed,
+                                                        phase: phase, alignToTangent: align)
+                            _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                        }
+
+                    case .orbitAround(let tid, let rad, let spd, let ax, let ph):
+                        Picker("Center", selection: Binding<ObjectID?>(
+                            get: { tid },
+                            set: { newT in
+                                var updated = c
+                                updated.kind = .orbitAround(targetObjectID: newT, radius: rad, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
+                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                            }
+                        )) {
+                            Text("World Origin").tag(ObjectID?.none)
+                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                        }
+                        .controlSize(.mini)
+                        HStack(spacing: 6) {
+                            Text(String(format: "R: %.1fm", rad)).font(.caption2.monospacedDigit())
+                            Slider(value: Binding(
+                                get: { rad },
+                                set: { v in
                                     var updated = c
-                                    updated.kind = .followCurve(targetObjectID: id, speed: speed,
-                                                                phase: phase, alignToTangent: align)
+                                    updated.kind = .orbitAround(targetObjectID: tid, radius: v, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
                                     _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
                                 }
-
-                            case .orbitAround(let tid, let rad, let spd, let ax, let ph):
-                                Picker("Center", selection: Binding<ObjectID?>(
-                                    get: { tid },
-                                    set: { newT in
-                                        var updated = c
-                                        updated.kind = .orbitAround(targetObjectID: newT, radius: rad, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
-                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                    }
-                                )) {
-                                    Text("World Origin").tag(ObjectID?.none)
-                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                                }
-                                .controlSize(.mini)
-                                HStack(spacing: 6) {
-                                    Text(String(format: "R: %.1fm", rad)).font(.caption2.monospacedDigit())
-                                    Slider(value: Binding(
-                                        get: { rad },
-                                        set: { v in
-                                            var updated = c
-                                            updated.kind = .orbitAround(targetObjectID: tid, radius: v, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
-                                            _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                        }
-                                    ), in: 0.2...20.0)
-                                }
-
-                            default:
-                                EmptyView()
-                            }
-
-                            HStack(spacing: 6) {
-                                Text("Influence").font(.caption2).foregroundStyle(.secondary)
-                                Slider(value: Binding(
-                                    get: { c.influence },
-                                    set: { v in
-                                        var updated = c
-                                        updated.influence = v
-                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                                    }
-                                ), in: 0...1)
-                                .accessibilityLabel("\(c.name) influence")
-                                Text("\(Int((c.influence * 100).rounded()))%")
-                                    .font(.caption2.monospacedDigit())
-                                    .frame(width: 32, alignment: .trailing)
-                            }
+                            ), in: 0.2...20.0)
                         }
-                        .padding(6)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                    default:
+                        EmptyView()
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("Influence").font(.caption2).foregroundStyle(.secondary)
+                        Slider(value: Binding(
+                            get: { c.influence },
+                            set: { v in
+                                var updated = c
+                                updated.influence = v
+                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                            }
+                        ), in: 0...1)
+                        .accessibilityLabel("\(c.name) influence")
+                        Text("\(Int((c.influence * 100).rounded()))%")
+                            .font(.caption2.monospacedDigit())
+                            .frame(width: 32, alignment: .trailing)
                     }
                 }
+                .padding(6)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .padding(4)
         }
     }
 
@@ -685,9 +660,7 @@ public struct InspectorView: View {
                 .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(obj.name)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .lineLimit(1)
+                ObjectNameField(editor: editorState, object: obj).id(obj.id)
                 Text(kindTitle)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
@@ -714,7 +687,7 @@ public struct InspectorView: View {
     }
 
     private func transformSection(_ obj: SceneObject) -> some View {
-        StudioSectionCard("Transform", systemImage: "move.3d", tint: colors.accent) {
+        StudioSection("Transform", systemImage: "move.3d", open: true) {
             VStack(alignment: .leading, spacing: 8) {
                 Picker("Transform space", selection: $useWorldTransformFields) {
                     Text("Local").tag(false)
@@ -755,14 +728,14 @@ public struct InspectorView: View {
 
     @ViewBuilder
     private func transformActions(_ obj: SceneObject) -> some View {
-        Button("Apply Scale") {
+        Button("Apply Size") {
             _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
         }
-        Button("Apply Rot") {
+        Button("Apply Turn") {
             _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
         }
         .accessibilityLabel("Apply rotation")
-        Button("Center Origin") {
+        Button("Center Pivot") {
             let bounds = editorState.evaluatedBounds([obj.id])
             if bounds.isValid {
                 _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: bounds.center))
@@ -876,11 +849,10 @@ public struct InspectorView: View {
             return false
         }()
 
-        return GroupBox {
+        return StudioSection("Procedural Shape", systemImage: "point.3.connected.trianglepath.dotted", open: graph != nil) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    Label("Procedural Geometry Nodes", systemImage: "point.3.connected.trianglepath.dotted")
-                        .font(.subheadline.weight(.semibold))
+                    StudioHint(graph == nil ? "Build the shape from connected steps you can change later." : graph!.name)
                     Spacer()
                     if graph != nil {
                         Button("Clear") {
@@ -903,9 +875,7 @@ public struct InspectorView: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text("Attach a non-destructive procedural node graph to displace or scatter geometry.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    EmptyView()
                 }
 
                 HStack(spacing: 6) {
@@ -915,7 +885,7 @@ public struct InspectorView: View {
                         Label("Open Node Editor", systemImage: "point.3.connected.trianglepath.dotted")
                     }
                     .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.studioPrimary)
                     .accessibilityIdentifier("macpoly.inspector.geometryNodes.openEditor")
 
                     Spacer()
@@ -947,115 +917,111 @@ public struct InspectorView: View {
         let instance = editorState.currentPacket?.instances.first(where: { $0.objectID == obj.id })
         let failingID = instance?.firstFailingModifierID
 
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Modifiers (\(meshData.modifiers.count))")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Menu("Add") {
-                        Section("Generate") {
-                            Button("Mirror (X)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))))
-                            }
-                            Button("Array") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .array(count: 3, offset: SIMD3<Double>(2.5, 0, 0), rotationDegrees: .zero, scale: .one))))
-                            }
-                            Button("Bevel") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .bevel(width: 0.05, segments: 2, filter: .angle, angleDegrees: 30.0))))
-                            }
-                            Button("Solidify") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .solidify(thickness: 0.05, offset: 0.0, createRim: true))))
-                            }
-                            Button("Subdivide") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))))
-                            }
-                            Button("Boolean (Live CSG)") {
-                                let firstTarget = editorState.snapshot.objectOrder.first { oid in
-                                    oid != obj.id && editorState.snapshot.objects[oid]?.kind.meshData != nil
-                                }
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: firstTarget))))
-                            }
-                            Button("Wireframe Struts") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .wireframe(thickness: 0.05, replaceOriginal: true))))
-                            }
-                            Button("Screw / Lathe") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 24, screwOffset: 0.0, axis: .y))))
-                            }
-                            Divider()
-                            Button("Hair / Fur / Grass Strands") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true))))
-                            }
-                            Button("Particle Emitter (Fountain)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28.0, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false))))
-                            }
-                        }
-                        Section("Deform & Surface") {
-                            let target = editorState.snapshot.objectOrder.first { id in
-                                id != obj.id && editorState.snapshot.objects[id]?.kind.meshData != nil
-                            }
-                            Button("Weighted Normal") {
-                                let kind = ModifierKind.surface(.weightedNormal(.init()))
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
-                            }
-                            Button("Weld") {
-                                let kind = ModifierKind.surface(.weld(.init()))
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
-                            }
-                            Button("Shrinkwrap") {
-                                let kind = ModifierKind.surface(.shrinkwrap(.init(target: target)))
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
-                            }
-                            Button("Transfer Attributes") {
-                                let kind = ModifierKind.surface(.transfer(.init(target: target)))
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
-                            }
-                            Button("Lattice") {
-                                guard let mesh = editorState.snapshot.meshes[meshData.meshID] else { return }
-                                do {
-                                    let fit = try LatticeSource.fitting(mesh)
-                                    let kind = ModifierKind.surface(.lattice(.init(source: fit.lattice, transform: fit.transform)))
-                                    _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
-                                } catch { editorState.reportTransientError(error.localizedDescription) }
-                            }
-                            Button("Simple Deform (Twist)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
-                            }
-                            Button("Simple Deform (Bend)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))))
-                            }
-                            Button("Simple Deform (Taper)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))))
-                            }
-                            Button("Noise Displace") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))))
-                            }
-                            Button("Laplacian Smooth") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .smooth(factor: 0.5, iterations: 3))))
-                            }
-                            Button("Voxel Remesh") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .remesh(voxelSize: 0.08, maxResolution: 96))))
-                            }
-                            Button("Decimate (QEM)") {
-                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .decimate(ratio: 0.5, preserveBoundaries: true))))
-                            }
-                        }
+        return StudioSection("Modifiers", systemImage: "square.stack.3d.down.right", count: meshData.modifiers.count, open: true) {
+            Menu("Add") {
+                Section("Generate") {
+                    Button("Mirror (X)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))))
                     }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.inspector.addModifier")
-                }
-
-                if !meshData.modifiers.isEmpty {
-                    ForEach(Array(meshData.modifiers.enumerated()), id: \.element.id) { idx, mod in
-                        modifierCard(
-                            obj: obj,
-                            modifier: mod,
-                            index: idx,
-                            total: meshData.modifiers.count,
-                            isFailing: failingID == mod.id
-                        )
+                    Button("Array") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .array(count: 3, offset: SIMD3<Double>(2.5, 0, 0), rotationDegrees: .zero, scale: .one))))
+                    }
+                    Button("Bevel") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .bevel(width: 0.05, segments: 2, filter: .angle, angleDegrees: 30.0))))
+                    }
+                    Button("Solidify") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .solidify(thickness: 0.05, offset: 0.0, createRim: true))))
+                    }
+                    Button("Subdivide") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))))
+                    }
+                    Button("Boolean (Live CSG)") {
+                        let firstTarget = editorState.snapshot.objectOrder.first { oid in
+                            oid != obj.id && editorState.snapshot.objects[oid]?.kind.meshData != nil
+                        }
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: firstTarget))))
+                    }
+                    Button("Wireframe Struts") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .wireframe(thickness: 0.05, replaceOriginal: true))))
+                    }
+                    Button("Screw / Lathe") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 24, screwOffset: 0.0, axis: .y))))
+                    }
+                    Divider()
+                    Button("Hair / Fur / Grass Strands") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true))))
+                    }
+                    Button("Particle Emitter (Fountain)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28.0, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false))))
                     }
                 }
+                Section("Deform & Surface") {
+                    let target = editorState.snapshot.objectOrder.first { id in
+                        id != obj.id && editorState.snapshot.objects[id]?.kind.meshData != nil
+                    }
+                    Button("Weighted Normal") {
+                        let kind = ModifierKind.surface(.weightedNormal(.init()))
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                    }
+                    Button("Weld") {
+                        let kind = ModifierKind.surface(.weld(.init()))
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                    }
+                    Button("Shrinkwrap") {
+                        let kind = ModifierKind.surface(.shrinkwrap(.init(target: target)))
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                    }
+                    Button("Transfer Attributes") {
+                        let kind = ModifierKind.surface(.transfer(.init(target: target)))
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                    }
+                    Button("Lattice") {
+                        guard let mesh = editorState.snapshot.meshes[meshData.meshID] else { return }
+                        do {
+                            let fit = try LatticeSource.fitting(mesh)
+                            let kind = ModifierKind.surface(.lattice(.init(source: fit.lattice, transform: fit.transform)))
+                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                        } catch { editorState.reportTransientError(error.localizedDescription) }
+                    }
+                    Button("Simple Deform (Twist)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
+                    }
+                    Button("Simple Deform (Bend)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))))
+                    }
+                    Button("Simple Deform (Taper)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))))
+                    }
+                    Button("Noise Displace") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))))
+                    }
+                    Button("Laplacian Smooth") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .smooth(factor: 0.5, iterations: 3))))
+                    }
+                    Button("Voxel Remesh") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .remesh(voxelSize: 0.08, maxResolution: 96))))
+                    }
+                    Button("Decimate (QEM)") {
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .decimate(ratio: 0.5, preserveBoundaries: true))))
+                    }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .help("Add a modifier")
+            .accessibilityIdentifier("macpoly.inspector.addModifier")
+        } content: {
+            if meshData.modifiers.isEmpty {
+                StudioHint("Round edges, mirror, repeat or smooth this object. The original stays as it is.")
+            }
+            ForEach(Array(meshData.modifiers.enumerated()), id: \.element.id) { idx, mod in
+                modifierCard(
+                    obj: obj,
+                    modifier: mod,
+                    index: idx,
+                    total: meshData.modifiers.count,
+                    isFailing: failingID == mod.id
+                )
             }
         }
         .accessibilityElement(children: .contain)
@@ -1139,11 +1105,11 @@ public struct InspectorView: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(isFailing ? Color.red.opacity(0.1) : (isHighlighted ? Color.accentColor.opacity(0.12) : Color(nsColor: .textBackgroundColor).opacity(0.5)))
+                .fill(isFailing ? Color.red.opacity(0.1) : (isHighlighted ? colors.accent.opacity(0.12) : Color(nsColor: .textBackgroundColor).opacity(0.5)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .stroke(isFailing ? Color.red : (isHighlighted ? Color.accentColor : Color.secondary.opacity(0.25)), lineWidth: isFailing || isHighlighted ? 1.5 : 0.75)
+                .stroke(isFailing ? Color.red : (isHighlighted ? colors.accent : Color.secondary.opacity(0.25)), lineWidth: isFailing || isHighlighted ? 1.5 : 0.75)
         )
     }
 
@@ -1659,15 +1625,15 @@ public struct InspectorView: View {
         let effectiveBoolTarget = booleanSecondaryID.flatMap { id in otherMeshes.contains(where: { $0.id == id }) ? id : nil } ?? otherMeshes.first?.id
         let effectiveHighPoly = bakeHighPolyID.flatMap { id in otherMeshes.contains(where: { $0.id == id }) ? id : nil } ?? otherMeshes.first?.id
 
-        return GroupBox {
-            DisclosureGroup("Advanced Modeling", isExpanded: $isAdvancedModelingExpanded) {
+        return Group {
+            StudioSection("Cut, Combine and Repair", systemImage: "scissors") {
                 VStack(alignment: .leading, spacing: 10) {
                     // 1. CSG Boolean
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("CSG Boolean")
+                        Text("Combine with Another Object")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Picker("Operand B", selection: Binding<ObjectID?>(
+                        Picker("Other object", selection: Binding<ObjectID?>(
                             get: { effectiveBoolTarget },
                             set: { booleanSecondaryID = $0 }
                         )) {
@@ -1681,11 +1647,11 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .disabled(otherMeshes.isEmpty)
 
-                        Toggle("Delete Operand B", isOn: $booleanDeleteSecondary)
+                        Toggle("Remove the other object afterwards", isOn: $booleanDeleteSecondary)
                             .font(.caption2)
 
                         HStack(spacing: 4) {
-                            Button("Union") {
+                            Button("Join") {
                                 if let targetID = effectiveBoolTarget {
                                     editorState.applyBoolean(secondaryObjectID: targetID, operation: .union, deleteSecondary: booleanDeleteSecondary)
                                 }
@@ -1693,7 +1659,7 @@ public struct InspectorView: View {
                             .controlSize(.small)
                             .disabled(effectiveBoolTarget == nil)
 
-                            Button("Difference") {
+                            Button("Cut Out") {
                                 if let targetID = effectiveBoolTarget {
                                     editorState.applyBoolean(secondaryObjectID: targetID, operation: .difference, deleteSecondary: booleanDeleteSecondary)
                                 }
@@ -1701,7 +1667,7 @@ public struct InspectorView: View {
                             .controlSize(.small)
                             .disabled(effectiveBoolTarget == nil)
 
-                            Button("Intersect") {
+                            Button("Keep Overlap") {
                                 if let targetID = effectiveBoolTarget {
                                     editorState.applyBoolean(secondaryObjectID: targetID, operation: .intersection, deleteSecondary: booleanDeleteSecondary)
                                 }
@@ -1715,7 +1681,7 @@ public struct InspectorView: View {
 
                     // 2. Plane Bisect
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Plane Bisect")
+                        Text("Slice in Two")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Picker("Axis", selection: $bisectAxis) {
@@ -1727,13 +1693,13 @@ public struct InspectorView: View {
                         .controlSize(.small)
 
                         HStack(spacing: 8) {
-                            Toggle("Clear Inner", isOn: $bisectClearInner).font(.caption2)
-                            Toggle("Clear Outer", isOn: $bisectClearOuter).font(.caption2)
+                            Toggle("Remove one half", isOn: $bisectClearInner).font(.caption2)
+                            Toggle("Remove the other", isOn: $bisectClearOuter).font(.caption2)
                         }
                         HStack {
-                            Toggle("Fill Cap", isOn: $bisectFillCap).font(.caption2)
+                            Toggle("Close the cut", isOn: $bisectFillCap).font(.caption2)
                             Spacer()
-                            Button("Bisect") {
+                            Button("Slice") {
                                 editorState.applyBisect(
                                     axis: bisectAxis,
                                     clearInner: bisectClearInner,
@@ -1750,11 +1716,11 @@ public struct InspectorView: View {
 
                     // 3. Voxel Remesh
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Voxel Remesh (SDF)")
+                        Text("Rebuild the Surface")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         HStack {
-                            Text("Voxel").font(.caption2)
+                            Text("Detail").font(.caption2)
                             Slider(value: $remeshVoxelSize, in: 0.02...0.40)
                             Text(String(format: "%.2fm", remeshVoxelSize))
                                 .font(.caption2.monospacedDigit())
@@ -1879,7 +1845,7 @@ public struct InspectorView: View {
                             }
                         }
                         .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                         .disabled(effectiveHighPoly == nil || editorState.isBakingMap)
                         .accessibilityIdentifier("macpoly.inspector.bakeAndAssign")
                     }
@@ -1901,7 +1867,7 @@ public struct InspectorView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.studioPrimary)
                         .accessibilityIdentifier("macpoly.inspector.autoRepairMesh")
                     }
 
@@ -1998,7 +1964,7 @@ public struct InspectorView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .controlSize(.small)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.studioPrimary)
                             .accessibilityIdentifier("macpoly.inspector.exportSTL")
                         }
 
@@ -2065,17 +2031,17 @@ public struct InspectorView: View {
         }()
         let activeSkeleton: SkeletonResource? = effectiveSelectedID.flatMap { editorState.snapshot.skeletons[$0] }
 
-        return GroupBox {
-            DisclosureGroup("Rigging & Skinning (\(allSkeletons.count))", isExpanded: $isRiggingExpanded) {
+        return Group {
+            StudioSection("Skeleton and Skin", systemImage: "figure.stand", count: allSkeletons.count) {
                 VStack(alignment: .leading, spacing: 10) {
                     // 1. Document Skeletons List & Creation
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("Armatures")
+                            Text("Skeletons")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("Create 2-Bone Armature") {
+                            Button("New Skeleton") {
                                 if let newID = editorState.createTwoBoneArmature() {
                                     selectedSkeletonID = newID
                                 }
@@ -2086,7 +2052,7 @@ public struct InspectorView: View {
                         }
 
                         if allSkeletons.isEmpty {
-                            Text("No armatures in scene. Create a 2-Bone Armature to rig and pose meshes.")
+                            Text("A skeleton lets you pose and bend an object.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -2095,7 +2061,7 @@ public struct InspectorView: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: "figure.stand")
                                         .font(.caption)
-                                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                        .foregroundStyle(isSelected ? colors.accent : .secondary)
                                     Text(skel.name)
                                         .font(.caption.weight(isSelected ? .semibold : .regular))
                                     Text("(\(skel.joints.count) joints)")
@@ -2107,7 +2073,7 @@ public struct InspectorView: View {
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)
-                                            .background(Capsule().fill(Color.accentColor.opacity(0.2)))
+                                            .background(Capsule().fill(colors.accent.opacity(0.2)))
                                     }
                                     Button {
                                         if selectedSkeletonID == skel.id {
@@ -2125,7 +2091,7 @@ public struct InspectorView: View {
                                 .padding(.vertical, 4)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5)
-                                        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color(nsColor: .textBackgroundColor).opacity(0.45))
+                                        .fill(isSelected ? colors.accent.opacity(0.14) : Color(nsColor: .textBackgroundColor).opacity(0.45))
                                 )
                                 .contentShape(Rectangle())
                                 .onTapGesture {
@@ -2176,7 +2142,7 @@ public struct InspectorView: View {
                                 Spacer()
                                 Text(dqsEnabled ? "DQS" : "LBS")
                                     .font(.caption2.monospaced().weight(.semibold))
-                                    .foregroundStyle(dqsEnabled ? Color.accentColor : .secondary)
+                                    .foregroundStyle(dqsEnabled ? colors.accent : .secondary)
                             }
 
                             HStack(spacing: 6) {
@@ -2186,7 +2152,7 @@ public struct InspectorView: View {
                                     }
                                 }
                                 .controlSize(.small)
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.studioPrimary)
                                 .disabled(effectiveSelectedID == nil)
                                 .accessibilityIdentifier("macpoly.inspector.rigging.bindAutoWeights")
 
@@ -2453,18 +2419,18 @@ public struct InspectorView: View {
     // MARK: - V1.5 Shape Keys (Morph Targets) Card
 
     private func shapeKeysSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
-        return GroupBox {
-            DisclosureGroup("Shape Keys (Morph Targets) (\(meshData.shapeKeys.count))", isExpanded: $isShapeKeysExpanded) {
+        return Group {
+            StudioSection("Shape Keys", systemImage: "face.smiling", count: meshData.shapeKeys.count) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
-                        Button("+ Add Inflate Morph") {
+                        Button("Add Inflate") {
                             editorState.addInflateShapeKeyToActiveMesh()
                         }
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.shapeKeys.addInflate")
 
-                        Button("+ Add Taper Morph") {
+                        Button("Add Taper") {
                             editorState.addTaperShapeKeyToActiveMesh()
                         }
                         .controlSize(.small)
@@ -2553,7 +2519,7 @@ public struct InspectorView: View {
 
     private func materialSlotsSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
         let allMaterials = Array(editorState.snapshot.materials.values).sorted { $0.name < $1.name }
-        return GroupBox("Material Slots") {
+        return StudioSection("Material Slots", systemImage: "square.3.layers.3d", open: true) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(meshData.materialSlots.enumerated()), id: \.offset) { idx, matID in
                     HStack {
@@ -2566,7 +2532,7 @@ public struct InspectorView: View {
                                 _ = editorState.commit(.assignMaterial(objectID: obj.id, slotIndex: idx, materialID: newID))
                             }
                         )) {
-                            Text("Default Neutral").tag(MaterialID?.none)
+                            Text("None").tag(MaterialID?.none)
                             ForEach(allMaterials, id: \.id) { mat in
                                 Text(mat.name).tag(MaterialID?.some(mat.id))
                             }
@@ -2613,7 +2579,7 @@ public struct InspectorView: View {
             return false
         }()
 
-        return GroupBox("Camera") {
+        return StudioSection("Camera", systemImage: "video", open: true) {
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Projection", selection: Binding(
                     get: { isPersp },
@@ -2624,7 +2590,7 @@ public struct InspectorView: View {
                     }
                 )) {
                     Text("Perspective").tag(true)
-                    Text("Orthographic").tag(false)
+                    Text("Parallel").tag(false)
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.small)
@@ -2632,7 +2598,7 @@ public struct InspectorView: View {
                 switch camera.projection {
                 case .perspective(let fl):
                     HStack {
-                        Text("Focal (36mm)").font(.caption)
+                        Text("Lens").font(.caption)
                         Slider(value: Binding(
                             get: { fl },
                             set: { v in
@@ -2645,7 +2611,7 @@ public struct InspectorView: View {
                     }
                 case .orthographic(let w):
                     HStack {
-                        Text("Ortho Width").font(.caption)
+                        Text("Width").font(.caption)
                         Slider(value: Binding(
                             get: { w },
                             set: { v in
@@ -2658,7 +2624,7 @@ public struct InspectorView: View {
                     }
                 }
 
-                Toggle("Show Safe Frame", isOn: Binding(
+                Toggle("Show the picture edge", isOn: Binding(
                     get: { camera.showSafeFrame },
                     set: { v in
                         var copy = camera
@@ -2668,7 +2634,7 @@ public struct InspectorView: View {
                 ))
                 .font(.caption)
 
-                Toggle("Lock Camera to View", isOn: Binding(
+                Toggle("Camera follows my view", isOn: Binding(
                     get: { camera.lockedToView },
                     set: { v in
                         var copy = camera
@@ -2679,7 +2645,7 @@ public struct InspectorView: View {
                 .font(.caption)
 
                 HStack {
-                    Button(editorState.snapshot.renderSettings.activeCameraID == obj.id ? "Active Shot Camera" : "Set Active Camera") {
+                    Button(editorState.snapshot.renderSettings.activeCameraID == obj.id ? "Takes the Final Shot" : "Use for the Final Shot") {
                         _ = editorState.commit(.setActiveCamera(obj.id))
                     }
                     .controlSize(.small)
@@ -2705,7 +2671,7 @@ public struct InspectorView: View {
             }
         }()
 
-        return GroupBox("Light") {
+        return StudioSection("Light", systemImage: "sun.max", open: true) {
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Type", selection: Binding(
                     get: { kindIndex },
@@ -2720,7 +2686,7 @@ public struct InspectorView: View {
                         _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
                     }
                 )) {
-                    Text("Dir").tag(0)
+                    Text("Sun").tag(0)
                     Text("Point").tag(1)
                     Text("Spot").tag(2)
                     Text("Area").tag(3)
@@ -2744,7 +2710,7 @@ public struct InspectorView: View {
 
                 if case .spot(let inner, let outer) = light.kind {
                     HStack {
-                        Text("Inner °").font(.caption2)
+                        Text("Core").font(.caption2)
                         Slider(value: Binding(
                             get: { inner },
                             set: { v in
@@ -2756,7 +2722,7 @@ public struct InspectorView: View {
                         Text(String(format: "%.0f°", inner)).font(.caption2.monospacedDigit())
                     }
                     HStack {
-                        Text("Outer °").font(.caption2)
+                        Text("Cone").font(.caption2)
                         Slider(value: Binding(
                             get: { outer },
                             set: { v in
@@ -2809,80 +2775,13 @@ public struct InspectorView: View {
 
     // MARK: - Primitive Creator with Dimensions Before Creation (GEO-02)
 
-    private var primitiveCreatorSection: some View {
-        GroupBox("Create Primitive") {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Kind", selection: $primitiveChoice) {
-                    Text("Cube").tag(0)
-                    Text("Plane").tag(1)
-                    Text("Sphere").tag(2)
-                    Text("Cylinder").tag(3)
-                    Text("Cone").tag(4)
-                    Text("Torus").tag(5)
-                }
-                .controlSize(.small)
-
-                if primitiveChoice == 0 {
-                    HStack {
-                        Text("Size (m)").font(.caption)
-                        TextField("X", value: $primSizeX, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        TextField("Y", value: $primSizeY, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        TextField("Z", value: $primSizeZ, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                    }
-                } else if primitiveChoice == 1 {
-                    HStack {
-                        Text("W/D (m)").font(.caption)
-                        TextField("W", value: $primSizeX, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        TextField("D", value: $primSizeZ, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                    }
-                } else {
-                    HStack {
-                        Text("Radius").font(.caption)
-                        TextField("R", value: $primRadius, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        if primitiveChoice == 3 || primitiveChoice == 4 {
-                            Text("H").font(.caption)
-                            TextField("H", value: $primHeight, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        } else if primitiveChoice == 5 {
-                            Text("Minor").font(.caption)
-                            TextField("r", value: $primMinorRadius, format: .number).textFieldStyle(.roundedBorder).controlSize(.small)
-                        }
-                    }
-                    Stepper("Segments: \(primSegments)", value: $primSegments, in: 3...128).font(.caption)
-                    if primitiveChoice == 2 || primitiveChoice == 5 {
-                        Stepper("Rings: \(primRings)", value: $primRings, in: 3...64).font(.caption)
-                    }
-                    if primitiveChoice == 3 || primitiveChoice == 4 {
-                        Toggle("Cap Ends", isOn: $primCapEnds).font(.caption)
-                    }
-                }
-
-                Button("Add Primitive at Origin") {
-                    let kind: PrimitiveKind
-                    switch primitiveChoice {
-                    case 0: kind = .cube(size: SIMD3<Double>(primSizeX, primSizeY, primSizeZ))
-                    case 1: kind = .plane(width: primSizeX, depth: primSizeZ, segX: 1, segZ: 1)
-                    case 2: kind = .uvSphere(radius: primRadius, segments: UInt32(primSegments), rings: UInt32(primRings))
-                    case 3: kind = .cylinder(radius: primRadius, height: primHeight, segments: UInt32(primSegments), capEnds: primCapEnds)
-                    case 4: kind = .cone(radiusBottom: primRadius, radiusTop: 0, height: primHeight, segments: UInt32(primSegments), capEnds: primCapEnds)
-                    default: kind = .torus(majorRadius: primRadius, minorRadius: primMinorRadius, majorSegments: UInt32(primSegments), minorSegments: UInt32(primRings))
-                    }
-                    let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                    _ = editorState.commit(.addPrimitive(kind: kind, materialID: defaultMat))
-                }
-                .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("macpoly.inspector.addPrimitiveButton")
-            }
-        }
-    }
-
     // MARK: - Environment & HDRI Look-Dev (SURF-03 / V1.1)
 
     private var environmentSection: some View {
         let env = editorState.snapshot.environment
         let activeHDRI = env.hdriImageID.flatMap { editorState.snapshot.images[$0] }
 
-        return GroupBox("Environment & HDRI") {
+        return StudioSection("Sky and Lighting", systemImage: "sun.horizon", open: true) {
             VStack(alignment: .leading, spacing: 8) {
                 Picker("Preset", selection: Binding(
                     get: { env.preset },
@@ -2918,7 +2817,7 @@ public struct InspectorView: View {
                 .accessibilityIdentifier("macpoly.inspector.env.preset")
 
                 HStack {
-                    Text("Exposure (EV)")
+                    Text("Brightness")
                         .font(.caption)
                     Slider(value: Binding(
                         get: { env.exposureStops },
@@ -2942,7 +2841,7 @@ public struct InspectorView: View {
                     Button {
                         editorState.importHDRIWithOpenPanel()
                     } label: {
-                        Label("Import HDRI (.hdr)…", systemImage: "photo.badge.plus")
+                        Label("Use a Sky Picture (.hdr)…", systemImage: "photo.badge.plus")
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
@@ -2968,7 +2867,7 @@ public struct InspectorView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "globe.americas.fill")
                             .font(.caption2)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(colors.accent)
                         Text("\(hdri.name) (\(hdri.width)×\(hdri.height))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -2976,7 +2875,7 @@ public struct InspectorView: View {
                     }
                 }
 
-                Toggle("Show HDRI Skybox", isOn: Binding(
+                Toggle("Show the sky behind the scene", isOn: Binding(
                     get: { env.hdriVisibleInBackground },
                     set: { v in
                         var copy = env
@@ -2989,7 +2888,7 @@ public struct InspectorView: View {
                 .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
 
                 HStack {
-                    Text("HDRI Rotation")
+                    Text("Turn sky")
                         .font(.caption)
                         .frame(width: 82, alignment: .leading)
                     Slider(value: Binding(
@@ -3008,7 +2907,7 @@ public struct InspectorView: View {
                 }
 
                 HStack {
-                    Text("BG Blur")
+                    Text("Blur sky")
                         .font(.caption)
                         .frame(width: 82, alignment: .leading)
                     Slider(value: Binding(
@@ -3028,7 +2927,7 @@ public struct InspectorView: View {
 
                 Divider()
 
-                Toggle("Studio Preview Override", isOn: Binding(
+                Toggle("Work in neutral light", isOn: Binding(
                     get: { env.studioPreviewOverride },
                     set: { v in
                         var copy = env
@@ -3048,7 +2947,7 @@ public struct InspectorView: View {
 
     private var measurementsSection: some View {
         let unit = editorState.snapshot.displayUnit
-        return GroupBox("Measurements") {
+        return StudioSection("Measurements", systemImage: "ruler") {
             VStack(alignment: .leading, spacing: 4) {
                 if let obj = editorState.activeObject {
                     let bounds = editorState.evaluatedBounds([obj.id])

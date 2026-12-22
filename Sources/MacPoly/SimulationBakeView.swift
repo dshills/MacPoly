@@ -257,7 +257,7 @@ struct SimulationBakeView: View {
                     HStack {
                         if task != nil { Button("Cancel Bake") { task?.cancel() } }
                         else {
-                            Button("Bake Through Frame") { run(.bake) }.buttonStyle(.borderedProminent)
+                            Button("Bake Through Frame") { run(.bake) }.buttonStyle(.studioPrimary)
                             Button("Read Frame") { run(.read) }
                         }
                     }

@@ -516,11 +516,9 @@ final class MacPolyUITests: XCTestCase {
         func element(_ identifier: String) -> XCUIElement {
             app.descendants(matching: .any).matching(identifier: identifier).firstMatch
         }
-        let title = app.disclosureTriangles.matching(NSPredicate(
-            format: "identifier == 'macpoly.inspector.gameAsset' OR label == 'Game Asset' OR title == 'Game Asset'")).firstMatch
+        let title = app.buttons["macpoly.inspector.gameAsset"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
-        // Only the triangle opens the section, and it is drawn 26 points into the reported frame.
-        title.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 26, dy: 0)).click()
+        title.click()
         let addLevel = element("macpoly.inspector.gameAsset.addLevel")
         XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
         addLevel.click()
@@ -608,7 +606,7 @@ final class MacPolyUITests: XCTestCase {
         let window = waitForMainWindow(in: app)
         let fit = window.buttons["macpoly.viewport.fitAll"]
         let frame = window.buttons["macpoly.viewport.frameSelection"]
-        let find = window.buttons["macpoly.sceneTree.findCommand"]
+        let find = window.buttons["macpoly.toolbar.findCommand"]
         XCTAssertTrue(fit.waitForExistence(timeout: 5))
         XCTAssertTrue(frame.isHittable)
         XCTAssertTrue(find.isHittable)
@@ -618,7 +616,8 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 5))
         XCTAssertTrue(submit.isHittable)
         XCTAssertFalse(fit.exists)
-        XCTAssertFalse(find.exists)
+        XCTAssertFalse(window.buttons["macpoly.toolbar.quickAddButton"].exists)
+        XCTAssertTrue(find.isHittable)
         let toggle = window.buttons["macpoly.render.toggleControls"]
         toggle.click()
         XCTAssertTrue(submit.waitForNonExistence(timeout: 3))
@@ -691,7 +690,7 @@ final class MacPolyUITests: XCTestCase {
         let app = launchIsolatedApp()
         defer { app.terminate() }
         let window = waitForMainWindow(in: app)
-        let find = window.buttons["macpoly.sceneTree.findCommand"]
+        let find = window.buttons["macpoly.toolbar.findCommand"]
         XCTAssertTrue(find.waitForExistence(timeout: 5))
         find.click()
         let input = app.textFields["macpoly.commandPalette.searchField"]

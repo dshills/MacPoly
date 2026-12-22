@@ -177,7 +177,13 @@ public final class DocumentEditorState {
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
     // Render Studio has its own lighting choice. The modeling view remains intact.
-    public var renderPreviewShading: ShadingMode = .materialPreview
+    /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
+    var usesDraftRenderPreview = false
+    /// The Render stage shows what the chosen quality will produce.
+    public var renderPreviewShading: ShadingMode {
+        if usesDraftRenderPreview { return .materialPreview }
+        return renderEngine == .pathTracer ? .pathTraced : .sceneLit
+    }
     public var displayedShading: ShadingMode {
         workspace == .render ? renderPreviewShading : shadingMode
     }
@@ -224,6 +230,7 @@ public final class DocumentEditorState {
     public private(set) var modalSession: ModalToolSession?
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
+    @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
     public private(set) var uvAnalysis: UVAnalysisReport?
     public private(set) var activeSnapMarker: SnapMarkerOverlayState?
     @ObservationIgnored private var snapScene: SnapScene?
@@ -464,25 +471,25 @@ public final class DocumentEditorState {
         switch selection.mode {
         case .object:
             let count = selection.selectedObjectIDs.count
-            if count == 0 { return "No selection" }
+            if count == 0 { return "Nothing selected" }
             if count == 1, let name = activeObject?.name {
-                return "1 object (\(name))"
+                return "Object: \(name)"
             }
-            return "\(count) objects"
+            return "\(count) objects selected"
         case .edit:
             let domainName: String
             let count = selection.totalComponentCount
             switch selection.domain {
-            case .vertex: domainName = "vert"
-            case .edge: domainName = "edge"
-            case .face: domainName = "face"
+            case .vertex: domainName = count == 1 ? "vertex" : "vertices"
+            case .edge: domainName = count == 1 ? "edge" : "edges"
+            case .face: domainName = count == 1 ? "face" : "faces"
             }
             let objName = selection.selectedObjectIDs.count > 1
                 ? "\(selection.selectedObjectIDs.count) meshes" : (activeObject?.name ?? "Mesh")
-            return "Edit \(objName): \(count) \(domainName)\(count == 1 ? "" : "s")"
+            return "\(objName): \(count) \(domainName) selected"
         case .sculpt:
             let objName = activeObject?.name ?? "Mesh"
-            return "Sculpt \(objName) (\(sculptSettings.brush.rawValue.capitalized))"
+            return "\(objName): \(sculptSettings.brush.rawValue.capitalized) brush"
         }
     }
 
@@ -1233,6 +1240,15 @@ public final class DocumentEditorState {
             stopPlayback()
             closePieMenu()
         }
+        // Color and finish only show with materials on, so this stage turns them on and the next one puts the old view back.
+        if newWorkspace == .uvMaterials, workspace != .uvMaterials, shadingMode == .solid || shadingMode == .wireframe {
+            shadingBeforeMaterials = shadingMode
+            shadingMode = .materialPreview
+        } else if newWorkspace != .uvMaterials, workspace == .uvMaterials {
+            if let old = shadingBeforeMaterials, shadingMode == .materialPreview { shadingMode = old }
+            shadingBeforeMaterials = nil
+            if isTexturePaintModeEnabled { setTexturePaintMode(false) }
+        }
         workspace = newWorkspace
         switch newWorkspace {
         case .sculpt:
@@ -1490,6 +1506,33 @@ public final class DocumentEditorState {
         }
         editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)
         persistEditorCamera()
+        reevaluateScene()
+    }
+
+    private var openingSubject: SIMD3<Double> {
+        let chosen = evaluatedBounds(selection.selectedObjectIDs)
+        if chosen.isValid { return chosen.center }
+        return currentPacket.flatMap { $0.sceneBounds.isValid ? $0.sceneBounds.center : nil } ?? .zero
+    }
+
+    /// Opens a saved project on its own shot, or on everything when it has none, instead of on
+    /// wherever another project was last viewed from. The view stays free to move.
+    func adoptOpeningView() {
+        let shot = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0] }
+        if let shot, let camera = shot.kind.cameraData,
+           let view = EditorCameraState(from: snapshot.worldMatrix(objectID: shot.id), camera: camera,
+                                        subject: openingSubject) {
+            editorCamera = view
+        } else if let bounds = currentPacket?.sceneBounds, bounds.isValid {
+            editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)
+        }
+        reevaluateScene()
+    }
+
+    /// A new scene keeps the angle the artist last worked from, at a distance where the first shape is easy to see.
+    func frameNewScene() {
+        guard let bounds = currentPacket?.sceneBounds, bounds.isValid else { return }
+        editorCamera.frame(bounds: bounds, marginFraction: 0.35, aspectRatio: viewportAspectRatio)
         reevaluateScene()
     }
 

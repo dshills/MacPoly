@@ -623,6 +623,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 xRay: xRay,
                 forRender: isShotPreview,
                 includeSelectionTint: !isShotPreview,
+                backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)

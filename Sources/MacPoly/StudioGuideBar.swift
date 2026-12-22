@@ -1,0 +1,148 @@
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyJobs
+
+/// The line at the bottom of the window: what is selected, what to do next, and how the scene is doing.
+struct StudioGuideBar: View {
+    @Bindable var editor: DocumentEditorState
+    @Bindable var chrome: StudioChrome
+    let jobs: RenderJobManager
+    let bridge: LiveMCPBridgeCoordinator
+    @Environment(\.studioColors) private var colors
+
+    private var guide: StudioGuide {
+        var now = StudioGuide.Situation()
+        now.workspace = editor.workspace
+        now.mode = editor.selection.mode
+        now.domain = editor.selection.domain
+        now.componentCount = editor.selection.totalComponentCount
+        now.sceneIsEmpty = editor.snapshot.objects.isEmpty
+        now.toolPreview = editor.modalSession?.title
+        now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.isPainting = editor.isTexturePaintModeEnabled
+        now.isUnwrapping = chrome.surfaceTask == .unwrap
+        now.tool = editor.activeGizmoToolDisplayName
+        now.shortcut = { editor.shortcut($0) }
+        if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
+            now.subject = switch object.kind {
+            case .mesh: .mesh
+            case .camera: .camera
+            case .light: .light
+            default: .other
+            }
+        }
+        return StudioGuide(now)
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(editor.selectionSummaryText)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .accessibilityIdentifier("macpoly.status.selection")
+            StudioHairlineDivider(length: 16)
+            next.layoutPriority(-1)
+            Spacer(minLength: 8)
+            state
+        }
+        .padding(.horizontal, 14)
+        .frame(height: AppleStudioMetrics.statusHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.status.strip")
+    }
+
+    @ViewBuilder private var next: some View {
+        if let message = editor.statusBannerMessage {
+            HStack(spacing: 7) {
+                Image(systemName: "info.circle.fill").foregroundStyle(colors.accent)
+                Text(message).font(.system(size: 12)).lineLimit(1).help(message)
+                    .accessibilityIdentifier("macpoly.status.message")
+            }
+        } else {
+            HStack(spacing: 14) {
+                ForEach(Array(guide.steps.enumerated()), id: \.offset) { _, step in
+                    if let command = step.command {
+                        Button { editor.executeCommand(id: command) } label: { content(step) }
+                            .buttonStyle(.plain).help("\(step.text)")
+                    } else { content(step) }
+                }
+            }
+            .lineLimit(1)
+        }
+    }
+
+    private func content(_ step: StudioGuide.Step) -> some View {
+        HStack(spacing: 5) {
+            if let key = step.key { StudioKeycap(key) }
+            Text(step.text).font(.system(size: 12)).foregroundStyle(step.command == nil ? .secondary : .primary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var state: some View {
+        if editor.isTurntableActive {
+            Button("Stop Turning", systemImage: "stop.circle") { editor.stopTurntable() }
+                .controlSize(.small).accessibilityIdentifier("macpoly.status.turntableBadge")
+        }
+        if let job = jobs.primaryActiveJob {
+            HStack(spacing: 8) {
+                ProgressView(value: job.fractionCompleted).frame(width: 80).controlSize(.small)
+                Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                Button("Cancel") { jobs.cancel(jobID: job.id) }.controlSize(.small)
+            }
+            .font(.system(size: 11.5))
+            .accessibilityIdentifier("macpoly.status.renderProgress")
+        }
+        if chrome.width >= 1240 {
+            Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: visibleFaces))
+                .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                .accessibilityIdentifier("macpoly.status.sceneStats")
+        }
+        if bridge.isListening {
+            Button { (NSApp.delegate as? AppDelegate)?.openSettingsWindow(tab: .mcp) } label: {
+                HStack(spacing: 5) {
+                    Circle().fill(.green).frame(width: 6, height: 6)
+                    Text("Assistant connected").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain).fixedSize()
+            .help("Other apps can work in this scene through MCP. Click for settings.")
+            .accessibilityIdentifier("macpoly.status.mcpPill")
+        }
+        problems
+        if editor.workspace != .animate && editor.workspace != .render {
+            StudioDirectorPillButton(chrome.width >= 1120 ? "Timeline" : "", systemImage: "timeline.selection", isOn: editor.showTimeline) {
+                editor.showTimeline.toggle()
+                editor.preferences.showTimeline = editor.showTimeline
+            }
+            .fixedSize()
+            .help(editor.showTimeline ? "Hide the timeline" : "Show the timeline")
+            .accessibilityLabel("Timeline")
+        }
+    }
+
+    private var visibleFaces: Int {
+        editor.snapshot.objects.values.reduce(0) { total, object in
+            guard object.viewportVisible, let data = object.kind.meshData else { return total }
+            return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
+        }
+    }
+
+    private var problems: some View {
+        let errors = editor.diagnostics.count { $0.severity == .error }
+        let warnings = editor.diagnostics.count { $0.severity == .warning }
+        return Button { chrome.toggle(.problems) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: errors > 0 ? "xmark.octagon.fill" : warnings > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(errors > 0 ? .red : warnings > 0 ? .orange : .green)
+                Text(StudioGuide.problemText(errors: errors, warnings: warnings)).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help("Check the scene")
+        .accessibilityIdentifier("macpoly.status.diagnosticsBadge")
+        .studioPanel(.problems, editor: editor, chrome: chrome, edge: .top)
+    }
+}

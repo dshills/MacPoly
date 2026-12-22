@@ -77,7 +77,7 @@ public struct CompositorStudioSheetView: View {
                 } label: {
                     Label(isRendering ? "Rendering…" : "Render Passes", systemImage: "rays")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.studioPrimary)
                 .controlSize(.small)
                 .disabled(isRendering || !editorState.isMetalAvailable)
 

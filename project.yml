@@ -349,6 +349,8 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyCoreTests
+      - path: Sources/MacPoly/StudioGuide.swift
+      - path: Sources/MacPoly/StudioPalette.swift
     dependencies:
       - target: PolyCore
       - target: PolyGeometry

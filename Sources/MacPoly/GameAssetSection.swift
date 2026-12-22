@@ -6,7 +6,6 @@ import SwiftUI
 struct GameAssetSection: View {
     let editor: DocumentEditorState
     let object: SceneObject
-    @State private var isExpanded = false
     @State private var busy = false
 
     private var spec: GameAssetSpec { object.gameAsset ?? GameAssetSpec() }
@@ -27,21 +26,18 @@ struct GameAssetSection: View {
     }
 
     var body: some View {
-        GroupBox {
-            DisclosureGroup("Game Asset", isExpanded: $isExpanded) {
+        Group {
+            StudioSection("Game Asset", systemImage: "gamecontroller", count: spec.levels.count + spec.collisions.count,
+                          identifier: "macpoly.inspector.gameAsset") {
                 VStack(alignment: .leading, spacing: 10) {
                     levels
                     Divider()
                     collisions
-                    Text("Written by GLB, glTF and FBX export. This never changes the viewport or renders.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    StudioHint("Simpler copies and collision shapes for a game engine. They go into GLB, glTF and FBX files and never change what you see here.")
                 }
-                .padding(.top, 6)
                 .disabled(busy || object.locked)
             }
-            .font(.caption.weight(.semibold))
         }
-        .accessibilityIdentifier("macpoly.inspector.gameAsset")
     }
 
     // MARK: - Detail levels
