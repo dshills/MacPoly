@@ -437,6 +437,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         case 5: state.selectConnectedComponents(); return
         case 6, 7: state.growOrShrinkSelection(grow:item.tag == 6); return
         case 8: selectShortestPath(); return
+        case 9: state.executeCommand(id: "select.similar"); return
         default: return
         }
         var next = state.selection

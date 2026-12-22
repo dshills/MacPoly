@@ -85,3 +85,77 @@ struct VertexPathSheet: View {
         .buttonStyle(.borderless)
     }
 }
+
+struct SimilaritySheet: View {
+    let editor: DocumentEditorState
+    let request: VertexPathRequest
+    private let options: [MeshSimilarity]
+    @State private var criterion: MeshSimilarity
+    @State private var tolerance = "0.001"
+    @State private var issue: String?
+    @State private var matching: Task<Void, Never>?
+    @Environment(\.dismiss) private var dismiss
+
+    init(editor: DocumentEditorState, request: VertexPathRequest) {
+        self.editor = editor
+        self.request = request
+        let available = MeshSimilarity.allCases.filter { $0.domain == request.selection.domain }
+        options = available
+        _criterion = State(initialValue: available[0])
+    }
+
+    private var stale: Bool {
+        !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Select Similar").font(.title2.bold())
+            Text("Match any of the selected references on each mesh. Distances and areas use local coordinates.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("Match", selection: $criterion) {
+                ForEach(options, id: \.self) { option in Text(option.title).tag(option) }
+            }.disabled(matching != nil).onChange(of: criterion) { issue = nil }
+            if let label = criterion.toleranceLabel {
+                LabeledContent(label) {
+                    TextField("0 for exact matches", text: $tolerance).frame(width: 165).accessibilityLabel(label)
+                }.disabled(matching != nil)
+            }
+            if stale { Text("The mesh or selection changed. Reopen this command.").foregroundStyle(.red) }
+            else if let issue { Text(issue).foregroundStyle(.red) }
+            HStack {
+                if matching != nil { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel") { matching?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Select") { select() }.keyboardShortcut(.defaultAction).disabled(stale || matching != nil)
+            }
+        }
+        .padding(20).frame(width: 410)
+        .onDisappear { matching?.cancel() }
+    }
+
+    private func select() {
+        guard !stale, matching == nil else { return }
+        guard let value = criterion.toleranceLabel == nil ? 0 : Double(tolerance.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            issue = "Enter a numeric tolerance."
+            return
+        }
+        let base = editor.committedSnapshot, seeds = request.selection, property = criterion
+        issue = nil
+        matching = Task {
+            defer { matching = nil }
+            do {
+                let next = try await Task.detached(priority: .userInitiated) {
+                    var result = seeds
+                    try result.selectSimilar(in: base, by: property, tolerance: value)
+                    return result
+                }.value
+                guard !Task.isCancelled, !stale else { return }
+                editor.updateSelection { $0 = next }
+                dismiss()
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
+        }
+    }
+}

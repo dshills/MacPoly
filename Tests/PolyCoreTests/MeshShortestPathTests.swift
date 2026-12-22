@@ -1,6 +1,7 @@
 import XCTest
 import PolyCore
 import simd
+import PolyGeometry
 
 final class MeshShortestPathTests: XCTestCase {
     private struct Oracle: Decodable {
@@ -141,5 +142,84 @@ final class MeshShortestPathTests: XCTestCase {
             XCTAssertThrowsError(try mesh.shortestPath(in:.face,from:mesh.faces[0].id,to:mesh.faces[1].id,options:options))
             XCTAssertThrowsError(try mesh.shortestPath(in:.edge,from:mesh.edges[0].id,to:mesh.edges[4].id,options:options))
         }
+    }
+}
+
+final class MeshSimilarityTests: XCTestCase {
+    func testDistanceToleranceIsInclusiveAndCannotCascade() throws {
+        let box = MeshHandle.cube(size: [1, 1.125, 1.25])
+        let points = Dictionary(uniqueKeysWithValues: box.vertices.map { ($0.id, $0.position) })
+        let width = Set(box.edges.filter { points[$0.v0]?.x != points[$0.v1]?.x }.map(\.id))
+        let height = Set(box.edges.filter { points[$0.v0]?.y != points[$0.v1]?.y }.map(\.id))
+        let depth = Set(box.edges.filter { points[$0.v0]?.z != points[$0.v1]?.z }.map(\.id))
+        let a = try XCTUnwrap(width.min()), b = try XCTUnwrap(depth.min())
+        XCTAssertEqual(try box.similarComponents(to: [a], by: .edgeLength), width)
+        XCTAssertEqual(try box.similarComponents(to: [a], by: .edgeLength, tolerance: 0.125), width.union(height))
+        XCTAssertEqual(try box.similarComponents(to: [a, b], by: .edgeLength), width.union(depth))
+        XCTAssertEqual(try box.similarComponents(to: [b, a], by: .edgeLength, tolerance: 0.125), Set(box.edges.map(\.id)))
+        XCTAssertEqual(try box.similarComponents(to: [b], by: .edgeLength, tolerance: 0.125), height.union(depth))
+        let e = try box.setEdgeFlags(edgeIDs: [a, b], setFlags: UInt32(PG_EDGE_SEAM.rawValue)).get().mesh
+        let sharp = try e.setEdgeFlags(edgeIDs: [a], setFlags: UInt32(PG_EDGE_SHARP.rawValue)).get().mesh
+        XCTAssertEqual(try sharp.similarComponents(to: [a], by: .edgeSeam), [a, b])
+        XCTAssertEqual(try sharp.similarComponents(to: [a], by: .edgeSharp), [a])
+        XCTAssertEqual(try sharp.similarComponents(to: [b], by: .edgeSharp), Set(box.edges.map(\.id)).subtracting([a]))
+    }
+
+    func testConcaveAreaMaterialSidesAndSmooth() throws {
+        // A concave L and a rectangle each have area 3. The triangle has area 3.5.
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[2,0,0],[2,1,0],[1,1,0],[1,2,0],[0,2,0],
+                        [3,0,0],[6,0,0],[6,1,0],[3,1,0], [7,0,0],[14,0,0],[7,1,0]],
+            faceCornerCounts: [6,4,3], faceVertexIndices: Array(0...12), faceMaterialSlots: [0,1,0]).get().mesh
+        let a = mesh.faces[0].id, b = mesh.faces[1].id, c = mesh.faces[2].id
+        let edited = try mesh.setFaceAttributes(faceIDs: [a, b], smooth: true).get().mesh
+        XCTAssertEqual(try edited.similarComponents(to: [a], by: .faceArea), [a, b])
+        XCTAssertEqual(try edited.similarComponents(to: [a], by: .faceArea, tolerance: 0.5), [a, b, c])
+        XCTAssertEqual(try edited.similarComponents(to: [a], by: .faceSides, tolerance: 100), [a])
+        XCTAssertEqual(try edited.similarComponents(to: [a], by: .faceMaterial), [a, c])
+        XCTAssertEqual(try edited.similarComponents(to: [a], by: .faceSmooth), [a, b])
+    }
+
+    func testValenceMaskAndInputValidation() throws {
+        let mesh = MeshHandle.plane(width: 4, depth: 4, segX: 2, segZ: 2)
+        let outer = Set(mesh.vertices.filter { abs($0.position.x) == 2 && abs($0.position.z) == 2 }.map(\.id))
+        let seed = try XCTUnwrap(outer.min())
+        XCTAssertEqual(try mesh.similarComponents(to: [seed], by: .vertexValence), outer)
+        XCTAssertEqual(try mesh.similarComponents(to: [seed], by: .vertexMask), Set(mesh.vertices.map(\.id)))
+        for bad in [-0.01, 1.01, .nan, .infinity] {
+            XCTAssertThrowsError(try mesh.similarComponents(to: [seed], by: .vertexMask, tolerance: bad))
+        }
+        XCTAssertThrowsError(try mesh.similarComponents(to: [], by: .vertexValence))
+        XCTAssertThrowsError(try mesh.similarComponents(to: [seed, UInt64.max], by: .vertexValence))
+        let small = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        XCTAssertThrowsError(try mesh.similarComponents(to: [seed], by: .vertexValence, broker: small))
+        XCTAssertEqual(small.snapshot.activeLeases, 0)
+    }
+
+    func testReferenceScopeAndAtomicFailure() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let a = MeshHandle.cube(), b = MeshHandle.cube(size: [1, 2, 3])
+        let objects = [a, b].map { SceneObject(name: "Box", collectionID: scene.rootCollectionID,
+                                               kind: .mesh(.init(meshID: $0.meshID))) }
+        scene.meshes = [a.meshID: a, b.meshID: b]
+        scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
+        scene.objectOrder = objects.map(\.id)
+        let first = a.faces[1].id, other = objects[1].id
+        var state = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: scene.objectOrder,
+                                   activeObjectID: objects[0].id, selectedFaceIDs: [first], activeElementID: first)
+        var group = MeshComponentSelection()
+        group.faces = [.max]
+        state.setComponents(group, for: other)
+        let original = state
+        XCTAssertThrowsError(try state.selectSimilar(in: scene, by: .faceArea))
+        XCTAssertThrowsError(try state.selectSimilar(in: scene, by: .edgeLength))
+        XCTAssertEqual(state, original)
+        group.faces = [b.faces[2].id]
+        state.setComponents(group, for: other)
+        try state.selectSimilar(in: scene, by: .faceArea)
+        XCTAssertEqual(state.selectedFaceIDs.count, 6)
+        XCTAssertEqual(state.activeElementID, first)
+        XCTAssertEqual(state.components(for: other).faces.count, 2)
+        XCTAssertEqual(state.components(for: other).active, b.faces[2].id)
     }
 }

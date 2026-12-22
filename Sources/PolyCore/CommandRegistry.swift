@@ -670,6 +670,14 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        reg.register(CommandDescriptor(id: "select.similar", title: "Select Similar", category: "Selection",
+            tooltip: "Extend the selection by matching properties on each mesh.", scope: .editMode)) { ctx in
+            guard ctx.mode == .edit, ctx.selection.totalComponentCount > 0 else {
+                return .disabled(reason: "Select reference components in Edit mode.")
+            }
+            return .enabled
+        }
+
         reg.register(CommandDescriptor(id: "model.dissolveVertices", title: "Dissolve Vertices", category: "Modeling",
             tooltip: "Remove selected vertices, preserving adjoining faces where possible. Protects seams, pins and layer boundaries.",
             scope: .editMode)) { ctx in

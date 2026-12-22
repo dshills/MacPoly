@@ -1,4 +1,5 @@
 import PolyGeometry
+import simd
 
 /// Selection in mesh-local coordinates. A fill is a topology corridor,
 /// independent of metric weights, face stepping and checker intervals.
@@ -85,6 +86,169 @@ public extension SelectionState {
             var result = MeshComponentSelection()
             result[domain] = Set(ids)
             result.active = first
+            next.setComponents(result, for: object)
+        }
+        self = next
+    }
+}
+
+/// Similarity uses the authored cage, before object transforms and modifiers.
+public enum MeshSimilarity: String, CaseIterable, Sendable {
+    case vertexValence, vertexMask, edgeLength, edgeSeam, edgeSharp
+    case faceArea, faceSides, faceMaterial, faceSmooth
+
+    public var domain: ComponentDomain {
+        switch self {
+        case .vertexValence, .vertexMask: .vertex
+        case .edgeLength, .edgeSeam, .edgeSharp: .edge
+        case .faceArea, .faceSides, .faceMaterial, .faceSmooth: .face
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .vertexValence: "Connected Edge Count"
+        case .vertexMask: "Sculpt Mask"
+        case .edgeLength: "Edge Length"
+        case .edgeSeam: "UV Seam"
+        case .edgeSharp: "Sharp Mark"
+        case .faceArea: "Face Area"
+        case .faceSides: "Side Count"
+        case .faceMaterial: "Material Slot"
+        case .faceSmooth: "Smooth Shading"
+        }
+    }
+
+    public var toleranceLabel: String? {
+        switch self {
+        case .edgeLength: "Tolerance (m)"
+        case .faceArea: "Tolerance (m²)"
+        case .vertexMask: "Mask tolerance"
+        default: nil
+        }
+    }
+}
+
+public extension MeshHandle {
+    /// Return the union of matches for all seeds. Newly matched values are
+    /// never used as additional references, so tolerance cannot drift.
+    func similarComponents(to seeds: Set<UInt64>, by criterion: MeshSimilarity, tolerance: Double = 0,
+                           broker: ResourceBroker = .shared, documentID: DocumentID? = nil) throws -> Set<UInt64> {
+        guard tolerance.isFinite, tolerance >= 0, criterion != .vertexMask || tolerance <= 1 else {
+            throw PolyCoreError.invalidOperation("Use a finite, nonnegative tolerance. Mask tolerance cannot exceed 1.")
+        }
+        let capacity = switch criterion.domain {
+        case .vertex: vertexCount
+        case .edge: edgeCount
+        case .face: faceCount
+        }
+        guard !seeds.isEmpty, seeds.count <= capacity else {
+            throw PolyCoreError.invalidOperation("Select reference components on this mesh.")
+        }
+        let usesPositions = criterion == .edgeLength || criterion == .faceArea
+        let scratch = capacity * 64 + seeds.count * 48 +
+            (usesPositions ? vertexCount * 128 : (criterion == .vertexValence ? vertexCount * 48 : 0))
+        let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: documentID)
+        defer { lease.release() }
+
+        var positions = [UInt64: SIMD3<Double>]()
+        if usesPositions {
+            positions.reserveCapacity(vertexCount)
+            for v in vertices { positions[v.id] = SIMD3(v.position.x, v.position.y, v.position.z) }
+        }
+        func point(_ id: UInt64) throws -> SIMD3<Double> {
+            guard let p = positions[id] else { throw PolyCoreError.invalidOperation("Missing cage vertex.") }
+            return p
+        }
+        var values = [(UInt64, Double)]()
+        values.reserveCapacity(capacity)
+        switch criterion {
+        case .vertexValence:
+            var count = [UInt64: Int]()
+            count.reserveCapacity(vertexCount)
+            for e in edges {
+                count[e.v0, default: 0] += 1
+                count[e.v1, default: 0] += 1
+            }
+            for v in vertices { values.append((v.id, Double(count[v.id, default: 0]))) }
+        case .vertexMask:
+            for v in vertices { values.append((v.id, Double(v.mask))) }
+        case .edgeLength:
+            for e in edges { values.append((e.id, try simd_distance(point(e.v0), point(e.v1)))) }
+        case .edgeSeam, .edgeSharp:
+            let flag = UInt32(criterion == .edgeSeam ? PG_EDGE_SEAM.rawValue : PG_EDGE_SHARP.rawValue)
+            for e in edges { values.append((e.id, Double(e.flags & flag))) }
+        case .faceArea:
+            // Vector area handles concave polygons. Center coordinates on the
+            // first corner for stability when the mesh lies far from the origin.
+            let loops = corners
+            for f in faces {
+                let start = Int(f.cornerStart)
+                let origin = try point(loops[start].vertexID)
+                var area = SIMD3<Double>.zero
+                var previous = try point(loops[start + 1].vertexID) - origin
+                for i in 2..<Int(f.cornerCount) {
+                    let current = try point(loops[start + i].vertexID) - origin
+                    area += simd_cross(previous, current)
+                    previous = current
+                }
+                values.append((f.id, simd_length(area) * 0.5))
+            }
+        case .faceSides:
+            for f in faces { values.append((f.id, Double(f.cornerCount))) }
+        case .faceMaterial:
+            for f in faces { values.append((f.id, Double(f.materialSlot))) }
+        case .faceSmooth:
+            for f in faces { values.append((f.id, Double(f.flags & UInt32(PG_FACE_SMOOTH.rawValue)))) }
+        }
+
+        var references = Set<Double>()
+        var found = 0
+        for (id, value) in values {
+            guard value.isFinite else { throw PolyCoreError.invalidOperation("Nonfinite component measurement.") }
+            if seeds.contains(id) { references.insert(value); found += 1 }
+        }
+        guard found == seeds.count else { throw PolyCoreError.invalidOperation("The reference selection changed.") }
+        var matches = Set<UInt64>()
+        if tolerance == 0 || criterion.toleranceLabel == nil {
+            for (id, value) in values where references.contains(value) { matches.insert(id) }
+        } else {
+            // Test only the two nearest seed values, even for large selections.
+            let sorted = references.sorted()
+            for (id, value) in values {
+                var lo = 0, hi = sorted.count
+                while lo < hi {
+                    let mid = (lo + hi) / 2
+                    if sorted[mid] < value { lo = mid + 1 } else { hi = mid }
+                }
+                if (lo < sorted.count && sorted[lo] - value <= tolerance) ||
+                   (lo > 0 && value - sorted[lo - 1] <= tolerance) { matches.insert(id) }
+            }
+        }
+        return matches
+    }
+}
+
+public extension SelectionState {
+    /// Each edited object contributes its own references and local material slots.
+    mutating func selectSimilar(in snapshot: DocumentSnapshot, by criterion: MeshSimilarity,
+                                tolerance: Double = 0) throws {
+        guard mode == .edit, domain == criterion.domain, !selectedObjectIDs.isEmpty, totalComponentCount > 0 else {
+            throw PolyCoreError.invalidOperation("Select reference components in the matching Edit mode domain.")
+        }
+        var next = self
+        for object in selectedObjectIDs {
+            let group = components(for: object)
+            let seeds = group[domain]
+            guard !seeds.isEmpty else { continue }
+            guard let meshID = snapshot.objects[object]?.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID],
+                  snapshot.effectiveViewportVisible(objectID: object), !snapshot.effectiveLocked(objectID: object) else {
+                throw PolyCoreError.invalidOperation("Select visible, unlocked meshes.")
+            }
+            var result = MeshComponentSelection()
+            result[domain] = try mesh.similarComponents(to: seeds, by: criterion, tolerance: tolerance,
+                                                       documentID: snapshot.documentID)
+            result.active = group.active.flatMap { seeds.contains($0) ? $0 : nil } ?? seeds.min()
             next.setComponents(result, for: object)
         }
         self = next

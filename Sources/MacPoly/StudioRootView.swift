@@ -94,6 +94,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.vertexPathRequest) { request in
             VertexPathSheet(editor: editorState, request: request)
         }
+        .sheet(item: $editorState.similarityRequest) { request in
+            SimilaritySheet(editor: editorState, request: request)
+        }
         .sheet(item: $editorState.meshJoinRequest) { request in
             MeshJoinSheet(editor: editorState, request: request)
         }

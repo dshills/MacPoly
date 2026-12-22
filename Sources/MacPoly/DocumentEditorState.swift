@@ -146,6 +146,7 @@ public final class DocumentEditorState {
     public let sessionReports: SessionReportLog
     public var showInfoReports = false
     public var vertexPathRequest: VertexPathRequest?
+    var similarityRequest: VertexPathRequest?
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     public var workspaceSplit = WorkspaceSplit()
@@ -4168,6 +4169,12 @@ public final class DocumentEditorState {
         case "model.bridge": applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
         case "model.mergeCenter": applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
         case "model.mergeActive": applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")
+        case "select.similar":
+            let request = VertexPathRequest(stamp: history.request, selection: selection)
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.similarityRequest = request
+            }
         case "model.weld":
             let request = MeshJoinRequest(stamp: history.request, selection: selection)
             Task { @MainActor [weak self] in
