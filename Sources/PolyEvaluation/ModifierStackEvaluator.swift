@@ -1525,6 +1525,7 @@ public struct ModifierStackEvaluator: Sendable {
             }
         } else if mesh.hasCustomLayers || mesh.edges.contains(where: { $0.flags != 0 }), case .success(let split) = mesh.commitTriangulate(),
                   split.mesh.vertices.elementsEqual(mesh.vertices, by: { $0.id == $1.id }),
+                  pg_mesh_supports_triangle_deform(split.mesh.rawRef),
                   case .success(let result) = split.mesh.rebuildingWithPositions(positions) {
             return .success(mesh: result, diagnostics: [])
         }

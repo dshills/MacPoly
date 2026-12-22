@@ -143,6 +143,16 @@ final class SimpleDeformStackTests: XCTestCase {
         }
     }
 
+    func testDeformingAMarkedMeshRebuildsAuthoredNormals() throws {
+        let quad = try MeshHandle.buildFromRaw(positions:[[0,0,0],[0,0,1],[1,0,1],[1,0,0]],faceCornerCounts:[4],
+            faceVertexIndices:[0,1,2,3],cornerNormals:Array(repeating:[0,1,0],count:4)).get().mesh
+        let marked = try quad.setEdgeFlags(edgeIDs:quad.edges.map(\.id),setFlags:PG_EDGE_SHARP.rawValue).get().mesh
+        XCTAssertTrue(marked.corners.contains { $0.flags & PG_CORNER_HAS_SPLIT_NORMAL.rawValue != 0 })
+        let result = ModifierStackEvaluator.evaluate(baseMesh:marked,modifiers:[ModifierSpec(kind:.displace(strength:0.3,scale:1.7,octaves:2,seed:1))])
+        XCTAssertTrue(result.isValid)
+        XCTAssertFalse(result.mesh.corners.contains { $0.flags & PG_CORNER_HAS_SPLIT_NORMAL.rawValue != 0 })
+    }
+
     func testDisplaceAcceptsCoordinatesBeyondTheNoiseLattice() {
         let far = MeshHandle.cube(size:SIMD3(repeating:1e18))
         let result = ModifierStackEvaluator.evaluate(baseMesh:far,modifiers:[ModifierSpec(kind:.displace(strength:1,scale:1000,octaves:8,seed:1))])

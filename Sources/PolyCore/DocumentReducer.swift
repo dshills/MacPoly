@@ -1649,44 +1649,9 @@ public enum DocumentReducer {
                     guard !keyIDs.isEmpty else {
                         throw PolyCoreError.invalidAnimationParameter("No keyframes specified to move.")
                     }
-                    var movedAny = false
-                    for i in clip.tracks.indices {
-                        var track = clip.tracks[i]
-                        let selected = track.keyframes.filter { keyIDs.contains($0.id) }
-                        if selected.isEmpty { continue }
-                        movedAny = true
-                        var unmoved = track.keyframes.filter { !keyIDs.contains($0.id) }
-                        var moved: [Keyframe] = []
-                        var movedTicks = Set<Int64>()
-                        for var k in selected {
-                            let (newTick, overflow) = k.tick.addingReportingOverflow(deltaTicks)
-                            guard !overflow else { throw PolyCoreError.invalidAnimationParameter("Keyframe tick overflow.") }
-                            if !movedTicks.insert(newTick).inserted {
-                                throw PolyCoreError.keyframeCollision(trackID: track.id, tick: newTick)
-                            }
-                            k.tick = newTick
-                            moved.append(k)
-                        }
-                        let unmovedTicks = Set(unmoved.map(\.tick))
-                        for mk in moved where unmovedTicks.contains(mk.tick) {
-                            guard replaceCollisions else {
-                                throw PolyCoreError.keyframeCollision(trackID: track.id, tick: mk.tick)
-                            }
-                        }
-                        if replaceCollisions {
-                            unmoved.removeAll { movedTicks.contains($0.tick) }
-                        }
-                        track.keyframes = (unmoved + moved).sorted { $0.tick < $1.tick }
-                        if case .objectScale = track.target {
-                            try validateNoZeroCrossingScale(track)
-                        }
-                        if case .objectRotation = track.target {
-                            track.keyframes = enforceQuaternionContinuity(track.keyframes)
-                        }
-                        clip.tracks[i] = track
-                    }
-                    guard movedAny else {
-                        throw PolyCoreError.keyframeNotFound(keyIDs.first!)
+                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions) { tick in
+                        let (moved, overflow) = tick.addingReportingOverflow(deltaTicks)
+                        return overflow ? nil : moved
                     }
                     next.clips[clipID] = clip
 
@@ -1698,47 +1663,11 @@ public enum DocumentReducer {
                     guard factor.isFinite && factor > 0.0 else {
                         throw PolyCoreError.invalidAnimationParameter("Keyframe time scale factor must be finite and positive.")
                     }
-                    var scaledAny = false
-                    for i in clip.tracks.indices {
-                        var track = clip.tracks[i]
-                        let selected = track.keyframes.filter { keyIDs.contains($0.id) }
-                        if selected.isEmpty { continue }
-                        scaledAny = true
-                        var unmoved = track.keyframes.filter { !keyIDs.contains($0.id) }
-                        var scaled: [Keyframe] = []
-                        var scaledTicks = Set<Int64>()
-                        for var k in selected {
-                            let delta = Double(k.tick - pivotTick) * factor
-                            let newTick = pivotTick + Int64(delta.rounded(.toNearestOrEven))
-                            if !scaledTicks.insert(newTick).inserted {
-                                guard replaceCollisions else {
-                                    throw PolyCoreError.keyframeCollision(trackID: track.id, tick: newTick)
-                                }
-                                scaled.removeAll { $0.tick == newTick }
-                            }
-                            k.tick = newTick
-                            scaled.append(k)
-                        }
-                        let unmovedTicks = Set(unmoved.map(\.tick))
-                        for sk in scaled where unmovedTicks.contains(sk.tick) {
-                            guard replaceCollisions else {
-                                throw PolyCoreError.keyframeCollision(trackID: track.id, tick: sk.tick)
-                            }
-                        }
-                        if replaceCollisions {
-                            unmoved.removeAll { scaledTicks.contains($0.tick) }
-                        }
-                        track.keyframes = (unmoved + scaled).sorted { $0.tick < $1.tick }
-                        if case .objectScale = track.target {
-                            try validateNoZeroCrossingScale(track)
-                        }
-                        if case .objectRotation = track.target {
-                            track.keyframes = enforceQuaternionContinuity(track.keyframes)
-                        }
-                        clip.tracks[i] = track
-                    }
-                    guard scaledAny else {
-                        throw PolyCoreError.keyframeNotFound(keyIDs.first!)
+                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions) { tick in
+                        let (offset, tooFar) = tick.subtractingReportingOverflow(pivotTick)
+                        guard !tooFar, let scaled = Int64(exactly: (Double(offset) * factor).rounded(.toNearestOrEven)) else { return nil }
+                        let (moved, overflow) = pivotTick.addingReportingOverflow(scaled)
+                        return overflow ? nil : moved
                     }
                     next.clips[clipID] = clip
 
@@ -2396,6 +2325,46 @@ public enum DocumentReducer {
                 }
             }
         }
+    }
+
+    /// Moves the chosen keyframes of every track to `newTick(oldTick)`, which returns nil when out of range.
+    private static func retimeKeyframes(
+        _ keyIDs: Set<KeyID>,
+        in clip: inout AnimationClip,
+        replaceCollisions: Bool,
+        newTick: (Int64) -> Int64?
+    ) throws {
+        var found = false
+        for i in clip.tracks.indices {
+            var track = clip.tracks[i]
+            var kept = track.keyframes.filter { !keyIDs.contains($0.id) }
+            guard kept.count < track.keyframes.count else { continue }
+            found = true
+            var retimed: [Int64: Keyframe] = [:]
+            for var key in track.keyframes where keyIDs.contains(key.id) {
+                guard let tick = newTick(key.tick) else {
+                    throw PolyCoreError.invalidAnimationParameter("Keyframe tick overflow.")
+                }
+                key.tick = tick
+                guard retimed.updateValue(key, forKey: tick) == nil || replaceCollisions else {
+                    throw PolyCoreError.keyframeCollision(trackID: track.id, tick: tick)
+                }
+            }
+            if replaceCollisions {
+                kept.removeAll { retimed[$0.tick] != nil }
+            } else if let collision = kept.first(where: { retimed[$0.tick] != nil }) {
+                throw PolyCoreError.keyframeCollision(trackID: track.id, tick: collision.tick)
+            }
+            track.keyframes = (kept + retimed.values).sorted { $0.tick < $1.tick }
+            if case .objectScale = track.target {
+                try validateNoZeroCrossingScale(track)
+            }
+            if case .objectRotation = track.target {
+                track.keyframes = enforceQuaternionContinuity(track.keyframes)
+            }
+            clip.tracks[i] = track
+        }
+        guard found else { throw PolyCoreError.keyframeNotFound(keyIDs.first!) }
     }
 
     private static func enforceQuaternionContinuity(_ keys: [Keyframe]) -> [Keyframe] {

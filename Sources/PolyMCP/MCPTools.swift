@@ -11425,19 +11425,14 @@ internal struct MCPToolRegistry: Sendable {
 
         let tracer = try MetalPathTracer()
         let ptSettings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
-        var framePNGs: [Data] = []
-        framePNGs.reserveCapacity(frameCount)
-        for i in 0..<frameCount {
+        let req = MovieExportRequest(outputURL: outURL, format: .mp4H264, width: width, height: height, fps: fps, overwrite: true)
+        let movie = try await MovieEncoder.encodeSequence(count: frameCount, request: req) { i in
             let angle = (Double(i) / Double(frameCount)) * 2.0 * .pi
             let eye = center + SIMD3<Double>(sin(angle) * horizR, elevY, cos(angle) * horizR)
             let cam = CameraOverride.lookAt(eye: eye, target: center, aspectRatio: Double(width) / Double(height))
             let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: cam, aspectRatio: Double(width) / Double(height))
-            let out = try tracer.renderFrame(packet: pkt, width: width, height: height, settings: ptSettings)
-            framePNGs.append(out.pngData)
+            return try tracer.renderFrame(packet: pkt, width: width, height: height, settings: ptSettings).pngData
         }
-
-        let req = MovieExportRequest(outputURL: outURL, format: .mp4H264, width: width, height: height, fps: fps, overwrite: true)
-        let movie = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: req)
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
         return .json(.object([
             "outputPath": .string(movie.outputURL.path),

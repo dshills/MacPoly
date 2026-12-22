@@ -465,6 +465,22 @@ final class PolyCoreTests: XCTestCase {
         // With replaceCollisions == true, move succeeds
         XCTAssertTrue(history.commit(command: .moveKeyframes(clipID: clip.id, keyIDs: [tk1.id], deltaTicks: delta, replaceCollisions: true)).isCommitted)
 
+        // Scaling shares the collision rules, and an unrepresentable time fails instead of trapping
+        XCTAssertTrue(history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectTranslation(objID), keyframe: tk2)).isCommitted)
+        let late = Keyframe(tick: delta * 2, value: .vec3(SIMD3<Double>(1, 0, 0)))
+        XCTAssertTrue(history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectTranslation(objID), keyframe: late)).isCommitted)
+        for (factor, replace) in [(0.5, false), (1e300, true)] {
+            guard case .failed = history.commit(command: .scaleKeyframes(
+                clipID: clip.id, keyIDs: [late.id], pivotTick: 0, factor: factor, replaceCollisions: replace)) else {
+                return XCTFail("Expected scale by \(factor) to be rejected")
+            }
+        }
+        XCTAssertTrue(history.commit(command: .scaleKeyframes(
+            clipID: clip.id, keyIDs: [late.id], pivotTick: 0, factor: 0.5, replaceCollisions: true)).isCommitted)
+        let moved = history.currentSnapshot.clips[clip.id]?.tracks.first { $0.target == .objectTranslation(objID) }?.keyframes
+        XCTAssertEqual(moved?.map(\.id), [late.id])
+        XCTAssertEqual(moved?.map(\.tick), [delta])
+
         // Animated reparent rejected
         let parentID = ObjectID()
         let parent = SceneObject(id: parentID, name: "Hub", collectionID: doc.rootCollectionID, kind: .empty)
