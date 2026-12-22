@@ -101,6 +101,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
 
+        if menuItem.action == #selector(meshQuadDraw(_:)) {
+            menuItem.state = state.quadDraw.isActive ? .on : .off
+            return state.quadDraw.isActive ||
+                state.preferences.commandRegistry.evaluateAvailability(commandID: "model.quadDraw", context: state.currentCommandContext).isEnabled
+        }
+        if menuItem.action == #selector(meshQuadRemesh(_:)) {
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.quadRemesh", context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshVertexSlide(_:)) {
             return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.vertexSlide", context: state.currentCommandContext).isEnabled
         }
@@ -785,6 +793,9 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         guard let oid = state.selection.activeObjectID else { return }
         _ = state.commit(.makeMeshUnique(objectID: oid))
     }
+
+    @objc public func meshQuadRemesh(_ sender: Any?) { state.executeCommand(id: "model.quadRemesh") }
+    @objc public func meshQuadDraw(_ sender: Any?) { state.executeCommand(id: "model.quadDraw") }
 
     @objc public func meshTriangulate(_ sender: Any?) {
         state.triangulateActiveForSculpt()

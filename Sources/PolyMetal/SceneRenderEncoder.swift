@@ -143,7 +143,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     private let fallbackShadowTexture: any MTLTexture
-    private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, topTriangles, topLines, topPoints }
+    private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
@@ -969,7 +969,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
             opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
-            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil ||
+            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil || overlayContext.sketch != nil ||
             !overlayContext.weightHeatmapPoints.isEmpty
         // Only one previous frame is resident. Encoded commands hold their own references.
         var current = OverlayBuffers()
@@ -1122,6 +1122,22 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
                 drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
             }
+        }
+
+        if let sketch = overlayContext.sketch {
+            func vertices(_ marks: [SketchOverlayState.Mark]) -> [OverlayVertex] {
+                marks.flatMap { mark in
+                    mark.positions.map { OverlayVertex(position: Self.relPos($0, camPos), color: mark.color, pointSize: mark.size) }
+                }
+            }
+            encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            drawOverlayBuffer(encoder, .sketchTriangles, prior, &current, vertices(sketch.triangles), .triangle)
+            drawOverlayBuffer(encoder, .sketchLines, prior, &current, vertices(sketch.lines), .line)
+            encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
+            drawOverlayBuffer(encoder, .sketchPoints, prior, &current, vertices(sketch.points), .point)
         }
 
         // 4. Always-on-top overlays: Skeleton Armature Bones, 3D Gizmos (filled arrowheads/cubes/planes + shafts/rings), Sculpt Brush Ring, Snap Marker

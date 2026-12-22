@@ -1,0 +1,126 @@
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+
+struct QuadRemeshRequest: Identifiable {
+    let id: ObjectID
+}
+
+struct QuadRemeshSheet: View {
+    let editor: DocumentEditorState
+    let request: QuadRemeshRequest
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings: QuadRemeshSettings
+    @State private var destination = QuadRemeshDestination.newObject
+    @State private var progress: Double?
+    @State private var job: Task<Void, Never>?
+    @State private var issue: String?
+
+    init(editor: DocumentEditorState, request: QuadRemeshRequest) {
+        self.editor = editor
+        self.request = request
+        let faces = editor.snapshot.objects[request.id]?.kind.meshData.flatMap { editor.snapshot.meshes[$0.meshID] }?.faceCount ?? 0
+        _settings = State(initialValue: QuadRemeshSettings(targetFaces: min(10_000, max(500, faces / 20))))
+    }
+
+    private var name: String { editor.snapshot.objects[request.id]?.name ?? "" }
+
+    private func start() {
+        issue = nil
+        let scene = editor.snapshot, id = request.id, settings = settings, destination = destination
+        do {
+            try settings.validate()
+            try destination.check(id, in: scene)
+        } catch { issue = error.localizedDescription; return }
+        progress = 0
+        let (steps, report) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        let work = Task.detached(priority: .userInitiated) {
+            defer { report.finish() }
+            let source = destination == .newObject
+                ? try SceneEvaluator().evaluatedMesh(objectID: id, in: scene)
+                : scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }
+            guard let source else { throw PolyCoreError.objectNotFound(id) }
+            try Task.checkCancellation()
+            return try source.quadRemesh(settings, documentID: scene.documentID) { report.yield($0); return true }
+        }
+        job = Task {
+            await withTaskCancellationHandler {
+                for await step in steps { progress = step }
+                let result = await work.result
+                progress = nil
+                job = nil
+                guard !Task.isCancelled else { return }
+                do {
+                    let output = try result.get(), now = editor.snapshot
+                    // Automation can edit the document while the sheet is open.
+                    guard now.documentID == scene.documentID, now.objects[id] == scene.objects[id],
+                          let data = now.objects[id]?.kind.meshData,
+                          now.meshes[data.meshID] == scene.meshes[data.meshID] else {
+                        issue = "The object changed while remeshing. Run it again."
+                        return
+                    }
+                    if editor.commit(try destination.command(for: output.mesh, objectID: id, in: now)) {
+                        editor.statusBannerMessage = "Quad Remesh: \(output.summary)."
+                        dismiss()
+                    } else { issue = editor.statusBannerMessage }
+                } catch is CancellationError {
+                } catch { issue = error.localizedDescription }
+            } onCancel: { work.cancel() }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Quad Remesh").font(.title2.bold())
+            Text("Rebuild '\(name)' with quads that follow its shape.").foregroundStyle(.secondary)
+            Form {
+                TextField("Target faces", value: $settings.targetFaces, format: .number)
+                Picker("Faces", selection: $settings.faces) {
+                    ForEach(QuadRemeshSettings.Faces.allCases) { Text($0.title).tag($0) }
+                }
+                LabeledContent("Mirror across") {
+                    ForEach(Axis3D.allCases, id: \.self) { axis in
+                        Toggle(axis.rawValue.uppercased(), isOn: Binding(
+                            get: { settings.symmetry.contains(axis) },
+                            set: { if $0 { settings.symmetry.insert(axis) } else { settings.symmetry.remove(axis) } }
+                        )).toggleStyle(.button).accessibilityLabel("Mirror across \(axis.rawValue.uppercased())")
+                    }
+                }
+                LabeledContent("Keep folds above") {
+                    Slider(value: $settings.sharpAngleDegrees, in: 0...180, step: 5).accessibilityLabel("Sharp angle")
+                    Text("\(Int(settings.sharpAngleDegrees))°").monospacedDigit().frame(width: 44, alignment: .trailing)
+                }
+                LabeledContent("Follow curvature") {
+                    Slider(value: $settings.curvatureAlignment, in: 0...1).accessibilityLabel("Curvature alignment")
+                }
+                Toggle("Keep sharp and creased edges", isOn: $settings.keepMarkedEdges)
+                Toggle("Keep material borders", isOn: $settings.keepMaterialBorders)
+                Toggle("Transfer UV maps", isOn: $settings.transferUVs)
+                Picker("Result", selection: $destination) {
+                    Text("New object, hide the source").tag(QuadRemeshDestination.newObject)
+                    Text("Replace the mesh").tag(QuadRemeshDestination.replace)
+                }
+            }
+            .formStyle(.grouped)
+            .frame(height: 400)
+            .disabled(progress != nil)
+            Text(destination == .newObject
+                ? "Uses the shape with modifiers applied. Materials, vertex colors and masks carry over. UV maps are left unmapped unless you transfer them."
+                : "Uses the mesh before modifiers. Materials, vertex colors and masks carry over. UV maps are left unmapped unless you transfer them.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if let progress { ProgressView(value: progress).frame(maxWidth: 200).accessibilityLabel("Remeshing") }
+                Spacer()
+                Button(progress == nil ? "Cancel" : "Stop") {
+                    if progress == nil { dismiss() } else { job?.cancel() }
+                }.keyboardShortcut(.cancelAction)
+                Button("Remesh", action: start).keyboardShortcut(.defaultAction).disabled(progress != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .interactiveDismissDisabled(progress != nil)
+        .onDisappear { job?.cancel() }
+    }
+}

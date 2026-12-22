@@ -1769,6 +1769,29 @@ public struct InspectorView: View {
 
                     Divider()
 
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Retopology")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Button("Quad Remesh…") { editorState.executeCommand(id: "model.quadRemesh") }
+                                .accessibilityIdentifier("macpoly.inspector.quadRemesh")
+                            Button(editorState.quadDraw.isActive ? "Stop Quad Draw" : "Quad Draw") {
+                                editorState.executeCommand(id: "model.quadDraw")
+                            }
+                            .help("Draw a cage on this mesh. To continue a cage, select the sculpt first, then the cage.")
+                            .accessibilityIdentifier("macpoly.inspector.quadDraw")
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        if editorState.quadDraw.isActive {
+                            Text(QuadDrawTool.help).font(.caption2).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    Divider()
+
                     // 4. QEM Decimate
                     VStack(alignment: .leading, spacing: 5) {
                         Text("QEM Decimate")

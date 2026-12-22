@@ -599,6 +599,18 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        for (id, title, tooltip) in [
+            ("model.quadRemesh", "Quad Remesh", "Rebuild the active mesh with quads that follow its shape."),
+            ("model.quadDraw", "Quad Draw", "Draw a quad cage by hand on the surface of the selected mesh. Run again to stop."),
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip,
+                scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard ctx.selection.activeObjectID != nil else { return .disabled(reason: "Select a mesh object.") }
+                return .enabled
+            }
+        }
+
         for mode in FaceMergeMode.allCases {
             reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
                 tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",

@@ -712,6 +712,23 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
         MCPToolSchema(
+            name: "mesh_quad_remesh",
+            description: "Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "targetFaces": MCPSchemaBuilder.integer("Approximate face count of the whole result (4...2000000, default 5000)."),
+                    "faces": MCPSchemaBuilder.string("'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles.", enumValues: ["pure", "dominant"]),
+                    "symmetry": MCPSchemaBuilder.string("Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none."),
+                    "sharpAngleDegrees": MCPSchemaBuilder.number("Folds steeper than this become edge lines (0...180, default 40, 0 turns it off)."),
+                    "curvatureAlignment": MCPSchemaBuilder.number("0 smoothest flow, 1 strongest pull toward curvature (default 0.25)."),
+                    "transferUVs": MCPSchemaBuilder.boolean("Resample all UV maps and keep their seams as edge lines (default false)."),
+                    "replace": MCPSchemaBuilder.boolean("Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
             name: "mesh_decimate",
             description: "Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.",
             inputSchema: MCPSchemaBuilder.object(
@@ -4484,6 +4501,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_boolean": return try await handleMeshBoolean(arguments)
             case "mesh_bisect": return try await handleMeshBisect(arguments)
             case "mesh_voxel_remesh": return try await handleMeshVoxelRemesh(arguments)
+            case "mesh_quad_remesh": return try await handleMeshQuadRemesh(arguments)
             case "mesh_decimate": return try await handleMeshDecimate(arguments)
             case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
@@ -7237,6 +7255,50 @@ internal struct MCPToolRegistry: Sendable {
             "edgeCount": .int(Int64(resultMesh.edgeCount)),
             "faceCount": .int(Int64(resultMesh.faceCount)),
             "bounds": .from(resultMesh.bounds)
+        ]))
+    }
+
+    private func handleMeshQuadRemesh(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        var settings = QuadRemeshSettings(targetFaces: args["targetFaces"]?.intValue ?? 5_000)
+        if let name = args["faces"]?.stringValue {
+            guard let faces = QuadRemeshSettings.Faces(rawValue: name) else {
+                throw PolyCoreError.invalidOperation("faces must be 'pure' or 'dominant'.")
+            }
+            settings.faces = faces
+        }
+        for letter in args["symmetry"]?.stringValue?.lowercased() ?? "" {
+            guard let axis = Axis3D(rawValue: String(letter)) else {
+                throw PolyCoreError.invalidOperation("symmetry takes the letters x, y and z.")
+            }
+            settings.symmetry.insert(axis)
+        }
+        settings.sharpAngleDegrees = args["sharpAngleDegrees"]?.doubleValue ?? settings.sharpAngleDegrees
+        settings.curvatureAlignment = args["curvatureAlignment"]?.doubleValue ?? settings.curvatureAlignment
+        settings.transferUVs = args["transferUVs"]?.boolValue ?? false
+        let destination: QuadRemeshDestination = args["replace"]?.boolValue == true ? .replace : .newObject
+        try destination.check(obj.id, in: snapshot)
+        let source = destination == .replace ? mesh
+            : try renderEngine.evaluator.evaluatedMesh(objectID: obj.id, in: snapshot)
+        let result = try source.quadRemesh(settings, documentID: snapshot.documentID)
+        let command = try destination.command(for: result.mesh, objectID: obj.id, in: snapshot)
+        let outcome = try await host.applyCommand(.batch(commands: [
+            .requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), command,
+        ], label: "Quad Remesh"), label: "Quad Remesh")
+        let target = destination == .replace ? obj.id
+            : outcome.snapshot.objects.keys.first { snapshot.objects[$0] == nil } ?? obj.id
+        return .json(.object([
+            "objectID": .string(target.uuidString),
+            "name": .string(outcome.snapshot.objects[target]?.name ?? obj.name),
+            "sourceObjectID": .string(obj.id.uuidString),
+            "faceCount": .int(Int64(result.mesh.faceCount)),
+            "quadCount": .int(Int64(result.quadCount)),
+            "triangleCount": .int(Int64(result.triangleCount)),
+            "irregularVertexCount": .int(Int64(result.irregularVertexCount)),
+            "cutEdgeCount": .int(Int64(result.cutEdgeCount)),
+            "edgeLength": .double(result.edgeLength),
+            "bounds": .from(result.mesh.bounds)
         ]))
     }
 
