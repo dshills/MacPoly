@@ -508,7 +508,8 @@ final class MacPolyUITests: XCTestCase {
         let title = app.disclosureTriangles.matching(NSPredicate(
             format: "identifier == 'macpoly.inspector.gameAsset' OR label == 'Game Asset' OR title == 'Game Asset'")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
-        title.click()
+        // Only the triangle opens the section, and it is drawn 26 points into the reported frame.
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 26, dy: 0)).click()
         let addLevel = element("macpoly.inspector.gameAsset.addLevel")
         XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
         addLevel.click()

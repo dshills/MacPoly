@@ -94,6 +94,12 @@ public final class MacPolyDocument: NSDocument {
 
     public override class var autosavesInPlace: Bool { false }
 
+    /// Without a type the panel keeps a name typed without an extension, and the package becomes a plain folder.
+    public override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+        savePanel.allowedContentTypes = [Self.sceneUTType]
+        return super.prepareSavePanel(savePanel)
+    }
+
     public override var isDocumentEdited: Bool {
         editorState.isDirty || super.isDocumentEdited
     }
