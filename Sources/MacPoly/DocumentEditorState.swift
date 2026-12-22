@@ -181,7 +181,15 @@ public final class DocumentEditorState {
         workspace == .render ? renderPreviewShading : shadingMode
     }
     public var pathTraceSampleCount: Int = 0
-    public var renderEngine: RenderEngineKind = .raster
+    // Keep the export default independent of the automatic preview choice.
+    private(set) var chosenRenderEngine: RenderEngineKind?
+    public var renderEngine: RenderEngineKind {
+        get { chosenRenderEngine ?? .raster }
+        set { chosenRenderEngine = newValue }
+    }
+    var hasTransientRenderChanges: Bool {
+        hasActivePreview || sculptPreviewMeshOverride != nil || paintPreviewImageOverride != nil
+    }
     public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()

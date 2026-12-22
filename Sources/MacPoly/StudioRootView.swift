@@ -279,6 +279,7 @@ public struct StudioRootView: View {
                 workspacePicker
                 HStack {
                     Spacer()
+                    quickPreviewButton
                     Button(hideRenderControls ? "Show Controls" : "Hide Controls", systemImage: "sidebar.right") {
                         hideRenderControls.toggle()
                     }
@@ -293,6 +294,16 @@ public struct StudioRootView: View {
         } else {
             editingToolbar
         }
+    }
+
+    private var quickPreviewButton: some View {
+        StudioDirectorPillButton("Preview", systemImage: "eye", tint: colors.accent, prominent: true) {
+            NSApp.sendAction(#selector(StudioWindowController.quickRenderPreview(_:)), to: nil, from: nil)
+        }
+        .fixedSize()
+        .disabled(!editorState.isMetalAvailable)
+        .help("Open a live high-resolution render preview (⇧⌘R)")
+        .accessibilityIdentifier("macpoly.toolbar.renderPreview")
     }
 
     private var editingToolbar: some View {
@@ -371,16 +382,12 @@ public struct StudioRootView: View {
                 .accessibilityLabel("Viewport Shading Mode")
                 .accessibilityIdentifier("macpoly.toolbar.shadingPicker")
 
-                StudioDirectorPillButton(
-                    "Snap",
-                    systemImage: "camera.shutter.button.fill",
-                    tint: colors.accent,
-                    prominent: true
-                ) {
+                quickPreviewButton
+                StudioDirectorPillButton("", systemImage: "camera.shutter.button.fill") {
                     showingBeautySnapPopover.toggle()
                 }
                 .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
-                .help("1-Click Path-Traced Beauty Shot, 360° MP4 & 5-Format Master Publisher")
+                .help("Snap • Copy, save, or publish a beauty shot")
                 .accessibilityLabel("Quick Path-Traced Beauty Shot")
                 .accessibilityIdentifier("macpoly.toolbar.beautySnapButton")
                 .popover(isPresented: $showingBeautySnapPopover) {

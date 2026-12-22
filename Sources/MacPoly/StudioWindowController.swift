@@ -9,6 +9,8 @@ import PolyExchange
 @MainActor
 public final class StudioWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public unowned let macPolyDocument: MacPolyDocument
+    private(set) var previewPanel: NSPanel?
+    private(set) var previewSession: QuickRenderSession?
     private var hostingController: NSHostingController<StudioRootView>
 
     public init(document: MacPolyDocument) {
@@ -40,6 +42,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func rebindEditorState() {
+        previewPanel?.close()
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState)
     }
 
@@ -60,6 +63,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - Menu Validation (Never Route to Background Document, PLAT-02)
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(quickRenderPreview(_:)) { return state.isMetalAvailable }
         // Dynamic named Undo/Redo labels (UI-02 / PLAT-02)
         if menuItem.action == #selector(performStudioUndo(_:)) {
             if let label = state.undoLabel {
@@ -799,6 +803,44 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingSolidAction(_ sender: Any?) { state.shadingMode = .solid; state.reevaluateScene() }
     @objc public func shadingMaterialAction(_ sender: Any?) { state.shadingMode = .materialPreview; state.reevaluateScene() }
     @objc public func shadingLitAction(_ sender: Any?) { state.shadingMode = .sceneLit; state.reevaluateScene() }
+    @objc public func quickRenderPreview(_ sender: Any?) {
+        guard let window, state.isMetalAvailable else { return }
+        if let previewPanel {
+            previewPanel.orderFront(nil)
+            return
+        }
+        let session = QuickRenderSession(editor: state)
+        let view = QuickRenderPreview(editor: state, session: session)
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.title = "Render Preview"
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.fullScreenAuxiliary]
+        panel.contentViewController = NSHostingController(rootView: view)
+        panel.contentMinSize = NSSize(width: 500, height: 320)
+        let width = min(860, max(540, window.frame.width * 0.48))
+        let height = min(window.frame.height * 0.78, max(360, width / state.snapshot.renderSettings.aspectRatio + 94))
+        panel.setContentSize(NSSize(width: width, height: height))
+        panel.setFrameTopLeftPoint(NSPoint(x: window.frame.maxX - width - 16, y: window.frame.maxY - 92))
+        panel.setFrameAutosaveName("MacPolyRenderPreview")
+        panel.delegate = self
+        previewSession = session
+        previewPanel = panel
+        window.addChildWindow(panel, ordered: .above)
+        panel.orderFront(nil)
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow else { return }
+        if closing === window { previewPanel?.close() }
+        if closing === previewPanel {
+            previewSession?.stop()
+            closing.parent?.removeChildWindow(closing)
+            previewPanel = nil
+            previewSession = nil
+        }
+    }
+
     @objc public func shadingPathTracedAction(_ sender: Any?) { state.shadingMode = .pathTraced; state.reevaluateScene() }
     @objc public func toggleXRayAction(_ sender: Any?) { state.xRayEnabled.toggle(); state.reevaluateScene() }
     @objc public func toggleViewportOnlyAction(_ sender: Any?) { state.viewportOnly.toggle() }

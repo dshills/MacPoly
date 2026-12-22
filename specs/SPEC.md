@@ -10,6 +10,12 @@ MacPoly is a native 3D studio for individual artists, game developers and small 
 
 The first release is optimized for **hard-surface props, stylized environments and short mechanical animations**. An artist who makes a working windmill must be able to revise the blade profile, see the revision on all four blades, scrub a seamless turn, export to Godot and return to the editable model a month later. That workflow governs scope when two features compete for time.
 
+### Make beautiful things
+
+MacPoly shares this design principle with MacCad. Give the work the largest, clearest space in the window. Put common actions where a beginner can see them and keep shortcuts and precise controls within reach for experienced artists. Show the effect of a change while the artist works, with a clear indication when a draft is still refining.
+
+Apply the same care to the objects MacPoly creates. Check the silhouette and proportions at a glance, then inspect edge highlights, material transitions and surface detail at full size. Judge the interface and the object together in a real scene, from the smallest supported window to a high-resolution display.
+
 ### 1.1 Release boundaries
 
 | Delivery | Delivered workflow | Explicit boundary |

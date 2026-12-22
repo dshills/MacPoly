@@ -80,7 +80,17 @@ Choose **Views → Save Current View** in the editing toolbar. Give the view a u
 
 Return to editor view before saving a viewpoint. Recalling a view restores your framing, projection and lens without editing shot cameras or adding an undo step.
 
-### Preview the shot
+### Preview while you work
+
+Click **Preview** in the top toolbar or press **⇧⌘R**. Move the window beside your model. A fast draft follows your edits, then resolves to the full output size when you pause. You can try an edit, inspect the result and cancel the edit without saving a file.
+
+- **Current View** follows your orbit, pan and zoom. **Camera** keeps the shot framed while you work from another angle. A document with an active shot camera starts there. Without a camera, Preview uses your current view.
+- Click **Live** to hold the image for comparison. **Refresh** updates it once. Click **Paused** to resume automatic updates.
+- **100%** shows one image pixel per display pixel. Scroll to inspect detail, then click **Fit**. **Copy Image** copies the finished PNG.
+
+Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose an engine and quality settings in **Render → Output**. The preview follows your choices for this editing session. The shutter icon beside Preview still opens Snap for export.
+
+### Set up a shot and export
 
 Select **Render** to frame the scene through the shot camera at the output aspect ratio. Finish any active modeling preview first. Select the camera, clip and frame in Render Studio. **Viewport Preview** changes how the shot is displayed. **Output → Engine** determines how the file will render.
 
