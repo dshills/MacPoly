@@ -3,7 +3,8 @@ import PolyCore
 import simd
 
 extension BlendArchive {
-    func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], document:inout DocumentSnapshot) throws {
+    func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
+                       shapes:[(ObjectID,BlendRecord)], document:inout DocumentSnapshot) throws {
         let render = try scene.nested("r"), fps = try render.short("frs_sec")
         let start = try render.int("sfra"), end = try render.int("efra")
         try BlendLimits.check((1...120).contains(fps) && render.float("frs_sec_base") == 1 &&
@@ -11,7 +12,7 @@ extension BlendArchive {
                               "Use integral 1–120 fps and frames 0–1048574 for object motion.")
         var clip = AnimationClip(name:"Scene Motion",fps:fps,startFrame:start,endFrame:end)
         var properties = PropertyAnimation()
-        var curvesLeft = 4096, keysLeft = 200_000, rotationBudget = 100_000
+        var curvesLeft = BlendMotion.curveLimit, keysLeft = BlendMotion.keyLimit, rotationBudget = 1_000_000
         for (id,object) in users {
             try Task.checkCancellation()
             let adt = try record(object.target("adt"))
@@ -20,9 +21,10 @@ extension BlendArchive {
             try BlendLimits.check(block.code == "AC" && action.layout.name == "bAction" && block.count == 1 &&
                 adt.nested("nla_tracks").pointer("first") == 0 && adt.nested("drivers").pointer("first") == 0 &&
                 adt.short("act_blendmode") == 0 && adt.float("act_influence") == 1 &&
-                object.nested("constraints").pointer("first") == 0 && object.vector("size").min() > 1e-5,
-                "Use unconstrained object actions with positive scale and no drivers or NLA.")
-            if users.count == 1 {
+                object.nested("constraints").listCount() == (document.objects[id]?.constraints.count ?? 0) &&
+                object.vector("size").min() > 1e-5,
+                "Use object actions with positive scale, convertible constraints and no drivers or NLA.")
+            if users.count+shapes.count == 1 {
                 clip.name = String(try action.nested("id").string("name").dropFirst(2))
             }
             if try object.pointer("parent") != 0 {
@@ -35,9 +37,9 @@ extension BlendArchive {
             let optical = try [10,11].contains(object.short("type"))
             let rotation = try object.short("rotmode") == 1 ? "rotation_euler" : "rotation_quaternion"
             let bag = try action.channelBag(handle:adt.int("slot_handle"))
-            let channels = try bag.array("fcurve_array","FCurve",limit:min(10,curvesLeft))
+            let channels = try bag.array("fcurve_array","FCurve",limit:curvesLeft)
             curvesLeft -= channels.count
-            var lanes = [BlendCurve](), unique = Set<String>()
+            var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
                 let curve = try channel.readCurve(keysLeft:&keysLeft)
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
@@ -51,12 +53,53 @@ extension BlendArchive {
                     properties.curves.append(curve.property(clip:clip,path:path,sign:!scale && curve.axis == 1 ? -1 : 1))
                 case rotation: lanes.append(curve)
                 default:
+                    if hosts[id] != nil, curve.path.hasPrefix("pose.bones[") {
+                        // Custom properties and bone constraint influences are named in the inventory.
+                        guard let (bone,property) = BlendAxes.element(curve.path,"pose.bones") else {
+                            throw ExchangeError.unsupportedFeature("Bone channel \(curve.path) does not name its bone.")
+                        }
+                        bones[bone,default:[:]][property,default:[]].append(curve)
+                        continue
+                    }
+                    if let (name,property) = BlendAxes.element(curve.path,"constraints"), property == "influence",
+                       let i = document.objects[id]?.constraints.firstIndex(where: { $0.name == name }),
+                       let item = document.objects[id]?.constraints[i] {
+                        // MacPoly animates the influence of Child Of only.
+                        guard case .childOf = item.kind else {
+                            guard curve.isConstant, let value = curve.keys.first?.value else {
+                                throw ExchangeError.unsupportedFeature("Bake the animated influence of constraint \(name) before conversion.")
+                            }
+                            document.objects[id]?.constraints[i].influence = max(0,min(1,value))
+                            continue
+                        }
+                        properties.curves.append(curve.property(clip:clip,path:.init(id.rawValue,.constraintInfluence,element:item.id),sign:1))
+                        continue
+                    }
                     throw ExchangeError.unsupportedFeature("Bake unsupported object action channel \(curve.path) before conversion.")
                 }
             }
             if !lanes.isEmpty {
                 let keys = try object.rotations(lanes:lanes,fps:fps,optical:optical,budget:&rotationBudget)
                 clip.tracks.append(.init(target:.objectRotation(id),keyframes:keys))
+            }
+            if let rig = hosts[id], !bones.isEmpty {
+                try object.convertPose(bones,rig:rig,clip:&clip,document:&document,budget:&rotationBudget)
+            }
+        }
+        for (id,key) in shapes {
+            let adt = try record(key.target("adt"))
+            let action = try record(target(adt.pointer("action"),scope:-1))
+            try BlendLimits.check(action.layout.name == "bAction" && adt.nested("nla_tracks").pointer("first") == 0 &&
+                adt.nested("drivers").pointer("first") == 0 && adt.short("act_blendmode") == 0 &&
+                adt.float("act_influence") == 1,"Bake shape key drivers, NLA strips and blended actions before conversion.")
+            for channel in try action.channelBag(handle:adt.int("slot_handle"),kind:0x454b).array("fcurve_array","FCurve",limit:curvesLeft) {
+                curvesLeft -= 1
+                let curve = try channel.readCurve(keysLeft:&keysLeft)
+                guard let (name,property) = BlendAxes.element(curve.path,"key_blocks"), property == "value",
+                      let shape = document.objects[id]?.kind.meshData?.shapeKeys.first(where: { $0.name == name }) else {
+                    throw ExchangeError.unsupportedFeature("Bake unsupported shape key channel \(curve.path) before conversion.")
+                }
+                properties.curves.append(curve.property(clip:clip,path:.init(id.rawValue,.shapeWeight,element:shape.id.rawValue),sign:1))
             }
         }
         document.clips[clip.id] = clip
@@ -68,10 +111,10 @@ extension BlendArchive {
     }
 }
 
-private extension BlendRecord {
+extension BlendRecord {
     func byte(_ key:String) throws -> UInt8 { try archive.value(field(key,size:1),UInt8.self) }
 
-    func array(_ name:String, _ type:String, limit:Int = 1) throws -> [BlendRecord] {
+    fileprivate func array(_ name:String, _ type:String, limit:Int = 1) throws -> [BlendRecord] {
         let count = try int(name+"_num")
         try BlendLimits.check(count > 0 && count <= limit,"Unsupported or excessive Blender action layers, slots or channels.")
         let array = try target(name)
@@ -84,14 +127,16 @@ private extension BlendRecord {
         }
     }
 
-    func channelBag(handle:Int) throws -> BlendRecord {
-        let slot = try array("slot_array","ActionSlot")[0]
+    fileprivate func channelBag(handle:Int, kind:Int = 0x424f) throws -> BlendRecord {
+        // Blender can key an object and its shape keys in one action. Each
+        // user has its own slot and channel bag.
+        let slot = try array("slot_array","ActionSlot",limit:4096).first { try $0.int("handle") == handle }
         let layer = try array("layer_array","ActionLayer")[0]
         let strip = try layer.array("strip_array","ActionStrip")[0]
         let data = try array("strip_keyframe_data_array","ActionStripKeyframeData")[0]
-        let bag = try data.array("channelbag_array","ActionChannelBag")[0]
-        try BlendLimits.check(try slot.short("idtype") == 0x424f && handle != 0 && slot.int("handle") == handle &&
-            bag.int("slot_handle") == handle && layer.float("influence") == 1 && layer.byte("layer_flags") == 0 &&
+        let bag = try data.array("channelbag_array","ActionChannelBag",limit:4096).first { try $0.int("slot_handle") == handle }
+        guard let slot, let bag else { throw ExchangeError.invalidInput("An action has no slot for its user.") }
+        try BlendLimits.check(try slot.short("idtype") == kind && handle != 0 && layer.float("influence") == 1 && layer.byte("layer_flags") == 0 &&
             layer.byte("layer_mix_mode") == 0 && strip.byte("strip_type") == 0 && strip.int("data_index") == 0 &&
             strip.float("frame_offset") == 0 && strip.int("frame_start") == Int(Int32(bitPattern:(-Float.infinity).bitPattern)) &&
             strip.int("frame_end") == Int(Float.infinity.bitPattern),
@@ -99,15 +144,15 @@ private extension BlendRecord {
         return bag
     }
 
-    func readCurve(keysLeft: inout Int) throws -> BlendCurve {
+    fileprivate func readCurve(keysLeft: inout Int) throws -> BlendCurve {
         let bytes = try target("rna_path"), axis = try int("array_index")
         let path = try archive.string(bytes.start,bytes.length)
         let points = try target("bezt")
-        try BlendLimits.check(try (0..<(path == "rotation_quaternion" ? 4 : 3)).contains(axis) &&
+        try BlendLimits.check(try (0..<(path.hasSuffix("rotation_quaternion") || path.hasSuffix("rotation_axis_angle") ? 4 : 3)).contains(axis) &&
             points.count == int("totvert") &&
             (1...100_000).contains(points.count) && points.count <= keysLeft &&
             archive.layouts[points.schema].name == "BezTriple",
-            "Invalid animation channel or more than 100,000 keys per curve or 200,000 total keys.")
+            "Invalid animation channel or more than 100,000 keys per curve or one million total keys.")
         guard try short("extend") == 0 && short("flag") & 16 == 0 && pointer("driver") == 0 &&
                   nested("modifiers").pointer("first") == 0 else {
             throw ExchangeError.unsupportedFeature("Use enabled transform F-curves with constant extrapolation and no drivers or modifiers.")
@@ -126,6 +171,18 @@ private extension BlendRecord {
         }
         try out.validate()
         return out
+    }
+}
+
+private extension BlendRecord {
+    func listCount() throws -> Int {
+        var count = 0, next = try pointer("first")
+        while next != 0 {
+            count += 1
+            try BlendLimits.check(count <= 256,"Too many constraints.")
+            next = try archive.record(archive.target(next,scope:scope)).pointer("next")
+        }
+        return count
     }
 }
 

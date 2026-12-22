@@ -28,7 +28,7 @@ At 256 samples per pixel, Solstice relative RMS against the frozen 32,768-sample
 
 No tested setting met all the quality thresholds. Glass remained above 5%. The 256-sample settings also missed the 3% whole-frame target.
 
-Blender 5.3.0 rejected no geometry in the revised fixture. The baseline MacPoly reader rejected fractional weights. In a separate binary-crease control it imported two of four modifiers and refused to save the stack. The new round trip preserved six weights, four ordered modifiers, 156 evaluated vertex positions at five decimals, 144 faces and two sets of UV pins. Use Limit Surface was off. Blender's limit surface can differ. The baseline texture fixture lost its packed image and replaced roughness 0.243 and metallic 0.72 with 0.4 and 0. The [optional bridge](PARITY_BLEND.md#packed-base-color-images) retained the exact PNG bytes and both values within 0.000001. An external-only image remained unresolved.
+Blender 5.3.0 rejected no geometry in the revised fixture. The baseline MacPoly reader rejected fractional weights. In a separate binary-crease control it imported two of four modifiers and refused to save the stack. The new round trip preserved six weights, four ordered modifiers, 156 evaluated vertex positions at five decimals, 144 faces and two sets of UV pins. Use Limit Surface was off. Blender's limit surface can differ. The baseline texture fixture lost its packed image and replaced roughness 0.243 and metallic 0.72 with 0.4 and 0. The [optional bridge](PARITY_BLEND.md#materials-and-packed-images) retained the exact PNG bytes and both values within 0.000001. An external-only image remained unresolved.
 
 ## Responsiveness
 

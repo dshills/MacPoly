@@ -13,8 +13,8 @@ extension BlendProject {
         var doc = DocumentSnapshot.makeEmpty(name:"Blender conversion")
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
-        var actionUsers = [(ObjectID,BlendRecord)]()
-        var packedColors = BlendPackedColors()
+        var actionUsers = [(ObjectID,BlendRecord)](), shapeUsers = [(ObjectID,BlendRecord)]()
+        var images = BlendImages()
         let a = archive
         let scenes = try a.sceneList()
         let optics = try BlendOptics(scene:scenes?.active)
@@ -29,13 +29,7 @@ extension BlendProject {
                 if [10,11].contains(try r.short("type")) { opticalAxes.insert(b.address) }
             }
             if b.code == "MA" {
-                let color = try SIMD4(r.float("r"),r.float("g"),r.float("b"),r.float("a"))
-                var mat = try MaterialResource(name:String(id.string("name").dropFirst(2)),
-                    baseColorFactor:simd_clamp(color,.zero,.init(repeating:1)),
-                    metallicFactor:min(1,max(0,r.float("metallic"))),
-                    roughnessFactor:min(1,max(0,r.float("roughness"))))
-                mat.shaderGraph = try r.surface()
-                if mat.shaderGraph == nil { try packedColors.apply(r, to: &mat, document: &doc) }
+                let mat = try images.apply(BlendSurfaceRecord(r),archive:a,to:&doc)
                 doc.materials[mat.id] = mat
                 materials[b.address] = mat.id
             }
@@ -74,7 +68,14 @@ extension BlendProject {
                     throw ExchangeError.invalidInput("Reduce instancing or modifiers below 16 million evaluated corners.")
                 }
                 evaluatedLeft -= projected
-                kind = .mesh(.init(meshID:meshID,materialSlots:assigned,modifiers:modifiers))
+                var data = MeshObjectData(meshID:meshID,materialSlots:assigned,modifiers:modifiers)
+                let source = try a.record(a.target(ref,scope:-1))
+                data.shapeKeys = try source.shapes(mesh:mesh)
+                kind = .mesh(data)
+                if !data.shapeKeys.isEmpty, let key = try source.shapeKeyBlock(), try key.pointer("adt") != 0 {
+                    let animation = try a.record(key.target("adt"))
+                    if try animation.pointer("action") != 0 { shapeUsers.append((id,key)) }
+                }
             }
             let flags = try r.int("restrictflag")
             let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
@@ -94,7 +95,19 @@ extension BlendProject {
                 }
             }
         }
-        try importRigs(objects:&objects,document:&doc,libraryRoot:libraryRoot)
+        for b in a.blocks where b.code == "OB" {
+            guard let id = objects[b.address] else { continue }
+            let r = try a.record(b)
+            for (_,item) in try r.list("constraints",expected:"bConstraint",limit:256) {
+                if let constraint = try BlendConstraintRules.decode(item,optical:opticalAxes.contains(b.address),
+                        targetOptical:{ opticalAxes.contains($0) },objects:objects) {
+                    doc.objects[id]?.constraints.append(constraint)
+                }
+            }
+        }
+        images.resolveMaps(in:&doc)
+        try BlendUDIM.restore(in:&doc)
+        let hosts = try importRigs(objects:&objects,document:&doc,libraryRoot:libraryRoot)
         for id in doc.objectOrder {
             var visited = Set<ObjectID>(), current: ObjectID? = id
             while let next = current {
@@ -105,10 +118,13 @@ extension BlendProject {
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
         if let scenes { try archive.configureScenes(scenes,objects:objects,document:&doc) }
         optics.apply(objects:objects,to:&doc)
-        if !actionUsers.isEmpty {
+        if !actionUsers.isEmpty || !shapeUsers.isEmpty {
             guard let scene = scenes?.active else { throw ExchangeError.invalidInput("Missing animation scene.") }
-            try archive.convertMotion(scene:scene,users:actionUsers,document:&doc)
+            let rigs = Dictionary(uniqueKeysWithValues:hosts.map { ($0.object,$0.skeletonID) })
+            try archive.convertMotion(scene:scene,users:actionUsers,hosts:rigs,shapes:shapeUsers,document:&doc)
         }
+        doc.foldBlenderHelpers(hosts:Set(hosts.map(\.object)))
+        for rig in doc.skeletons.values { try rig.validateRig() }
         return doc
     }
 }

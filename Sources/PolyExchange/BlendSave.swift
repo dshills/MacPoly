@@ -43,7 +43,7 @@ public enum BlendSave {
             check.materials.count == report.materials &&
             check.meshes.values.reduce(0,{ $0+$1.faceCount }) == report.polygons,
             "Blender copy failed native verification.")
-        try plan.verifyPackedImages(in: check)
+        try plan.verifySurfaces(in:check)
         var kinds = [String:ObjectKind]()
         for object in check.objects.values { kinds[object.name] = object.kind }
         for object in plan.objects {
@@ -64,9 +64,7 @@ public enum BlendSave {
         let active = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0]?.name }
         try BlendLimits.check(active == check.renderSettings.activeCameraID.flatMap { check.objects[$0]?.name },
                               "The active Blender camera changed during verification.")
-        if let motion = plan.motion {
-            try motion.verify(reopened:check)
-        }
+        try plan.verifyCharacters(source:snapshot,reopened:check)
         try ExchangeFiles(url).publish(bytes,overwrite:false)
         return report
     }
@@ -96,7 +94,8 @@ extension BlendLimits {
 }
 
 struct BlendSavePlan {
-    let doc: DocumentSnapshot
+    /// The projected document. The caller's snapshot stays unchanged.
+    private(set) var doc: DocumentSnapshot
     var objects = [SceneObject]()
     var meshes = [(mesh:MeshHandle, name:String, slots:[MaterialID?])]()
     var materials = [MaterialResource]()
@@ -104,26 +103,40 @@ struct BlendSavePlan {
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
     var slotOverrides = Set<ObjectID>()
-    var needsStackSchema = false
-    var packedBindings = [MaterialID:ImageID]()
-    var packedImages = [ImageResource]()
-    var imageAddresses = [ImageID:Int]()
+    /// Named maps and image blocks per material slot. See BlendSurfacePlan.
+    var surfaceMaps = [MaterialID:[BlendSurface.Slot:SurfaceMap]]()
+    var packedImages = [PackedImage]()
+    var tiledMaps = [MeshID:Set<UInt32>]()
+    /// Rigs, skins, shape keys and motion after projection. See BlendProjection.
+    var projection: BlendProjection?
+    var armatures = [(rig:BlendArmature, object:Int, data:Int)]()
+    var characters = [MeshID:BlendMeshCharacter]()
+    var shapeOwners = [MeshID:ObjectID]()
     var polygons = 0
     var motion: BlendMotion?
-    private var errors = Set<String>(), losses = Set<String>()
+    var errors = Set<String>(), losses = Set<String>()
     var report: BlendSaveReport {
-        .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
+        .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count-(projection?.helpers.count ?? 0),meshes:meshes.count,
               polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
                 "New scene-only file. Blender uses its own workspace and may show a library file warning.",
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
                 "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera."
               ] + (motion?.notes ?? []) + (packedImages.isEmpty ? [] : [
-                  "Embedding \(packedImages.count) local sRGB image(s) in \(packedBindings.count) Principled base color material(s)."
+                  "Embedding \(packedImages.count) packed image(s) in Principled materials. Color maps use sRGB and data maps use Non-Color."
               ]))
     }
 
-    init(_ doc: DocumentSnapshot) {
-        self.doc = doc
+    /// The name that Blender shows for the datablock behind an action.
+    func title(_ owner: BlendMotionOwner) -> String {
+        switch owner {
+        case .object(let id): doc.objects[id]?.name ?? ""
+        case .rig(let id): armatures.first { $0.rig.skeleton.id == id }?.rig.objectName ?? ""
+        case .shapes(let id): doc.objects[id]?.kind.meshData.flatMap { doc.meshNames[$0.meshID] } ?? doc.objects[id]?.name ?? ""
+        }
+    }
+
+    init(_ source: DocumentSnapshot) {
+        doc = source
         guard !doc.isReadOnly, doc.repairIssues.isEmpty, doc.unknownOptionalJSON.isEmpty else {
             errors.insert("Resolve repair issues and unsupported document data before saving.")
             return
@@ -133,13 +146,21 @@ struct BlendSavePlan {
             errors.insert("Use 1–4,096 ordered objects and up to 1,024 materials.")
             return
         }
-        if !doc.skeletons.isEmpty { errors.insert("Separate rigs before saving this scene.") }
-        if !doc.clips.isEmpty || doc.propertyAnimation != nil {
-            do {
-                motion = try BlendMotion(doc)
+        do {
+            let projected = try BlendProjection(source)
+            projection = projected
+            doc = projected.doc
+            losses.formUnion(projected.losses)
+            motion = projected.motions.first
+            if motion != nil {
                 losses.insert("Object curves become separate Blender actions on one timeline. Rotations use sampled quaternion components. Clip names and curve groups stay in MacPoly.")
-            } catch { errors.insert(error.localizedDescription) }
+            }
+            for (i,rig) in projected.armatures.enumerated() { armatures.append((rig,3_500_000+i*64,3_000_000+i*64)) }
+        } catch {
+            errors.insert(error.localizedDescription)
+            return
         }
+        let doc = doc
         if !doc.libraryLinks.isEmpty || doc.sceneLayout != nil {
             errors.insert("Use a single local scene without library links, instances or view layers.")
         }
@@ -182,7 +203,6 @@ struct BlendSavePlan {
                 }
                 parent = item.parentID
             }
-            if !object.constraints.isEmpty { errors.insert("Bake or remove object constraints before saving.") }
             guard let collection = doc.collections[object.collectionID], collection.viewportVisible,
                   collection.renderVisible else { errors.insert("Make all owning collections visible before saving."); continue }
             if object.locked || collection.locked { losses.insert("Editor locks are omitted.") }
@@ -223,8 +243,8 @@ struct BlendSavePlan {
                    !(0...1e12).contains(lamp.intensity) { errors.insert("Use finite lamp energy and linear colors in 0–1.") }
             case .mesh(let data):
                 guard let mesh = doc.meshes[data.meshID], mesh.meshID == data.meshID, !mesh.isReadOnlyPreview,
-                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.geometryGraph == nil else {
-                    errors.insert("Resolve missing geometry and apply or remove skinning, shape keys and graph instances.")
+                      data.geometryGraph == nil else {
+                    errors.insert("Resolve missing geometry and apply or remove graph instances.")
                     continue
                 }
                 guard data.modifiers.count <= 256 else {
@@ -242,12 +262,11 @@ struct BlendSavePlan {
                             (0...6).contains(levels) && (0...6).contains(viewport ?? levels):
                         losses.insert("Catmull–Clark stays live. Crease, UV, boundary and limit-surface evaluation can differ.")
                     case .mirror(_,_,let tolerance,false) where (0...1).contains(tolerance):
-                        needsStackSchema = true
                         losses.insert("Mirror stays live. Merge tolerances and vertex ordering can differ.")
                     case .array(let count,let offset,let rotation,let scale) where
                             (1...1000).contains(count) && rotation == .zero && scale == SIMD3(repeating: 1) &&
                             (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }):
-                        needsStackSchema = true
+                        break
                     default:
                         errors.insert("Apply unsupported modifiers first. Keep boundary-preserving Catmull–Clark (0–6 levels), single-axis Mirror without bisect (tolerance 0–1) or translation-only Array (1–1,000 copies).")
                         continue
@@ -302,12 +321,18 @@ struct BlendSavePlan {
                 slotsByMesh[data.meshID] = data.materialSlots
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64
                 meshes.append((mesh,name,data.materialSlots))
+                if data.skinBinding != nil || !data.shapeKeys.isEmpty {
+                    let rig = data.skinBinding.flatMap { skin in armatures.first { $0.rig.skeleton.id == skin.skeletonID }?.rig }
+                    characters[mesh.meshID] = .init(skin:data.skinBinding,armature:rig,shapes:data.shapeKeys,
+                                                    animated:motion?.channels[.shapes(id)] != nil)
+                    shapeOwners[mesh.meshID] = id
+                }
             }
         }
         if instances > BlendLimits.evaluatedCorners { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }
         if slotsByMesh.count != doc.meshes.count { errors.insert("Remove unreferenced meshes before saving.") }
         if !doc.materials.isEmpty {
-            losses.insert("Materials retain viewport RGBA, roughness, metallic and face slots. Shader graphs, emission and rendered appearance stay in MacPoly.")
+            losses.insert("Materials become Principled node trees. Blender's lighting model can render them differently.")
         }
         used.removeAll()
         for id in doc.materials.keys.sorted() {
@@ -318,97 +343,19 @@ struct BlendSavePlan {
                 errors.insert("Check material names and viewport factors in the 0–1 range.")
                 continue
             }
+            let (surface,loss) = BlendSurface.resolve(material)
+            if let loss { losses.insert(loss) }
+            losses.formUnion(BlendSurface.losses(surface))
+            guard surface.emissiveFactor.isFinite, surface.emissiveFactor.min() >= 0, surface.emissiveFactor.max() <= 1e6,
+                  surface.normalScale.isFinite, (0...1000).contains(surface.normalScale),
+                  (0...1).contains(surface.occlusionStrength), (1...3).contains(surface.ior) else {
+                errors.insert("Check emission, normal, occlusion and IOR values on \(material.name).")
+                continue
+            }
             materialAddresses[id] = 900_000+materials.count*64
-            materials.append(material)
+            materials.append(surface)
         }
-        planPackedImages()
-    }
-
-    private mutating func planPackedImages() {
-        // The unconnected Vector socket uses Blender's render UV map. Explicit
-        // UV selections are representable only if all material users agree.
-        guard materials.contains(where: { !$0.allTextureBindings.isEmpty }) else {
-            if !doc.images.isEmpty { losses.insert("Images outside the supported base color bindings stay in MacPoly.") }
-            return
-        }
-        var unsupportedUV = Set<MaterialID>()
-        for object in objects {
-            guard let mesh = object.kind.meshData, let source = doc.meshes[mesh.meshID] else { continue }
-            let layers = source.uvLayers
-            let render = layers.first(where: \.render) ?? layers.first(where: \.active) ?? layers.first
-            for case let id? in mesh.materialSlots {
-                if let selected = doc.materials[id]?.baseColorTexture?.uvLayerID, selected != render?.id {
-                    unsupportedUV.insert(id)
-                }
-            }
-        }
-        var encoded = 0, decoded: UInt64 = 0
-        var canonical = [String:ImageID]()
-        for mat in materials {
-            if mat.allTextureBindings.count > (mat.baseColorTexture == nil ? 0 : 1) {
-                losses.insert("Non-base-color texture channels stay in MacPoly.")
-            }
-            guard let binding = mat.baseColorTexture else { continue }
-            guard let image = doc.images[binding.imageID], image.id == binding.imageID, !image.isMissingOrCorrupt else {
-                errors.insert("Repair the missing or damaged base color image on \(mat.name).")
-                continue
-            }
-            let color = mat.baseColorFactor
-            guard mat.shaderGraph == nil, color.x == 1, color.y == 1, color.z == 1,
-                  !unsupportedUV.contains(mat.id), image.format != .hdr,
-                  binding == TextureBinding(imageID:image.id,uvLayerID:binding.uvLayerID) else {
-                losses.insert("Base color image on \(mat.name) stays in MacPoly. Use an untinted PNG or JPEG on the render UV map with linear repeat sampling and no node graph or UDIM tiles.")
-                continue
-            }
-            if let existing = canonical[image.sha256], let shared = doc.images[existing],
-               shared.format == image.format, shared.width == image.width, shared.height == image.height,
-               existing == image.id || shared.encodedBytes == image.encodedBytes {
-                imageAddresses[image.id] = imageAddresses[existing]
-            } else {
-                guard image.encodedBytes.count <= BlendLimits.packed - encoded,
-                      let header = try? ExchangeImageValidator.validateImageHeader(data:image.encodedBytes,expectedFormat:image.format),
-                      header.width == image.width, header.height == image.height,
-                      header.decodedRGBABytes <= ExchangeLimits.maxDecodedTextureBytes - decoded,
-                      ImageResource.computeSHA256Hex(image.encodedBytes) == image.sha256 else {
-                    errors.insert("Repair the base color image or reduce the texture budget on \(mat.name).")
-                    continue
-                }
-                encoded += image.encodedBytes.count
-                decoded += header.decodedRGBABytes
-                imageAddresses[image.id] = 2_000_000 + packedImages.count * 64
-                canonical[image.sha256] = image.id
-                packedImages.append(image)
-            }
-            packedBindings[mat.id] = image.id
-        }
-        if imageAddresses.count < doc.images.count {
-            losses.insert("Images outside the supported base color bindings stay in MacPoly.")
-        }
-        if !packedBindings.isEmpty {
-            losses.insert("Packed images feed color only. Per-pixel opacity and custom texture settings stay in MacPoly.")
-        }
-    }
-
-    func verifyPackedImages(in copy: DocumentSnapshot) throws {
-        try BlendLimits.check(copy.images.count == packedImages.count,"Blender image count changed.")
-        for image in packedImages {
-            try Task.checkCancellation()
-            guard let pixels = ColorService.decodeRGBA8(data:image.encodedBytes,isSRGB:true),
-                  pixels.width == image.width, pixels.height == image.height else {
-                throw ExchangeError.invalidInput("Cannot decode packed base color image.")
-            }
-        }
-        for mat in materials {
-            guard let id = packedBindings[mat.id] else { continue }
-            guard let result = copy.materials.values.first(where: { $0.name == mat.name }),
-                  let imageID = result.baseColorTexture?.imageID,
-                  let image = copy.images[imageID], image.sha256 == doc.images[id]?.sha256,
-                  abs(result.metallicFactor - mat.metallicFactor) < 1e-6,
-                  abs(result.roughnessFactor - mat.roughnessFactor) < 1e-6,
-                  abs(result.baseColorFactor.w - mat.baseColorFactor.w) < 1e-6 else {
-                throw ExchangeError.invalidInput("Blender packed color verification failed on \(mat.name).")
-            }
-        }
+        planSurfaces()
     }
 
     private func validName(_ name: String, limit: Int = 255) -> Bool {

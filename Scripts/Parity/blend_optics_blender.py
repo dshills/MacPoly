@@ -4,7 +4,9 @@ from math import radians
 from pathlib import Path
 import sys
 
-import bpy
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blender_guard  # noqa: E402,F401
+import bpy  # noqa: E402
 
 mode, folder = sys.argv[sys.argv.index("--")+1:]
 root = Path(folder)

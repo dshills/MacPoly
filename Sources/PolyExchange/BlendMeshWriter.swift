@@ -74,9 +74,21 @@ extension BlendWriter {
                 throw ExchangeError.invalidInput("Missing corner UVs in \(name).")
             }
             var data = Data()
-            for uv in coordinates {
-                try data.blendFloat(Double(uv.x))
-                try data.blendFloat(1-Double(uv.y))
+            if plan.tiledMaps[mesh.meshID]?.contains(layer.id) == true {
+                // UDIM rows count upward in both apps, but V flips inside a row.
+                for face in faces {
+                    let range = Int(face.cornerStart)..<(Int(face.cornerStart)+Int(face.cornerCount))
+                    let row = BlendUDIM.row(coordinates[range])
+                    for i in range {
+                        try data.blendFloat(Double(coordinates[i].x))
+                        try data.blendFloat(2*row+1-Double(coordinates[i].y))
+                    }
+                }
+            } else {
+                for uv in coordinates {
+                    try data.blendFloat(Double(uv.x))
+                    try data.blendFloat(1-Double(uv.y))
+                }
             }
             try append(layer.name,kind:6,domain:3,count:corners.count,data)
             // Switching the active layer exposes that map's own pin flags
@@ -93,10 +105,17 @@ extension BlendWriter {
         let storage = try schema.record("AttributeStorage",["dna_attributes":.i(64),"dna_attributes_num":.i(count)])
         let active = uvLayers.first(where: \.active)?.name ?? uvLayers.first?.name
         let render = uvLayers.first(where: \.render)?.name ?? active
-        try block("ME","Mesh",address,["id":try id("ME"+name),"totvert":.i(vertices.count),"totedge":.i(edges.count),
+        let character = plan.characters[mesh.meshID], skin = character?.skin, rig = character?.armature
+        let groups = skin == nil ? 0 : rig?.bones.count ?? 0
+        let key = character?.shapes.isEmpty == false ? address+16 : 0
+        let empty = try schema.record("CustomData",[:])
+        let layer = try schema.record("CustomData",["layers":.i(152),"totlayer":.i(1),"maxlayer":.i(1)])
+        try block("ME","Mesh",address,["key":.i(key),"vdata":.raw(groups == 0 ? empty : layer),
+            "vertex_group_names":try list(groups == 0 ? 0 : 20_000,groups == 0 ? 0 : 20_000+(groups-1)*8),
+            "vertex_group_active_index":.i(groups == 0 ? 0 : 1),"id":try id("ME"+name),"totvert":.i(vertices.count),"totedge":.i(edges.count),
             "totpoly":.i(faces.count),"totloop":.i(corners.count),"poly_offset_indices":.i(80),"attribute_storage":.raw(storage),
             "attributes_active_index":.i(-1),"size":.floats([1,1,1]),"texflag":.i(3),"editflag":.i(1),"flag":.i(65),
-            "remesh_voxel_size":.f(0.1),"mat":.i(slots.isEmpty ? 0 : 96),"totcol":.i(slots.count),
+            "remesh_voxel_size":.f(0.1),"radial_symmetry":.raw(Data([1,1,1])),"mat":.i(slots.isEmpty ? 0 : 96),"totcol":.i(slots.count),
             "active_uv_map_attribute":.i(active == nil ? 0 : 112),"default_uv_map_attribute":.i(render == nil ? 0 : 128)])
         bytes.append(try schema.block("DATA","Attribute",64,attributes,count:count))
         bytes.append(payload)
@@ -107,6 +126,10 @@ extension BlendWriter {
             var links = Data()
             for id in slots { links.blendInt(id.flatMap { plan.materialAddresses[$0] } ?? 0,8) }
             try raw(links,96)
+        }
+        if let skin, let rig { try weights(skin,rig,vertices:vertices.map(\.id)) }
+        if let character, key != 0 {
+            try shapeKeys(character.shapes,mesh:mesh,name:name,owner:address,address:key,animated:character.animated)
         }
     }
 }

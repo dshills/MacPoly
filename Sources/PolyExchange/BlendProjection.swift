@@ -1,0 +1,411 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import simd
+
+/// Evaluated motion of selected owners at every frame of a clip, or the single
+/// current pose when there is no clip.
+struct BlendSamples {
+    var owners: Set<BlendMotionOwner>
+    var frames = [Int]()
+    var objects = [ObjectID:[Transform]]()
+    /// Local joint transforms in skeleton order, after constraints and IK.
+    var rigs = [SkeletonID:[[Transform]]]()
+    /// Weights in shape key order, after pose correctives.
+    var shapes = [ObjectID:[[Double]]]()
+
+    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners: Set<BlendMotionOwner>) throws {
+        self.owners = owners
+        let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
+        try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
+        for frame in start...stop {
+            try Task.checkCancellation()
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip?.id,frame:frame)
+            guard !result.hasErrors else {
+                throw ExchangeError.unsupportedFeature(result.diagnostics.map(\.message).joined(separator:" "))
+            }
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:result.pose)
+            frames.append(frame)
+            for owner in owners {
+                switch owner {
+                case .object(let id):
+                    guard let object = doc.objects[id], let world = worlds[id] else { continue }
+                    let parent = object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
+                    let local = object.constraints.isEmpty ? result.pose.objectTransforms[id] ?? object.transform
+                                                           : try Transform.reparent(worldMatrix:world,newParentWorld:parent)
+                    objects[id,default:[]].append(local)
+                case .rig(let id):
+                    guard let rig = doc.skeletons[id] else { continue }
+                    let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:result.pose,objectWorldMatrices:worlds)
+                    if let failure = solved.failure { throw ExchangeError.unsupportedFeature(failure.message) }
+                    let matrices = solved.jointWorldMatrices
+                    try rigs[id,default:[]].append(rig.joints.map { joint in
+                        guard let world = matrices[joint.id] else { throw ExchangeError.invalidInput("Missing solved joint \(joint.name).") }
+                        let parent = joint.parentJointID.flatMap { matrices[$0] } ?? matrix_identity_double4x4
+                        return try Transform.decompose(matrix:parent.inverse*world)
+                    })
+                case .shapes(let id):
+                    guard let mesh = doc.objects[id]?.kind.meshData else { continue }
+                    let rig = mesh.skinBinding.flatMap { doc.skeletons[$0.skeletonID] }
+                    let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:result.pose,objectWorldMatrices:worlds) }
+                    if let failure = solved?.failure { throw ExchangeError.unsupportedFeature(failure.message) }
+                    shapes[id,default:[]].append(SkinningEvaluator.correctedWeights(
+                        shapeKeys:mesh.shapeKeys,skeleton:rig,evaluated:solved,pose:result.pose)
+                        // MacPoly limits weights to this range too.
+                        .map { max(0,min(1,$0)) })
+                }
+            }
+        }
+    }
+
+    /// Give a document the first sampled pose of every owner.
+    func settle(_ doc: inout DocumentSnapshot) {
+        for (id,values) in objects { if let first = values.first { doc.objects[id]?.transform = first } }
+        for (id,poses) in rigs {
+            guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
+            for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
+        }
+        for (id,values) in shapes {
+            guard let first = values.first, var object = doc.objects[id], var mesh = object.kind.meshData else { continue }
+            for i in mesh.shapeKeys.indices { mesh.shapeKeys[i].weight = first[i] }
+            object.kind = .mesh(mesh)
+            doc.objects[id] = object
+        }
+    }
+}
+
+/// Rewrites a document into one that Blender can represent. MacPoly's types
+/// stay authoritative: the source is never changed, whatever has an equivalent
+/// passes through, and every other item is sampled or left out with a loss
+/// that names it.
+struct BlendProjection {
+    struct BonePin { let joint: Int; let kind: BlendConstraint.Kind; let space: BlendConstraint.Space; let influence: Double; let target: ObjectID; let name: String }
+    struct Reach { let constraint: IKConstraint; let joint: Int; let target: ObjectID; let pole: ObjectID?; let poleAngle: Double; let name: String }
+
+    static let helperSuffix = " (target)"
+
+    private(set) var doc: DocumentSnapshot
+    private(set) var losses = Set<String>()
+    private(set) var armatures = [BlendArmature]()
+    private(set) var pins = [SkeletonID:[BonePin]]()
+    private(set) var reaches = [SkeletonID:[Reach]]()
+    /// Armatures whose pose already contains constraint and IK results.
+    private(set) var solved = Set<SkeletonID>()
+    /// Empties that exist only to aim a bone. Import folds them back.
+    private(set) var helpers = Set<ObjectID>()
+    /// The active clip first.
+    private(set) var motions = [BlendMotion]()
+
+    init(_ original: DocumentSnapshot) throws {
+        // A constraint without its target cannot be evaluated in either app.
+        // Leave it out, so that the rest of the scene still evaluates.
+        var source = original
+        for (id,object) in original.objects {
+            for item in object.constraints {
+                let link = item.kind.targetObjectID
+                let needed = switch item.kind {
+                case .limitLocation, .limitRotation, .followPath: false
+                case .orbitAround: link != nil
+                default: true
+                }
+                guard needed, link.map({ original.objects[$0] == nil }) ?? true else { continue }
+                source.objects[id]?.constraints.removeAll { $0.id == item.id }
+                source.propertyAnimation?.curves.removeAll { $0.target.element == item.id }
+                source.propertyAnimation?.drivers.removeAll { $0.target.element == item.id }
+                losses.insert("Object \(object.name): \(item.kind.displayName) constraint \(item.name) has no target and is not saved.")
+            }
+        }
+        doc = source
+        var forced = [BlendMotionOwner:String]()
+        try projectRigs(source,&forced)
+        try projectMeshes(source,&forced)
+        projectConstraints(source,&forced)
+        let base = doc
+        var clips = source.clips.values.sorted { $0.id < $1.id }
+        let active = source.renderSettings.activeClipID ?? clips.first?.id
+        if let i = clips.firstIndex(where: { $0.id == active }) { clips.swapAt(0,i) }
+        let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
+        // Sampling one owner never changes another, so this settles in a few
+        // rounds. Each round only adds owners.
+        while true {
+            let owners = Set(forced.keys)
+            doc = base
+            for case .object(let id) in owners { doc.objects[id]?.constraints = [] }
+            motions = []
+            if clips.isEmpty {
+                if !owners.isEmpty { try BlendSamples(source,clip:nil,owners:owners).settle(&doc) }
+                break
+            }
+            var missing = [BlendMotionOwner:String]()
+            let samples = try clips.map { try owners.isEmpty ? nil : BlendSamples(source,clip:$0,owners:owners) }
+            samples[0]?.settle(&doc)
+            for (clip,sample) in zip(clips,samples) {
+                let motion = try BlendMotion(doc,clip:clip,armatures:lookup,samples:sample)
+                missing.merge(motion.needs) { a,_ in a }
+                motions.append(motion)
+            }
+            missing = missing.filter { forced[$0.key] == nil }
+            if missing.isEmpty { break }
+            forced.merge(missing) { a,_ in a }
+        }
+        report(source,forced)
+        reportDualQuaternions()
+        for case .rig(let id) in forced.keys { solved.insert(id) }
+        try aimBones(source)
+    }
+
+    // MARK: - Rigs
+
+    private mutating func projectRigs(_ source: DocumentSnapshot, _ forced: inout [BlendMotionOwner:String]) throws {
+        var names = Set(source.objects.values.map(\.name)), data = Set<String>()
+        for id in source.skeletons.keys.sorted() {
+            guard let skeleton = source.skeletons[id] else { continue }
+            let title = BlendAxes.unique(skeleton.name,&data,limit:255)
+            let rig = try BlendArmature(skeleton,dataName:title,objectName:BlendAxes.unique(title,&names,limit:255))
+            if title != skeleton.name { losses.insert("Armature \(skeleton.name) is named \(title).") }
+            losses.formUnion(rig.losses)
+            armatures.append(rig)
+            if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
+        }
+    }
+
+    // MARK: - Meshes
+
+    private mutating func projectMeshes(_ source: DocumentSnapshot, _ forced: inout [BlendMotionOwner:String]) throws {
+        var claimed = Set<MeshID>(), users = [MeshID:Int]()
+        for object in source.objects.values { if let id = object.kind.meshData?.meshID { users[id,default:0] += 1 } }
+        var names = Set(source.meshNames.values)
+        for id in source.objectOrder {
+            guard var object = doc.objects[id], var data = object.kind.meshData, let mesh = source.meshes[data.meshID] else { continue }
+            if let binding = data.skinBinding, source.skeletons[binding.skeletonID] == nil {
+                losses.insert("Object \(object.name): skin weights refer to a missing armature and stay in MacPoly.")
+                data.skinBinding = nil
+            }
+            var used: Set<String> = ["Basis"]
+            for i in data.shapeKeys.indices {
+                let old = data.shapeKeys[i].name
+                data.shapeKeys[i].name = BlendAxes.unique(old,&used)
+                if data.shapeKeys[i].name != old { losses.insert("Object \(object.name): shape key \(old) is named \(data.shapeKeys[i].name).") }
+            }
+            // Blender keeps vertex groups and shape keys on the mesh.
+            if data.skinBinding != nil || !data.shapeKeys.isEmpty {
+                if users[data.meshID,default:0] > 1 && !claimed.insert(data.meshID).inserted {
+                    let copy = mesh.clone(withNewID:MeshID())
+                    let title = BlendAxes.unique((source.meshNames[data.meshID] ?? object.name)+" "+object.name,&names,limit:255)
+                    doc.meshes[copy.meshID] = copy
+                    doc.meshNames[copy.meshID] = title
+                    data.meshID = copy.meshID
+                    losses.insert("Object \(object.name) gets its own mesh copy, because Blender stores weights and shape keys on the mesh.")
+                }
+                if let rig = data.skinBinding.flatMap({ source.skeletons[$0.skeletonID] }),
+                   let drivers = rig.rigAuthoring?.correctives {
+                    let keys = data.shapeKeys.filter { key in drivers.contains { $0.shapeKeyID == key.id } }
+                    if !keys.isEmpty {
+                        forced[.shapes(id)] = "pose correctives on \(keys.map(\.name).joined(separator:", "))"
+                    }
+                }
+            }
+            object.kind = .mesh(data)
+            doc.objects[id] = object
+        }
+        // An undecorated object must not inherit another object's weights.
+        for id in source.objectOrder {
+            guard var object = doc.objects[id], var data = object.kind.meshData, claimed.contains(data.meshID),
+                  data.skinBinding == nil, data.shapeKeys.isEmpty, let mesh = source.meshes[data.meshID] else { continue }
+            let copy = mesh.clone(withNewID:MeshID())
+            doc.meshes[copy.meshID] = copy
+            doc.meshNames[copy.meshID] = BlendAxes.unique((source.meshNames[data.meshID] ?? object.name)+" "+object.name,&names,limit:255)
+            data.meshID = copy.meshID
+            object.kind = .mesh(data)
+            doc.objects[id] = object
+            losses.insert("Object \(object.name) gets its own mesh copy, because Blender stores weights and shape keys on the mesh.")
+        }
+    }
+
+    // MARK: - Object constraints
+
+    private mutating func projectConstraints(_ source: DocumentSnapshot, _ forced: inout [BlendMotionOwner:String]) {
+        for id in source.objectOrder {
+            guard var object = doc.objects[id], !object.constraints.isEmpty else { continue }
+            var used = Set<String>(), kept = [ObjectConstraint]()
+            for var item in object.constraints {
+                let old = item.name
+                let written = BlendConstraintRules.encode(item,optical:object.isOptical,
+                    targetOptical:{ source.objects[$0]?.isOptical == true },address:{ source.objects[$0] == nil ? nil : 1 })
+                if written == nil {
+                    let animated = source.propertyAnimation.map { animation in
+                        animation.curves.contains { $0.target.element == item.id } || animation.drivers.contains { $0.target.element == item.id }
+                    } ?? false
+                    if item.enabled && (item.influence > 0 || animated) {
+                        forced[.object(id)] = "\(item.kind.displayName) constraint \(old)"
+                    }
+                    losses.insert("Object \(object.name): \(item.kind.displayName) constraint \(old) has no Blender equivalent with these settings.")
+                    continue
+                }
+                item.name = BlendAxes.unique(old,&used)
+                if item.name != old { losses.insert("Object \(object.name): constraint \(old) is named \(item.name).") }
+                kept.append(item)
+            }
+            object.constraints = kept
+            doc.objects[id] = object
+        }
+    }
+
+    // MARK: - Bone targets
+
+    /// Bone constraints and IK goals hold constant transforms. Blender needs
+    /// an object to aim at, so each one gets an Empty.
+    private mutating func aimBones(_ source: DocumentSnapshot) throws {
+        var names = Set(source.objects.values.map(\.name)).union(armatures.map(\.objectName))
+        func empty(_ title: String, _ matrix: simd_double4x4) throws -> ObjectID {
+            // The matrix is in Blender axes. The document holds MacPoly axes,
+            // and the writer converts it back.
+            let world = BlendAxes.basis*matrix*BlendAxes.basis.inverse
+            let label = BlendAxes.unique(title,&names,limit:240-Self.helperSuffix.utf8.count)+Self.helperSuffix
+            let object = try SceneObject(name:label,collectionID:doc.rootCollectionID,
+                                         transform:Transform.decompose(matrix:world),renderVisible:false,kind:.empty)
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            helpers.insert(object.id)
+            return object.id
+        }
+        let clip = motions.first?.clip
+        let sample = AnimationEvaluator.evaluateWithDiagnostics(snapshot:source,clipID:clip?.id,frame:clip?.startFrame ?? 0)
+        let worlds = (try? AnimationEvaluator.evaluatedWorldMatrices(snapshot:source,pose:sample.pose)) ?? [:]
+        for rig in armatures {
+            let id = rig.skeleton.id, label = "Armature \(rig.skeleton.name)"
+            let baked = solved.contains(id)
+            var used = Set<String>()
+            for item in rig.skeleton.rigAuthoring?.constraints ?? [] {
+                guard let i = rig.index(item.jointID) else { continue }
+                let joint = rig.skeleton.joints[i], bone = rig.bones[i]
+                let space: BlendConstraint.Space = item.space == .world ? .world : .local
+                let matrix: simd_double4x4
+                switch item.space {
+                case .world: matrix = BlendAxes.basis.inverse*item.target.matrix*Transform(scale:SIMD3(repeating:1/bone.scale)).matrix
+                case .parent: matrix = rig.channel(i,item.target).matrix
+                case .local: matrix = try rig.channel(i,Transform.decompose(matrix:joint.restLocalTransform.matrix*item.target.matrix)).matrix
+                }
+                let kind: BlendConstraint.Kind = switch item.channel {
+                case .transform: .copyTransforms
+                case .location: .copyLocation
+                case .rotation: .copyRotation
+                case .scale: .copyScale
+                }
+                let title = bone.name+" "+item.channel.rawValue
+                pins[id,default:[]].append(.init(joint:i,kind:kind,space:space,influence:item.influence,
+                    target:try empty(title,matrix),name:BlendAxes.unique(title,&used)))
+                if baked {
+                    losses.insert("\(label): the \(item.channel.rawValue) constraint on bone \(bone.name) is saved switched off, because the sampled pose already contains it.")
+                }
+            }
+            for item in rig.skeleton.ikConstraints {
+                guard let i = rig.index(item.endEffectorJointID) else { continue }
+                func spot(_ p: SIMD3<Double>) -> simd_double4x4 {
+                    let q = BlendAxes.point(p)
+                    return Transform(translation:[q[0],q[1],q[2]]).matrix
+                }
+                let target: ObjectID
+                if let existing = item.targetObjectID, source.objects[existing] != nil { target = existing } else {
+                    target = try empty(item.name+" goal",spot(item.targetWorldPosition))
+                }
+                let pole = try item.poleTargetPosition.map { try empty(item.name+" pole",spot($0)) }
+                let goal = item.targetObjectID.flatMap { worlds[$0]?.columns.3 }.map { SIMD3($0.x,$0.y,$0.z) } ?? item.targetWorldPosition
+                let posed = SkinningEvaluator.evaluateSkeleton(rig.skeleton,pose:sample.pose,objectWorldMatrices:worlds)
+                let angle = item.poleTargetPosition.map {
+                    rig.poleAngle(tip:i,chain:item.chainLength,goal:goal,pole:$0,pose:posed.jointWorldMatrices)
+                } ?? 0
+                let name = BlendAxes.unique(item.name,&used)
+                reaches[id,default:[]].append(.init(constraint:item,joint:i,target:target,pole:pole,poleAngle:angle,name:name))
+                let advice = rig.reachesJoint(i)
+                    ? "To animate with it in Blender, switch it on and delete the sampled keys of its bones. Bones can then twist differently."
+                    : "Keep it off: the bone before \(rig.bones[i].name) does not point at that joint, so Blender's solver would miss the goal."
+                losses.insert("\(label): IK \(item.name) is saved switched off. Bones hold the solved pose. \(advice)")
+            }
+        }
+    }
+
+    // MARK: - Report
+
+    /// Blender's preserve-volume skinning also applies bone scale.
+    private mutating func reportDualQuaternions() {
+        for object in doc.objects.values {
+            guard let skin = object.kind.meshData?.skinBinding, skin.useDualQuaternion,
+                  let rig = armatures.first(where: { $0.skeleton.id == skin.skeletonID }) else { continue }
+            let skeleton = doc.skeletons[skin.skeletonID] ?? rig.skeleton
+            let posed = rig.bones.indices.contains { simd_distance(rig.channel($0,rig.rest($0,skeleton)).scale,SIMD3(repeating:1)) > 1e-5 }
+            let keyed = motions.first?.channels[.rig(skin.skeletonID)]?.contains { $0.path.hasSuffix(".scale") } == true
+            let pinned = rig.skeleton.rigAuthoring?.constraints.contains { [.scale,.transform].contains($0.channel) && $0.influence > 0 } == true
+            let size = (try? Transform.decompose(matrix:doc.staticWorld(object.id)))?.scale ?? SIMD3(repeating:1)
+            if size.max()-size.min() > 1e-5*size.max() {
+                losses.insert("Object \(object.name): dual quaternion skinning on a non-uniformly scaled object deforms differently in Blender. Apply the scale first to match.")
+            }
+            if posed || keyed || pinned {
+                losses.insert("Object \(object.name): dual quaternion skinning ignores bone scale in MacPoly but not in Blender. Deformation near scaled bones differs.")
+            }
+        }
+    }
+
+    private mutating func report(_ source: DocumentSnapshot, _ forced: [BlendMotionOwner:String]) {
+        for (owner,reason) in forced {
+            let title: String
+            switch owner {
+            case .object(let id): title = "Object \(source.objects[id]?.name ?? "")"
+            case .rig(let id): title = "Armature \(source.skeletons[id]?.name ?? "")"
+            case .shapes(let id): title = "Shape keys on \(source.objects[id]?.name ?? "")"
+            }
+            let detail = reason.hasSuffix(".") ? String(reason.dropLast()) : reason
+            losses.insert(motions.isEmpty ? "\(title): the evaluated pose replaces \(detail)."
+                                          : "\(title): motion is sampled at every frame (\(detail)).")
+            if case .object(let id) = owner {
+                for item in source.objects[id]?.constraints ?? [] where item.enabled {
+                    losses.insert("Object \(source.objects[id]?.name ?? ""): constraint \(item.name) is part of the sampled motion and is not saved as a constraint.")
+                }
+            }
+        }
+        for motion in motions {
+            losses.formUnion(motion.losses)
+            let clip = motion.clip
+            if clip.terminalKeyFrame != nil { losses.insert("Clip \(clip.name): the loop end frame stays in MacPoly.") }
+            if let rate = clip.action?.frameRate, abs(rate.value-Double(clip.fps)) > 1e-9 {
+                losses.insert("Clip \(clip.name) plays at \(clip.fps) fps in Blender, not \(rate.value) fps.")
+            }
+            if clip.action != nil { losses.insert("Clip \(clip.name): action layers and markers stay in MacPoly.") }
+        }
+        if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
+        if let first = motions.first?.clip {
+            for motion in motions.dropFirst() {
+                let rate = motion.clip.fps == first.fps ? "" : " It was authored at \(motion.clip.fps) fps, but the scene plays at \(first.fps) fps."
+                losses.insert("Clip \(motion.clip.name) is saved as separate unassigned actions. MacPoly reads only the active clip \(first.name) back.\(rate)")
+            }
+        }
+    }
+}
+
+extension BlendArmature {
+    /// Blender's solver moves the tail of the parent bone to the goal. That is
+    /// the joint itself only when the parent points at it.
+    func reachesJoint(_ i: Int) -> Bool {
+        guard let parent = bones[i].parent else { return false }
+        let m = bones[parent].rest, head = bones[i].rest[3], length = bones[parent].length
+        let tail = SIMD3(m[3].x,m[3].y,m[3].z)+length*SIMD3(m[1].x,m[1].y,m[1].z)
+        return simd_distance(tail,SIMD3(head.x,head.y,head.z)) <= 1e-4*max(length,1e-6)
+    }
+
+    /// Blender measures the pole angle about the goal direction, from the X axis
+    /// of the posed root bone. This angle keeps the bend of a solved pose.
+    func poleAngle(tip: Int, chain: Int, goal: SIMD3<Double>, pole: SIMD3<Double>,
+                   pose: [JointID:simd_double4x4]) -> Double {
+        var root = tip
+        for _ in 0..<chain { root = bones[root].parent ?? root }
+        guard let m = pose[bones[root].id] else { return 0 }
+        let head = SIMD3(m[3].x,m[3].y,m[3].z)
+        let normal = simd_cross(goal-head,pole-head)
+        guard simd_length(normal) > 1e-9 else { return 0 }
+        let n = simd_normalize(normal), side = simd_cross(n,goal-head)
+        let x = simd_normalize(SIMD3(m[0].x,m[0].y,m[0].z)), z = simd_normalize(SIMD3(m[2].x,m[2].y,m[2].z))
+        let angle = atan2(-simd_dot(x,n),simd_dot(z,n))
+        let flipped = simd_dot(x*cos(angle)+z*sin(angle),side) < 0
+        return flipped ? angle-copysign(.pi,angle) : angle
+    }
+}

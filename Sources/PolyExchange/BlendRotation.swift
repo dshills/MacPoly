@@ -7,15 +7,22 @@ extension BlendRecord {
     /// the endpoints alone would incorrectly turn a full turn into no motion.
     func rotations(lanes:[BlendCurve], fps:Int, optical:Bool, budget:inout Int) throws -> [Keyframe] {
         let euler = try short("rotmode") == 1
+        return try Self.rotations(lanes:lanes,fps:fps,rest:euler ? SIMD4(vector("rot"),0) : nil,budget:&budget) { q in
+            optical ? Quatd(axis:[1,0,0],angleRadians: -.pi/2)*q : Quatd(x:q.x,y:q.z,z:-q.y,w:q.w)
+        }
+    }
+
+    /// `rest` holds static XYZ Euler angles, or nil for quaternion lanes.
+    static func rotations(lanes:[BlendCurve], fps:Int, rest angles:SIMD4<Double>?, budget:inout Int,
+                          convert:(Quatd) -> Quatd) throws -> [Keyframe] {
+        let euler = angles != nil
         let times = lanes[0].keys.map(\.frame)
         for lane in lanes {
             try BlendLimits.check(lane.keys.map(\.frame) == times,
                 "Align rotation component key times before conversion.")
         }
-        var rest = SIMD4<Double>.zero
-        if euler {
-            rest = try SIMD4(vector("rot"),0)
-        } else {
+        let rest = angles ?? .zero
+        if !euler {
             try BlendLimits.check(lanes.count == 4,"Key all four quaternion components.")
         }
         var result = [Keyframe]()
@@ -30,7 +37,7 @@ extension BlendRecord {
                 }
                 q = v
             }
-            return optical ? Quatd(axis:[1,0,0],angleRadians: -.pi/2)*q : Quatd(x:q.x,y:q.z,z:-q.y,w:q.w)
+            return convert(q)
         }
         func append(_ frame:Double,_ q:Quatd,_ mode:InterpolationMode) throws {
             let tick = TimeClock.secondsToTicks(frame/Double(fps))
@@ -109,8 +116,8 @@ extension BlendRecord {
     }
 }
 
-private extension BlendCurve {
-    func sample(segment i:Int,t:Double) -> Double {
+extension BlendCurve {
+    fileprivate func sample(segment i:Int,t:Double) -> Double {
         let a = keys[i], b = keys[i+1]
         guard a.mode == .cubicHermite else { return a.value+(b.value-a.value)*t }
         func bezier(_ p:Double,_ q:Double,_ r:Double,_ s:Double,_ u:Double) -> Double {
@@ -124,5 +131,19 @@ private extension BlendCurve {
             if bezier(a.frame,a.right.x,b.left.x,b.frame,mid) < x { lo = mid } else { hi = mid }
         }
         return bezier(a.value,a.right.y,b.left.y,b.value,(lo+hi)/2)
+    }
+
+    /// The value at any frame, with constant extrapolation.
+    func value(at frame: Double) -> Double {
+        guard let first = keys.first, let last = keys.last else { return 0 }
+        if frame <= first.frame { return first.value }
+        if frame >= last.frame { return last.value }
+        var lo = 0, hi = keys.count-1
+        while hi-lo > 1 {
+            let mid = (lo+hi)/2
+            if keys[mid].frame <= frame { lo = mid } else { hi = mid }
+        }
+        if keys[lo].mode == .step { return keys[lo].value }
+        return sample(segment:lo,t:(frame-keys[lo].frame)/(keys[hi].frame-keys[lo].frame))
     }
 }

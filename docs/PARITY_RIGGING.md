@@ -8,6 +8,7 @@ Open **Edit Rig, Poses & Weights** in the armature inspector. Each applied edit 
 * **Corrective shapes** use the solved local rotation. Smooth angular falloff controls influence, and the current shape weight supplies a lower bound.
 * **Weight** inspects sums, missing vertices, obsolete IDs and invalid influences. Normalize preserves locked joints and refuses to invent a binding for missing vertices. Transfer From interpolates the closest source triangle in world space between meshes using the same armature. Four influences per vertex are stored. For painted or transferred weights the strongest unlocked channels fill remaining slots after locks. The weight brush applies a spherical dab in world meters. Automatic binding initializes an entire skin.
 * **GLB** exports frame-sampled IK, action and corrective motion on a copy. Preflight requests approval for the loss of editable controls and for dual-quaternion conversion to linear skinning. Unbound vertices, unknown joints, mismatched topology and undeclared losses block delivery. The importer rejects extra influence sets and a skin shared across incompatible bind spaces. **USD** exports evaluated geometry and reports lost skin and morph data. Animated IK requires a single evaluated USD pose or a baked GLB.
+* **Blender** files keep editable bones, weights, poses, shape keys and constraints. See [characters and constraints](PARITY_BLEND.md#characters-and-constraints).
 
 ## Independent playback
 
