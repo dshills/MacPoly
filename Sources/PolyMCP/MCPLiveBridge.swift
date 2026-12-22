@@ -79,43 +79,54 @@ private enum UnixSocketHelpers {
             }
         }
     }
+}
 
-    static func readLine(fd: Int32, buffer: inout Data) throws -> String? {
-        let newline: UInt8 = 0x0A
-        var chunk = [UInt8](repeating: 0, count: 4096)
+/// Splits a file descriptor into lines. Each byte is searched once, so long messages stay linear.
+struct LineReader {
+    private let fd: Int32
+    private var buffer: [UInt8] = []
+    private var start = 0
+    private var searched = 0
+    private var chunk = [UInt8](repeating: 0, count: 65_536)
 
+    init(fd: Int32) {
+        self.fd = fd
+    }
+
+    /// Returns the next line without its terminator, or nil at the end of input.
+    mutating func next() throws -> String? {
         while true {
-            if let idx = buffer.firstIndex(of: newline) {
-                let slice = buffer[..<idx]
-                buffer.removeSubrange(...idx)
-                var line = String(decoding: slice, as: UTF8.self)
-                if line.hasSuffix("\r") {
-                    line.removeLast()
+            if let end = buffer[searched...].firstIndex(of: 0x0A) {
+                defer {
+                    start = end + 1
+                    searched = start
                 }
-                return line
+                return Self.text(buffer[start..<end])
             }
+            // Reclaim consumed lines once per read, not once per line.
+            buffer.removeFirst(start)
+            start = 0
+            searched = buffer.count
 
-            let n = Darwin.read(fd, &chunk, chunk.count)
-            if n > 0 {
-                buffer.append(contentsOf: chunk[0..<n])
-            } else if n == 0 {
-                if !buffer.isEmpty {
-                    let slice = buffer
+            let count = Darwin.read(fd, &chunk, chunk.count)
+            if count > 0 {
+                buffer.append(contentsOf: chunk[..<count])
+            } else if count == 0 {
+                guard !buffer.isEmpty else { return nil }
+                defer {
                     buffer.removeAll()
-                    var line = String(decoding: slice, as: UTF8.self)
-                    if line.hasSuffix("\r") {
-                        line.removeLast()
-                    }
-                    return line
+                    searched = 0
                 }
-                return nil
-            } else if errno == EINTR {
-                continue
-            } else {
+                return Self.text(buffer[...])
+            } else if errno != EINTR {
                 let code = errno
                 throw MCPLiveBridgeError.ioFailed("read() failed (errno \(code): \(String(cString: strerror(code))))")
             }
         }
+    }
+
+    private static func text(_ bytes: ArraySlice<UInt8>) -> String {
+        String(decoding: bytes.last == 0x0D ? bytes.dropLast() : bytes, as: UTF8.self)
     }
 }
 
@@ -132,13 +143,16 @@ public final class MCPLiveBridgeServer: Sendable {
     private let handler: @Sendable (String) async -> String?
 
     private struct State: Sendable {
-        var running: Bool = false
+        var running = false
+        var clients: Set<Int32> = []
         var listenFD: Int32 = -1
         var wakeReadFD: Int32 = -1
         var wakeWriteFD: Int32 = -1
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Held for the whole of start() and stop(), so neither can see the other's half-finished work.
+    private let lifecycle = NSLock()
     private let acceptQueue: DispatchQueue
     private let clientQueue: DispatchQueue
     private let acceptGroup = DispatchGroup()
@@ -163,10 +177,10 @@ public final class MCPLiveBridgeServer: Sendable {
     }
 
     public func start() throws {
-        let alreadyRunning = state.withLock { $0.running }
-        if alreadyRunning {
-            throw MCPLiveBridgeError.alreadyRunning
-        }
+        lifecycle.lock()
+        defer { lifecycle.unlock() }
+        guard !isRunning else { throw MCPLiveBridgeError.alreadyRunning }
+        let sockAddr = try UnixSocketHelpers.makeSockAddr(path: socketPath)
 
         // Ensure parent directory exists with owner-only permissions
         let parentDir = URL(fileURLWithPath: socketPath).deletingLastPathComponent()
@@ -191,7 +205,6 @@ public final class MCPLiveBridgeServer: Sendable {
         }
         UnixSocketHelpers.disableSigPipe(fd: listenFD)
 
-        let sockAddr = try UnixSocketHelpers.makeSockAddr(path: socketPath)
         var addr = sockAddr.addr
         let addrLen = sockAddr.length
         let bindStatus: Int32 = withUnsafePointer(to: &addr) { ptr in
@@ -238,16 +251,22 @@ public final class MCPLiveBridgeServer: Sendable {
         }
 
         acceptGroup.enter()
-        acceptQueue.async { [weak self] in
-            defer { self?.acceptGroup.leave() }
-            self?.runAcceptLoop(listenFD: listenFD, wakeReadFD: wakeReadFD)
+        // The loop must not retain the server, or deinit could never stop it.
+        acceptQueue.async { [state, clientQueue, handler, acceptGroup] in
+            defer { acceptGroup.leave() }
+            Self.runAcceptLoop(listenFD: listenFD, wakeReadFD: wakeReadFD, state: state,
+                               clientQueue: clientQueue, handler: handler)
         }
     }
 
     public func stop() {
+        lifecycle.lock()
+        defer { lifecycle.unlock() }
         let toWake: (wasRunning: Bool, wakeWriteFD: Int32) = state.withLock { s in
             guard s.running else { return (false, -1) }
             s.running = false
+            // Handlers close their own descriptors after leaving this set.
+            for fd in s.clients { Darwin.shutdown(fd, SHUT_RDWR) }
             return (true, s.wakeWriteFD)
         }
 
@@ -275,7 +294,10 @@ public final class MCPLiveBridgeServer: Sendable {
         _ = Darwin.unlink(socketPath)
     }
 
-    private func runAcceptLoop(listenFD: Int32, wakeReadFD: Int32) {
+    private static func runAcceptLoop(
+        listenFD: Int32, wakeReadFD: Int32, state: OSAllocatedUnfairLock<State>,
+        clientQueue: DispatchQueue, handler: @escaping @Sendable (String) async -> String?
+    ) {
         while state.withLock({ $0.running }) {
             var pollFDs: [pollfd] = [
                 pollfd(fd: listenFD, events: Int16(POLLIN), revents: 0),
@@ -295,9 +317,19 @@ public final class MCPLiveBridgeServer: Sendable {
                 let clientFD = Darwin.accept(listenFD, nil, nil)
                 if clientFD >= 0 {
                     UnixSocketHelpers.disableSigPipe(fd: clientFD)
-                    let handlerCopy = self.handler
+                    let admitted = state.withLock { s in
+                        guard s.running else { return false }
+                        s.clients.insert(clientFD)
+                        return true
+                    }
+                    guard admitted else {
+                        Darwin.close(clientFD)
+                        break
+                    }
                     clientQueue.async {
-                        Self.handleClient(fd: clientFD, handler: handlerCopy)
+                        handleClient(fd: clientFD, handler: handler)
+                        state.withLock { _ = $0.clients.remove(clientFD) }
+                        Darwin.close(clientFD)
                     }
                 }
             }
@@ -305,13 +337,12 @@ public final class MCPLiveBridgeServer: Sendable {
     }
 
     private static func handleClient(fd: Int32, handler: @escaping @Sendable (String) async -> String?) {
-        defer { Darwin.close(fd) }
-        var readBuffer = Data()
+        var lines = LineReader(fd: fd)
 
         while true {
             let line: String?
             do {
-                line = try UnixSocketHelpers.readLine(fd: fd, buffer: &readBuffer)
+                line = try lines.next()
             } catch {
                 break
             }
@@ -395,8 +426,8 @@ public final class MCPLiveBridgeClient: Sendable {
         // Half-close write side so the server finishes processing (even for notifications returning nil) and closes cleanly
         _ = Darwin.shutdown(fd, SHUT_WR)
 
-        var readBuffer = Data()
-        return try UnixSocketHelpers.readLine(fd: fd, buffer: &readBuffer)
+        var lines = LineReader(fd: fd)
+        return try lines.next()
     }
 
     public func runStdioProxyLoop() async -> Int32 {
@@ -415,10 +446,23 @@ public final class MCPLiveBridgeClient: Sendable {
                     MacPolyMCPServer.writeLineToStdout(response)
                 }
             } catch {
+                // Each request opens its own connection, so later ones can still succeed.
                 MacPolyMCPServer.logStderr("Live bridge error: \(error.localizedDescription)")
-                return 2
+                if let reply = Self.errorReply(to: trimmed, message: error.localizedDescription) {
+                    MacPolyMCPServer.writeLineToStdout(reply)
+                }
             }
         }
         return 0
+    }
+
+    /// A JSON-RPC error for a request that never reached the app, or nil for notifications.
+    static func errorReply(to request: String, message: String) -> String? {
+        guard let id = (try? JSONDecoder().decode(JSONValue.self, from: Data(request.utf8)))?["id"] else { return nil }
+        return JSONValue.object([
+            "jsonrpc": .string("2.0"),
+            "id": id,
+            "error": .object(["code": .int(Int64(JSONRPCErrorCode.internalError)), "message": .string(message)])
+        ]).toCompactJSONString()
     }
 }

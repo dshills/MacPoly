@@ -2,7 +2,9 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 using namespace pg;
@@ -544,187 +546,204 @@ PGStatus pg_bake_udim(
             return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
         };
 
-        for (size_t ti = 0; ti + 2 < dIndices.size(); ti += 3) {
-            const PGDisplayVertex& dv0 = dVerts[dIndices[ti + 0]];
-            const PGDisplayVertex& dv1 = dVerts[dIndices[ti + 1]];
-            const PGDisplayVertex& dv2 = dVerts[dIndices[ti + 2]];
+        if (cage && !dIndices.empty() && *std::max_element(dIndices.begin(), dIndices.end()) >= cagePoints.size())
+            throw std::out_of_range("Cage has fewer corners than the target");
 
-            Vec2d uv0{static_cast<double>(dv0.uv.x), static_cast<double>(dv0.uv.y)};
-            Vec2d uv1{static_cast<double>(dv1.uv.x), static_cast<double>(dv1.uv.y)};
-            Vec2d uv2{static_cast<double>(dv2.uv.x), static_cast<double>(dv2.uv.y)};
+        // A texel depends only on its own rays and on earlier triangles that cover it. Bands of rows are
+        // therefore independent, and visiting triangles in order within each keeps the result identical.
+        std::mutex statsMutex;
+        auto bakeRows = [&](uint32_t firstRow, uint32_t endRow) {
+            PGBakeCoverage band{};
+            for (size_t ti = 0; ti + 2 < dIndices.size(); ti += 3) {
+                const PGDisplayVertex& dv0 = dVerts[dIndices[ti + 0]];
+                const PGDisplayVertex& dv1 = dVerts[dIndices[ti + 1]];
+                const PGDisplayVertex& dv2 = dVerts[dIndices[ti + 2]];
 
-            for (auto* uv : {&uv0, &uv1, &uv2}) {
-                uv->x -= offsetU;
-                uv->y -= offsetV;
-            }
-            double area2 = edgeFn(uv0, uv1, uv2);
-            if (!std::isfinite(area2) || std::abs(area2) <= 1e-12) { ++stats.degenerateTriangles; continue; }
-            double invArea = 1.0 / area2;
+                Vec2d uv0{static_cast<double>(dv0.uv.x), static_cast<double>(dv0.uv.y)};
+                Vec2d uv1{static_cast<double>(dv1.uv.x), static_cast<double>(dv1.uv.y)};
+                Vec2d uv2{static_cast<double>(dv2.uv.x), static_cast<double>(dv2.uv.y)};
 
-            double minU = std::min({uv0.x, uv1.x, uv2.x});
-            double maxU = std::max({uv0.x, uv1.x, uv2.x});
-            double minV = std::min({uv0.y, uv1.y, uv2.y});
-            double maxV = std::max({uv0.y, uv1.y, uv2.y});
+                for (auto* uv : {&uv0, &uv1, &uv2}) {
+                    uv->x -= offsetU;
+                    uv->y -= offsetV;
+                }
+                double area2 = edgeFn(uv0, uv1, uv2);
+                if (!std::isfinite(area2) || std::abs(area2) <= 1e-12) { if (firstRow == 0) ++band.degenerateTriangles; continue; }
+                double invArea = 1.0 / area2;
 
-            if (minU > 1 || maxU < 0 || minV > 1 || maxV < 0) continue;
-            minU = std::max(0., minU); maxU = std::min(1., maxU);
-            minV = std::max(0., minV); maxV = std::min(1., maxV);
-            int x0 = std::max(0, static_cast<int>(std::floor(minU * width)) - 1);
-            int x1 = std::min(static_cast<int>(width) - 1, static_cast<int>(std::ceil(maxU * width)) + 1);
-            int y0 = std::max(0, static_cast<int>(std::floor(minV * height)) - 1);
-            int y1 = std::min(static_cast<int>(height) - 1, static_cast<int>(std::ceil(maxV * height)) + 1);
-            if (x0 > x1 || y0 > y1) continue;
+                double minU = std::min({uv0.x, uv1.x, uv2.x});
+                double maxU = std::max({uv0.x, uv1.x, uv2.x});
+                double minV = std::min({uv0.y, uv1.y, uv2.y});
+                double maxV = std::max({uv0.y, uv1.y, uv2.y});
 
-            PGVec3d p0 = toVec3d(dv0.position), p1 = toVec3d(dv1.position), p2 = toVec3d(dv2.position);
-            PGVec3d n0 = toVec3d(dv0.normal),   n1 = toVec3d(dv1.normal),   n2 = toVec3d(dv2.normal);
-            PGVec3d t0{dv0.tangent.x, dv0.tangent.y, dv0.tangent.z};
-            PGVec3d t1{dv1.tangent.x, dv1.tangent.y, dv1.tangent.z};
-            PGVec3d t2{dv2.tangent.x, dv2.tangent.y, dv2.tangent.z};
-            double par0 = dv0.tangent.w, par1 = dv1.tangent.w, par2 = dv2.tangent.w;
+                if (minU > 1 || maxU < 0 || minV > 1 || maxV < 0) continue;
+                minU = std::max(0., minU); maxU = std::min(1., maxU);
+                minV = std::max(0., minV); maxV = std::min(1., maxV);
+                int x0 = std::max(0, static_cast<int>(std::floor(minU * width)) - 1);
+                int x1 = std::min(static_cast<int>(width) - 1, static_cast<int>(std::ceil(maxU * width)) + 1);
+                int y0 = std::max(static_cast<int>(firstRow), static_cast<int>(std::floor(minV * height)) - 1);
+                int y1 = std::min(static_cast<int>(endRow) - 1, static_cast<int>(std::ceil(maxV * height)) + 1);
+                if (x0 > x1 || y0 > y1) continue;
 
-            for (int py = y0; py <= y1; ++py) {
-                double cv = (static_cast<double>(py) + 0.5) * invH;
-                for (int px = x0; px <= x1; ++px) {
-                    double cu = (static_cast<double>(px) + 0.5) * invW;
-                    Vec2d q{cu, cv};
+                PGVec3d p0 = toVec3d(dv0.position), p1 = toVec3d(dv1.position), p2 = toVec3d(dv2.position);
+                PGVec3d n0 = toVec3d(dv0.normal),   n1 = toVec3d(dv1.normal),   n2 = toVec3d(dv2.normal);
+                PGVec3d t0{dv0.tangent.x, dv0.tangent.y, dv0.tangent.z};
+                PGVec3d t1{dv1.tangent.x, dv1.tangent.y, dv1.tangent.z};
+                PGVec3d t2{dv2.tangent.x, dv2.tangent.y, dv2.tangent.z};
+                double par0 = dv0.tangent.w, par1 = dv1.tangent.w, par2 = dv2.tangent.w;
 
-                    double w0 = edgeFn(uv1, uv2, q) * invArea;
-                    double w1 = edgeFn(uv2, uv0, q) * invArea;
-                    double w2 = edgeFn(uv0, uv1, q) * invArea;
-                    if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-                    const size_t idx = static_cast<size_t>(py) * width + static_cast<size_t>(px);
-                    const bool interior = std::min({w0,w1,w2}) > 1e-9;
-                    // Shared edge samples are owned once. Count only overlapping interiors.
-                    if (covered[idx]) {
-                        if (interior && covered[idx] == 2) { ++stats.overlappingPixels; covered[idx] = 3; }
-                        continue;
-                    }
-                    ++stats.coveredPixels;
-                    covered[idx] = interior ? 2 : 1;
+                for (int py = y0; py <= y1; ++py) {
+                    double cv = (static_cast<double>(py) + 0.5) * invH;
+                    for (int px = x0; px <= x1; ++px) {
+                        double cu = (static_cast<double>(px) + 0.5) * invW;
+                        Vec2d q{cu, cv};
 
-                    // Clamp slightly outside edge samples back onto triangle
-                    w0 = std::max(0.0, w0);
-                    w1 = std::max(0.0, w1);
-                    w2 = std::max(0.0, w2);
-                    double wSum = w0 + w1 + w2;
-                    if (wSum <= 1e-12) continue;
-                    w0 /= wSum; w1 /= wSum; w2 /= wSum;
-
-                    PGVec3d P = add(add(mul(p0, w0), mul(p1, w1)), mul(p2, w2));
-                    PGVec3d N = normalize(add(add(mul(n0, w0), mul(n1, w1)), mul(n2, w2)));
-                    if (lengthSq(N) < 0.5) N = {0.0, 1.0, 0.0};
-
-                    PGVec3d T = add(add(mul(t0, w0), mul(t1, w1)), mul(t2, w2));
-                    T = sub(T, mul(N, dot(N, T)));
-                    if (lengthSq(T) > 1e-12) {
-                        T = normalize(T);
-                    } else {
-                        PGVec3d up = (std::abs(N.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
-                        T = normalize(cross(up, N));
-                    }
-                    double parity = (w0 * par0 + w1 * par1 + w2 * par2) >= 0.0 ? 1.0 : -1.0;
-                    PGVec3d B = mul(cross(N, T), parity);
-
-                    PGVec3d projection = N;
-                    double reach = cageDistance;
-                    if (cage) {
-                        PGVec3d C = add(add(mul(cagePoints.at(dIndices[ti]), w0),
-                                           mul(cagePoints.at(dIndices[ti + 1]), w1)),
-                                       mul(cagePoints.at(dIndices[ti + 2]), w2));
-                        const PGVec3d direction = sub(C, P);
-                        reach = std::sqrt(lengthSq(direction));
-                        projection = normalize(direction);
-                    }
-                    BakeHit hit{};
-                    if (reach > 1e-7 && dot(projection, N) > 0)
-                        hit = bvh.raycastCage(P, projection, reach);
-                    if (!hit.hit && closestFallback) {
-                        hit = bvh.closestPoint(P, cageDistance * 2.0);
-                        if (hit.hit) ++stats.fallbackPixels;
-                    }
-                    if (!hit.hit) {
-                        ++stats.missedPixels;
-                        continue;
-                    }
-
-                    uint8_t r = bgR, g = bgG, b = bgB;
-
-                    if (mapType == PG_BAKE_TANGENT_NORMAL) {
-                        PGVec3d Nh = N;
-                        if (hit.hit) {
-                            const auto& ht = bvhTris[hit.triIdx];
-                            double b0 = 1.0 - hit.u - hit.v;
-                            Nh = normalize(add(add(mul(highNormals[ht.v[0]], b0),
-                                                   mul(highNormals[ht.v[1]], hit.u)),
-                                               mul(highNormals[ht.v[2]], hit.v)));
-                            if (lengthSq(Nh) < 0.5) Nh = ht.faceNormal;
+                        double w0 = edgeFn(uv1, uv2, q) * invArea;
+                        double w1 = edgeFn(uv2, uv0, q) * invArea;
+                        double w2 = edgeFn(uv0, uv1, q) * invArea;
+                        if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+                        const size_t idx = static_cast<size_t>(py) * width + static_cast<size_t>(px);
+                        const bool interior = std::min({w0,w1,w2}) > 1e-9;
+                        // Shared edge samples are owned once. Count only overlapping interiors.
+                        if (covered[idx]) {
+                            if (interior && covered[idx] == 2) { ++band.overlappingPixels; covered[idx] = 3; }
+                            continue;
                         }
-                        PGVec3d tsN = normalize({dot(Nh, T), dot(Nh, B), dot(Nh, N)});
-                        if (lengthSq(tsN) < 0.5) tsN = {0.0, 0.0, 1.0};
-                        r = toByte(tsN.x * 0.5 + 0.5);
-                        g = toByte(tsN.y * 0.5 + 0.5);
-                        b = toByte(tsN.z * 0.5 + 0.5);
-                    } else if (mapType == PG_BAKE_AMBIENT_OCCLUSION) {
-                        PGVec3d surfP = hit.hit ? hit.point : P;
-                        PGVec3d surfN = N;
-                        if (hit.hit) {
-                            const auto& ht = bvhTris[hit.triIdx];
-                            double b0 = 1.0 - hit.u - hit.v;
-                            PGVec3d interpN = normalize(add(add(mul(highNormals[ht.v[0]], b0),
-                                                                mul(highNormals[ht.v[1]], hit.u)),
-                                                            mul(highNormals[ht.v[2]], hit.v)));
-                            if (lengthSq(interpN) > 0.5) surfN = interpN;
-                        }
-                        PGVec3d up = (std::abs(surfN.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
-                        PGVec3d U = normalize(cross(up, surfN));
-                        PGVec3d V = cross(surfN, U);
-                        PGVec3d rayOrig = add(surfP, mul(surfN, aoEps));
-                        double rot = pixelHash01(static_cast<uint32_t>(px), static_cast<uint32_t>(py));
+                        ++band.coveredPixels;
+                        covered[idx] = interior ? 2 : 1;
 
-                        uint32_t occluded = 0;
-                        for (uint32_t s = 0; s < aoSamples; ++s) {
-                            double u1 = hammersley[s].first;
-                            double u2 = hammersley[s].second + rot;
-                            if (u2 >= 1.0) u2 -= 1.0;
-                            double rad = std::sqrt(u1);
-                            double phi = kTwoPi * u2;
-                            double lx = rad * std::cos(phi);
-                            double ly = rad * std::sin(phi);
-                            double lz = std::sqrt(std::max(0.0, 1.0 - u1));
-                            PGVec3d dir = add(add(mul(U, lx), mul(V, ly)), mul(surfN, lz));
-                            if (bvh.raycastAny(rayOrig, dir, cageDistance)) {
-                                ++occluded;
+                        // Clamp slightly outside edge samples back onto triangle
+                        w0 = std::max(0.0, w0);
+                        w1 = std::max(0.0, w1);
+                        w2 = std::max(0.0, w2);
+                        double wSum = w0 + w1 + w2;
+                        if (wSum <= 1e-12) continue;
+                        w0 /= wSum; w1 /= wSum; w2 /= wSum;
+
+                        PGVec3d P = add(add(mul(p0, w0), mul(p1, w1)), mul(p2, w2));
+                        PGVec3d N = normalize(add(add(mul(n0, w0), mul(n1, w1)), mul(n2, w2)));
+                        if (lengthSq(N) < 0.5) N = {0.0, 1.0, 0.0};
+
+                        PGVec3d T = add(add(mul(t0, w0), mul(t1, w1)), mul(t2, w2));
+                        T = sub(T, mul(N, dot(N, T)));
+                        if (lengthSq(T) > 1e-12) {
+                            T = normalize(T);
+                        } else {
+                            PGVec3d up = (std::abs(N.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
+                            T = normalize(cross(up, N));
+                        }
+                        double parity = (w0 * par0 + w1 * par1 + w2 * par2) >= 0.0 ? 1.0 : -1.0;
+                        PGVec3d B = mul(cross(N, T), parity);
+
+                        PGVec3d projection = N;
+                        double reach = cageDistance;
+                        if (cage) {
+                            PGVec3d C = add(add(mul(cagePoints[dIndices[ti]], w0),
+                                               mul(cagePoints[dIndices[ti + 1]], w1)),
+                                           mul(cagePoints[dIndices[ti + 2]], w2));
+                            const PGVec3d direction = sub(C, P);
+                            reach = std::sqrt(lengthSq(direction));
+                            projection = normalize(direction);
+                        }
+                        BakeHit hit{};
+                        if (reach > 1e-7 && dot(projection, N) > 0)
+                            hit = bvh.raycastCage(P, projection, reach);
+                        if (!hit.hit && closestFallback) {
+                            hit = bvh.closestPoint(P, cageDistance * 2.0);
+                            if (hit.hit) ++band.fallbackPixels;
+                        }
+                        if (!hit.hit) {
+                            ++band.missedPixels;
+                            continue;
+                        }
+
+                        uint8_t r = bgR, g = bgG, b = bgB;
+
+                        if (mapType == PG_BAKE_TANGENT_NORMAL) {
+                            PGVec3d Nh = N;
+                            if (hit.hit) {
+                                const auto& ht = bvhTris[hit.triIdx];
+                                double b0 = 1.0 - hit.u - hit.v;
+                                Nh = normalize(add(add(mul(highNormals[ht.v[0]], b0),
+                                                       mul(highNormals[ht.v[1]], hit.u)),
+                                                   mul(highNormals[ht.v[2]], hit.v)));
+                                if (lengthSq(Nh) < 0.5) Nh = ht.faceNormal;
                             }
-                        }
-                        double ao = 1.0 - static_cast<double>(occluded) / static_cast<double>(aoSamples);
-                        r = g = b = toByte(ao);
-                    } else if (mapType == PG_BAKE_CURVATURE) {
-                        double val = 0.5;
-                        if (hit.hit) {
-                            const auto& ht = bvhTris[hit.triIdx];
-                            double b0 = 1.0 - hit.u - hit.v;
-                            double H = b0 * highCurvature[ht.v[0]] +
-                                       hit.u * highCurvature[ht.v[1]] +
-                                       hit.v * highCurvature[ht.v[2]];
-                            val = 0.5 + 0.5 * std::tanh(H * cageDistance * 0.5);
-                        }
-                        r = g = b = toByte(val);
-                    } else if (mapType == PG_BAKE_HEIGHT) {
-                        double val = 0.5;
-                        if (hit.hit) {
-                            double signedDist = dot(sub(hit.point, P), N);
-                            val = std::clamp(0.5 + signedDist / (2.0 * cageDistance), 0.0, 1.0);
-                        }
-                        r = g = b = toByte(val);
-                    }
+                            PGVec3d tsN = normalize({dot(Nh, T), dot(Nh, B), dot(Nh, N)});
+                            if (lengthSq(tsN) < 0.5) tsN = {0.0, 0.0, 1.0};
+                            r = toByte(tsN.x * 0.5 + 0.5);
+                            g = toByte(tsN.y * 0.5 + 0.5);
+                            b = toByte(tsN.z * 0.5 + 0.5);
+                        } else if (mapType == PG_BAKE_AMBIENT_OCCLUSION) {
+                            PGVec3d surfP = hit.hit ? hit.point : P;
+                            PGVec3d surfN = N;
+                            if (hit.hit) {
+                                const auto& ht = bvhTris[hit.triIdx];
+                                double b0 = 1.0 - hit.u - hit.v;
+                                PGVec3d interpN = normalize(add(add(mul(highNormals[ht.v[0]], b0),
+                                                                    mul(highNormals[ht.v[1]], hit.u)),
+                                                                mul(highNormals[ht.v[2]], hit.v)));
+                                if (lengthSq(interpN) > 0.5) surfN = interpN;
+                            }
+                            PGVec3d up = (std::abs(surfN.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
+                            PGVec3d U = normalize(cross(up, surfN));
+                            PGVec3d V = cross(surfN, U);
+                            PGVec3d rayOrig = add(surfP, mul(surfN, aoEps));
+                            double rot = pixelHash01(static_cast<uint32_t>(px), static_cast<uint32_t>(py));
 
-                    pixels[idx * 4 + 0] = r;
-                    pixels[idx * 4 + 1] = g;
-                    pixels[idx * 4 + 2] = b;
-                    pixels[idx * 4 + 3] = 255;
+                            uint32_t occluded = 0;
+                            for (uint32_t s = 0; s < aoSamples; ++s) {
+                                double u1 = hammersley[s].first;
+                                double u2 = hammersley[s].second + rot;
+                                if (u2 >= 1.0) u2 -= 1.0;
+                                double rad = std::sqrt(u1);
+                                double phi = kTwoPi * u2;
+                                double lx = rad * std::cos(phi);
+                                double ly = rad * std::sin(phi);
+                                double lz = std::sqrt(std::max(0.0, 1.0 - u1));
+                                PGVec3d dir = add(add(mul(U, lx), mul(V, ly)), mul(surfN, lz));
+                                if (bvh.raycastAny(rayOrig, dir, cageDistance)) {
+                                    ++occluded;
+                                }
+                            }
+                            double ao = 1.0 - static_cast<double>(occluded) / static_cast<double>(aoSamples);
+                            r = g = b = toByte(ao);
+                        } else if (mapType == PG_BAKE_CURVATURE) {
+                            double val = 0.5;
+                            if (hit.hit) {
+                                const auto& ht = bvhTris[hit.triIdx];
+                                double b0 = 1.0 - hit.u - hit.v;
+                                double H = b0 * highCurvature[ht.v[0]] +
+                                           hit.u * highCurvature[ht.v[1]] +
+                                           hit.v * highCurvature[ht.v[2]];
+                                val = 0.5 + 0.5 * std::tanh(H * cageDistance * 0.5);
+                            }
+                            r = g = b = toByte(val);
+                        } else if (mapType == PG_BAKE_HEIGHT) {
+                            double val = 0.5;
+                            if (hit.hit) {
+                                double signedDist = dot(sub(hit.point, P), N);
+                                val = std::clamp(0.5 + signedDist / (2.0 * cageDistance), 0.0, 1.0);
+                            }
+                            r = g = b = toByte(val);
+                        }
+
+                        pixels[idx * 4 + 0] = r;
+                        pixels[idx * 4 + 1] = g;
+                        pixels[idx * 4 + 2] = b;
+                        pixels[idx * 4 + 3] = 255;
+                    }
                 }
             }
-        }
+
+            std::lock_guard guard(statsMutex);
+            stats.degenerateTriangles += band.degenerateTriangles;
+            stats.overlappingPixels += band.overlappingPixels;
+            stats.coveredPixels += band.coveredPixels;
+            stats.fallbackPixels += band.fallbackPixels;
+            stats.missedPixels += band.missedPixels;
+        };
+        runGeometryRanges<64>(height, 64, bakeRows);
 
         // 5. Iterative BFS UV-island margin dilation so mipmaps never bleed background seams
         uint32_t dilateSteps = std::min<uint32_t>(marginPixels, 64u);

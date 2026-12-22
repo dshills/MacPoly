@@ -991,10 +991,10 @@ public enum ShaderGraphCompiler {
     }
 
     private static func cpuChecker(_ p: SIMD3<Float>, scale: Float) -> Float {
-        let cx = Int(floorf(p.x * scale + 1e-4))
-        let cy = Int(floorf(p.y * scale + 1e-4))
-        let cz = Int(floorf(p.z * scale + 1e-4))
-        return ((cx + cy + cz) & 1) != 0 ? 1.0 : 0.0
+        guard let cx = Int(exactly: floorf(p.x * scale + 1e-4)),
+              let cy = Int(exactly: floorf(p.y * scale + 1e-4)),
+              let cz = Int(exactly: floorf(p.z * scale + 1e-4)) else { return 0 }
+        return ((cx &+ cy &+ cz) & 1) != 0 ? 1.0 : 0.0
     }
 
     // MARK: - MSL Preamble & Formatting

@@ -785,6 +785,118 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(MCPLiveBridgeClient.isServerReachable(socketPath: sockPath))
     }
 
+    // MARK: - Hostile arguments, saves and bridge lifetime
+
+    /// Each of these once trapped, hung, or exhausted memory.
+    func testOutOfRangeArgumentsAreHandledWithoutTrapping() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
+        let movie = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4").path
+        let big = JSONValue.int(.max)
+        let rejected: [(String, [String: JSONValue])] = [
+            ("mesh_bevel", ["object": .string("Cube"), "width": .double(0.1), "segments": big]),
+            ("mesh_loop_cut", ["object": .string("Cube"), "cuts": big]),
+            ("object_add_primitive", ["kind": .string("sphere"), "segments": big]),
+            ("object_add_primitive", ["kind": .string("plane"), "segments": big]),
+            ("object_add_primitive", ["kind": .string("torus"), "segments": .int(100_000), "minorSegments": .int(100_000)]),
+            ("material_assign", ["object": .string("Cube"), "slot": big]),
+            ("render_movie", ["outputPath": .string(movie), "endFrame": big]),
+            ("render_movie", ["outputPath": .string(movie), "startFrame": .int(.min)]),
+            ("render_movie", ["outputPath": .string(movie), "endFrame": .int(1 << 32)]),
+            ("render_movie", ["outputPath": .string(movie), "width": big])
+        ]
+        for (name, arguments) in rejected {
+            let reply = try await callTool(server: server, name: name, arguments: arguments)
+            XCTAssertTrue(reply.isError, "\(name) accepted \(arguments)")
+        }
+        let accepted: [(String, [String: JSONValue])] = [
+            ("object_add_procedural_tree", ["seed": big]),
+            ("object_add_terrain", ["seed": big]),
+            ("object_add_coral_reef", ["seed": big]),
+            ("scene_print_prep_check", ["buildVolumeMM": .array([.double(-1e308), .double(1e308), .double(0)])]),
+            ("geo_nodes_create_noise_displace", ["object": .string("Cube"), "scale": .double(1e308)])
+        ]
+        for (name, arguments) in accepted {
+            let reply = try await callTool(server: server, name: name, arguments: arguments)
+            XCTAssertFalse(reply.isError, "\(name): \(reply.result)")
+        }
+    }
+
+    func testUnreadableInitialFileIsNotAdoptedAsSaveDestination() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).macpoly")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let server = MacPolyMCPServer(initialFileURL: url)
+        let reply = try await callTool(server: server, name: "scene_save")
+        XCTAssertTrue(reply.isError)
+        XCTAssertEqual(reply.parsedText?["code"]?.stringValue ?? "MISSING_SAVE_PATH", "MISSING_SAVE_PATH")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path), [])
+    }
+
+    func testStoppingBridgeDisconnectsIdleClients() throws {
+        let path = "/tmp/mp-mcp-\(UUID().uuidString.prefix(8).lowercased()).sock"
+        let bridge = MCPLiveBridgeServer(socketPath: path) { $0 }
+        try bridge.start()
+        defer { bridge.stop() }
+
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { Darwin.close(fd) }
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        XCTAssertEqual(connected, 0)
+        // A round trip proves that the client was accepted before the server stops.
+        XCTAssertEqual(Darwin.write(fd, "hi\n", 3), 3)
+        var bytes = [UInt8](repeating: 0, count: 16)
+        XCTAssertEqual(Darwin.read(fd, &bytes, bytes.count), 3)
+
+        bridge.stop()
+        XCTAssertEqual(Darwin.read(fd, &bytes, bytes.count), 0, "The connection stayed open after stop().")
+    }
+
+    func testReleasingBridgeStopsIt() throws {
+        let path = "/tmp/mp-mcp-\(UUID().uuidString.prefix(8).lowercased()).sock"
+        defer { Darwin.unlink(path) }
+        var bridge: MCPLiveBridgeServer? = MCPLiveBridgeServer(socketPath: path) { $0 }
+        try bridge?.start()
+        weak let released = bridge
+        bridge = nil
+        XCTAssertNil(released)
+        XCTAssertFalse(MCPLiveBridgeClient.isServerReachable(socketPath: path))
+    }
+
+    func testLineReaderSplitsLongAndUnterminatedLines() throws {
+        var ends: [Int32] = [0, 0]
+        XCTAssertEqual(Darwin.pipe(&ends), 0)
+        let long = String(repeating: "é", count: 400_000)
+        let writer = FileHandle(fileDescriptor: ends[1], closeOnDealloc: true)
+        DispatchQueue.global().async {
+            writer.write(Data("first\r\n\n\(long)\nlast".utf8))
+            try? writer.close()
+        }
+        var lines = LineReader(fd: ends[0])
+        defer { Darwin.close(ends[0]) }
+        XCTAssertEqual(try lines.next(), "first")
+        XCTAssertEqual(try lines.next(), "")
+        XCTAssertEqual(try lines.next(), long)
+        XCTAssertEqual(try lines.next(), "last")
+        XCTAssertNil(try lines.next())
+    }
+
+    func testBridgeFailuresAnswerRequestsButNotNotifications() throws {
+        let reply = try XCTUnwrap(MCPLiveBridgeClient.errorReply(to: #"{"jsonrpc":"2.0","id":"a","method":"ping"}"#, message: "gone"))
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(reply.utf8))
+        XCTAssertEqual(value["id"]?.stringValue, "a")
+        XCTAssertEqual(value["error"]?["message"]?.stringValue, "gone")
+        XCTAssertNil(MCPLiveBridgeClient.errorReply(to: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, message: "gone"))
+    }
+
     // MARK: - 5. V1.6 Procedural Geometry & Shader Node Graph Tools
 
     func testProceduralGeometryAndShaderNodeGraphTools() async throws {

@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import PolyCore
 import PolyMCP
+import PolyStorage
 
 // MARK: - Active App Document Host (Routes MCP Calls to Live Frontmost MacPolyDocument)
 
@@ -106,6 +107,16 @@ public final class ActiveAppMCPDocumentHost: MCPDocumentHost, Sendable {
         await MainActor.run {
             let doc = activeDocument()
             doc.editorState.setSelectionDirectly(selection)
+        }
+    }
+
+    public func recordSave(_ result: PackageWriteResult) async {
+        await MainActor.run {
+            // The front window may have changed while the package was being written.
+            NSDocumentController.shared.documents
+                .compactMap { $0 as? MacPolyDocument }
+                .first { $0.editorState.committedSnapshot.documentID == result.documentID }?
+                .recordMCPSave(result)
         }
     }
 }

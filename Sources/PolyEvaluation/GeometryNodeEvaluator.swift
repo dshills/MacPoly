@@ -790,9 +790,8 @@ public enum GeometryNodeEvaluator {
         let fx = floor(p.x)
         let fy = floor(p.y)
         let fz = floor(p.z)
-        let ix = Int64(fx)
-        let iy = Int64(fy)
-        let iz = Int64(fz)
+        // The lattice cannot be addressed at extreme scales, where the noise is constant.
+        guard let ix = Int64(exactly: fx), let iy = Int64(exactly: fy), let iz = Int64(exactly: fz) else { return 0 }
 
         let tx = p.x - fx
         let ty = p.y - fy
@@ -804,13 +803,13 @@ public enum GeometryNodeEvaluator {
         let uz = tz * tz * tz * (tz * (tz * 6.0 - 15.0) + 10.0)
 
         let c000 = hash3D(ix,     iy,     iz,     seed: seed)
-        let c100 = hash3D(ix + 1, iy,     iz,     seed: seed)
-        let c010 = hash3D(ix,     iy + 1, iz,     seed: seed)
-        let c110 = hash3D(ix + 1, iy + 1, iz,     seed: seed)
-        let c001 = hash3D(ix,     iy,     iz + 1, seed: seed)
-        let c101 = hash3D(ix + 1, iy,     iz + 1, seed: seed)
-        let c011 = hash3D(ix,     iy + 1, iz + 1, seed: seed)
-        let c111 = hash3D(ix + 1, iy + 1, iz + 1, seed: seed)
+        let c100 = hash3D(ix &+ 1, iy,     iz,     seed: seed)
+        let c010 = hash3D(ix,     iy &+ 1, iz,     seed: seed)
+        let c110 = hash3D(ix &+ 1, iy &+ 1, iz,     seed: seed)
+        let c001 = hash3D(ix,     iy,     iz &+ 1, seed: seed)
+        let c101 = hash3D(ix &+ 1, iy,     iz &+ 1, seed: seed)
+        let c011 = hash3D(ix,     iy &+ 1, iz &+ 1, seed: seed)
+        let c111 = hash3D(ix &+ 1, iy &+ 1, iz &+ 1, seed: seed)
 
         let x00 = c000 + (c100 - c000) * ux
         let x10 = c010 + (c110 - c010) * ux

@@ -2,6 +2,7 @@
 
 #include "poly_geometry.h"
 #include "pg_math.hpp"
+#include <array>
 #include <atomic>
 #include <bit>
 #include <type_traits>
@@ -21,6 +22,7 @@
 #include <span>
 
 #if defined(__APPLE__)
+#include <dispatch/dispatch.h>
 #include <os/signpost.h>
 #endif
 
@@ -715,6 +717,36 @@ inline PGStatus handleStdException(const std::exception& e, PGDiagnosticList* ou
     db.add(code, PG_DOMAIN_VERTEX, 0, e.what());
     db.flush(outDiag);
     return code;
+}
+
+// Workers process disjoint ranges. Never unwind through libdispatch. Once
+// all workers have joined, propagate the first failing slice to the C API.
+template <size_t slices = 16, class Function>
+void runGeometryRanges(uint32_t count, uint32_t threshold, Function& function) {
+#if defined(__APPLE__)
+    if (count >= threshold) {
+        struct Context {
+            Function& work;
+            uint32_t count;
+            std::array<std::exception_ptr, slices> errors;
+        } context{function, count, {}};
+        dispatch_apply_f(slices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+                         &context, [](void* raw, size_t slice) noexcept {
+            auto& ctx = *static_cast<Context*>(raw);
+            const uint64_t n = ctx.count;
+            try {
+                ctx.work(uint32_t(n * slice / slices), uint32_t(n * (slice + 1) / slices));
+            } catch (...) {
+                ctx.errors[slice] = std::current_exception();
+            }
+        });
+        for (const auto& error : context.errors) {
+            if (error) std::rethrow_exception(error);
+        }
+        return;
+    }
+#endif
+    function(0, count);
 }
 
 } // namespace pg

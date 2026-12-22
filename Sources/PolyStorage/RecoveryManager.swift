@@ -105,6 +105,7 @@ public actor RecoveryManager {
     private var idleWaiters: [DocumentID: [CheckedContinuation<Void, Never>]] = [:]
     private var sequenceCounters: [DocumentID: UInt64] = [:]
     private var completedWriteCount: [DocumentID: Int] = [:]
+    private var lastIO: Task<Void, Never>?
 
     public static func defaultBaseDirectory() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -168,7 +169,7 @@ public actor RecoveryManager {
         inFlightDocuments.insert(docID)
         Task { [weak self] in
             guard let self else { return }
-            await self.runCoalescedLoop(initialSnapshot: snapshot, isUntitled: isUntitled)
+            _ = await self.writeAndDrain(PendingRequest(snapshot: snapshot, isUntitled: isUntitled))
         }
     }
 
@@ -178,48 +179,8 @@ public actor RecoveryManager {
         for snapshot: DocumentSnapshot,
         isUntitled: Bool = false
     ) async throws -> RecoveryCheckpointSummary {
-        let docID = snapshot.documentID
-        // Wait if another write is currently active for this document
-        if inFlightDocuments.contains(docID) {
-            await waitForIdle(documentID: docID)
-        }
-
-        inFlightDocuments.insert(docID)
-        defer {
-            finishDocumentLoop(docID)
-        }
-
-        let seq = nextSequence(for: docID)
-        let fs = self.fileSystem
-        let base = self.baseDirectory
-        let lim = self.limits
-
-        do {
-            // Run disk I/O off the actor executor so the actor never blocks while waiting for disk (ARCH-02)
-            let summary = try await Task.detached(priority: .utility) {
-                try RecoveryIO.writeVerifiedCheckpoint(
-                    snapshot: snapshot,
-                    isUntitled: isUntitled,
-                    sequence: seq,
-                    baseDirectory: base,
-                    fileSystem: fs,
-                    limits: lim
-                )
-            }.value
-
-            completedWriteCount[docID, default: 0] += 1
-            updateProtectionWarning(nil)
-
-            // Process any coalesced follow-up that arrived while this write ran
-            if let followUp = pendingRequests.removeValue(forKey: docID) {
-                await drainPending(docID: docID, first: followUp)
-            }
-            return summary
-        } catch {
-            let msg = "Recovery checkpoint protection failed for '\(snapshot.name)': \(error.localizedDescription)"
-            updateProtectionWarning(msg)
-            throw error
-        }
+        await claimDocument(snapshot.documentID)
+        return try await writeAndDrain(PendingRequest(snapshot: snapshot, isUntitled: isUntitled)).get()
     }
 
     /// Awaits until all active and coalesced checkpoint writes for `documentID` have finished.
@@ -230,66 +191,61 @@ public actor RecoveryManager {
         }
     }
 
-    private func runCoalescedLoop(initialSnapshot: DocumentSnapshot, isUntitled: Bool) async {
-        let docID = initialSnapshot.documentID
-        var current: PendingRequest? = PendingRequest(snapshot: initialSnapshot, isUntitled: isUntitled)
-
-        while let req = current {
-            let seq = nextSequence(for: docID)
-            let fs = self.fileSystem
-            let base = self.baseDirectory
-            let lim = self.limits
-
-            do {
-                _ = try await Task.detached(priority: .utility) {
-                    try RecoveryIO.writeVerifiedCheckpoint(
-                        snapshot: req.snapshot,
-                        isUntitled: req.isUntitled,
-                        sequence: seq,
-                        baseDirectory: base,
-                        fileSystem: fs,
-                        limits: lim
-                    )
-                }.value
-                completedWriteCount[docID, default: 0] += 1
-                updateProtectionWarning(nil)
-            } catch {
-                let msg = "Recovery checkpoint protection failed for '\(req.snapshot.name)': \(error.localizedDescription)"
-                updateProtectionWarning(msg)
-            }
-
-            current = pendingRequests.removeValue(forKey: docID)
+    /// Waits for exclusive use of a document. One finished write resumes every waiter, so each must check again.
+    private func claimDocument(_ docID: DocumentID) async {
+        while inFlightDocuments.contains(docID) {
+            await waitForIdle(documentID: docID)
         }
-
-        finishDocumentLoop(docID)
+        inFlightDocuments.insert(docID)
     }
 
-    private func drainPending(docID: DocumentID, first: PendingRequest) async {
-        var current: PendingRequest? = first
-        while let req = current {
-            let seq = nextSequence(for: docID)
-            let fs = self.fileSystem
-            let base = self.baseDirectory
-            let lim = self.limits
-            do {
-                _ = try await Task.detached(priority: .utility) {
-                    try RecoveryIO.writeVerifiedCheckpoint(
-                        snapshot: req.snapshot,
-                        isUntitled: req.isUntitled,
-                        sequence: seq,
-                        baseDirectory: base,
-                        fileSystem: fs,
-                        limits: lim
-                    )
-                }.value
-                completedWriteCount[docID, default: 0] += 1
-                updateProtectionWarning(nil)
-            } catch {
-                let msg = "Recovery checkpoint protection failed for '\(req.snapshot.name)': \(error.localizedDescription)"
-                updateProtectionWarning(msg)
-            }
-            current = pendingRequests.removeValue(forKey: docID)
+    /// Writes `first`, then any newer request that arrived meanwhile, and releases the document. A failed write
+    /// must drain the queue too: a request left behind would later replace a newer checkpoint.
+    private func writeAndDrain(_ first: PendingRequest) async -> Result<RecoveryCheckpointSummary, any Error> {
+        let docID = first.snapshot.documentID
+        defer { finishDocumentLoop(docID) }
+        let result = await write(first)
+        while let next = pendingRequests.removeValue(forKey: docID) {
+            _ = await write(next)
         }
+        return result
+    }
+
+    private func write(_ request: PendingRequest) async -> Result<RecoveryCheckpointSummary, any Error> {
+        let docID = request.snapshot.documentID
+        let seq = nextSequence(for: docID)
+        let (base, fs, lim) = (baseDirectory, fileSystem, limits)
+        do {
+            let summary = try await performIO {
+                try RecoveryIO.writeVerifiedCheckpoint(
+                    snapshot: request.snapshot,
+                    isUntitled: request.isUntitled,
+                    sequence: seq,
+                    baseDirectory: base,
+                    fileSystem: fs,
+                    limits: lim
+                )
+            }
+            completedWriteCount[docID, default: 0] += 1
+            updateProtectionWarning(nil)
+            return .success(summary)
+        } catch {
+            updateProtectionWarning("Recovery checkpoint protection failed for '\(request.snapshot.name)': \(error.localizedDescription)")
+            return .failure(error)
+        }
+    }
+
+    /// Runs disk work off the actor, one operation at a time across all documents (ARCH-02). Image blobs are
+    /// shared, and a checkpoint stores its blobs before it publishes the metadata that names them. Collecting
+    /// unreferenced blobs for another document in that gap would delete them.
+    private func performIO<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let previous = lastIO
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            return try work()
+        }
+        lastIO = Task.detached(priority: .utility) { _ = await task.result }
+        return try await task.value
     }
 
     private func finishDocumentLoop(_ docID: DocumentID) {
@@ -355,19 +311,22 @@ public actor RecoveryManager {
     /// Retires all recovery checkpoints for `documentID` (called on verified clean close or explicit discard)
     /// and garbage-collects unreferenced shared image blobs.
     public func retireCheckpoints(for documentID: DocumentID) async throws {
-        await waitForIdle(documentID: documentID)
-        pendingRequests.removeValue(forKey: documentID)
+        await claimDocument(documentID)
+        defer {
+            // Requests that arrived during the removal belong to a document that is now closed.
+            pendingRequests.removeValue(forKey: documentID)
+            finishDocumentLoop(documentID)
+        }
         sequenceCounters.removeValue(forKey: documentID)
 
         let docDir = documentRecoveryDirectory(for: documentID)
-        if fileSystem.itemExists(at: docDir) {
-            try fileSystem.removeItem(at: docDir)
+        let (base, fs, lim) = (baseDirectory, fileSystem, limits)
+        try await performIO {
+            if fs.itemExists(at: docDir) {
+                try fs.removeItem(at: docDir)
+            }
+            try RecoveryIO.garbageCollectUnreferencedBlobs(baseDirectory: base, fileSystem: fs, limits: lim)
         }
-        try RecoveryIO.garbageCollectUnreferencedBlobs(
-            baseDirectory: baseDirectory,
-            fileSystem: fileSystem,
-            limits: limits
-        )
     }
 
     /// Lists all checkpoint directory URLs currently stored for `documentID`, sorted newest first.

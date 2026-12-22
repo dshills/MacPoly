@@ -22,7 +22,21 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         }
     }
 
+    /// The triangles this primitive would produce, as a Double so that huge segment counts cannot overflow.
+    private var estimatedTriangles: Double {
+        switch self {
+        case .cube: 12
+        case .plane(_, _, let x, let z): 2 * Double(x) * Double(z)
+        case .uvSphere(_, let segments, let rings): 2 * Double(segments) * Double(rings)
+        case .cylinder(_, _, let segments, _), .cone(_, _, _, let segments, _): 4 * Double(segments)
+        case .torus(_, _, let major, let minor): 2 * Double(major) * Double(minor)
+        }
+    }
+
     public func makeMesh(id: MeshID) throws -> MeshHandle {
+        guard estimatedTriangles <= Double(MeshBudget.triangles) else {
+            throw PolyCoreError.invalidOperation("\(defaultName) exceeds the triangle budget. Reduce its segment counts.")
+        }
         switch self {
         case .cube(let size):
             guard size.isFinite, size.x > 1e-6, size.y > 1e-6, size.z > 1e-6 else {
@@ -1152,18 +1166,13 @@ public enum DocumentReducer {
                     guard case .mesh(var mData) = obj.kind else {
                         throw PolyCoreError.invalidOperation("Materials can only be assigned to mesh objects.")
                     }
-                    guard slotIndex >= 0 else {
-                        throw PolyCoreError.invalidOperation("Material slot index must be non-negative.")
-                    }
                     if let matID = materialID, next.materials[matID] == nil {
                         throw PolyCoreError.materialNotFound(matID)
                     }
                     if let matID = materialID, let mat = next.materials[matID] {
                         try next.meshes[mData.meshID]?.requireLayerReferences(mat)
                     }
-                    while mData.materialSlots.count <= slotIndex {
-                        mData.materialSlots.append(nil)
-                    }
+                    try mData.extendMaterialSlots(toInclude: slotIndex)
                     mData.materialSlots[slotIndex] = materialID
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
@@ -1215,16 +1224,11 @@ public enum DocumentReducer {
                     guard case .mesh(var mData) = obj.kind else {
                         throw PolyCoreError.invalidOperation("Material textures can only be applied to mesh objects.")
                     }
-                    guard slotIndex >= 0 else {
-                        throw PolyCoreError.invalidOperation("Material slot index must be non-negative.")
-                    }
                     // Upsert the image resource atomically
                     next.images[image.id] = image
                     next.repairIssues.removeAll { $0.targetEntity == image.id.uuidString }
 
-                    while mData.materialSlots.count <= slotIndex {
-                        mData.materialSlots.append(nil)
-                    }
+                    try mData.extendMaterialSlots(toInclude: slotIndex)
 
                     if let layer = uvLayerID, next.meshes[mData.meshID]?.uvLayers.contains(where: { $0.id == layer }) != true {
                         throw PolyCoreError.invalidOperation("The requested UV layer is unavailable.")

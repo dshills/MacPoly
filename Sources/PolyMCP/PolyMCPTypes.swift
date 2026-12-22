@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyStorage
 
 // MARK: - Module Metadata
 
@@ -50,6 +51,8 @@ public protocol MCPDocumentHost: Sendable {
     func redo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState)
     func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async
     func setSelection(_ selection: SelectionState) async
+    /// Adopts a completed save so that later saves expect its generation. Not called for saved copies.
+    func recordSave(_ result: PackageWriteResult) async
 }
 
 // MARK: - In-Memory Document Host
@@ -132,10 +135,9 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         history.updateSelection(selection)
     }
 
-    public func markSaved(revision: UInt64, newGeneration: UInt64?, fileURL: URL?) {
-        history.markSaved(revision: revision, newGeneration: newGeneration)
-        if let fileURL {
-            self.fileURL = fileURL
-        }
+    public func recordSave(_ result: PackageWriteResult) {
+        guard history.committedSnapshot.documentID == result.documentID else { return }
+        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+        fileURL = result.url
     }
 }

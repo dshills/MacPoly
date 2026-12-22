@@ -26,7 +26,10 @@ public final class MacPolyMCPServer: Sendable {
                 self.init(host: host)
                 return
             } catch {
-                Self.logStderr("Warning: Failed to open initial file '\(url.path)': \(error.localizedDescription). Starting with default scene.")
+                Self.logStderr("Warning: Failed to open initial file '\(url.path)': \(error.localizedDescription). Starting with an unsaved default scene.")
+                // Keep the unreadable file's URL out of the host so a plain save cannot replace it.
+                self.init(host: InMemoryMCPDocumentHost())
+                return
             }
         }
         let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault(), fileURL: initialFileURL)
@@ -263,58 +266,17 @@ public final class MacPolyMCPServer: Sendable {
 // MARK: - Non-Blocking Cooperative POSIX Line Reader
 
 internal final class POSIXLineReader: @unchecked Sendable {
-    private let fd: Int32
-    private var buffer = Data()
-    private var eofReached = false
+    private var lines: LineReader
     private let ioQueue = DispatchQueue(label: "com.macpoly.mcp.stdin", qos: .userInitiated)
 
     init(fd: Int32) {
-        self.fd = fd
+        lines = LineReader(fd: fd)
     }
 
     func readNextLine() async -> String? {
         await withCheckedContinuation { continuation in
             ioQueue.async { [self] in
-                continuation.resume(returning: readNextLineSync())
-            }
-        }
-    }
-
-    private func readNextLineSync() -> String? {
-        let newline: UInt8 = 0x0A
-        while true {
-            if let idx = buffer.firstIndex(of: newline) {
-                let lineData = buffer[..<idx]
-                buffer.removeSubrange(...idx)
-                var str = String(decoding: lineData, as: UTF8.self)
-                if str.hasSuffix("\r") {
-                    str.removeLast()
-                }
-                return str
-            }
-            if eofReached {
-                if !buffer.isEmpty {
-                    let remaining = buffer
-                    buffer.removeAll()
-                    var str = String(decoding: remaining, as: UTF8.self)
-                    if str.hasSuffix("\r") {
-                        str.removeLast()
-                    }
-                    return str
-                }
-                return nil
-            }
-
-            var chunk = [UInt8](repeating: 0, count: 4096)
-            let bytesRead = Darwin.read(fd, &chunk, chunk.count)
-            if bytesRead > 0 {
-                buffer.append(contentsOf: chunk[0..<bytesRead])
-            } else if bytesRead == 0 {
-                eofReached = true
-            } else if errno == EINTR {
-                continue
-            } else {
-                eofReached = true
+                continuation.resume(returning: try? lines.next())
             }
         }
     }

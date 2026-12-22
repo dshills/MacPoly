@@ -78,12 +78,21 @@ public final class MovieEncoder: Sendable {
         framePNGs: [Data],
         request: MovieExportRequest
     ) async throws -> MovieExportResult {
-        try validateRequest(request, frameCount: framePNGs.count)
+        try await encodeSequence(count: framePNGs.count, request: request) { framePNGs[$0] }
+    }
+
+    /// Encodes frames as `frame` produces them, in order, so that only one PNG is held at a time.
+    public static func encodeSequence(
+        count: Int,
+        request: MovieExportRequest,
+        frame: @escaping @Sendable (Int) throws -> Data
+    ) async throws -> MovieExportResult {
+        try validateRequest(request, frameCount: count)
 
         let token = RenderCancellationToken()
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
-                try encodeStream(count: framePNGs.count, request: request, cancellation: token) { framePNGs[$0] }
+                try encodeStream(count: count, request: request, cancellation: token, frame: frame)
             }.value
         } onCancel: { token.cancel() }
     }

@@ -5002,8 +5002,8 @@ internal struct MCPToolRegistry: Sendable {
         )
         let result = try PackageWriter().write(snapshot: snapshot, to: destinationURL, options: options)
 
-        if !saveCopy, let inMemHost = host as? InMemoryMCPDocumentHost {
-            await inMemHost.markSaved(revision: result.writtenRevision, newGeneration: result.generation, fileURL: destinationURL)
+        if !saveCopy {
+            await host.recordSave(result)
         }
 
         return .json(.object([
@@ -5848,7 +5848,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "NO_EDGES_SELECTED", message: "No edges matched for bevel.", suggestedAction: "Pass edgeIDs or faceDirection (e.g. '+Y' or 'all').")
         }
 
-        let editResult = try mesh.bevelEdges(edgeIDs: edgeIDs, width: width, segments: UInt32(segments)).get()
+        let editResult = try mesh.bevelEdges(edgeIDs: edgeIDs, width: width, segments: UInt32(clamping: segments)).get()
         _ = try await host.applyCommand(
             .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Bevel Edges"),
             label: "Bevel Edges"
@@ -5884,7 +5884,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "NO_EDGES", message: "Mesh '\(obj.name)' has no edges to loop cut.")
         }
 
-        let editResult = try mesh.loopCut(startEdgeID: startEdgeID, cutCount: UInt32(cuts), slide: slide).get()
+        let editResult = try mesh.loopCut(startEdgeID: startEdgeID, cutCount: UInt32(clamping: cuts), slide: slide).get()
         _ = try await host.applyCommand(
             .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Loop Cut"),
             label: "Loop Cut"
@@ -6100,7 +6100,7 @@ internal struct MCPToolRegistry: Sendable {
             let strength = args["strength"]?.doubleValue ?? 0.12
             let scale = args["noiseScale"]?.doubleValue ?? args["scale"]?.doubleValue ?? 2.5
             let octaves = max(1, min(8, args["octaves"]?.intValue ?? 4))
-            let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+            let seed = UInt32(clamping: max(0, args["seed"]?.intValue ?? 421))
             modKind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
         case "weightednormal":
             guard let mode = WeightedNormalSettings.Mode(rawValue: args["normalMode"]?.stringValue ?? "faceArea") else {
@@ -6924,6 +6924,8 @@ internal struct MCPToolRegistry: Sendable {
         return .json(.object(meta), extraContent: extra)
     }
 
+    private static let maxMovieFrames = 100_000
+
     private func handleRenderMovie(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let outPath = try requireString("outputPath", in: args)
@@ -6957,23 +6959,6 @@ internal struct MCPToolRegistry: Sendable {
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
         let transparent = (format == .proRes4444) && snapshot.renderSettings.transparentBackground
 
-        var framePNGs: [Data] = []
-        framePNGs.reserveCapacity(endFrame - startFrame + 1)
-        for frame in startFrame...endFrame {
-            let rendered = try renderEngine.renderFrame(
-                snapshot: snapshot,
-                clipID: clip?.id,
-                frame: frame,
-                cameraObjectID: cameraID,
-                width: width,
-                height: height,
-                samples: samples,
-                shadingMode: shadingMode,
-                transparent: transparent
-            )
-            framePNGs.append(rendered.pngData)
-        }
-
         let request = MovieExportRequest(
             outputURL: outURL,
             format: format,
@@ -6982,7 +6967,24 @@ internal struct MCPToolRegistry: Sendable {
             fps: fps,
             overwrite: overwrite
         )
-        let result = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: request)
+        let (span, overflow) = endFrame.subtractingReportingOverflow(startFrame)
+        guard !overflow, span < Self.maxMovieFrames else {
+            throw MCPToolError(code: "INVALID_FRAME_RANGE", message: "A movie may contain at most \(Self.maxMovieFrames) frames.",
+                               suggestedAction: "Render shorter frame ranges.")
+        }
+        let result = try await MovieEncoder.encodeSequence(count: span + 1, request: request) { [renderEngine] index in
+            try renderEngine.renderFrame(
+                snapshot: snapshot,
+                clipID: clip?.id,
+                frame: startFrame + index,
+                cameraObjectID: cameraID,
+                width: width,
+                height: height,
+                samples: samples,
+                shadingMode: shadingMode,
+                transparent: transparent
+            ).pngData
+        }
 
         return .json(.object([
             "outputPath": .string(result.outputURL.path),
@@ -8935,32 +8937,33 @@ internal struct MCPToolRegistry: Sendable {
             let defaultSize = args["size"]?.doubleValue ?? 2.0
             let w = args["width"]?.doubleValue ?? defaultSize
             let d = args["depth"]?.doubleValue ?? defaultSize
-            let sx = UInt32(max(1, args["segX"]?.intValue ?? args["segments"]?.intValue ?? 1))
-            let sz = UInt32(max(1, args["segZ"]?.intValue ?? args["segments"]?.intValue ?? 1))
+            // makeMesh rejects any segment counts beyond the triangle budget before it allocates.
+            let sx = UInt32(clamping: max(1, args["segX"]?.intValue ?? args["segments"]?.intValue ?? 1))
+            let sz = UInt32(clamping: max(1, args["segZ"]?.intValue ?? args["segments"]?.intValue ?? 1))
             return .plane(width: w, depth: d, segX: sx, segZ: sz)
         case "uvsphere", "sphere":
             let radius = args["radius"]?.doubleValue ?? 1.0
-            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
-            let rings = UInt32(max(2, args["rings"]?.intValue ?? 16))
+            let segs = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
+            let rings = UInt32(clamping: max(2, args["rings"]?.intValue ?? 16))
             return .uvSphere(radius: radius, segments: segs, rings: rings)
         case "cylinder":
             let radius = args["radius"]?.doubleValue ?? 1.0
             let height = args["height"]?.doubleValue ?? 2.0
-            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let segs = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
             let capEnds = args["capEnds"]?.boolValue ?? true
             return .cylinder(radius: radius, height: height, segments: segs, capEnds: capEnds)
         case "cone":
             let rb = args["radiusBottom"]?.doubleValue ?? args["radius"]?.doubleValue ?? 1.0
             let rt = args["radiusTop"]?.doubleValue ?? 0.0
             let height = args["height"]?.doubleValue ?? 2.0
-            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let segs = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
             let capEnds = args["capEnds"]?.boolValue ?? true
             return .cone(radiusBottom: rb, radiusTop: rt, height: height, segments: segs, capEnds: capEnds)
         case "torus":
             let major = args["majorRadius"]?.doubleValue ?? args["radius"]?.doubleValue ?? 1.0
             let minor = args["minorRadius"]?.doubleValue ?? 0.25
-            let majorSeg = UInt32(max(3, args["segments"]?.intValue ?? 32))
-            let minorSeg = UInt32(max(3, args["minorSegments"]?.intValue ?? 16))
+            let majorSeg = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
+            let minorSeg = UInt32(clamping: max(3, args["minorSegments"]?.intValue ?? 16))
             return .torus(majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
         default:
             throw MCPToolError(
@@ -10023,7 +10026,7 @@ internal struct MCPToolRegistry: Sendable {
         let height = args["height"]?.doubleValue ?? 3.6
         let trunkRadius = args["trunkRadius"]?.doubleValue ?? 0.16
         let branchDepth = args["branchDepth"]?.intValue ?? 2
-        let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+        let seed = UInt32(clamping: max(0, args["seed"]?.intValue ?? 421))
         let barkMatID: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
         let foliageMatID: MaterialID? = try args["foliageMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
 
@@ -10072,7 +10075,7 @@ internal struct MCPToolRegistry: Sendable {
         let depth = args["depth"]?.doubleValue ?? 14.0
         let maxHeight = args["maxHeight"]?.doubleValue ?? 3.2
         let resolution = args["resolution"]?.intValue ?? 64
-        let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+        let seed = UInt32(clamping: max(0, args["seed"]?.intValue ?? 421))
         let skirtBase = args["skirtBase"]?.boolValue ?? true
         let valleyMatID: MaterialID? = try args["valleyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
         let rockMatID: MaterialID? = try args["rockMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
@@ -11373,7 +11376,7 @@ internal struct MCPToolRegistry: Sendable {
             try DeepSeaExplorationGenerators.coralReefCluster(
                 radius: args["radius"]?.doubleValue ?? 1.6,
                 height: args["height"]?.doubleValue ?? 1.8,
-                seed: UInt32(max(1, args["seed"]?.intValue ?? 421))
+                seed: UInt32(clamping: max(1, args["seed"]?.intValue ?? 421))
             )
         }
     }
@@ -15570,7 +15573,7 @@ internal struct MCPToolRegistry: Sendable {
         }
         let strength = args["strength"]?.doubleValue ?? 0.25
         let iterations = Int(args["iterations"]?.intValue ?? 2)
-        let seed = UInt32(max(0, args["seed"]?.intValue ?? 17))
+        let seed = UInt32(clamping: max(0, args["seed"]?.intValue ?? 17))
         let newMesh = try mesh.applySculptFilter(kind: filter, strength: strength, iterations: iterations, seed: seed).get()
         _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Sculpt Filter \(filter.displayName)"), label: "Sculpt Filter")
         return .json(.object([

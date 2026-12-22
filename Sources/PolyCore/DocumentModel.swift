@@ -62,6 +62,18 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.geometryGraph = geometryGraph
     }
 
+    public static let maxMaterialSlots = 4096
+
+    /// Appends empty slots until `index` is valid.
+    mutating func extendMaterialSlots(toInclude index: Int) throws {
+        guard index >= 0, index < max(Self.maxMaterialSlots, materialSlots.count) else {
+            throw PolyCoreError.invalidOperation("Material slot index must be in 0..<\(Self.maxMaterialSlots).")
+        }
+        if index >= materialSlots.count {
+            materialSlots.append(contentsOf: repeatElement(nil, count: index + 1 - materialSlots.count))
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph
     }

@@ -151,6 +151,10 @@ public enum STLExchange {
 
     // MARK: - One-Click 3D Print Prep Validator
 
+    private static func sizeText(_ mm: SIMD3<Double>) -> String {
+        [mm.x, mm.y, mm.z].map { String(format: "%.0f", $0.rounded(.towardZero)) }.joined(separator: "×")
+    }
+
     public static func analyze3DPrintReadiness(
         snapshot: DocumentSnapshot,
         buildVolumeMM: SIMD3<Double> = SIMD3<Double>(256, 256, 256),
@@ -219,7 +223,7 @@ public enum STLExchange {
                 warnings.append("'\(obj.name)' is not watertight (\(openBoundary) open boundary edges, \(nonManifold) non-manifold edges). Run mesh_auto_repair before slicing.")
             }
             if !fits {
-                warnings.append("'\(obj.name)' (\(Int(dimsMM.x))×\(Int(dimsMM.y))×\(Int(dimsMM.z)) mm) exceeds build plate (\(Int(buildVolumeMM.x))×\(Int(buildVolumeMM.y))×\(Int(buildVolumeMM.z)) mm).")
+                warnings.append("'\(obj.name)' (\(sizeText(dimsMM)) mm) exceeds build plate (\(sizeText(buildVolumeMM)) mm).")
             }
 
             totalTris += rMesh.triangleCount

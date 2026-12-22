@@ -379,6 +379,9 @@ public final class MacPolyDocument: NSDocument {
         selection: SelectionState,
         fileURL: URL?
     ) {
+        // This cannot be undone, so leave unsaved work where recovery can find it.
+        triggerImmediateRecoveryCheckpointIfDirty()
+        lastCheckpointedRevision = nil
         undoManager?.removeAllActions()
         replaceEditorState(
             with: snapshot,
@@ -397,6 +400,20 @@ public final class MacPolyDocument: NSDocument {
             (wc as? StudioWindowController)?.rebindEditorState()
             wc.synchronizeWindowTitleWithDocumentName()
         }
+        syncWindowDirtyState()
+    }
+
+    /// Adopts a package that an MCP client wrote for this document, as if the user had saved it.
+    func recordMCPSave(_ result: PackageWriteResult) {
+        saveState.recordSaveCompletion(result)
+        editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+        editorState.wasMigratedFromVersion = nil
+        fileURL = result.url
+        fileType = Self.sceneTypeIdentifier
+        // Otherwise NSDocument reports that another application changed the file.
+        fileModificationDate = (try? FileManager.default.attributesOfItem(atPath: result.url.path))?[.modificationDate] as? Date
+        if !saveState.isDirty { updateChangeCount(.changeCleared) }
+        for wc in windowControllers { wc.synchronizeWindowTitleWithDocumentName() }
         syncWindowDirtyState()
     }
 

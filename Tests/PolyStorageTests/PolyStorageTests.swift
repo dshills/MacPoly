@@ -1301,6 +1301,100 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertNil(events.last ?? "non-nil")
     }
 
+    /// A failed direct write must still flush the newer revision queued behind it. If it stays queued,
+    /// a later checkpoint writes it last and recovery offers the older revision.
+    func testRecoveryDrainsQueuedRevisionAfterFailedWrite() async throws {
+        let hook = HookedFileSystem()
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryDrain", isDirectory: true), fileSystem: hook)
+        let base = DocumentSnapshot.makeEmpty(name: "Drain")
+        func at(_ revision: UInt64) -> DocumentSnapshot {
+            var copy = base
+            copy.revision = revision
+            return copy
+        }
+        let started = expectation(description: "first write reached the disk")
+        let release = DispatchSemaphore(value: 0)
+        let first = LockedBox(true)
+        hook.onWrite = { url in
+            guard first.withLock({ value in defer { value = false }; return value }) else { return }
+            started.fulfill()
+            release.wait()
+            throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0)
+        }
+        let write = Task { try await manager.writeCheckpoint(for: at(1)) }
+        await fulfillment(of: [started], timeout: 10)
+        await manager.scheduleCheckpoint(for: at(2))
+        release.signal()
+        do {
+            _ = try await write.value
+            XCTFail("The first write must report its failure")
+        } catch {}
+        await manager.waitForIdle(documentID: base.documentID)
+        let afterFailure = try await manager.discoverRecoverableDocuments().first?.revision
+        XCTAssertEqual(afterFailure, 2)
+
+        await manager.scheduleCheckpoint(for: at(3))
+        await manager.waitForIdle(documentID: base.documentID)
+        let newest = try await manager.discoverRecoverableDocuments().first?.revision
+        XCTAssertEqual(newest, 3)
+    }
+
+    /// Several callers can be suspended behind one write. Only one of them may proceed at a time.
+    func testRecoveryNeverWritesOneDocumentConcurrently() async throws {
+        let hook = HookedFileSystem()
+        let active = LockedBox((now: 0, peak: 0))
+        hook.onWrite = { url in
+            guard url.lastPathComponent == "scene.json" else { return }
+            active.withLock { $0.now += 1; $0.peak = max($0.peak, $0.now) }
+            Thread.sleep(forTimeInterval: 0.03)
+            active.withLock { $0.now -= 1 }
+        }
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoverySerial", isDirectory: true), fileSystem: hook)
+        let base = DocumentSnapshot.makeEmpty(name: "Serial")
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for revision in UInt64(1)...6 {
+                var copy = base
+                copy.revision = revision
+                let snapshot = copy
+                group.addTask { _ = try await manager.writeCheckpoint(for: snapshot) }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual(active.withLock { $0.peak }, 1)
+    }
+
+    /// Closing one document collects unreferenced blobs. A blob another document has stored, but not yet
+    /// named in a published checkpoint, must survive.
+    func testClosingADocumentKeepsBlobsOfACheckpointInProgress() async throws {
+        let hook = HookedFileSystem()
+        let manager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryBlobs", isDirectory: true), fileSystem: hook)
+        let closing = DocumentSnapshot.makeEmpty(name: "Closing")
+        _ = try await manager.writeCheckpoint(for: closing)
+
+        let textured = makeRichSnapshot(name: "Textured")
+        let staged = expectation(description: "blobs stored, checkpoint not yet published")
+        let release = DispatchSemaphore(value: 0)
+        hook.onWrite = { url in
+            guard url.lastPathComponent == "scene.json" else { return }
+            staged.fulfill()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        let write = Task { try await manager.writeCheckpoint(for: textured) }
+        await fulfillment(of: [staged], timeout: 10)
+        let retire = Task { try await manager.retireCheckpoints(for: closing.documentID) }
+        try await Task.sleep(for: .milliseconds(200))
+        release.signal()
+        _ = try await write.value
+        try await retire.value
+
+        let info = try await manager.discoverRecoverableDocuments().first { $0.documentID == textured.documentID }
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(info))
+        XCTAssertFalse(recovered.requiresRepair)
+    }
+
     // MARK: - V1.1 Extended PBR 2.0 & Radiance HDRI Round-Trip
 
     private func makeHDRFixture(
@@ -1501,6 +1595,35 @@ final class PolyStorageTests: XCTestCase {
         manObj["inventory"] = .array(newEntries)
         try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
     }
+}
+
+/// Runs a hook before each file write, so a test can pause or fail one exact step.
+private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
+    private let base = LocalFileSystem()
+    private let hook = LockedBox<(@Sendable (URL) throws -> Void)?>(nil)
+    var onWrite: (@Sendable (URL) throws -> Void)? {
+        get { hook.withLock { $0 } }
+        set { hook.withLock { $0 = newValue } }
+    }
+    func writeData(_ data: Data, to url: URL) throws {
+        try onWrite?(url)
+        try base.writeData(data, to: url)
+    }
+    func readData(at url: URL) throws -> Data { try base.readData(at: url) }
+    func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws {
+        try base.createDirectory(at: url, withIntermediateDirectories: withIntermediateDirectories)
+    }
+    func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+    func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws {
+        try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
+    }
+    func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
+    func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+    func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
+    func fsync(at url: URL) throws { try base.fsync(at: url) }
+    func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
+    func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
+    func availableSpaceBytes(at url: URL) throws -> UInt64 { try base.availableSpaceBytes(at: url) }
 }
 
 private final class LockedBox<Value>: @unchecked Sendable {

@@ -7,43 +7,8 @@
 #include <numeric>
 #include <queue>
 #include <sstream>
-#if defined(__APPLE__)
-#include <dispatch/dispatch.h>
-#endif
 
 using namespace pg;
-
-namespace {
-// Workers process disjoint ranges. Never unwind through libdispatch. Once
-// all workers have joined, propagate the first failing slice to the C API.
-template <size_t slices = 16, class Function>
-void runGeometryRanges(uint32_t count, uint32_t threshold, Function& function) {
-#if defined(__APPLE__)
-    if (count >= threshold) {
-        struct Context {
-            Function& work;
-            uint32_t count;
-            std::array<std::exception_ptr, slices> errors;
-        } context{function, count, {}};
-        dispatch_apply_f(slices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
-                         &context, [](void* raw, size_t slice) noexcept {
-            auto& ctx = *static_cast<Context*>(raw);
-            const uint64_t n = ctx.count;
-            try {
-                ctx.work(uint32_t(n * slice / slices), uint32_t(n * (slice + 1) / slices));
-            } catch (...) {
-                ctx.errors[slice] = std::current_exception();
-            }
-        });
-        for (const auto& error : context.errors) {
-            if (error) std::rethrow_exception(error);
-        }
-        return;
-    }
-#endif
-    function(0, count);
-}
-} // namespace
 
 // ============================================================================
 // PGMeshOpaque::rebuildTopology
@@ -780,9 +745,14 @@ PGMeshOpaque* buildMeshFromSpecs(
     const std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash>* preservedEdges,
     bool pruneUnusedVertices
 ) {
-    auto* m = new PGMeshOpaque();
+    auto m = std::make_unique<PGMeshOpaque>();
     if (uuid) std::memcpy(m->uuid, uuid, 16);
     m->nextID = std::max<uint64_t>(1, startNextID);
+    size_t cornerCount = 0;
+    for (const auto& fs : faceSpecs) if (fs.vertexIDs.size() >= 3) cornerCount += fs.vertexIDs.size();
+    m->vertices.reserve(vertices.size());
+    m->faces.reserve(faceSpecs.size());
+    m->corners.reserve(cornerCount);
 
     auto bumpID = [&](uint64_t id) {
         if (id >= m->nextID) m->nextID = id + 1;
@@ -790,6 +760,7 @@ PGMeshOpaque* buildMeshFromSpecs(
 
     std::unordered_set<uint64_t> usedVerts;
     if (pruneUnusedVertices) {
+        usedVerts.reserve(vertices.size());
         for (const auto& fs : faceSpecs) {
             for (uint64_t vid : fs.vertexIDs) usedVerts.insert(vid);
         }
@@ -804,6 +775,7 @@ PGMeshOpaque* buildMeshFromSpecs(
     }
 
     std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> edgeMap;
+    edgeMap.reserve(cornerCount / 2 + 1);
     auto getOrCreateEdge = [&](uint64_t u, uint64_t v) -> uint64_t {
         EdgeKey key(u, v);
         auto it = edgeMap.find(key);
@@ -855,7 +827,7 @@ PGMeshOpaque* buildMeshFromSpecs(
     }
 
     m->rebuildTopology();
-    return m;
+    return m.release();
 }
 
 PGStatus validateAndPublish(
