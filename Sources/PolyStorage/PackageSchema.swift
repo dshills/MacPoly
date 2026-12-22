@@ -1393,7 +1393,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1489,6 +1489,9 @@ public enum PackageCodec {
             ]
             if !o.constraints.isEmpty {
                 oObj["constraints"] = .array(o.constraints.map { encodeConstraint($0) })
+            }
+            if let spec = o.gameAsset {
+                oObj["gameAsset"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(spec), memberName: member, limits: limits)
             }
 
             switch o.kind {
@@ -2110,6 +2113,19 @@ public enum PackageCodec {
                 }
             }
 
+            var gameAsset: GameAssetSpec?
+            if let value = oObj["gameAsset"] {
+                do {
+                    let spec = try JSONDecoder().decode(GameAssetSpec.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    // A newer writer's extra fields would disappear on the next save.
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(spec), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    gameAsset = spec
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed detail levels or collision on \(oName).")
+                }
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -2121,7 +2137,8 @@ public enum PackageCodec {
                 renderVisible: renderVisible,
                 locked: locked,
                 kind: kind,
-                constraints: decodedConstraints
+                constraints: decodedConstraints,
+                gameAsset: gameAsset
             )
             objectOrder.append(oid)
 

@@ -771,3 +771,14 @@ public enum CanonicalJSONEncoder {
         out.append(0x22) // '"'
     }
 }
+
+extension CanonicalJSONValue {
+    /// True when every object member here also exists at the same place in `known`.
+    func hasOnlyKeys(of known: CanonicalJSONValue) -> Bool {
+        switch (self, known) {
+        case (.object(let a), .object(let b)): return a.allSatisfy { key, value in b[key].map(value.hasOnlyKeys(of:)) ?? false }
+        case (.array(let a), .array(let b)): return a.count == b.count && zip(a, b).allSatisfy { $0.hasOnlyKeys(of: $1) }
+        default: return true
+        }
+    }
+}

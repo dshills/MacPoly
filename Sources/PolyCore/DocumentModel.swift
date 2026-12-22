@@ -123,6 +123,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var locked: Bool
     public var kind: ObjectKind
     public var constraints: [ObjectConstraint]
+    /// Detail levels and collision for game engines. Nil on ordinary objects.
+    public var gameAsset: GameAssetSpec?
 
     public init(
         id: ObjectID = ObjectID(),
@@ -135,7 +137,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         renderVisible: Bool = true,
         locked: Bool = false,
         kind: ObjectKind,
-        constraints: [ObjectConstraint] = []
+        constraints: [ObjectConstraint] = [],
+        gameAsset: GameAssetSpec? = nil
     ) {
         self.id = id
         self.name = name
@@ -148,11 +151,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = locked
         self.kind = kind
         self.constraints = constraints
+        self.gameAsset = gameAsset
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset
     }
 
     public init(from decoder: any Decoder) throws {
@@ -168,6 +172,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
+        self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
     }
 }
 
@@ -851,6 +856,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedBool(align)
                     }
                 }
+            }
+
+            if let spec = o.gameAsset {
+                feedTag("gameAsset")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                if let data = try? encoder.encode(spec) { hasher.update(data: data) }
             }
 
             switch o.kind {
