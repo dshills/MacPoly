@@ -2,6 +2,37 @@ import XCTest
 import PolyGeometry
 
 final class SurfaceQueryTests: XCTestCase {
+    func testMeshRaysFollowEditedPositionsAcrossUndoAndRelease() throws {
+        let original = try XCTUnwrap(pg_mesh_create_plane(nil, 4, 4, 8, 8))
+        defer { pg_mesh_release(original) }
+        let vertices = UnsafeBufferPointer(start: pg_mesh_vertices(original), count: pg_mesh_vertex_count(original))
+        let direction = PGVec3d(x: 0, y: -1, z: 0)
+        let origin = PGVec3d(x: 0.71, y: 4, z: -0.18)
+        let first = pg_mesh_raycast(original, origin, direction)
+        XCTAssertTrue(first.hit)
+        // Position edits preserve UUID and connectivity. The new surface
+        // lies above the ray origin used to check the previous version.
+        for i in 1...24 {
+            let height = Double(i) / 10
+            let points = vertices.map { PGVec3d(x: $0.position.x, y: height, z: $0.position.z) }
+            var ref: PGMeshRef?
+            XCTAssertEqual(pg_mesh_replace_positions(original, points, points.count, &ref, nil), PG_OK)
+            let mesh = try XCTUnwrap(ref)
+            defer { pg_mesh_release(mesh) }
+            let low = PGVec3d(x: 0.71, y: height / 2, z: -0.18)
+            for _ in 0..<3 {
+                let ray = pg_mesh_raycast(mesh, origin, direction)
+                XCTAssertEqual(ray.faceID, first.faceID)
+                XCTAssertEqual(ray.distance, 4 - height, accuracy: 1e-12)
+                XCTAssertFalse(pg_mesh_raycast(mesh, low, direction).hit)
+            }
+            if i.isMultiple(of: 2) {
+                XCTAssertTrue(pg_mesh_raycast(original, low, direction).hit)
+            }
+        }
+        XCTAssertEqual(pg_mesh_raycast(original, origin, direction).triangleIndex, first.triangleIndex)
+    }
+
     private var identity: PGMat4d {
         var m = PGMat4d()
         m.m.0 = 1

@@ -3,6 +3,7 @@
 #include <exception>
 #include <array>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <queue>
 #include <sstream>
@@ -445,16 +446,18 @@ bool triangulateFaceLocal(
 
 void TriangleBVH::build(const PGMeshOpaque& mesh) {
     std::vector<TriRef> tris;
-    tris.reserve(mesh.faces.size() * 2);
+    tris.reserve(mesh.corners.size() >= 3 * mesh.faces.size()
+                 ? mesh.corners.size() - 2 * mesh.faces.size() : mesh.faces.size());
 
     std::vector<PGVec3d> fPts;
+    std::vector<uint32_t> vIdxs;
     std::vector<std::array<uint32_t, 3>> localTris;
 
     for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
         const auto& f = mesh.faces[fi];
         if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh.corners.size()) continue;
         fPts.resize(f.cornerCount);
-        std::vector<uint32_t> vIdxs(f.cornerCount);
+        vIdxs.resize(f.cornerCount);
         bool validFace = true;
         for (uint32_t k = 0; k < f.cornerCount; ++k) {
             auto vit = mesh.vertIndex.find(mesh.corners[f.cornerStart + k].vertexID);
@@ -500,7 +503,8 @@ void TriangleBVH::buildFromTriangles(const std::vector<PGVertexRecord>& verts, s
     tris_ = std::move(tris);
     nodes_.clear();
     if (tris_.empty()) return;
-    nodes_.reserve(tris_.size() * 2);
+    // Leaves hold up to four triangles. The vector can grow for uneven splits.
+    nodes_.reserve(tris_.size());
     buildNode(0, static_cast<uint32_t>(tris_.size()));
 }
 
@@ -921,12 +925,46 @@ std::vector<PGVec3d> computeVertexNormals(const PGMeshOpaque& mesh) {
 // C API: Memory & Cleanup
 // ============================================================================
 
+namespace {
+// A stroke typically sends many rays to one immutable snapshot. Keep just
+// the last acceleration structure, never a tree per version in undo history.
+// The caller holds a mesh reference for the query. Final release clears the
+// non-owning key before its address can be recycled. UUIDs survive edits.
+std::mutex rayMutex;
+PGMeshRef rayTarget = nullptr;
+std::shared_ptr<const TriangleBVH> rayTree;
+
+std::shared_ptr<const TriangleBVH> rayIndex(PGMeshRef mesh) {
+    {
+        std::lock_guard guard(rayMutex);
+        if (rayTarget == mesh) return rayTree;
+    }
+    // Build, traverse and free displaced trees outside the lock.
+    auto built = std::make_shared<TriangleBVH>();
+    built->build(*mesh);
+    std::shared_ptr<const TriangleBVH> displaced;
+    std::lock_guard guard(rayMutex);
+    displaced.swap(rayTree);
+    rayTarget = mesh;
+    rayTree = built;
+    return built;
+}
+} // namespace
+
 void pg_mesh_retain(PGMeshRef mesh) {
     if (mesh) mesh->refCount.fetch_add(1, std::memory_order_relaxed);
 }
 
 void pg_mesh_release(PGMeshRef mesh) {
     if (mesh && mesh->refCount.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        std::shared_ptr<const TriangleBVH> expired;
+        {
+            std::lock_guard guard(rayMutex);
+            if (rayTarget == mesh) {
+                rayTarget = nullptr;
+                expired.swap(rayTree);
+            }
+        }
         delete mesh;
     }
 }
@@ -1822,9 +1860,7 @@ PGRayHit pg_mesh_raycast(PGMeshRef mesh, PGVec3d origin, PGVec3d direction) {
     hit.hit = false;
     if (!mesh || mesh->faces.empty()) return hit;
     try {
-        TriangleBVH bvh;
-        bvh.build(*mesh);
-        bvh.raycast(*mesh, origin, direction, hit);
+        rayIndex(mesh)->raycast(*mesh, origin, direction, hit);
         return hit;
     } catch (...) {
         hit.hit = false;
