@@ -2596,6 +2596,14 @@ PGStatus pg_mesh_bevel_edges(
 
         // Also handle single-edge terminal cap triangles when valence >= 4
         std::vector<FaceSpec> extraCapFaces;
+        // Remap original face loops by corner, so coincident vertices on
+        // opposite sides of a seam can carry different UVs and colors.
+        std::vector<uint32_t> originalLoops;
+        if (mesh->layers) originalLoops.reserve(mesh->corners.size());
+        struct ColorSource { uint32_t from, to, step; };
+        const bool painted = mesh->layers && !mesh->layers->color.maps.empty();
+        std::vector<ColorSource> generatedColors;
+        std::vector<uint32_t> terminalColors;
         for (const auto& [vi, bList] : vertBevelEdges) {
             if (bList.size() != 1) continue;
             auto fan = getVertexFan(vi);
@@ -2625,6 +2633,7 @@ PGStatus pg_mesh_bevel_edges(
                 tf.uvs = {{0, 0}, {1, 0}, {0.5f, 1}};
                 tf.cornerFlags = {PG_CORNER_UNMAPPED_UV, PG_CORNER_UNMAPPED_UV, PG_CORNER_UNMAPPED_UV};
                 remap.createdFaces.push_back(tf.id);
+                if (painted) terminalColors.insert(terminalColors.end(), 3, cOut);
                 extraCapFaces.push_back(std::move(tf));
             }
         }
@@ -2645,6 +2654,8 @@ PGStatus pg_mesh_bevel_edges(
                 const auto& c = mesh->corners[ci];
                 const auto& rep = cornerReplacement[ci];
                 for (uint64_t vid : rep) {
+                    if (mesh->layers) originalLoops.push_back(ci);
+                    fs.cornerIDs.push_back(vid == rep.front() ? c.id : 0);
                     fs.vertexIDs.push_back(vid);
                     fs.uvs.push_back(c.uv);
                     fs.splitNormals.push_back({0, 0, 0});
@@ -2685,6 +2696,14 @@ PGStatus pg_mesh_bevel_edges(
                 float u1 = static_cast<float>(s + 1) / static_cast<float>(segments);
                 qf.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, 1.0f}, {u0, 1.0f}};
                 qf.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+                if (painted) {
+                    // The twin runs from B to A. Interpolate the two samples
+                    // at A separately from those at B along the whole strip.
+                    const uint32_t b1 = mesh->cornerTwin[c0], a1 = mesh->cornerNext[b1];
+                    generatedColors.insert(generatedColors.end(), {
+                        {c0, a1, s}, {c0, a1, s+1}, {c1, b1, s+1}, {c1, b1, s}
+                    });
+                }
                 remap.createdFaces.push_back(qf.id);
                 remap.selectedResult.push_back(qf.id);
                 newFaces.push_back(std::move(qf));
@@ -2716,6 +2735,12 @@ PGStatus pg_mesh_bevel_edges(
             uint64_t c1 = cp.cornerVerts[2];
             uint64_t c2 = cp.cornerVerts[1];
 
+            if (painted) {
+                // The corner patch takes its color from the same incident
+                // face as its material. There are segments² triangles.
+                const uint32_t source = mesh->vertexCorners[cp.vi][0];
+                generatedColors.insert(generatedColors.end(), 3 * segments * segments, ColorSource{source, source, 0});
+            }
             if (segments == 1) {
                 FaceSpec tf;
                 tf.id = nextID++;
@@ -2771,6 +2796,11 @@ PGStatus pg_mesh_bevel_edges(
                     }
                 }
 
+                // Continuous triangular UV patch instead of one overlaid
+                // full-size UV triangle per tessellated cell.
+                auto patchUV = [segments](uint32_t r, uint32_t c) -> PGVec2f {
+                    return {(r - 0.5f * c) / segments, float(c) / segments};
+                };
                 // Emit triangles in CCW order (matching c0 -> c1 -> c2)
                 for (uint32_t r = 0; r < segments; ++r) {
                     for (uint32_t c = 0; c <= r; ++c) {
@@ -2780,7 +2810,7 @@ PGStatus pg_mesh_bevel_edges(
                         t1.materialSlot = cp.materialSlot;
                         t1.flags = cp.faceFlags;
                         t1.vertexIDs = {G[r][c], G[r + 1][c], G[r + 1][c + 1]};
-                        t1.uvs = {{0, 0}, {1, 0}, {0.5f, 1}};
+                        t1.uvs = {patchUV(r,c), patchUV(r+1,c), patchUV(r+1,c+1)};
                         t1.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
                         remap.createdFaces.push_back(t1.id);
                         remap.selectedResult.push_back(t1.id);
@@ -2793,7 +2823,7 @@ PGStatus pg_mesh_bevel_edges(
                             t2.materialSlot = cp.materialSlot;
                             t2.flags = cp.faceFlags;
                             t2.vertexIDs = {G[r][c], G[r + 1][c + 1], G[r][c + 1]};
-                            t2.uvs = {{0, 0}, {1, 0}, {0.5f, 1}};
+                            t2.uvs = {patchUV(r,c), patchUV(r+1,c+1), patchUV(r,c+1)};
                             t2.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
                             remap.createdFaces.push_back(t2.id);
                             remap.selectedResult.push_back(t2.id);
@@ -2806,8 +2836,59 @@ PGStatus pg_mesh_bevel_edges(
 
         for (auto& ef : extraCapFaces) newFaces.push_back(std::move(ef));
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true));
+        // The face builder prunes unused vertices. Restore unrelated loose
+        // geometry, including wire endpoints that also belong to faces.
+        const auto builtVertices = candidate->vertices.size(), builtEdges = candidate->edges.size();
+        for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+            if (mesh->vertexCorners[i].empty()) candidate->vertices.push_back(mesh->vertices[i]);
+        }
+        for (size_t i = 0; i < mesh->edges.size(); ++i) {
+            if (mesh->edgeCorners[i].empty()) candidate->edges.push_back(mesh->edges[i]);
+        }
+        if (candidate->vertices.size() != builtVertices || candidate->edges.size() != builtEdges)
+            candidate->rebuildTopology();
+
+        if (mesh->layers) {
+            const size_t n = candidate->corners.size();
+            if (!mesh->layers->withinBudget(n)) throw std::length_error("Layer memory budget exceeded");
+            auto layers = std::make_shared<PGMeshLayers>(*mesh->layers);
+            for (auto& map : layers->uv.maps) {
+                if (!map.data) continue; // The active map lives on the corners.
+                auto data = std::make_shared<PGMapSample>();
+                data->uv.reserve(n);
+                data->flags.reserve(n);
+                for (uint32_t ci : originalLoops) {
+                    data->uv.push_back(map.data->uv[ci]);
+                    data->flags.push_back(map.data->flags[ci]);
+                }
+                for (size_t i = originalLoops.size(); i < n; ++i) {
+                    data->uv.push_back(candidate->corners[i].uv);
+                    data->flags.push_back(candidate->corners[i].flags & kPGMapFlags);
+                }
+                map.data = std::move(data);
+            }
+            if (painted && originalLoops.size() + generatedColors.size() + terminalColors.size() != n)
+                throw std::invalid_argument("Incomplete bevel color map");
+            for (auto& map : layers->color.maps) {
+                const auto& src = map.data->color;
+                auto data = std::make_shared<PGMapSample>();
+                data->color.reserve(n);
+                for (uint32_t ci : originalLoops) data->color.push_back(src[ci]);
+                for (auto [from, to, step] : generatedColors) {
+                    const auto& a = src[from];
+                    const auto& b = src[to];
+                    const float t = float(step) / segments;
+                    data->color.push_back({std::lerp(a.x,b.x,t), std::lerp(a.y,b.y,t),
+                                           std::lerp(a.z,b.z,t), std::lerp(a.w,b.w,t)});
+                }
+                for (uint32_t ci : terminalColors) data->color.push_back(src[ci]);
+                map.data = std::move(data);
+            }
+            candidate->layers = std::move(layers);
+        }
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

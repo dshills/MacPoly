@@ -450,3 +450,59 @@ extension MeshLayerTests {
         }
     }
 }
+
+extension MeshLayerTests {
+    func testBevelPreservesIndependentPinsAndInterpolatesCornerColors() throws {
+        let base = MeshHandle.cube()
+        let uv = (0..<base.cornerCount).map { SIMD2<Float>(Float($0), Float($0)/24) }
+        let colors = (0..<base.cornerCount).map { SIMD4<Float>(Float($0),0.5,0.6,1) }
+        let ink = SIMD4<Float>(0.1,0.3,0.2,0.9)
+        let mesh = try base.uvSetPins(cornerIDs: [base.corners[0].id], pinned: true).get().mesh
+            .addingUVLayer(name: "Decal", coordinates: uv)
+            .activatingUVLayer(1)
+            .uvSetPins(cornerIDs: [base.corners[2].id], pinned: true).get().mesh
+            .settingRenderUVLayer(1).activatingUVLayer(0)
+            .addingColorLayer(name: "Tint", colors: colors)
+            .addingColorLayer(name: "Ink", colors: Array(repeating: ink, count: base.cornerCount))
+            .settingRenderColorLayer(1)
+        let alternate = try mesh.activatingUVLayer(1)
+        let srcHash = mesh.contentHashHex
+        for segments: UInt32 in [1,4] {
+            let result = try mesh.applyBevel(width: 0.15, segments: segments, filter: .all, angleDegrees: 30).get().mesh
+            XCTAssertTrue(result.validate().isValid)
+            XCTAssertEqual(result.uvLayers, mesh.uvLayers)
+            XCTAssertEqual(result.colorLayers, mesh.colorLayers)
+            XCTAssertEqual(Array(result.corners.prefix(24)).map(\.id), mesh.corners.map(\.id))
+            XCTAssertEqual(Array(result.corners.prefix(24)).map(\.flags), mesh.corners.map(\.flags))
+            let decal = try result.activatingUVLayer(1)
+            XCTAssertEqual(Array(decal.corners.prefix(24)).map(\.flags), alternate.corners.map(\.flags))
+            let decalUV = try XCTUnwrap(decal.uvCoordinates())
+            XCTAssertEqual(Array(decalUV.prefix(24)), uv)
+            XCTAssertEqual(decalUV.dropFirst(24), try XCTUnwrap(result.uvCoordinates()).dropFirst(24))
+            let tint = try XCTUnwrap(result.cornerColors(layerID: 0))
+            XCTAssertEqual(Array(tint.prefix(24)), colors)
+            XCTAssertEqual(result.cornerColors(layerID: 1), Array(repeating: ink, count: result.cornerCount))
+            XCTAssertEqual(try MeshHandle.decodeMPMesh(data: result.encodeMPMesh().get()).get().mesh, result)
+        }
+        let edge = mesh.edges[0]
+        let partial = try mesh.bevelEdges(edgeIDs: [edge.id], width: 0.15, segments: 2).get().mesh
+        let paint = try XCTUnwrap(partial.cornerColors(layerID: 0))
+        let strip = Int(partial.faces[6].cornerStart)
+        XCTAssertNotEqual(paint[strip], paint[strip + 5])
+        XCTAssertEqual(paint[strip + 1], (paint[strip] + paint[strip + 5]) / 2)
+        XCTAssertEqual(paint[strip + 2], (paint[strip + 3] + paint[strip + 6]) / 2)
+        XCTAssertEqual(mesh.contentHashHex, srcHash)
+    }
+
+    func testBevelKeepsUnrelatedLooseVertex() throws {
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[1,1,1],[-1,-1,1],[-1,1,-1],[1,-1,-1],[4,5,6]],
+            faceCornerCounts: [3,3,3,3],
+            faceVertexIndices: [0,1,2, 1,0,3, 0,2,3, 2,1,3]).get().mesh
+        let loose = try mesh.selectTopology(.loose(.vertex))
+        XCTAssertEqual(loose.count, 1)
+        let output = try mesh.bevelEdges(edgeIDs: [mesh.edges[0].id], width: 0.1, segments: 2).get().mesh
+        XCTAssertEqual(try output.selectTopology(.loose(.vertex)), loose)
+        XCTAssertTrue(output.validate().isValid)
+    }
+}
