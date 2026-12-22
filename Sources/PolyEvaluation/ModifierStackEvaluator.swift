@@ -495,7 +495,8 @@ public struct ModifierStackEvaluator: Sendable {
     /// Bake against the same solved transforms as the viewport. A pending
     /// preview can still be displaying an older revision or scene placement.
     public static func applyThrough(modifierID: ModifierID, on objectID: ObjectID,
-                                    snapshot: DocumentSnapshot, clipID: ClipID?, frame: Int) throws -> ApplyThroughResult {
+                                    snapshot: DocumentSnapshot, clipID: ClipID?, frame: Int,
+                                    maxTriangles: Int = defaultMaxTriangles) throws -> ApplyThroughResult {
         guard let data = snapshot.objects[objectID]?.kind.meshData, let mesh = snapshot.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation("Select an existing mesh before applying the stack.")
         }
@@ -509,7 +510,8 @@ public struct ModifierStackEvaluator: Sendable {
         let seconds = TimeClock.ticksToSeconds(TimeClock.frameToTicks(frame: frame, fps: fps))
         let context = sceneContext(snapshot: snapshot, host: objectID, data: data, world: world,
                                    matrices: matrices, seconds: seconds)
-        return try applyThrough(modifierID: modifierID, in: data.modifiers, baseMesh: mesh, sceneContext: context)
+        return try applyThrough(modifierID: modifierID, in: data.modifiers, baseMesh: mesh, maxTriangles: maxTriangles,
+                                sceneContext: context)
     }
 
     static func sceneContext(snapshot: DocumentSnapshot, host: ObjectID, data: MeshObjectData,

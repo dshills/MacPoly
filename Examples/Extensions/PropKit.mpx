@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "id": "org.macpoly.propkit",
+  "title": "Finish prop",
+  "kind": "panel",
+  "permissions": [
+    "document.read",
+    "document.edit",
+    "mesh.read",
+    "mesh.edit",
+    "material.edit",
+    "modifier.edit",
+    "document.export"
+  ],
+  "controls": [
+    {
+      "id": "bevelwidth",
+      "title": "Bevel (m)",
+      "minimum": 0.002,
+      "maximum": 0.1,
+      "initial": 0.02
+    },
+    {
+      "id": "plinthheight",
+      "title": "Plinth height (m)",
+      "minimum": 0.05,
+      "maximum": 1,
+      "initial": 0.2
+    }
+  ],
+  "timeoutMS": 4000,
+  "script": "// Finish one selected prop: panel its largest top face, add UVs, materials and\n// bevels, build a plinth from its bounds, and export both as one GLB.\nconst prop = input.objects.find(o => o.selected && o.mesh);\nif (!prop) throw Error(\"Select a mesh\");\nconst mesh = input.meshes[prop.id];\nconst points = api.decode(mesh.positions, \"f64\");\nconst counts = api.decode(mesh.counts, \"u32\");\nconst indices = api.decode(mesh.indices, \"u32\");\nconst [propMaterial, plinthMaterial, plinth, plinthMesh, bevel, normals] = input.ids;\nconst { bevelwidth: bevelWidth, plinthheight: plinthHeight } = input.controls;\nconst commands = [];\n\n// Largest upward face, by its area vector.\nlet best = -1, bestArea = 0;\nfor (let face = 0, start = 0; face < counts.length; start += counts[face++]) {\n  const area = [0, 0, 0];\n  for (let k = 0; k < counts[face]; k++) {\n    const a = indices[start + k] * 3, b = indices[start + (k + 1) % counts[face]] * 3;\n    for (let d = 0; d < 3; d++) {\n      const e = (d + 1) % 3, f = (d + 2) % 3;\n      area[d] += (points[a + e] * points[b + f] - points[a + f] * points[b + e]) / 2;\n    }\n  }\n  const size = Math.hypot(...area);\n  if (area[1] > 0.99 * size && size > bestArea) { best = face; bestArea = size; }\n}\nif (best >= 0) {\n  const step = Math.sqrt(bestArea) * 0.1;\n  commands.push(\n    { op: \"mesh.edit\", id: prop.id, operation: \"inset\", faces: [best], settings: { thickness: step } },\n    { op: \"mesh.edit\", id: prop.id, operation: \"extrude\", target: \"result\", settings: { distance: -step / 2 } });\n}\ncommands.push(\n  { op: \"mesh.edit\", id: prop.id, operation: \"uvProject\", target: \"all\", settings: { method: \"box\" } },\n  { op: \"material.add\", materialID: propMaterial, name: \"Painted metal\",\n    settings: { baseColor: [0.12, 0.3, 0.34, 1], metallic: 0.7, roughness: 0.38 } },\n  { op: \"material.assign\", id: prop.id, materialID: propMaterial },\n  { op: \"modifier.add\", id: prop.id, modifierID: bevel, kind: \"bevel\", settings: { width: bevelWidth, segments: 2 } },\n  { op: \"modifier.add\", id: prop.id, modifierID: normals, kind: \"weightedNormal\" });\n\n// Bounds follow the object's own scale and position. Rotation is ignored here.\nconst low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];\npoints.forEach((value, i) => {\n  const d = i % 3, world = value * prop.scale[d] + prop.translation[d];\n  low[d] = Math.min(low[d], world);\n  high[d] = Math.max(high[d], world);\n});\nconst margin = Math.max(high[0] - low[0], high[2] - low[2]) * 0.1;\nconst ring = (grow, y) => [[low[0] - grow, y, low[2] - grow], [high[0] + grow, y, low[2] - grow],\n                           [high[0] + grow, y, high[2] + grow], [low[0] - grow, y, high[2] + grow]];\nconst corners = [...ring(margin * 1.5, low[1] - plinthHeight), ...ring(margin, low[1])];\nconst quads = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];\ncommands.push(\n  { op: \"mesh.add\", id: plinth, meshID: plinthMesh, name: prop.name.slice(0, 40) + \" plinth\",\n    positions: api.encode(corners.flat(), \"f64\"), counts: api.encode(quads.map(q => q.length), \"u32\"),\n    indices: api.encode(quads.flat(), \"u32\"), uvs: api.encode(quads.flatMap(() => [0, 0, 0, 1, 1, 1, 1, 0]), \"f32\") },\n  { op: \"material.add\", materialID: plinthMaterial, name: \"Plinth stone\", settings: { roughness: 0.85, surfacePattern: \"terrazzo\" } },\n  { op: \"material.assign\", id: plinth, materialID: plinthMaterial },\n  { op: \"selection.set\", ids: [prop.id, plinth] },\n  { op: \"document.export\", stem: \"finished-prop\", format: \"glb\", ids: [prop.id, plinth] });\n\nreturn { version: 2, commands };\n"
+}

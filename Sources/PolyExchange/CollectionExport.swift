@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import PolyCore
 
 /// A portable recipe deliberately has no destination or permission to accept loss.
@@ -220,6 +221,13 @@ public struct CollectionExportPlan: Sendable {
     /// sibling directory. Writers may create sidecars but never see prior output.
     public func publish(to destination: URL, approved: Set<ExchangeLossCode> = [],
                         progress: (Int) throws -> Void = { _ in }) throws {
+        try stage(for: destination, approved: approved, progress: progress).publish()
+    }
+
+    /// Write every file to a hidden sibling of the destination. Nothing appears
+    /// there until the stage is published. An unpublished stage removes itself.
+    public func stage(for destination: URL, approved: Set<ExchangeLossCode> = [],
+                      progress: (Int) throws -> Void = { _ in }) throws -> CollectionExportStage {
         try Task.checkCancellation()
         let combined = report.combined
         guard !combined.isBlocked else { throw ExchangeError.blocked(combined) }
@@ -239,8 +247,7 @@ public struct CollectionExportPlan: Sendable {
         }
         let stage = parent.appendingPathComponent(".macpoly-batch-" + UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        var published = false
-        defer { if !published { try? manager.removeItem(at: stage) } }
+        let staged = CollectionExportStage(directory: stage, target: target)
         for (index, job) in report.recipe.jobs.enumerated() {
             try Task.checkCancellation()
             let entry = report.entries[index]
@@ -252,9 +259,73 @@ public struct CollectionExportPlan: Sendable {
         }
         try report.recipe.encoder.encode(report).write(to: stage.appendingPathComponent("manifest.json"), options: .withoutOverwriting)
         try Task.checkCancellation()
-        guard renamex_np(stage.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
-            throw ExchangeError.ioFailure("Could not publish \(name). \(String(cString: strerror(errno)))")
+        return staged
+    }
+}
+
+/// A complete export that is not visible yet. Publishing is one exclusive
+/// rename, so it never replaces an existing item.
+public final class CollectionExportStage: ExtensionPublication {
+    private let directory: URL
+    public let target: URL
+    private let published = OSAllocatedUnfairLock(initialState: false)
+    private let identity: Identity?
+
+    private struct Identity: Equatable {
+        let device: dev_t, inode: ino_t
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return nil }
+            (device, inode) = (info.st_dev, info.st_ino)
         }
-        published = true
+    }
+
+    fileprivate init(directory: URL, target: URL) {
+        self.directory = directory
+        self.target = target
+        identity = Identity(directory)
+    }
+
+    deinit {
+        if !published.withLock({ $0 }) { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    public func publish() throws {
+        try published.withLock { published in
+            guard !published, renamex_np(directory.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw ExchangeError.ioFailure("Could not publish \(target.lastPathComponent). \(String(cString: strerror(errno)))")
+            }
+            published = true
+        }
+    }
+
+    /// Takes back a published export and deletes it. Anything else that has
+    /// since taken its place is left alone.
+    public func withdraw() {
+        published.withLock { published in
+            guard published, let identity, Identity(target) == identity,
+                  renamex_np(target.path, directory.path, UInt32(RENAME_EXCL)) == 0 else { return }
+            // The target may have been swapped between the check and the rename.
+            guard Identity(directory) == identity else {
+                _ = renamex_np(directory.path, target.path, UInt32(RENAME_EXCL))
+                return
+            }
+            published = false
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+}
+
+public extension CollectionExportRecipe {
+    /// An extension's exports as a batch over the whole scene collection. The
+    /// caller supplies the destination and the approved losses, as for any batch.
+    init(_ exports: [ExtensionExport], in snapshot: DocumentSnapshot) throws {
+        self.init(jobs: try exports.map { item in
+            guard let format = ExchangeFormat(rawValue: item.format) else {
+                throw ExchangeError.invalidInput("Unsupported export format.")
+            }
+            return Job(collection: snapshot.rootCollectionID.uuidString, stem: item.stem, format: format,
+                       only: item.objects, frame: item.frame, sidecars: format == .obj ? item.sidecars : nil)
+        })
     }
 }

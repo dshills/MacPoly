@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import PolyCore
+import PolyEvaluation
+import PolyExchange
 
 @MainActor
 struct ExtensionManagerView: View {
@@ -13,6 +16,8 @@ struct ExtensionManagerView: View {
     @State private var installing: ExtensionReview?
     @State private var controls = [String:Double]()
     @State private var pending: ExtensionResult?
+    @State private var exportPlan: CollectionExportPlan?
+    @State private var approvals = Set<ExchangeLossCode>()
     @State private var owner = UUID()
     @State private var job: Task<Void,Never>?
     @State private var safeMode = false
@@ -144,9 +149,17 @@ struct ExtensionManagerView: View {
                                 }
                             }
                         }
+                        if let exportPlan { exportReview(exportPlan.report) }
                         HStack {
                             Button("Discard") { cancel() }
-                            Button("Apply once") { apply(pending) }.buttonStyle(.borderedProminent)
+                            if let exportPlan {
+                                Button("Apply and export…") { export(pending, exportPlan) }.buttonStyle(.borderedProminent)
+                                    .disabled(job != nil || exportPlan.report.combined.isBlocked ||
+                                        !exportPlan.report.combined.requiredLossCodes.isSubset(of: approvals))
+                            } else {
+                                Button("Apply once") { apply(pending) }.buttonStyle(.borderedProminent)
+                            }
+                            if job != nil { ProgressView().controlSize(.small) }
                         }
                     } else if job != nil {
                         HStack {
@@ -155,7 +168,7 @@ struct ExtensionManagerView: View {
                             Button("Stop") { cancel() }
                         }
                     } else {
-                        Button(manifest.kind == .importer ? "Choose input and run…" : "Run for review") {
+                        Button(manifest.kind == .importer || manifest.permissions.contains(.image) ? "Choose input and run…" : "Run for review") {
                             run(package)
                         }.buttonStyle(.borderedProminent)
                     }
@@ -185,6 +198,33 @@ struct ExtensionManagerView: View {
         case .edit: "Propose edits to this document for your review"
         case .file: "Read one selected text file, up to 1 MiB"
         case .network: "Network access is blocked in API v1"
+        case .meshRead: "Read the geometry, UVs and colors of selected meshes"
+        case .meshEdit: "Propose new meshes and geometry changes for your review"
+        case .materialRead: "Read this document's materials, and the names and sizes of its images"
+        case .materialEdit: "Propose new materials, material changes and assignments for your review"
+        case .modifierRead: "Read the modifier stacks of this document's objects"
+        case .modifierEdit: "Propose adding, changing, applying or removing modifiers for your review"
+        case .image: "Use PNG or JPEG images you choose on each run, and read their file names and sizes"
+        case .export: "Ask to export this document. You choose a new folder each time"
+        }
+    }
+
+    private func exportReview(_ report: CollectionExportReport) -> some View {
+        let combined = report.combined
+        return VStack(alignment:.leading,spacing:6) {
+            Text("Files to export").font(.headline)
+            ForEach(report.entries,id:\.filename) { entry in
+                Text("\(entry.filename) · \(entry.members.count) objects").font(.caption.monospaced())
+            }
+            ForEach(combined.errors + combined.warnings,id:\.id) { issue in
+                Text(issue.message).font(.caption).foregroundStyle(issue.severity == .error ? Color.red : .orange)
+            }
+            ForEach(combined.losses,id:\.self) { loss in Text("\(loss.code.rawValue) · \(loss.message)").font(.caption) }
+            ForEach(ExchangeLossCode.allCases.filter(combined.requiredLossCodes.contains),id:\.rawValue) { code in
+                Toggle("Allow \(code.rawValue) loss",isOn:Binding(get:{ approvals.contains(code) },set:{ allowed in
+                    if allowed { approvals.insert(code) } else { approvals.remove(code) }
+                }))
+            }
         }
     }
 
@@ -203,24 +243,72 @@ struct ExtensionManagerView: View {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             file = url
         }
+        var images = [URL]()
+        if package.manifest.permissions.contains(.image) {
+            let panel = NSOpenPanel()
+            panel.message = "Let \(package.manifest.title) use these images for this run only. It can read their file names and sizes."
+            panel.allowedContentTypes = [.png,.jpeg]
+            panel.allowsMultipleSelection = true
+            guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+            images = panel.urls
+        }
         error = ""
         message = ""
         job = Task {
             do {
                 let result = try await host.prepare(package.id,snapshot:editor.snapshot,selection:editor.selection,
-                                                    controls:controls,file:file,reviewedDigest:package.digest,owner:owner)
+                                                    controls:controls,file:file,images:images,services:.evaluated(),
+                                                    reviewedDigest:package.digest,owner:owner)
+                if !Task.isCancelled, !result.exports.isEmpty {
+                    let review = Task.detached {
+                        try CollectionExportPlan(snapshot:result.stagedScene,
+                                                 recipe:.init(result.exports,in:result.stagedScene))
+                    }
+                    do {
+                        let plan = try await withTaskCancellationHandler { try await review.value } onCancel: { review.cancel() }
+                        if !Task.isCancelled { exportPlan = plan }
+                    } catch {
+                        // Release the reviewed edit so another run can start.
+                        host.cancel(ifOwnedBy:owner)
+                        throw error
+                    }
+                }
                 if !Task.isCancelled { pending = result }
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled {
+                    self.error = [error.localizedDescription,host.diagnostic].compactMap { $0 }.joined(separator:" ")
+                }
             }
             if !Task.isCancelled { job = nil; refresh() }
         }
     }
 
-    private func apply(_ result: ExtensionResult) {
+    /// Files are written beside the chosen folder first. The folder appears only
+    /// together with the edits.
+    private func export(_ result: ExtensionResult,_ plan: CollectionExportPlan) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "ExtensionExport"
+        panel.prompt = "Export"
+        panel.message = "Name a new folder. Existing folders are never replaced."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        error = ""
+        let work = Task.detached { [approvals] in try plan.stage(for:url,approved:approvals) }
+        job = Task {
+            do {
+                let stage = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                if !Task.isCancelled { apply(result,publication:stage) }
+            } catch {
+                // Keep the review so another folder can be chosen.
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+            if !Task.isCancelled { job = nil }
+        }
+    }
+
+    private func apply(_ result: ExtensionResult,publication: (any ExtensionPublication)? = nil) {
         act {
-            defer { pending = nil }
-            try host.commit(result,snapshot:editor.snapshot,selection:editor.selection) { plan in
+            defer { pending = nil; exportPlan = nil; approvals = [] }
+            try host.commit(result,snapshot:editor.snapshot,selection:editor.selection,publication:publication) { plan in
                 guard !editor.hasActivePreview else { throw ExtensionFailure.stale }
                 if let command = plan.command { try editor.executeCommand(command) }
                 else { editor.updateSelection { $0 = plan.selection } }
@@ -234,6 +322,8 @@ struct ExtensionManagerView: View {
         job?.cancel()
         job = nil
         pending = nil
+        exportPlan = nil
+        approvals = []
         refresh()
     }
 

@@ -11,6 +11,9 @@ public struct ExtensionResult: Sendable {
     public let operations: [String]
     public let proposedChanges: [String]
     public let extensionID: String
+    /// Files to write from `stagedScene`, the document as it will be after the edits.
+    public let exports: [ExtensionExport]
+    public let stagedScene: DocumentSnapshot
     fileprivate let token: UUID
     fileprivate let before: DocumentSnapshot
     fileprivate let selection: SelectionState
@@ -31,6 +34,8 @@ public final class ExtensionHost {
     public private(set) var events = [ExtensionEvent]()
     public private(set) var safeMode = false
     public private(set) var activeID: String?
+    /// Why the latest run was refused, for the person using the app.
+    public private(set) var diagnostic: String?
     public let forcedSafeMode: Bool
     private let catalog: URL?
     private let executable: URL?
@@ -141,6 +146,7 @@ public final class ExtensionHost {
     /// pass the host allowlist and the same typed registry used by automation.
     public func prepare(_ id: String,snapshot: DocumentSnapshot,selection: SelectionState = .init(),
                         controls: [String:Double] = [:],file: URL? = nil,
+                        images: [URL] = [],services: AutomationServices = .init(),
                         reviewedDigest: String? = nil, owner: UUID? = nil) async throws -> ExtensionResult {
         guard !Task.isCancelled else { throw ExtensionFailure.cancelled }
         guard !safeMode else { throw ExtensionFailure.safeMode }
@@ -156,14 +162,16 @@ public final class ExtensionHost {
         }
         let manifest = package.manifest
         guard (file != nil) == manifest.permissions.contains(.file) else { throw ExtensionFailure.file }
+        guard images.isEmpty != manifest.permissions.contains(.image) else { throw ExtensionFailure.image }
         let values = try manifest.parameters(controls)
         let ticket = UUID()
         token = ticket
         self.owner = owner
         activeID = id
+        diagnostic = nil
         log(id,"started")
         let job = Task.detached(priority:.userInitiated) {
-            try await Self.stage(manifest,snapshot,selection,values,file,ticket,executable)
+            try await Self.stage(manifest,snapshot,selection,values,file,images,services,ticket,executable)
         }
         task = job
         do {
@@ -174,9 +182,11 @@ public final class ExtensionHost {
             log(id,"review")
             return result
         } catch {
-            let failure = error as? ExtensionFailure ?? .invalidReply
+            let rejection = error as? ExtensionRejection
+            let failure = rejection?.failure ?? error as? ExtensionFailure ?? .invalidReply
             if token == ticket {
-                if failure != .cancelled && failure != .file {
+                diagnostic = rejection?.safeDetail
+                if failure != .cancelled && failure != .file && failure != .image {
                     attempts[id,default:0] += 1
                     if attempts[id,default:0] >= 2 { enabled.remove(id) }
                 }
@@ -190,10 +200,13 @@ public final class ExtensionHost {
         }
     }
 
-    /// No suspension between authorization and the single undoable edit.
+    /// No suspension between authorization and the single undoable edit. Staged
+    /// exports appear first and are withdrawn if the edit is refused.
     public func commit(_ result: ExtensionResult,snapshot: DocumentSnapshot,
-                       selection: SelectionState = .init(),apply: (AutomationPlan) throws -> Void) throws {
+                       selection: SelectionState = .init(),publication: (any ExtensionPublication)? = nil,
+                       apply: (AutomationPlan) throws -> Void) throws {
         guard token == result.token else { throw ExtensionFailure.stale }
+        guard result.exports.isEmpty == (publication == nil) else { throw ExtensionFailure.export }
         // Consume the review before calling application code, including
         // any synchronous history observers that could re-enter this method.
         token = nil
@@ -202,7 +215,13 @@ public final class ExtensionHost {
         guard authorized(result.extensionID,for:snapshot.documentID), result.before == snapshot,
               result.selection == selection, result.plan.revision == snapshot.revision,
               !Task.isCancelled else { throw ExtensionFailure.stale }
-        try apply(result.plan)
+        do {
+            try publication?.publish()
+            try apply(result.plan)
+        } catch {
+            publication?.withdraw()
+            throw error
+        }
         log(result.extensionID,"applied")
     }
 
@@ -224,8 +243,12 @@ public final class ExtensionHost {
         if events.count > 64 { events.removeLast() }
     }
 
+    /// Host work on a reply is bounded separately from the worker's own limit.
+    nonisolated private static let hostBudget = Duration.seconds(30)
+
     nonisolated private static func stage(_ manifest: ExtensionManifest,_ snapshot: DocumentSnapshot,
                                           _ selection: SelectionState,_ controls: [String:Double],_ file: URL?,
+                                          _ images: [URL],_ services: AutomationServices,
                                           _ token: UUID,_ executable: URL) async throws -> ExtensionResult {
         guard !Task.isCancelled else { throw ExtensionFailure.cancelled }
         let contents = try file.map { url -> String in
@@ -233,11 +256,46 @@ public final class ExtensionHost {
             guard let string = String(data:data,encoding:.utf8) else { throw ExtensionFailure.file }
             return string
         }
-        let canRead = manifest.permissions.contains(.read)
-        let allowed = ["object.add","object.transform","object.rename","selection.set"]
-            .filter { AutomationRegistry.operations.contains($0) }
+        let supplied = try ExtensionImages.read(images)
+        let input: String, offer: ExtensionOffer
+        if manifest.version == 1 {
+            (input,offer) = try firstVersionInput(manifest,snapshot,selection,controls,contents)
+        } else {
+            (input,offer) = try ExtensionDisclosure.input(manifest,snapshot:snapshot,selection:selection,controls:controls,
+                                                          file:contents,images:supplied)
+        }
+        let request = ExtensionRequest(script:manifest.script,input:input,timeoutMS:manifest.timeoutMS,
+                                       version:manifest.version == 1 ? nil : manifest.version)
+        let reply = try await ExtensionWorker.run(executable:executable,request:request)
+        let proposal = try ExtensionPolicy.review(reply,manifest:manifest,offer:offer)
+        guard !Task.isCancelled else { throw ExtensionFailure.cancelled }
+        var plan = AutomationPlan(documentID:snapshot.documentID,revision:snapshot.revision,command:nil,
+                                  selection:selection,reply:Data())
+        var scene = snapshot
+        if let checked = proposal.request {
+            var available = services
+            available.images.merge(supplied.map { ($0.id,$0) }) { $1 }
+            let deadline = ContinuousClock.now + hostBudget
+            do {
+                (plan,scene) = try AutomationRegistry.preview(checked,snapshot:snapshot,selection:selection,services:available,
+                    cancelled:{ Task.isCancelled || ContinuousClock.now > deadline })
+            } catch is CancellationError {
+                throw Task.isCancelled ? ExtensionFailure.cancelled : ExtensionFailure.time
+            } catch {
+                throw ExtensionRejection(failure:.invalidReply,detail:error.localizedDescription)
+            }
+        }
+        return ExtensionResult(operations:proposal.operations,proposedChanges:proposal.changes,extensionID:manifest.id,
+                               exports:proposal.exports,stagedScene:scene,token:token,before:snapshot,
+                               selection:selection,plan:plan)
+    }
+
+    nonisolated private static func firstVersionInput(_ manifest: ExtensionManifest,_ snapshot: DocumentSnapshot,
+                                                      _ selection: SelectionState,_ controls: [String:Double],
+                                                      _ contents: String?) throws -> (String,ExtensionOffer) {
         var objects: [ExtensionInput.Item]?
-        if canRead {
+        var offer = ExtensionOffer(fresh:(0..<256).map { _ in UUID().uuidString.lowercased() })
+        if manifest.permissions.contains(.read) {
             guard snapshot.objectOrder.count <= 8192 else { throw ExtensionFailure.invalid }
             let selected = Set(selection.selectedObjectIDs)
             objects = try snapshot.objectOrder.map { id in
@@ -245,46 +303,11 @@ public final class ExtensionHost {
                 return .init(id:id.uuidString,name:obj.name,translation:obj.transform.translation,
                              scale:obj.transform.scale,selected:selected.contains(id))
             }
+            offer.objects = Set(snapshot.objectOrder.map(\.rawValue))
         }
-        let ids = (0..<256).map { _ in UUID().uuidString.lowercased() }
-        let input = ExtensionInput(operations:allowed,controls:controls,objects:objects,file:contents,ids:ids)
-        let value = String(decoding:try JSONEncoder().encode(input),as:UTF8.self)
-        let request = ExtensionRequest(script:manifest.script,input:value,timeoutMS:manifest.timeoutMS)
-        let reply = try await ExtensionWorker.run(executable:executable,request:request)
-        guard let root = try? JSONSerialization.jsonObject(with:reply) as? [String:Any],
-              let commands = root["commands"] as? [[String:Any]], (1...512).contains(commands.count) else {
-            throw ExtensionFailure.invalidReply
-        }
-        var visible = Set(objects?.map(\.id) ?? [])
-        var free = Set(ids)
-        var ops = [String]()
-        for command in commands {
-            guard let op = command["op"] as? String, allowed.contains(op) else { throw ExtensionFailure.unsupported }
-            switch op {
-            case "object.add":
-                guard let id = command["id"] as? String, let mesh = command["meshID"] as? String,
-                      free.remove(id) != nil, free.remove(mesh) != nil else { throw ExtensionFailure.denied }
-                visible.insert(id)
-            case "selection.set":
-                guard let ids = command["ids"] as? [String], ids.allSatisfy(visible.contains) else {
-                    throw ExtensionFailure.denied
-                }
-            default:
-                guard let id = command["id"] as? String, visible.contains(id) else { throw ExtensionFailure.denied }
-            }
-            ops.append(op)
-        }
-        guard !Task.isCancelled else { throw ExtensionFailure.cancelled }
-        // Canonicalize the exact allowlisted representation. A second decoder
-        // must never reinterpret duplicate keys differently from the policy.
-        var envelope = root
-        envelope["label"] = "Extension · " + manifest.title
-        let checked = try JSONSerialization.data(withJSONObject:envelope,options:.sortedKeys)
-        let changes = try commands.map { command in
-            String(decoding:try JSONSerialization.data(withJSONObject:command,options:.sortedKeys),as:UTF8.self)
-        }
-        let plan = try AutomationRegistry.prepare(checked,snapshot:snapshot,selection:selection,cancelled:{ Task.isCancelled })
-        return ExtensionResult(operations:ops,proposedChanges:changes,extensionID:manifest.id,token:token,before:snapshot,
-                               selection:selection,plan:plan)
+        // API 1 has always listed its operations in this order.
+        let operations = ["object.add","object.transform","object.rename","selection.set"]
+        let input = ExtensionInput(operations:operations,controls:controls,objects:objects,file:contents,ids:offer.fresh)
+        return (String(decoding:try JSONEncoder().encode(input),as:UTF8.self),offer)
     }
 }

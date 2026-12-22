@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import PolyCore
+import PolyEvaluation
 
 @MainActor
 extension DocumentEditorState {
@@ -128,7 +129,7 @@ private struct JSONConsolePane: View {
         let snapshot = editor.committedSnapshot, selection = editor.selection
         let data = Data(request.utf8)
         let work = Task.detached {
-            try AutomationRegistry.prepare(data, snapshot: snapshot, selection: selection, cancelled: { Task.isCancelled })
+            try AutomationRegistry.prepare(data, snapshot: snapshot, selection: selection, services: .evaluated(), cancelled: { Task.isCancelled })
         }
         task = work
         Task {

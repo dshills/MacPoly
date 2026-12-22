@@ -24,13 +24,15 @@ public enum AutomationRegistry {
     public static let maxVertices = 500_000
     public static let operations = fields.keys.sorted()
 
-    private static let fields: [String:Set<String>] = [
+    private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
+    private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
         "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
         "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
         "property.get": ["id","property"], "property.set": ["id","property","value"],
-        "mesh.read": ["id"], "mesh.add": ["id","meshID","name","positions","counts","indices"],
+        "mesh.read": ["id","include"],
+        "mesh.add": ["id","meshID","name","positions","counts","indices","uvs","colors","materials"],
         "mesh.positions": ["id","positions"], "graph.get": ["id"], "graph.mute": ["id","nodeID","muted"],
         "graph.clear": ["id"]
     ]
@@ -43,7 +45,7 @@ public enum AutomationRegistry {
         let commands: [Action]
     }
 
-    private struct Action: Decodable {
+    struct Action: Decodable {
         let op: String
         let id, parentID: ObjectID?
         let meshID: MeshID?
@@ -55,6 +57,17 @@ public enum AutomationRegistry {
         let visible, preserveWorld, muted: Bool?
         let offset, count: Int?
         let positions, counts, indices: Data?
+        // Mesh, material and modifier authoring
+        let uvs, colors, materials: Data?
+        let include: [String]?
+        let materialID: MaterialID?
+        let modifierID: ModifierID?
+        let imageID: ImageID?
+        let operation, target, channel, kind: String?
+        let vertices, edges, faces: [Int]?
+        let slot, index: Int?
+        let enabled: Bool?
+        let settings: [String:AutomationValue]?
     }
 
     private static func bound(_ data: Data) throws {
@@ -95,7 +108,7 @@ public enum AutomationRegistry {
         return request
     }
 
-    private static func name(_ value: String?) throws -> String {
+    static func name(_ value: String?) throws -> String {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               value.utf8.count <= 256, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             throw AutomationError("Supply a nonempty name of at most 256 UTF-8 bytes without control characters.")
@@ -103,7 +116,7 @@ public enum AutomationRegistry {
         return value
     }
 
-    private static func positions(_ bytes: Data?, cancelled: () -> Bool) throws -> [SIMD3<Double>] {
+    static func positions(_ bytes: Data?, cancelled: () -> Bool) throws -> [SIMD3<Double>] {
         guard let bytes, bytes.count > 0, bytes.count <= maxVertices * 24, bytes.count % 24 == 0 else {
             throw AutomationError("Positions require 1...500000 little-endian float64 triples.")
         }
@@ -123,7 +136,7 @@ public enum AutomationRegistry {
         }
     }
 
-    private static func integers(_ bytes: Data?, maximum: Int) throws -> [UInt32] {
+    static func integers(_ bytes: Data?, maximum: Int) throws -> [UInt32] {
         guard let bytes, !bytes.isEmpty, bytes.count % 4 == 0, bytes.count <= maximum * 4 else {
             throw AutomationError("Invalid little-endian UInt32 geometry array.")
         }
@@ -132,9 +145,17 @@ public enum AutomationRegistry {
         }
     }
 
-    private static func encode(_ mesh: MeshHandle) throws -> [String:Any] {
+    static func encode(_ mesh: MeshHandle, include: [String] = []) throws -> [String:Any] {
+        let extra = include.reduce(0) { total, name in
+            switch name {
+            case "uvs": total + mesh.cornerCount * 8
+            case "colors": total + mesh.cornerCount * 16
+            case "materials": total + mesh.faceCount * 4
+            default: total + mesh.edgeCount * 8
+            }
+        }
         guard mesh.vertices.count <= maxVertices, mesh.corners.count <= 2_000_000,
-              mesh.vertices.count * 24 + mesh.corners.count * 4 + mesh.faces.count * 4 <= 16 << 20 else {
+              mesh.vertices.count * 24 + mesh.corners.count * 4 + mesh.faces.count * 4 + extra <= 16 << 20 else {
             throw AutomationError("Mesh exceeds the v1 bulk read budget.")
         }
         var positions = Data(), counts = Data(), indices = Data()
@@ -152,18 +173,22 @@ public enum AutomationRegistry {
                 withUnsafeBytes(of: index.littleEndian) { indices.append(contentsOf: $0) }
             }
         }
-        return ["positions":positions.base64EncodedString(), "counts":counts.base64EncodedString(),
-                "indices":indices.base64EncodedString(), "meshID":mesh.meshID.uuidString]
+        let base: [String:Any] = ["positions":positions.base64EncodedString(), "counts":counts.base64EncodedString(),
+                                  "indices":indices.base64EncodedString(), "meshID":mesh.meshID.uuidString]
+        guard !include.isEmpty else { return base }
+        return base.merging(try AutomationAuthoring.attributes(mesh, include: include, vertexIndex: map)) { first, _ in first }
     }
 
     public static func prepare(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState = .init(),
+                               services: AutomationServices = .init(),
                                cancelled: () -> Bool = { false }) throws -> AutomationPlan {
-        try preview(data, snapshot: snapshot, selection: selection, cancelled: cancelled).plan
+        try preview(data, snapshot: snapshot, selection: selection, services: services, cancelled: cancelled).plan
     }
 
     // A console statement can read an earlier edit before committing the
     // complete request. Only an isolated snapshot is exposed to that reader.
     static func preview(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState,
+                        services: AutomationServices = .init(),
                         cancelled: () -> Bool) throws -> (plan: AutomationPlan, scene: DocumentSnapshot) {
         if cancelled() { throw CancellationError() }
         let request = try decode(data)
@@ -174,6 +199,7 @@ public enum AutomationRegistry {
         var replies = [[String:Any]](), events = [[String:Any]](), remaining = maxBytes
         var verticesRemaining = maxVertices
         var editBytes = 0
+        var authored = AutomationAuthoring.Results()
         for (index, a) in request.commands.enumerated() {
             if cancelled() { throw CancellationError() }
             let invalid = AutomationError("Missing or invalid field for \(a.op) at command \(index).")
@@ -202,7 +228,11 @@ public enum AutomationRegistry {
                 output["properties"] = ["translation.x","translation.y","translation.z","scale.x","scale.y","scale.z"]
                 output["limits"] = ["commands":maxCommands, "requestBytes":maxBytes, "vertices":maxVertices]
                 output["events"] = ["object","mesh","graph","selection","property"]
-                output["geometry"] = ["positions":"float64x3-le","counts":"uint32-le","indices":"uint32-le"]
+                output["geometry"] = ["positions":"float64x3-le","counts":"uint32-le","indices":"uint32-le",
+                                      "uvs":"float32x2-le","colors":"float32x4-le","materials":"uint32-le",
+                                      "edges":"uint32x2-le","edgeFlags":"uint32-le"]
+                output["meshOperations"] = AutomationAuthoring.meshOperations
+                output["modifiers"] = AutomationModifiers.kinds
             case "objects.list":
                 let offset = a.offset ?? 0, count = a.count ?? 256
                 guard (0...scene.objectOrder.count).contains(offset), (1...4096).contains(count) else { throw invalid }
@@ -237,17 +267,11 @@ public enum AutomationRegistry {
                     }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
                 } else {
-                    let points = try positions(a.positions, cancelled: cancelled)
-                    let counts = try integers(a.counts, maximum: 500_000)
-                    let indices = try integers(a.indices, maximum: 2_000_000)
-                    guard counts.allSatisfy({ (3...4096).contains($0) }),
-                          counts.reduce(0, { $0 + Int($1) }) == indices.count,
-                          indices.allSatisfy({ $0 < points.count }) else { throw invalid }
-                    let built = try MeshHandle.buildFromRaw(id: mid, positions: points, faceCornerCounts: counts,
-                                                           faceVertexIndices: indices).get()
+                    let built = try AutomationAuthoring.buildMesh(a, id: mid, cancelled: cancelled)
+                    let slots = 1 + Int(built.faces.map(\.materialSlot).max() ?? 0)
                     let obj = SceneObject(id: id, name: title, collectionID: scene.rootCollectionID,
-                                          kind: .mesh(.init(meshID: mid, materialSlots: [nil])))
-                    command = .addObject(object: obj, mesh: built.mesh, meshName: title)
+                                          kind: .mesh(.init(meshID: mid, materialSlots: Array(repeating: nil, count: slots))))
+                    command = .addObject(object: obj, mesh: built, meshName: title)
                 }
                 output["id"] = id.uuidString
                 output["meshID"] = mid.uuidString
@@ -287,7 +311,7 @@ public enum AutomationRegistry {
                 let value = try mesh()
                 verticesRemaining -= value.vertexCount
                 guard verticesRemaining >= 0 else { throw invalid }
-                output.merge(try encode(value)) { _,new in new }
+                output.merge(try encode(value, include: a.include ?? [])) { _,new in new }
             case "mesh.positions":
                 let value = try mesh()
                 let points = try positions(a.positions, cancelled: cancelled)
@@ -305,7 +329,11 @@ public enum AutomationRegistry {
                     graph.nodes[n].muted = value
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }
-            default: throw invalid
+            default:
+                let outcome = try AutomationAuthoring.perform(a, scene: scene, label: label, results: &authored,
+                                                              services: services, cancelled: cancelled)
+                output.merge(outcome.output) { _,new in new }
+                command = outcome.command
             }
             if let command {
                 let outcome = try DocumentReducer.apply(command: command, to: scene, selection: current, nextRevision: scene.revision).get()
@@ -325,6 +353,10 @@ public enum AutomationRegistry {
         }
         if cancelled() { throw CancellationError() }
         if !edits.isEmpty, request.commands.contains(where: { $0.op == "selection.set" }) {
+            edits.append(.selectObjects(ids: current.selectedObjectIDs))
+        } else if authored.topologyChanged, current.mode != .object {
+            // Component IDs held by an open edit session may no longer exist.
+            current = SelectionState(selectedObjectIDs: current.selectedObjectIDs, activeObjectID: current.selectedObjectIDs.last)
             edits.append(.selectObjects(ids: current.selectedObjectIDs))
         }
         let result: [String:Any] = ["version":version,"label":label,"documentID":snapshot.documentID.uuidString,

@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 extension MCPToolRegistry {
     static var automationSchema: MCPToolSchema {
@@ -16,6 +17,7 @@ extension MCPToolRegistry {
         let plan: AutomationPlan
         do {
             plan = try AutomationRegistry.prepare(Data(text.utf8), snapshot: scene, selection: selected,
+                                                   services: .evaluated(),
                                                    cancelled: { Task.isCancelled })
         } catch {
             throw MCPToolError(code:"INVALID_AUTOMATION", message:error.localizedDescription)

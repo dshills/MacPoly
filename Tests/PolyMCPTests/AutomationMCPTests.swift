@@ -32,4 +32,22 @@ final class AutomationMCPTests: XCTestCase {
         let redone = try await host.redo()
         XCTAssertEqual(redone.snapshot.semanticHash(), actual.semanticHash())
     }
+
+    func testAppliesModifiersLikeTheOtherClients() async throws {
+        let initial = DocumentSnapshot.makeDefault()
+        let target = initial.objectOrder[0], modifier = UUID().uuidString
+        let host = InMemoryMCPDocumentHost(initialSnapshot: initial)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let result = await tools.callTool(name: "automation_run", arguments: ["request": .string("""
+        {"version":1,"commands":[
+          {"op":"modifier.add","id":"\(target)","modifierID":"\(modifier)","kind":"array","settings":{"count":3}},
+          {"op":"modifier.apply","id":"\(target)","modifierID":"\(modifier)"}]}
+        """)])
+        XCTAssertFalse(result.isError)
+        let scene = await host.readSnapshot(), info = await host.readHistorySummary()
+        let data = try XCTUnwrap(scene.objects[target]?.kind.meshData)
+        XCTAssertEqual(scene.meshes[data.meshID]?.faceCount, 18)
+        XCTAssertTrue(data.modifiers.isEmpty)
+        XCTAssertEqual(info.undoCount, 1)
+    }
 }

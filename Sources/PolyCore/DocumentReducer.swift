@@ -1421,7 +1421,8 @@ public enum DocumentReducer {
                         )
                     }
                     // Create a unique mesh ID so linked copies retain the original shared base mesh (`GEO-03`)
-                    let newMeshID = MeshID()
+                    // Keep a fresh ID chosen while planning, so later commands in the same batch can name this mesh.
+                    let newMeshID = next.meshes[evaluatedMesh.meshID] == nil ? evaluatedMesh.meshID : MeshID()
                     let bakedMesh = evaluatedMesh.clone(withNewID: newMeshID)
                     next.meshes[newMeshID] = bakedMesh
                     next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Applied"

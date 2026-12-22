@@ -1,5 +1,7 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
+import PolyExchange
 
 @main
 struct ExtensionProbe {
@@ -150,12 +152,141 @@ struct ExtensionProbe {
         try require(history.currentSnapshot.objects.count == initial.objects.count+3,"Importer count mismatch.")
         _ = try history.undo().get()
         try require(history.currentSnapshot.semanticHash() == source,"Importer did not undo in one step.")
+        try await authoring(examples:examples,worker:worker,root:root)
         try host.setSafeMode(true)
         let reopened = ExtensionHost(directory:root)
         try require(reopened.safeMode && !reopened.installed.isEmpty,"Safe mode was lost.")
         try await expect(.safeMode) { _ = try await reopened.prepare(panel.id,snapshot:initial) }
         try reopened.setSafeMode(false)
         try await expect(.denied) { _ = try await reopened.prepare(panel.id,snapshot:initial) }
-        print("{\"panel\":true,\"batch\":true,\"imported\":3,\"rolledBack\":true,\"fileDenied\":true,\"networkDenied\":true,\"revoked\":true,\"boundedRestart\":true,\"safeMode\":true}")
+        print("{\"panel\":true,\"batch\":true,\"imported\":3,\"rolledBack\":true,\"fileDenied\":true,\"networkDenied\":true,\"revoked\":true,\"boundedRestart\":true,\"safeMode\":true,\"authoring\":true}")
+    }
+
+    /// API 2: geometry, materials, modifiers and exports through the real worker.
+    @MainActor static func authoring(examples: URL,worker: URL,root: URL) async throws {
+        let fm = FileManager.default
+        // Without a directory the host keeps its catalog in memory only.
+        let host = ExtensionHost(workerExecutable:worker)
+        let initial = DocumentSnapshot.makeDefault()
+        let selection = initial.defaultInitialSelection
+        let source = initial.semanticHash()
+        let history = TransactionHistory(initialSnapshot:initial)
+        let output = root.appending(path:"exports")
+        try fm.createDirectory(at:output,withIntermediateDirectories:false)
+
+        func edit(_ plan: AutomationPlan) throws {
+            guard let command = plan.command, history.commit(command:command).isCommitted else { throw Mismatch("Edit refused.") }
+        }
+        func stage(_ result: ExtensionResult,_ name: String) throws -> CollectionExportStage {
+            let plan = try CollectionExportPlan(snapshot:result.stagedScene,recipe:.init(result.exports,in:result.stagedScene))
+            return try plan.stage(for:output.appending(path:name),approved:plan.report.combined.requiredLossCodes)
+        }
+        func install(_ id: String,_ permissions: [ExtensionPermission],_ script: String,timeout: Int = 4000) throws {
+            let package = try ExtensionReview(bytes:JSONSerialization.data(withJSONObject:["version":2,"id":id,"title":"Probe",
+                "kind":"operation","permissions":permissions.map(\.rawValue),"timeoutMS":timeout,"controls":[],"script":script]))
+            try host.install(package)
+            try host.grant(id,documentID:initial.documentID,permissions:Set(permissions))
+        }
+
+        // The shipped example uses all four areas in one undoable step.
+        let kit = try ExtensionReview(url:examples.appending(path:"PropKit.mpx"))
+        try host.install(kit)
+        try await expect(.denied) { _ = try await host.prepare(kit.id,snapshot:initial) }
+        try host.grant(kit.id,documentID:initial.documentID,permissions:Set(kit.manifest.permissions))
+        let result: ExtensionResult
+        do { result = try await host.prepare(kit.id,snapshot:initial,selection:selection,services:.evaluated()) }
+        catch { throw Mismatch("PropKit: \(error.localizedDescription) \(host.diagnostic ?? "")") }
+        // A result with exports cannot be applied without writing them.
+        try await expect(.export) { try host.commit(result,snapshot:initial,selection:selection) { try edit($0) } }
+        // A refused edit takes its files back.
+        let doomed = try stage(result,"refused")
+        do {
+            try host.commit(result,snapshot:initial,selection:selection,publication:doomed) { _ in throw Mismatch("refused edit") }
+            throw Mismatch("Unexpected commit.")
+        } catch let error as Mismatch { try require(error.errorDescription == "refused edit",error.errorDescription ?? "") }
+        try require(!fm.fileExists(atPath:output.appending(path:"refused").path),"A refused edit left an export.")
+
+        let again = try await host.prepare(kit.id,snapshot:initial,selection:selection,services:.evaluated())
+        try host.commit(again,snapshot:initial,selection:selection,publication:try stage(again,"kit")) { try edit($0) }
+        let edited = history.currentSnapshot
+        try require(edited.objects.count == initial.objects.count+1 && edited.materials.count == initial.materials.count+2,"PropKit result mismatch.")
+        try require(edited.semanticHash() == again.stagedScene.semanticHash(),"The export does not match the edited document.")
+        let glb = try ExchangeRegistry.read(.glb,from:output.appending(path:"kit/finished-prop.glb"))
+        try require(glb.snapshot.objects.values.filter { $0.kind.meshData != nil }.count == 2,"Exported GLB mismatch.")
+        _ = try history.undo().get()
+        try require(history.currentSnapshot.semanticHash() == source && history.undoCount == 0,"PropKit did not undo in one step.")
+
+        // Buffer helpers preserve every bit, and cannot be reached from API 1.
+        try install("buffers",[.read,.meshRead,.meshEdit],"""
+            const o = input.objects.find(o => o.selected), m = input.meshes[o.id];
+            for (const [k,t] of [["positions","f64"],["counts","u32"],["indices","u32"],["uvs","f32"]])
+              if (api.encode(api.decode(m[k],t),t) !== m[k]) throw Error(k);
+            for (const bad of ["AAA","AA*A","A=AA","\u{e9}AAA"]) {
+              let refused = false;
+              try { api.decode(bad,"u32"); } catch { refused = true; }
+              if (!refused) throw Error(bad);
+            }
+            const p = api.decode(m.positions,"f64").map(v => v * 2);
+            return {version:2,commands:[{op:"mesh.replace",id:o.id,positions:api.encode(p,"f64"),counts:m.counts,indices:m.indices,uvs:m.uvs}]};
+            """)
+        let scaled = try await host.prepare("buffers",snapshot:initial,selection:selection)
+        host.cancel()
+        guard let object = selection.activeObjectID, let id = initial.objects[object]?.kind.meshData?.meshID,
+              let before = initial.meshes[id], let after = scaled.stagedScene.meshes[id] else { throw Mismatch("Missing mesh.") }
+        try require(after.bounds.max == before.bounds.max * 2,"Buffer round trip mismatch.")
+
+        // The largest permitted read stays inside the worker's memory limit.
+        let dense = MeshHandle.plane(id:MeshID(),segX:210,segZ:210)
+        let sheet = SceneObject(name:"Sheet",collectionID:initial.rootCollectionID,kind:.mesh(.init(meshID:dense.meshID)))
+        let large = try DocumentReducer.apply(command:.addObject(object:sheet,mesh:dense),to:initial,selection:.init()).get().snapshot
+        do {
+            _ = try await host.prepare("buffers",snapshot:large,selection:.init(selectedObjectIDs:[sheet.id],activeObjectID:sheet.id))
+        } catch { throw Mismatch("Large mesh: \(error.localizedDescription) \(host.diagnostic ?? "")") }
+        host.cancel()
+
+        // Hostile scripts. Two failures suspend a grant, so each gets its own package.
+        let all: [ExtensionPermission] = [.read,.edit,.meshRead,.meshEdit,.materialEdit,.modifierEdit,.export]
+        let first = "const id = input.objects.find(o => o.selected).id; "
+        let hostile: [(String,[ExtensionPermission],String,ExtensionFailure)] = [
+            ("undeclared",[.read,.edit],first+"return {version:2,commands:[{op:'mesh.edit',id,operation:'triangulate',target:'all'}]}",.unsupported),
+            ("escape",all,"return {version:2,commands:[{op:'document.export',stem:'../../escape',format:'glb'}]}",.invalidReply),
+            ("absolute",all,"return {version:2,commands:[{op:'document.export',stem:'a',format:'glb',path:'/tmp/a'}]}",.invalidReply),
+            ("range",all,first+"return {version:2,commands:[{op:'object.rename',id,name:'Partial'},{op:'mesh.edit',id,operation:'inset',faces:[99],settings:{thickness:1}}]}",.invalidReply),
+            ("not-a-number",all,first+"return {version:2,commands:[{op:'object.transform',id,translation:[NaN,0,0]}]}",.invalidReply),
+            ("infinite",all,first+"const text = `{\"version\":2,\"commands\":[{\"op\":\"object.transform\",\"id\":\"${id}\",\"translation\":[-1e999,0,0]}]}`; JSON.stringify = () => text; return 1",.invalidReply),
+            ("nan-buffer",all,first+"const m = input.meshes[id]; const p = api.decode(m.positions,'f64'); p[0] = NaN; return {version:2,commands:[{op:'mesh.replace',id,positions:api.encode(p,'f64'),counts:m.counts,indices:m.indices}]}",.invalidReply),
+            ("huge",all,"return {version:2,label:'x'.repeat(9<<20),commands:[]}",.invalidReply),
+            ("crash",all,first+"const commands = [{op:'object.rename',id,name:'Partial'}]; commands.push(null.op); return {version:2,commands}",.failed),
+            ("hang",all,first+"const commands = [{op:'object.rename',id,name:'Partial'}]; for (;;) commands.length = 1",.time),
+            ("memory",all,first+"const commands = [{op:'object.rename',id,name:'Partial'}], hold = []; for (;;) hold.push(new Float64Array(1<<17).fill(1))",.memory),
+            ("files",all,"return api.readFile()",.failed)
+        ]
+        for (id,permissions,script,failure) in hostile {
+            try install("hostile-"+id,permissions,script,timeout:failure == .time ? 500 : 4000)
+            try await expect(failure) { _ = try await host.prepare("hostile-"+id,snapshot:initial,selection:selection,services:.evaluated()) }
+            try require(host.activeID == nil,"\(id) left the host busy.")
+        }
+        try require(history.currentSnapshot.semanticHash() == source,"A hostile script changed the document.")
+        let files = try fm.contentsOfDirectory(atPath:output.path)
+        try require(files == ["kit"],"Unexpected files: \(files).")
+
+        // Images reach the document only through the file a person picked.
+        try install("textures",[.read,.materialEdit,.image],"""
+            const id = input.objects.find(o => o.selected).id, m = input.ids[0], image = input.images[0];
+            if (Object.keys(image).sort().join() !== "format,height,id,missing,name,supplied,width") throw Error();
+            return {version:2,commands:[{op:"material.add",materialID:m,name:"Decal"},{op:"material.assign",id,materialID:m},
+              {op:"material.texture",materialID:m,channel:"baseColor",imageID:image.id}]};
+            """)
+        try await expect(.image) { _ = try await host.prepare("textures",snapshot:initial,selection:selection) }
+        let picture = root.appending(path:"decal.png")
+        try TextureImage.white.write(to:picture)
+        let decal = try await host.prepare("textures",snapshot:initial,selection:selection,images:[picture])
+        try host.commit(decal,snapshot:initial,selection:selection) { try edit($0) }
+        try require(history.currentSnapshot.images.count == initial.images.count+1,"The chosen image was not bound.")
+    }
+
+    private enum TextureImage {
+        /// One white pixel.
+        static let white = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")!
     }
 }
