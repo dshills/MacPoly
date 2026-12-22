@@ -108,3 +108,38 @@ extension MeshFinishingTests {
         XCTAssertThrowsError(try MeshEditOperation.weld(distance: 0).prepare(label: "Weld", snapshot: doc, selection: selection))
     }
 }
+
+extension MeshFinishingTests {
+    func testBridgeCutsTwistAndSecondaryLayers() throws {
+        let tube = MeshHandle.cylinder(segments: 8, capEnds: false)
+        let pair = try tube.join(secondary: tube, secondaryToPrimary: Transform(translation: [0,3,0]).matrix).get().mesh
+        let tint = SIMD4<Float>(0.2,0.3,0.8,1)
+        let mesh = try pair.addingUVLayer(name: "Decal", coordinates: Array(repeating: [2,3], count: pair.cornerCount))
+            .addingColorLayer(name: "Ink", colors: Array(repeating: tint, count: pair.cornerCount))
+        let y = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, $0.position.y) })
+        func rim(_ h: Double) -> [UInt64] {
+            mesh.edges.filter { y[$0.v0] == h && y[$0.v1] == h }.map(\.id)
+        }
+        let a = rim(1), b = rim(2)
+        XCTAssertEqual(a.count, 8)
+        let result = try mesh.bridgeLoops(loopAEdges: a, loopBEdges: b, cuts: 3).get()
+        let joined = result.mesh
+        XCTAssertEqual(result.remap.createdVertices.count, 24)
+        XCTAssertEqual(result.remap.createdFaces.count, 32)
+        XCTAssertEqual(result.remap.createdFaces, result.remap.selectedResult)
+        XCTAssertEqual(Set(joined.vertices.suffix(24).map { $0.position.y }), [1.25,1.5,1.75])
+        XCTAssertEqual(joined.uvLayers, mesh.uvLayers)
+        XCTAssertEqual(Array(try XCTUnwrap(joined.uvCoordinates()).prefix(mesh.cornerCount)), mesh.uvCoordinates())
+        XCTAssertEqual(Array(try XCTUnwrap(joined.cornerColors()).prefix(mesh.cornerCount)), mesh.cornerColors())
+        XCTAssertEqual(joined.cornerColors()?.last, [1,1,1,1])
+        XCTAssertTrue(joined.validate().isValid)
+        let twisted = try mesh.bridgeLoops(loopAEdges: a, loopBEdges: b, twist: -1, cuts: 3).get()
+        XCTAssertTrue(twisted.mesh.validate().isValid)
+        XCTAssertEqual(twisted.remap.createdFaces.count, 64)
+        XCTAssertEqual(try mesh.bridgeLoops(loopAEdges: a, loopBEdges: b, twist: 7, cuts: 3).get().mesh.contentHashHex,
+                       twisted.mesh.contentHashHex)
+        XCTAssertThrowsError(try mesh.bridgeLoops(loopAEdges: a, loopBEdges: b, cuts: 65).get())
+        XCTAssertThrowsError(try mesh.bridgeLoops(loopAEdges: a, loopBEdges: a, cuts: 1).get())
+        XCTAssertEqual(mesh.vertexCount, 32)
+    }
+}

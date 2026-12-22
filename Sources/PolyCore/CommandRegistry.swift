@@ -660,6 +660,9 @@ public final class CommandRegistry: @unchecked Sendable {
                 tooltip: title + " on each selected edit cage.", scope: .editMode)) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
+                if id == "model.bridge", ctx.domain != .edge {
+                    return .disabled(reason: "Switch to edge selection first.")
+                }
                 if id == "model.weld", ctx.selection.domain != .vertex {
                     return .disabled(reason: "Switch to vertex selection first.")
                 }

@@ -695,6 +695,11 @@ PGStatus pg_mesh_bridge_loops(
     PGDiagnosticList* outDiagnostics
 );
 
+// Insert up to 64 linearly interpolated rings between matched rims.
+PGStatus pg_mesh_bridge_loops_with_cuts(
+    PGMeshRef mesh, const uint64_t* loopAEdges, size_t countA, const uint64_t* loopBEdges, size_t countB,
+    int32_t twist, uint32_t cuts, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+
 // Fill one oriented, simple boundary using quads. Span 0 fits the rim.
 // Signed offset rotates the anchor. Simple uses weighted linear interpolation.
 PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, uint32_t span,

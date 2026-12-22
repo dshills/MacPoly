@@ -4166,7 +4166,6 @@ public final class DocumentEditorState {
         case "model.vertexSlide": beginVertexSlidePreview()
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
         case "model.gridFill": showGridFill()
-        case "model.bridge": applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
         case "model.mergeCenter": applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
         case "model.mergeActive": applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")
         case "select.boundary", "select.smallerRegion", "select.largerRegion":
@@ -4192,8 +4191,8 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.similarityRequest = request
             }
-        case "model.weld":
-            let request = MeshJoinRequest(stamp: history.request, selection: selection)
+        case "model.weld", "model.bridge":
+            let request = MeshJoinRequest(bridge: id == "model.bridge", stamp: history.request, selection: selection)
             Task { @MainActor [weak self] in
                 await Task.yield()
                 self?.meshJoinRequest = request

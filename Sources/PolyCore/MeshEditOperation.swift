@@ -133,7 +133,7 @@ public enum MeshEditOperation: Sendable {
     case slide(factor: Double)
     case fill
     case gridFill(span: UInt32 = 0, offset: Int32 = 0, simple: Bool = true)
-    case bridge(twist: Int32)
+    case bridge(twist: Int32, cuts: UInt32 = 0)
     case split
     case dissolve
     case dissolveVertices
@@ -295,9 +295,9 @@ public enum MeshEditOperation: Sendable {
             case .gridFill(let span, let offset, let simple):
                 output = try mesh.gridFill(edgeIDs: ids, span: span, offset: offset, simple: simple,
                                            documentID: snapshot.documentID)
-            case .bridge(let twist):
+            case .bridge(let twist, let cuts):
                 let pair = try mesh.boundaryPair(ids)
-                output = try mesh.bridgeLoops(loopAEdges: pair.0, loopBEdges: pair.1, twist: twist).get()
+                output = try mesh.bridgeLoops(loopAEdges: pair.0, loopBEdges: pair.1, twist: twist, cuts: cuts).get()
             case .split:
                 output = try mesh.splitEdges(edgeIDs: ids).get()
             case .dissolveVertices:

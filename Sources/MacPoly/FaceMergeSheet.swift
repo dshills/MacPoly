@@ -78,6 +78,7 @@ struct FaceMergeSheet: View {
 
 struct MeshJoinRequest: Identifiable {
     let id = UUID()
+    let bridge: Bool
     let stamp: HistoryRequest
     let selection: SelectionState
 }
@@ -87,6 +88,8 @@ struct MeshJoinSheet: View {
     let request: MeshJoinRequest
     @Environment(\.dismiss) private var dismiss
     @State private var distance = "0.001"
+    @State private var twist = "0"
+    @State private var cuts = 0
     @State private var prepared: MeshEditOperation.Output?
     @State private var preparedInput: String?
     @State private var issue: String?
@@ -95,16 +98,25 @@ struct MeshJoinSheet: View {
         !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
     }
 
-    private var title: String { "Weld by Distance" }
-    private var input: String { distance }
+    private var title: String { request.bridge ? "Bridge Edge Loops" : "Weld by Distance" }
+    private var input: String { request.bridge ? "\(cuts)/\(twist)" : distance }
 
     private var operation: MeshEditOperation? {
+        if request.bridge {
+            guard let shift = Int32(twist.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+            return .bridge(twist: shift, cuts: UInt32(cuts))
+        }
         guard let value = Double(distance.trimmingCharacters(in: .whitespacesAndNewlines)),
               value.isFinite, value >= 0 else { return nil }
         return .weld(distance: value)
     }
 
     private func summary(_ result: MeshEditOperation.Output) -> String {
+        if request.bridge {
+            let vertices = result.remaps.values.reduce(0) { $0 + $1.createdVertices.count }
+            let faces = result.remaps.values.reduce(0) { $0 + $1.createdFaces.count }
+            return "Vertices added  \(vertices)     •     Faces added  \(faces)"
+        }
         let removed = result.remaps.values.reduce(0) { $0 + $1.mergedCount }
         let faces = result.remaps.values.reduce(0) { $0 + $1.deletedFaces.count }
         return "Vertices removed  \(removed)     •     Faces removed  \(faces)"
@@ -113,21 +125,31 @@ struct MeshJoinSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.title2.bold())
-            let count = request.selection.componentCount(in: .vertex)
-            Text(count == 0 ? "No vertices selected. This affects every vertex on the edited meshes."
-                             : "Merge nearby vertices among the \(count) selected vertices.")
-            LabeledContent("Distance in local meters") {
-                TextField("0.001", text: $distance).frame(width: 120)
-                    .accessibilityLabel("Weld distance in local meters")
+            if request.bridge {
+                Text("Connect two closed boundary loops with equal edge counts on each mesh.")
+                LabeledContent("Twist in edges") {
+                    TextField("0", text: $twist).frame(width: 110).accessibilityLabel("Twist in edges")
+                }
+                Stepper("Intermediate cuts   \(cuts)", value: $cuts, in: 0...64).monospacedDigit()
+                Text("Zero twist finds the closest alignment. Positive or negative steps shift the second loop. Warped quads split into triangles.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                let count = request.selection.componentCount(in: .vertex)
+                Text(count == 0 ? "No vertices selected. This affects every vertex on the edited meshes."
+                                 : "Merge nearby vertices among the \(count) selected vertices.")
+                LabeledContent("Distance in local meters") {
+                    TextField("0.001", text: $distance).frame(width: 120)
+                        .accessibilityLabel("Weld distance in local meters")
+                }
+                Text("Use 0 for exact duplicates. Each cluster moves to its average position. Welding clears custom split normals.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Use 0 for exact duplicates. Each cluster moves to its average position. Welding clears custom split normals.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             Group {
                 if stale {
                     Text("The document or selection changed. Reopen this command.").foregroundStyle(.red)
                 } else if operation == nil {
-                    Text("Enter a finite, nonnegative distance.").foregroundStyle(.red)
+                    Text(request.bridge ? "Enter a signed whole number for twist." : "Enter a finite, nonnegative distance.").foregroundStyle(.red)
                 } else if preparedInput != input {
                     ProgressView("Checking geometry…").controlSize(.small)
                 } else if let issue {

@@ -1291,7 +1291,18 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
-    public func bridgeLoops(loopAEdges: [UInt64], loopBEdges: [UInt64], twist: Int32 = 0) -> Result<MeshEditResult, PolyCoreError> {
+    public func bridgeLoops(loopAEdges: [UInt64], loopBEdges: [UInt64], twist: Int32 = 0,
+                            cuts: UInt32 = 0) -> Result<MeshEditResult, PolyCoreError> {
+        guard cuts <= 64, loopAEdges.count <= 16_384, loopAEdges.count == loopBEdges.count,
+              loopAEdges.count * (Int(cuts) + 1) <= 262_144 else {
+            return .failure(.invalidOperation("Use two equal loops with up to 16,384 edges, 64 cuts and 262,144 bridge cells."))
+        }
+        let attributes = 9 * max(0, uvLayers.count - 1) + 16 * colorLayers.count
+        let scratch = 3 * estimatedMemoryBytes + loopAEdges.count * (Int(cuts) + 1) * (1536 + 6 * attributes)
+        let lease: ResourceLease
+        do { lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: scratch)) }
+        catch { return .failure(.invalidOperation(error.localizedDescription)) }
+        defer { lease.release() }
         var outMesh: PGMeshRef?
         var remap = makeEmptyRemapTable()
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1301,7 +1312,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         }
         let st = loopAEdges.withUnsafeBufferPointer { aBuf in
             loopBEdges.withUnsafeBufferPointer { bBuf in
-                pg_mesh_bridge_loops(rawRef, aBuf.baseAddress, loopAEdges.count, bBuf.baseAddress, loopBEdges.count, twist, &outMesh, &remap, &diagList)
+                pg_mesh_bridge_loops_with_cuts(rawRef, aBuf.baseAddress, loopAEdges.count, bBuf.baseAddress, loopBEdges.count, twist, cuts, &outMesh, &remap, &diagList)
             }
         }
         let diags = extractDiagnostics(diagList)

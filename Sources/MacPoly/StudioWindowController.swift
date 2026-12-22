@@ -706,7 +706,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func meshBridgeLoops(_ sender: Any?) {
-        state.applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
+        state.executeCommand(id: "model.bridge")
     }
 
     @objc public func meshMergeCenter(_ sender: Any?) {

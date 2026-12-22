@@ -2652,6 +2652,21 @@ PGStatus pg_mesh_bridge_loops(
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
 ) {
+    return pg_mesh_bridge_loops_with_cuts(mesh, loopAEdges, countA, loopBEdges, countB, twist, 0,
+                                          outMesh, outRemap, outDiagnostics);
+}
+
+PGStatus pg_mesh_bridge_loops_with_cuts(
+    PGMeshRef mesh, const uint64_t* loopAEdges, size_t countA, const uint64_t* loopBEdges, size_t countB,
+    int32_t twist, uint32_t cuts, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (cuts > 64 || countA > 16384 || countA > 262144 / (cuts + 1)) {
+        DiagBuilder db;
+        db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_EDGE, 0, "Bridge supports up to 64 cuts, 16384 edges per loop and 262144 cells");
+        db.flush(outDiagnostics);
+        return PG_ERR_LIMIT_EXCEEDED;
+    }
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!loopAEdges || !loopBEdges || countA == 0 || countB == 0) {
         DiagBuilder db;
@@ -2699,14 +2714,20 @@ PGStatus pg_mesh_bridge_loops(
 
         size_t n = vertsA.size();
         size_t bestOffset = 0;
+        // Flatten once. The offset search can stop once a partial sum
+        // cannot beat the current match. Ties retain the first offset.
+        std::vector<PGVec3d> a(n), b(n * 2);
+        for (size_t i = 0; i < n; ++i) {
+            a[i] = mesh->vertices[mesh->vertIndex.at(vertsA[i])].position;
+            b[i] = b[i+n] = mesh->vertices[mesh->vertIndex.at(vertsB[i])].position;
+        }
         if (closedA) {
             double bestDistSum = std::numeric_limits<double>::infinity();
             for (size_t off = 0; off < n; ++off) {
                 double sum = 0.0;
                 for (size_t i = 0; i < n; ++i) {
-                    const auto& pa = mesh->vertices[mesh->vertIndex.at(vertsA[i])].position;
-                    const auto& pb = mesh->vertices[mesh->vertIndex.at(vertsB[(i + off) % n])].position;
-                    sum += distSq(pa, pb);
+                    sum += distSq(a[i], b[i + off]);
+                    if (sum >= bestDistSum) break;
                 }
                 if (sum < bestDistSum) {
                     bestDistSum = sum;
@@ -2723,7 +2744,7 @@ PGStatus pg_mesh_bridge_loops(
         uint64_t nextID = mesh->nextID;
 
         std::vector<FaceSpec> newFaces;
-        newFaces.reserve(mesh->faces.size() + countA);
+        newFaces.reserve(mesh->faces.size() + countA * (cuts + 1));
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             newFaces.push_back(faceToSpec(*mesh, fi, false));
         }
@@ -2743,66 +2764,96 @@ PGStatus pg_mesh_bridge_loops(
         size_t numQuads = closedA ? n : (n - 1);
         double diag = mesh->cachedBounds.valid ? length(sub(mesh->cachedBounds.max, mesh->cachedBounds.min)) : 1.0;
         double planeTol = std::max(1e-7, diag * 1e-6);
-        for (size_t i = 0; i < numQuads; ++i) {
-            size_t i1 = (i + 1) % n;
-            size_t j0 = closedA ? ((i + bestOffset) % n) : i;
-            size_t j1 = closedA ? ((i1 + bestOffset) % n) : i1;
+        std::vector<PGVertexRecord> vertices = mesh->vertices;
+        vertices.reserve(vertices.size() + n * cuts);
+        std::vector<uint64_t> lower = vertsA, upper(n);
+        std::vector<PGVec3d> lowPos = a, highPos(n);
+        for (uint32_t row = 0; row <= cuts; ++row) {
+            const double t = double(row + 1) / (cuts + 1);
+            const float v0 = float(row) / (cuts + 1), v1 = float(t);
+            for (size_t i = 0; i < n; ++i) {
+                const size_t j = (i + bestOffset) % n;
+                if (row == cuts) {
+                    upper[i] = vertsB[j];
+                    highPos[i] = b[j];
+                } else {
+                    const auto& start = mesh->vertices[mesh->vertIndex.at(vertsA[i])];
+                    const auto& end = mesh->vertices[mesh->vertIndex.at(vertsB[j])];
+                    upper[i] = nextID++;
+                    highPos[i] = lerp(a[i], b[j], t);
+                    vertices.push_back({upper[i], highPos[i], float(std::lerp(start.mask, end.mask, t))});
+                    remap.createdVertices.push_back(upper[i]);
+                }
+            }
+            for (size_t i = 0; i < numQuads; ++i) {
+                const size_t i1 = (i + 1) % n;
+                const uint64_t va0 = lower[i], va1 = lower[i1], vb1 = upper[i1], vb0 = upper[i];
+                const float u0 = float(i) / numQuads, u1 = float(i + 1) / numQuads;
+                const auto& p0 = lowPos[i];
+                const auto& p1 = lowPos[i1];
+                const auto& p2 = highPos[i1];
+                const auto& p3 = highPos[i];
+                PGVec3d triN = cross(sub(p1, p0), sub(p2, p0));
+                double triNLen = length(triN);
+                bool warped = true;
+                if (triNLen > 1e-12) {
+                    double offPlane = std::abs(dot(mul(triN, 1.0 / triNLen), sub(p3, p0)));
+                    warped = offPlane > planeTol;
+                }
 
-            uint64_t va0 = vertsA[i], va1 = vertsA[i1], vb1 = vertsB[j1], vb0 = vertsB[j0];
-            float u0 = static_cast<float>(i) / static_cast<float>(numQuads);
-            float u1 = static_cast<float>(i + 1) / static_cast<float>(numQuads);
+                if (!warped) {
+                    FaceSpec qf;
+                    qf.id = nextID++;
+                    qf.materialSlot = matSlot;
+                    qf.flags = fFlags;
+                    qf.vertexIDs = {va0, va1, vb1, vb0};
+                    qf.uvs = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+                    qf.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+                    remap.createdFaces.push_back(qf.id);
+                    remap.selectedResult.push_back(qf.id);
+                    newFaces.push_back(std::move(qf));
+                } else {
+                    // Split warped twisted bridge quad deterministically into two planar triangles.
+                    FaceSpec t1;
+                    t1.id = nextID++;
+                    t1.materialSlot = matSlot;
+                    t1.flags = fFlags;
+                    t1.vertexIDs = {va0, va1, vb1};
+                    t1.uvs = {{u0, v0}, {u1, v0}, {u1, v1}};
+                    t1.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+                    remap.createdFaces.push_back(t1.id);
+                    remap.selectedResult.push_back(t1.id);
+                    newFaces.push_back(std::move(t1));
 
-            const auto& p0 = mesh->vertices[mesh->vertIndex.at(va0)].position;
-            const auto& p1 = mesh->vertices[mesh->vertIndex.at(va1)].position;
-            const auto& p2 = mesh->vertices[mesh->vertIndex.at(vb1)].position;
-            const auto& p3 = mesh->vertices[mesh->vertIndex.at(vb0)].position;
-            PGVec3d triN = cross(sub(p1, p0), sub(p2, p0));
-            double triNLen = length(triN);
-            bool warped = true;
-            if (triNLen > 1e-12) {
-                double offPlane = std::abs(dot(mul(triN, 1.0 / triNLen), sub(p3, p0)));
-                warped = offPlane > planeTol;
+                    FaceSpec t2;
+                    t2.id = nextID++;
+                    t2.materialSlot = matSlot;
+                    t2.flags = fFlags;
+                    t2.vertexIDs = {va0, vb1, vb0};
+                    t2.uvs = {{u0, v0}, {u1, v1}, {u0, v1}};
+                    t2.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+                    remap.createdFaces.push_back(t2.id);
+                    remap.selectedResult.push_back(t2.id);
+                    newFaces.push_back(std::move(t2));
+                }
             }
 
-            if (!warped) {
-                FaceSpec qf;
-                qf.id = nextID++;
-                qf.materialSlot = matSlot;
-                qf.flags = fFlags;
-                qf.vertexIDs = {va0, va1, vb1, vb0};
-                qf.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, 1.0f}, {u0, 1.0f}};
-                qf.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
-                remap.createdFaces.push_back(qf.id);
-                remap.selectedResult.push_back(qf.id);
-                newFaces.push_back(std::move(qf));
-            } else {
-                // Split warped twisted bridge quad deterministically into two planar triangles.
-                FaceSpec t1;
-                t1.id = nextID++;
-                t1.materialSlot = matSlot;
-                t1.flags = fFlags;
-                t1.vertexIDs = {va0, va1, vb1};
-                t1.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, 1.0f}};
-                t1.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
-                remap.createdFaces.push_back(t1.id);
-                remap.selectedResult.push_back(t1.id);
-                newFaces.push_back(std::move(t1));
-
-                FaceSpec t2;
-                t2.id = nextID++;
-                t2.materialSlot = matSlot;
-                t2.flags = fFlags;
-                t2.vertexIDs = {va0, vb1, vb0};
-                t2.uvs = {{u0, 0.0f}, {u1, 1.0f}, {u0, 1.0f}};
-                t2.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
-                remap.createdFaces.push_back(t2.id);
-                remap.selectedResult.push_back(t2.id);
-                newFaces.push_back(std::move(t2));
-            }
+            lower.swap(upper);
+            lowPos.swap(highPos);
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, vertices, newFaces, &preservedEdges, false));
+        for (size_t e = 0; e < mesh->edges.size(); ++e) {
+            if (mesh->edgeCorners[e].empty()) candidate->edges.push_back(mesh->edges[e]);
+        }
+        if (candidate->edgeIndex.size() != candidate->edges.size()) candidate->rebuildTopology();
+        if (mesh->layers) {
+            std::vector<uint32_t> source(candidate->corners.size(), kInvalidIdx);
+            std::iota(source.begin(), source.begin() + mesh->corners.size(), 0u);
+            transferMapLayers(*mesh, *candidate, source);
+        }
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

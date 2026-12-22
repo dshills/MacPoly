@@ -222,7 +222,12 @@ void pg::transferMapLayers(const PGMeshOpaque& src, PGMeshOpaque& dst, std::span
                 }
             };
             if (!subdivision) {
-                for (size_t i = 0; i < n; ++i) copy(i, source[i]);
+                for (size_t i = 0; i < n; ++i) {
+                    // A new bridge corner has no corresponding source sample.
+                    if (source[i] != kInvalidIdx) copy(i, source[i]);
+                    else if (color) output->color[i] = {1, 1, 1, 1};
+                    else output->uv[i] = dst.corners[i].uv;
+                }
             } else {
                 for (const auto& face : src.faces) {
                     double x = 0, y = 0, z = 0, w = 0;
