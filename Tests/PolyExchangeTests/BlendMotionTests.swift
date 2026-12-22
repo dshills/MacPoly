@@ -79,24 +79,58 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
-    func testUnsupportedMotionCannotPublish() {
+    /// Motion that Blender cannot interpolate is sampled at every frame. The
+    /// report names the object and the reopened file evaluates the same.
+    func testMotionWithoutBlenderInterpolationIsSampledAndNamed() throws {
         let (source,clip) = source()
-        func refuse(_ update:(inout AnimationClip)->Void) {
+        func sampled(_ name:String, line:UInt = #line, _ update:(inout AnimationClip)->Void) throws {
             var changed = source, c = clip
             update(&c)
             changed.clips[c.id] = c
-            XCTAssertTrue(BlendSave.preflight(snapshot:changed).isBlocked)
+            let plan = BlendSavePlan(changed)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description,line:line)
+            XCTAssertTrue(plan.report.losses.contains { $0.contains("Object \(name)") && $0.contains("sampled at every frame") },
+                          plan.report.losses.description,line:line)
+            let copy = try convert(BlendWriter(plan:plan).encode())
+            XCTAssertNoThrow(try plan.verifyCharacters(source:changed,reopened:copy),line:line)
         }
-        refuse { $0.tracks[0].extrapolation = .cycle }
-        refuse { $0.tracks[0].keyframes[0].interpolation = .cubicHermite }
-        refuse { $0.tracks[0].keyframes[1].tick = 1 }
-        refuse { $0.tracks[2].keyframes[1].value = .vec3([1,-1,1]) }
-        refuse { $0.action = .init() }
-        refuse { $0.tracks.append($0.tracks[0]) }
-        var multiple = source
-        let other = AnimationClip(name:"Unused")
-        multiple.clips[other.id] = other
-        XCTAssertTrue(BlendSave.preflight(snapshot:multiple).isBlocked)
+        try sampled("Parent") { $0.tracks[0].extrapolation = .cycle }
+        try sampled("Parent") { $0.tracks[0].keyframes[1].tick = 1 }
+        try sampled("Child") { $0.action = .init() }
+        // A sign change passes through zero scale, which has no safe file form.
+        var mirrored = source, c = clip
+        c.tracks[2].keyframes[1].value = .vec3([1,-1,1])
+        mirrored.clips[c.id] = c
+        XCTAssertTrue(BlendSave.preflight(snapshot:mirrored).isBlocked)
+        // The same rule holds for motion that has to be sampled.
+        c = clip
+        c.tracks[0].extrapolation = .cycle
+        mirrored = source
+        mirrored.clips[c.id] = c
+        let parent = try XCTUnwrap(source.objects.values.first { $0.name == "Parent" })
+        mirrored.objects[parent.id]?.transform.scale = [-1,1,1]
+        XCTAssertTrue(BlendSave.preflight(snapshot:mirrored).errors.contains { $0.contains("negative scale") })
+        mirrored = source
+        // MacPoly's own evaluator reports eased quaternion keys as an error.
+        c = clip
+        c.tracks[0].keyframes[0].interpolation = .cubicHermite
+        mirrored.clips[c.id] = c
+        XCTAssertTrue(BlendSave.preflight(snapshot:mirrored).isBlocked)
+    }
+
+    func testOtherClipsBecomeSpareActions() throws {
+        var (doc,clip) = source()
+        var other = AnimationClip(name:"Rest",fps:24,startFrame:0,endFrame:8)
+        other.tracks = [clip.tracks[1]]
+        other.tracks[0].keyframes[1].tick = other.endTick
+        doc.clips[other.id] = other
+        let plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        XCTAssertTrue(plan.report.losses.contains { $0.contains("Clip Rest is saved as separate unassigned actions") && $0.contains("24 fps") })
+        let archive = try BlendArchive(BlendWriter(plan:plan).encode())
+        let names = try archive.blocks.filter { $0.code == "AC" }.map { try archive.record($0).nested("id").string("name") }
+        XCTAssertEqual(names.filter { $0.hasPrefix("ACRest ") },["ACRest Child"])
+        clip.name = "unused"
     }
 
     func testDamagedActionArraysAndUnsupportedEffectsAreRefused() throws {

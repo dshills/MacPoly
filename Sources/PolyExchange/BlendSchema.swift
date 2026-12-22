@@ -194,6 +194,7 @@ struct BlendSchema: Sendable {
         ("bTrackToConstraint","Object:*tar int:reserved1 int:reserved2 int:flags char:subtarget[64]"),
         ("bLocateLikeConstraint","Object:*tar int:flag int:reserved1 char:subtarget[64]"),
         ("bRotateLikeConstraint","Object:*tar int:flag char:euler_order char:mix_mode char:subtarget[64]"),
+        ("bTransLikeConstraint","Object:*tar int:flag char:mix_mode char:subtarget[64]"),
         ("bSizeLikeConstraint","Object:*tar int:flag float:power char:subtarget[64]"),
         ("bLocLimitConstraint","float:xmin float:xmax float:ymin float:ymax float:zmin float:zmax short:flag short:flag2"),
         ("bRotLimitConstraint","float:xmin float:xmax float:ymin float:ymax float:zmin float:zmax short:flag short:flag2 char:euler_order")

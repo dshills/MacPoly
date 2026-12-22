@@ -2,7 +2,9 @@ import Foundation
 import PolyCore
 
 /// Compact 64-bit block stream. Addresses are deterministic file-local
-/// handles. DATA handles are scoped to one ID just as in BlendArchive.
+/// handles. A DATA handle belongs to the ID block before it: Blender clears its
+/// data map after each ID, and BlendArchive refuses duplicates within one ID.
+/// Different IDs therefore reuse the same DATA numbers on purpose.
 final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
@@ -29,13 +31,26 @@ final class BlendWriter {
     func encode() throws -> Data {
         try scene()
         for object in plan.objects { try emit(object) }
+        for (rig,address,data) in plan.armatures { try armature(rig,object:address,data:data) }
         if let motion = plan.motion {
+            var names = Set<String>()
             for object in plan.objects {
-                if let curves = motion.channels[object.id], let address = plan.addresses[object.id] {
-                    try action(name:object.name, address:address+32, curves:curves)
+                if let curves = motion.channels[.object(object.id)], let address = plan.addresses[object.id] {
+                    try action(name:BlendAxes.unique(object.name,&names,limit:255),address:address+32,curves:curves,slot:object.name)
                 }
             }
+            for (rig,address,_) in plan.armatures {
+                guard let curves = motion.channels[.rig(rig.skeleton.id)] else { continue }
+                try action(name:BlendAxes.unique(motion.clip.name,&names,limit:255),address:address+32,curves:curves,slot:rig.objectName)
+            }
+            for item in plan.meshes {
+                guard let owner = plan.shapeOwners[item.mesh.meshID], let curves = motion.channels[.shapes(owner)],
+                      let address = plan.meshAddresses[item.mesh.meshID] else { continue }
+                try action(name:BlendAxes.unique(item.name+" shapes",&names,limit:255),address:address+48,
+                           curves:curves,slot:item.name,shapes:true)
+            }
         }
+        try spareActions()
         for item in plan.meshes {
             try Task.checkCancellation()
             try mesh(item.mesh, name:item.name, slots:item.slots)
@@ -96,20 +111,20 @@ final class BlendWriter {
         try shutterPoints()
         try block("DATA","ToolSettings",1010,toolDefaults())
         try block("DATA","SceneRenderView",1090,["name":.str("left"),"suffix":.str("_L")])
-        let count = plan.objects.count
+        let members = plan.objects.compactMap { plan.addresses[$0.id] }+plan.armatures.map { $0.object }
+        let count = members.count
         try block("DATA","ViewLayer",1020,layerDefaults().merging(["name":.str("Main"),"flag":.i(5),
-            "object_bases":try list(2000,2000+count-1),"layer_collections":try list(1040),
+            "object_bases":try list(100_000,100_000+count-1),"layer_collections":try list(1040),
             "active_collection":.i(1040),"layflag":.i(32767),"passflag":.i(1),"pass_alpha_threshold":.f(0.5)]) { $1 })
         try block("DATA","LayerCollection",1040,["collection":.i(1050),"local_collections_bits":.i(-1)])
         try block("DATA","Collection",1050,["id":try id("GRScene",flag:1024),"owner_id":.i(1000),
-            "gobject":try list(10000,10000+count-1),"flag":.i(32),"color_tag":.i(-1)])
-        for (i,object) in plan.objects.enumerated() {
-            guard let link = plan.addresses[object.id] else { throw ExchangeError.invalidInput("Missing scene object.") }
-            try block("DATA","Base",2000+i,["next":.i(i+1 < count ? 2001+i : 0),"prev":.i(i > 0 ? 1999+i : 0),
+            "gobject":try list(2_000_000,2_000_000+count-1),"flag":.i(32),"color_tag":.i(-1)])
+        for (i,link) in members.enumerated() {
+            try block("DATA","Base",100_000+i,["next":.i(i+1 < count ? 100_001+i : 0),"prev":.i(i > 0 ? 99_999+i : 0),
                 "object":.i(link),"flag":.i(214),"flag_from_collection":.i(214),
                 "local_view_bits":.i(-1),"local_collections_bits":.i(-1)])
-            try block("DATA","CollectionObject",10000+i,["next":.i(i+1 < count ? 10001+i : 0),
-                "prev":.i(i > 0 ? 9999+i : 0),"ob":.i(link),"sort_index":.i(-1),"parented_sort_index":.i(-1)])
+            try block("DATA","CollectionObject",2_000_000+i,["next":.i(i+1 < count ? 2_000_001+i : 0),
+                "prev":.i(i > 0 ? 1_999_999+i : 0),"ob":.i(link),"sort_index":.i(-1),"parented_sort_index":.i(-1)])
         }
     }
 
@@ -133,14 +148,23 @@ final class BlendWriter {
         }
         let mesh = object.kind.meshData
         let slots = mesh?.materialSlots.count ?? 0
+        // The armature deforms the cage before the editable stack.
+        let bones = mesh.flatMap { plan.characters[$0.meshID] }?.armature
+        let rig = bones.flatMap { b in plan.armatures.first { $0.rig.skeleton.id == b.skeleton.id } }
         let modifiers = mesh?.modifiers ?? []
         // Addresses are local to each Object's DATA blocks, above animation
         // and slot arrays. Zero marks both ends of the embedded linked list.
-        func linkAt(_ i:Int) -> Int { modifiers.indices.contains(i) ? 128 + i*16 : 0 }
+        // Slot -1 holds the Armature modifier.
+        let stack = (rig == nil ? 0 : -1)..<modifiers.count
+        func linkAt(_ i:Int) -> Int { stack.contains(i) ? 144 + i*16 : 0 }
+        let limits = object.constraints.compactMap { item in
+            BlendConstraintRules.encode(item,optical:object.isOptical,targetOptical:{ plan.doc.objects[$0]?.isOptical == true },
+                                        address:{ plan.addresses[$0] })
+        }
         let identity = (0..<16).map { $0%5 == 0 ? 1.0 : 0.0 }
         let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
         let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
-        let animated = plan.motion?.channels[object.id] != nil
+        let animated = plan.motion?.channels[.object(object.id)] != nil
         try block("OB","Object",address,objectDefaults().merging([
             "adt":.i(animated ? 112 : 0),
             "id":try id("OB"+object.name),"type":.i(type),"data":.i(link),"parent":.i(parent),
@@ -148,7 +172,8 @@ final class BlendWriter {
             "quat":.floats([orientation.w,orientation.x,orientation.y,orientation.z]),"dquat":.floats([1,0,0,0]),
             "parentinv":.floats(identity),"constinv":.floats(identity),"flag":.i(2048),"dt":.i(5),
             "duplicator_visibility_flag":.i(3),"base_flag":.i(214),"base_local_view_bits":.i(-1),
-            "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(linkAt(0),linkAt(modifiers.count - 1)),
+            "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(linkAt(stack.lowerBound),linkAt(stack.upperBound - 1)),
+            "constraints":try list(limits.isEmpty ? 0 : 20_000,limits.isEmpty ? 0 : 20_000+(limits.count-1)*16),
             "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
             "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)]) { $1 })
         if animated {
@@ -165,6 +190,15 @@ final class BlendWriter {
                 try raw(Data(count:slots*8),80)
                 try raw(Data(count:slots),96)
             }
+        }
+        // DATA addresses are scoped to this object block.
+        try constraints(limits,first:20_000)
+        if let rig, let mesh {
+            var used = Set(modifiers.map(\.name))
+            let dual = mesh.skinBinding?.useDualQuaternion == true
+            try block("DATA","ArmatureModifierData",linkAt(-1),["modifier":.raw(schema.record("ModifierData",[
+                "next":.i(linkAt(0)),"type":.i(8),"mode":.i(3),"persistent_uid":.i(modifiers.count+1),
+                "name":.str(BlendAxes.unique("Armature",&used))])),"deformflag":.i(dual ? 5 : 1),"object":.i(rig.object)])
         }
         for (i,modifier) in modifiers.enumerated() {
             func base(_ type:Int) throws -> Value {

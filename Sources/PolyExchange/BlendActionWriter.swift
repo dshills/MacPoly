@@ -2,16 +2,17 @@ import Foundation
 import PolyCore
 
 extension BlendWriter {
-    /// One local object slot with a single, unbounded keyframe strip.
-    /// Each DATA pointer below is scoped to this action.
-    func action(name:String, address:Int, curves:[BlendCurve]) throws {
-        let ob = 0x424f
+    /// One slot, for an object or a mesh's shape keys, with a single unbounded
+    /// keyframe strip. Each DATA pointer below is scoped to this action.
+    func action(name:String, address:Int, curves:[BlendCurve], slot:String? = nil,
+                shapes:Bool = false, spare:Bool = false) throws {
+        let kind = shapes ? 0x454b : 0x424f
         let first = 1000, stride = 3
         try block("AC","bAction",address,[
-            "id":try id("AC"+name),"layer_array":.i(10),"layer_array_num":.i(1),
+            "id":try id("AC"+name,flag:spare ? 512 : 0),"layer_array":.i(10),"layer_array_num":.i(1),
             "slot_array":.i(20),"slot_array_num":.i(1),"last_slot_handle":.i(1),
             "strip_keyframe_data_array":.i(30),"strip_keyframe_data_array_num":.i(1),
-            "curves":try list(first,first+(curves.count-1)*stride),"idroot":.i(ob)])
+            "curves":try list(first,first+(curves.count-1)*stride),"idroot":.i(kind)])
         for pointer in [10,20,30,40,50] {
             var data = Data()
             data.blendInt(pointer+1,8)
@@ -19,7 +20,7 @@ extension BlendWriter {
         }
         try block("DATA","ActionLayer",11,["name":.str("Transform"),"influence":.f(1),
             "strip_array":.i(40),"strip_array_num":.i(1)])
-        try block("DATA","ActionSlot",21,["name":.str("OB"+name),"idtype":.i(ob),"handle":.i(1),"slot_flags":.i(1)])
+        try block("DATA","ActionSlot",21,["name":.str((shapes ? "KE" : "OB")+(slot ?? name)),"idtype":.i(kind),"handle":.i(1),"slot_flags":.i(1)])
         try block("DATA","ActionStripKeyframeData",31,["channelbag_array":.i(50),"channelbag_array_num":.i(1)])
         // +/- infinity are Blender's canonical unbounded strip sentinels.
         try block("DATA","ActionStrip",41,["frame_start":.i(Int((-Float.infinity).bitPattern)),

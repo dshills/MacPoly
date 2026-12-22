@@ -89,7 +89,7 @@ public struct BlendProject {
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
                 case "bAction": losses.insert("Object transform actions share one timeline. XYZ Euler and quaternion curves become sampled shortest-arc keys. Bake unsupported active actions, NLA and drivers before conversion. Unassigned actions stay in Blender.")
-                case "bArmature": losses.insert("Rig conversion retains rest joints and up to four weights per vertex. Constraints and poses stay in the Blender copy.")
+                case "bArmature": losses.insert("Rig conversion retains joints, poses, collections and up to four weights per vertex. Custom bone shapes, bendy bones and motion of the armature object itself stay in the Blender copy.")
                 case "bNodeTree": losses.insert("Reusable node groups convert only as direct scalar values on Principled inputs.")
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
                 case "Material":
@@ -119,13 +119,25 @@ public struct BlendProject {
                     try add(prefix+"/scale."+axis,record.field("size",size:12)+4*index,.scale)
                 }
                 if type == "Object" {
-                    if try record.nested("constraints").pointer("first") != 0 {
-                        losses.insert("Object constraints stay in the Blender copy. Constrained active actions require an explicit bake.")
+                    if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
+                        losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
                     }
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
                     }
                 }
+                let bone = type == "bPoseChannel" ? try record.string("name") : nil
+                for (_,item) in try record.list("constraints",expected:"bConstraint",limit:256) {
+                    let title = String(owner.dropFirst(2))
+                    if let loss = try BlendInventoryLosses.constraint(item,owner:title,bone:bone) { losses.insert(loss) } else if bone == nil,
+                       try !BlendConstraintRules.isReadable(item,optical:[10,11].contains(record.short("type"))) {
+                        losses.insert("Object \(title): constraint \(try item.string("name")) uses settings that stay in the Blender copy.")
+                    }
+                }
+            case "KeyBlock":
+                if let loss = try BlendInventoryLosses.shapeKey(record) { losses.insert(loss) }
+            case "Key":
+                if try record.byte("type") != 1 { losses.insert("Absolute shape keys stay in the Blender copy.") }
             case "MirrorModifierData", "ArrayModifierData":
                 if try record.editableModifier() == nil {
                     losses.insert("\(type) with unsupported settings stays in the Blender copy.")
@@ -152,6 +164,17 @@ public struct BlendProject {
                 try BlendLimits.check(keys.count == record.int("totvert") && a.layouts[keys.schema].name == "BezTriple")
                 let channel = try a.string(label.start,label.length)
                 let axis = try record.int("array_index")
+                if let (bone,property) = BlendAxes.element(channel,"pose.bones") {
+                    let plain = ["location","rotation_quaternion","rotation_euler","rotation_axis_angle"].contains(property)
+                    if !plain, try property != "scale" || !record.isLevel(keys) {
+                        losses.insert("Bone \(bone): animated \(property) stays in the Blender copy.")
+                    }
+                }
+                // The control list is for small edits. Dense clips skip it.
+                if paths.count+keys.count > 200_000 || totalPathBytes > 24 << 20 {
+                    losses.insert("Dense animation curves are not listed as editable controls.")
+                    break
+                }
                 for index in 0..<keys.count {
                     let key = try a.record(keys,index)
                     let vec = try key.field("vec",size:36)
@@ -236,5 +259,21 @@ public struct BlendProject {
         var result = copy.inventory
         result.remappedPaths = remap?.edits.map(\.path)
         return result
+    }
+}
+
+private extension BlendRecord {
+    /// True when every key of an F-curve has the same value.
+    func isLevel(_ keys: BlendBlock) throws -> Bool {
+        var first: Double?
+        for i in 0..<keys.count {
+            let key = try archive.record(keys,i), vec = try key.field("vec",size:36)
+            let value = try archive.float(vec+16), level = first ?? value
+            // Eased keys of one height still move when a handle leaves it.
+            let handles = try key.byte("ipo") == 2 ? [archive.float(vec+4),archive.float(vec+28)] : []
+            if ([value]+handles).contains(where: { abs($0-level) > 1e-6 }) { return false }
+            first = level
+        }
+        return true
     }
 }

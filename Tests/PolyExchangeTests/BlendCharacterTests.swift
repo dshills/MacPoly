@@ -1,0 +1,254 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+@testable import PolyExchange
+import XCTest
+import simd
+
+/// Scripts/Parity/blend_character.py compares the same data in Blender. These
+/// tests cover the mapping rules, the reported losses and damaged files.
+final class BlendCharacterTests: XCTestCase {
+    private func empty() -> DocumentSnapshot { .makeEmpty(name:"Cast") }
+
+    @discardableResult
+    private func add(_ doc: inout DocumentSnapshot, _ name: String, _ transform: Transform = .identity,
+                     _ constraints: [ObjectConstraint] = [], kind: ObjectKind = .empty) -> ObjectID {
+        let object = SceneObject(name:name,collectionID:doc.rootCollectionID,transform:transform,kind:kind,constraints:constraints)
+        doc.objects[object.id] = object
+        doc.objectOrder.append(object.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        return object.id
+    }
+
+    private func write(_ doc: DocumentSnapshot, file: StaticString = #filePath, line: UInt = #line) throws -> (BlendSavePlan,Data) {
+        let plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description,file:file,line:line)
+        return (plan,try BlendWriter(plan:plan).encode())
+    }
+
+    private func read(_ bytes: Data) throws -> DocumentSnapshot {
+        try BlendProject(source:URL(fileURLWithPath:"Cast.blend"),data:bytes).convert(acceptLosses:true)
+    }
+
+    private func rigged() throws -> (DocumentSnapshot,SkeletonResource,ObjectID) {
+        var doc = empty()
+        var rig = SkeletonResource.makeTwoBoneRig(origin:[0.2,0,0.1],upperLength:0.5,lowerLength:0.4)
+        rig.name = "Arm"
+        rig.rigAuthoring = RigAuthoring(collections:[.init(name:"All",joints:rig.joints.map(\.id))],lockedJoints:[rig.joints[1].id])
+        rig.rigAuthoring?.connectedJoints = [rig.joints[1].id]
+        rig.poseOverrides[rig.joints[1].id] = .init(translation:[0,0.5,0],rotation:.fromEulerXYZDegrees([20,10,50]))
+        doc.skeletons[rig.id] = rig
+        let mesh = MeshHandle.cube(size:[0.6,0.6,0.6])
+        doc.meshes[mesh.meshID] = mesh
+        doc.meshNames[mesh.meshID] = "Skin"
+        var weights = [UInt64:VertexSkinInfluence]()
+        for (i,vertex) in mesh.vertices.enumerated() where i != 3 {
+            weights[vertex.id] = .init(jointIndices:[0,1,2,0],weights:[0.5,0.3,Float(i % 2)*0.2,0])
+        }
+        let id = add(&doc,"Skin",kind:.mesh(.init(meshID:mesh.meshID,
+            skinBinding:.init(skeletonID:rig.id,vertexWeights:weights,useDualQuaternion:true),
+            shapeKeys:[.init(name:"Bulge",weight:0.3,vertexDeltas:[mesh.vertices[2].id:[0.1,0.2,-0.3]])])))
+        return (doc,rig,id)
+    }
+
+    func testRigSkinPoseAndShapesReturn() throws {
+        let (doc,rig,_) = try rigged()
+        let (plan,bytes) = try write(doc)
+        let copy = try read(bytes)
+        XCTAssertNoThrow(try plan.verifyCharacters(source:doc,reopened:copy))
+        XCTAssertEqual(copy.objects.count,1,"The armature host folds back into the skeleton.")
+        let other = try XCTUnwrap(copy.skeletons.values.first)
+        XCTAssertEqual(other.name,"Arm")
+        XCTAssertEqual(other.joints.map(\.name),rig.joints.map(\.name))
+        XCTAssertEqual(other.rigAuthoring?.connectedJoints,[other.joints[1].id])
+        XCTAssertEqual(other.rigAuthoring?.collections.map(\.name),["All"])
+        XCTAssertEqual(other.poseOverrides.count,1)
+        let skin = try XCTUnwrap(copy.objects.values.first?.kind.meshData)
+        XCTAssertEqual(skin.skinBinding?.vertexWeights.count,7,"An unweighted vertex stays unweighted.")
+        XCTAssertEqual(skin.shapeKeys.map(\.name),["Bulge"])
+        XCTAssertEqual(try XCTUnwrap(skin.shapeKeys.first).weight,0.3,accuracy:1e-6)
+        XCTAssertEqual(skin.shapeKeys.first?.vertexDeltas.count,1)
+        XCTAssertNoThrow(try write(copy))
+    }
+
+    func testVerificationCatchesEveryLostPart() throws {
+        let (doc,_,id) = try rigged()
+        let (plan,bytes) = try write(doc)
+        let copy = try read(bytes)
+        func refuses(_ message: String, _ change: (inout DocumentSnapshot) throws -> Void) rethrows {
+            var damaged = copy
+            try change(&damaged)
+            XCTAssertThrowsError(try plan.verifyCharacters(source:doc,reopened:damaged),message)
+        }
+        XCTAssertNotNil(doc.objects[id])
+        let object = try XCTUnwrap(copy.objects.values.first), rig = try XCTUnwrap(copy.skeletons.values.first)
+        func edit(_ d: inout DocumentSnapshot, _ body: (inout MeshObjectData) -> Void) {
+            guard var data = object.kind.meshData else { return }
+            body(&data)
+            d.objects[object.id]?.kind = .mesh(data)
+        }
+        refuses("skin") { edit(&$0) { $0.skinBinding = nil } }
+        refuses("weights") { edit(&$0) { $0.skinBinding?.vertexWeights.removeAll() } }
+        refuses("shapes") { edit(&$0) { $0.shapeKeys.removeAll() } }
+        refuses("deltas") { edit(&$0) { $0.shapeKeys[0].vertexDeltas.removeAll() } }
+        refuses("weight") { edit(&$0) { $0.shapeKeys[0].weight = 0.9 } }
+        refuses("pose") { $0.skeletons[rig.id]?.poseOverrides.removeAll() }
+        refuses("far placement") { d in for id in d.objects.keys { d.objects[id]?.transform.translation += [0.01,0,0] } }
+        refuses("mesh") { $0.objects[object.id]?.kind = .empty }
+        refuses("vertices") { d in
+            let other = MeshHandle.uvSphere()
+            d.meshes[other.meshID] = other
+            edit(&d) { $0.meshID = other.meshID }
+        }
+        refuses("rig") { $0.skeletons.removeAll() }
+        refuses("placement") { $0.objects[object.id]?.transform.translation.x += 0.1 }
+    }
+
+    func testSolverRigKeepsItsConstraintAndNamesTheLoss() throws {
+        var (doc,rig,_) = try rigged()
+        rig.poseOverrides = [:]
+        rig.rigAuthoring = nil
+        rig.ikConstraints = [.init(name:"Reach",endEffectorJointID:rig.joints[2].id,chainLength:2,
+                                   targetWorldPosition:[0.6,0.4,0.2],poleTargetPosition:[0.3,0.3,2],weight:0.8)]
+        doc.skeletons[rig.id] = rig
+        let (plan,bytes) = try write(doc)
+        XCTAssertTrue(plan.report.losses.contains { $0.contains("IK Reach is saved switched off") })
+        XCTAssertTrue(plan.report.losses.contains { $0.contains("IK Reach") && $0.contains("switch it on") })
+        XCTAssertEqual(plan.report.objects,1,"Helper targets are not scene content.")
+        let copy = try read(bytes)
+        XCTAssertNoThrow(try plan.verifyCharacters(source:doc,reopened:copy))
+        XCTAssertEqual(copy.objects.count,1)
+        let goal = try XCTUnwrap(copy.skeletons.values.first?.ikConstraints.first)
+        XCTAssertEqual(goal.name,"Reach")
+        XCTAssertEqual(goal.chainLength,2)
+        XCTAssertEqual(goal.weight,0)
+        XCTAssertNil(goal.targetObjectID)
+        XCTAssertLessThan(simd_distance(goal.targetWorldPosition,[0.6,0.4,0.2]),1e-6)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(goal.poleTargetPosition),[0.3,0.3,2]),1e-6)
+        // A second trip must not collect helper objects.
+        XCTAssertEqual(try read(write(copy).1).objects.count,1)
+    }
+
+    /// Blender aims the parent bone's tail. The studio robot's arm bones do not
+    /// point along the arm, so the report must not suggest its solver.
+    func testSolverAdviceDependsOnBoneDirection() throws {
+        let base = empty()
+        let robot = try CharacterRigBuilder.makeAtomicCommand(for:base,pose:.heroWave)
+        let doc = try DocumentReducer.apply(command:robot.command,to:base,selection:.init()).get().snapshot
+        let losses = BlendSavePlan(doc).report.losses
+        XCTAssertTrue(losses.contains { $0.contains("RightHandWaveIK") && $0.contains("would miss the goal") },losses.description)
+        XCTAssertFalse(losses.contains { $0.contains("switch it on") })
+    }
+
+    func testObjectConstraintsMapBothWays() throws {
+        var doc = empty()
+        let target = add(&doc,"Target",.init(translation:[1,2,3],rotation:.fromEulerXYZDegrees([10,20,30])))
+        let inverse = try ChildOfInverse(targetWorld:Transform(translation:[0.5,0,1],rotation:.fromEulerXYZDegrees([0,40,0])).matrix)
+        let kinds: [ObjectConstraintKind] = [
+            .childOf(targetObjectID:target,inverse:inverse),.trackTo(targetObjectID:target,trackAxis:.negY,upAxis:.y),
+            .copyLocation(targetObjectID:target,useX:true,useY:false,useZ:true,offset:.zero),
+            .copyRotation(targetObjectID:target,useX:false,useY:true,useZ:false),
+            .copyScale(targetObjectID:target,useX:true,useY:true,useZ:false),
+            .limitLocation(min:[-1,-2,-3],max:nil),.limitRotation(minDegrees:[-10,-20,-30],maxDegrees:[40,50,60])]
+        let owner = add(&doc,"Owner",.init(translation:[0,1,0]),kinds.enumerated().map {
+            .init(name:"C\($0.offset)",enabled:$0.offset != 2,influence:0.5,kind:$0.element)
+        })
+        let (plan,bytes) = try write(doc)
+        XCTAssertFalse(plan.report.losses.contains { $0.contains("Owner") },plan.report.losses.description)
+        let copy = try read(bytes)
+        XCTAssertNoThrow(try plan.verifyCharacters(source:doc,reopened:copy))
+        let other = try XCTUnwrap(copy.objects.values.first { $0.name == "Owner" })
+        XCTAssertEqual(other.constraints.map(\.enabled),doc.objects[owner]?.constraints.map(\.enabled))
+        let link = try XCTUnwrap(copy.objects.values.first { $0.name == "Target" }?.id)
+        guard case .trackTo(link,.negY,.y) = other.constraints[1].kind,
+              case .copyLocation(link,true,false,true,.zero) = other.constraints[2].kind,
+              case .copyRotation(link,false,true,false) = other.constraints[3].kind,
+              case .copyScale(link,true,true,false) = other.constraints[4].kind,
+              case .limitLocation(let low?,nil) = other.constraints[5].kind,
+              case .limitRotation(let a?,let b?) = other.constraints[6].kind,
+              case .childOf(link,let bind) = other.constraints[0].kind else {
+            return XCTFail("\(other.constraints)")
+        }
+        XCTAssertLessThan(simd_distance(low,[-1,-2,-3]),1e-6)
+        XCTAssertLessThan(simd_distance(a,[-10,-20,-30])+simd_distance(b,[40,50,60]),1e-4)
+        for (x,y) in zip(bind.values,inverse.values) { XCTAssertEqual(x,y,accuracy:1e-6) }
+    }
+
+    func testConstraintsWithoutBlenderFormBecomeMotionOrPlacement() throws {
+        var doc = empty()
+        let target = add(&doc,"Target",.init(translation:[1,2,3]))
+        add(&doc,"Offset",.identity,[.init(name:"Shift",kind:.copyLocation(targetObjectID:target,useX:true,useY:true,useZ:true,offset:[0,1,0]))])
+        add(&doc,"Aim",.identity,[.init(name:"Aim",kind:.trackTo(targetObjectID:target,trackAxis:.posY,upAxis:.y))])
+        add(&doc,"Lost",.identity,[.init(name:"Dangling",kind:.copyRotation(targetObjectID:ObjectID(),useX:true,useY:true,useZ:true))])
+        let (plan,bytes) = try write(doc)
+        for text in ["Object Offset: Copy Location constraint Shift","Object Aim: Track To constraint Aim","Object Lost: "] {
+            XCTAssertTrue(plan.report.losses.contains { $0.hasPrefix(text) },text)
+        }
+        let copy = try read(bytes)
+        let moved = try XCTUnwrap(copy.objects.values.first { $0.name == "Offset" })
+        XCTAssertLessThan(simd_distance(moved.transform.translation,[1,3,3]),1e-6)
+        XCTAssertTrue(copy.objects.values.allSatisfy(\.constraints.isEmpty))
+    }
+
+    func testSharedMeshesSplitBeforeTheyCarryWeightsOrShapes() throws {
+        var (doc,_,id) = try rigged()
+        let data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        add(&doc,"Plain",kind:.mesh(.init(meshID:data.meshID)))
+        let (plan,bytes) = try write(doc)
+        XCTAssertTrue(plan.report.losses.contains { $0.contains("Object Plain gets its own mesh copy") })
+        let copy = try read(bytes)
+        let plain = try XCTUnwrap(copy.objects.values.first { $0.name == "Plain" }?.kind.meshData)
+        XCTAssertNil(plain.skinBinding)
+        XCTAssertTrue(plain.shapeKeys.isEmpty)
+        XCTAssertEqual(copy.meshes.count,2)
+    }
+
+    /// Blender repairs some back links while loading, which would hide a mistake.
+    func testLinkedListsAgreeInBothDirections() throws {
+        var (doc,rig,_) = try rigged()
+        rig.ikConstraints = [.init(name:"Reach",endEffectorJointID:rig.joints[2].id,chainLength:2,targetWorldPosition:[0.6,0.4,0.2])]
+        doc.skeletons[rig.id] = rig
+        let goal = add(&doc,"Goal")
+        add(&doc,"Owner",.identity,(0..<3).map { .init(name:"C\($0)",kind:.copyScale(targetObjectID:goal,useX:true,useY:true,useZ:true)) })
+        let archive = try BlendArchive(write(doc).1)
+        var links = 0
+        for block in archive.blocks where archive.layouts[block.schema].fields["next"] != nil && archive.layouts[block.schema].fields["prev"] != nil {
+            for i in 0..<block.count {
+                let item = try archive.record(block,i), type = archive.layouts[block.schema].name
+                let here = block.address+UInt64(i*archive.layouts[block.schema].size)
+                for (key,back) in [("next","prev"),("prev","next")] where try item.pointer(key) != 0 {
+                    let other = try archive.record(archive.target(item.pointer(key),scope:block.scope))
+                    XCTAssertEqual(try other.pointer(back),here,"\(type).\(key)")
+                    links += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(links,20)
+    }
+
+    func testDamagedCharacterBlocksAreRefused() throws {
+        var (doc,rig,id) = try rigged()
+        var clip = AnimationClip(name:"Bend",fps:24,startFrame:0,endFrame:10)
+        clip.tracks = [.init(target:.jointRotation(rig.id,rig.joints[1].id),keyframes:[
+            .init(tick:0,value:.quat(.identity)),.init(tick:clip.endTick,value:.quat(.fromEulerXYZDegrees([50,0,0])))])]
+        let shape = try XCTUnwrap(doc.objects[id]?.kind.meshData?.shapeKeys.first?.id)
+        clip.tracks.append(.init(target:.shapeKeyWeight(id,shape),keyframes:[
+            .init(tick:0,value:.scalar(0)),.init(tick:clip.endTick,value:.scalar(1))]))
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = clip.id
+        let (_,bytes) = try write(doc)
+        let archive = try BlendArchive(bytes)
+        XCTAssertNoThrow(try read(bytes))
+        for (type,field,byte) in [("KeyBlock","totelem",200),("KeyBlock","relative",9),("KeyBlock","data",7),
+                                  ("CustomDataLayer","data",3),("MDeformVert","totweight",99),("Bone","parent",7),
+                                  ("bPose","chanbase",5),("bPoseChannel","quat",0)] {
+            guard let block = archive.blocks.last(where: { archive.layouts[$0.schema].name == type }) else { XCTFail(type); continue }
+            var bad = bytes
+            let at = try archive.record(block).field(field)
+            if field == "quat" { for i in 0..<16 { bad[at+i] = 0 } } else { bad[at] = UInt8(byte) }
+            if type == "Bone" { XCTAssertNoThrow(try read(bad),"Parent links are redundant with the child lists.") } else {
+                XCTAssertThrowsError(try read(bad),"\(type).\(field)")
+            }
+        }
+    }
+}

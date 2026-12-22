@@ -64,9 +64,7 @@ public enum BlendSave {
         let active = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0]?.name }
         try BlendLimits.check(active == check.renderSettings.activeCameraID.flatMap { check.objects[$0]?.name },
                               "The active Blender camera changed during verification.")
-        if let motion = plan.motion {
-            try motion.verify(reopened:check)
-        }
+        try plan.verifyCharacters(source:snapshot,reopened:check)
         try ExchangeFiles(url).publish(bytes,overwrite:false)
         return report
     }
@@ -96,7 +94,8 @@ extension BlendLimits {
 }
 
 struct BlendSavePlan {
-    let doc: DocumentSnapshot
+    /// The projected document. The caller's snapshot stays unchanged.
+    private(set) var doc: DocumentSnapshot
     var objects = [SceneObject]()
     var meshes = [(mesh:MeshHandle, name:String, slots:[MaterialID?])]()
     var materials = [MaterialResource]()
@@ -108,11 +107,16 @@ struct BlendSavePlan {
     var surfaceMaps = [MaterialID:[BlendSurface.Slot:SurfaceMap]]()
     var packedImages = [PackedImage]()
     var tiledMaps = [MeshID:Set<UInt32>]()
+    /// Rigs, skins, shape keys and motion after projection. See BlendProjection.
+    var projection: BlendProjection?
+    var armatures = [(rig:BlendArmature, object:Int, data:Int)]()
+    var characters = [MeshID:BlendMeshCharacter]()
+    var shapeOwners = [MeshID:ObjectID]()
     var polygons = 0
     var motion: BlendMotion?
     var errors = Set<String>(), losses = Set<String>()
     var report: BlendSaveReport {
-        .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
+        .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count-(projection?.helpers.count ?? 0),meshes:meshes.count,
               polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
                 "New scene-only file. Blender uses its own workspace and may show a library file warning.",
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
@@ -122,8 +126,17 @@ struct BlendSavePlan {
               ]))
     }
 
-    init(_ doc: DocumentSnapshot) {
-        self.doc = doc
+    /// The name that Blender shows for the datablock behind an action.
+    func title(_ owner: BlendMotionOwner) -> String {
+        switch owner {
+        case .object(let id): doc.objects[id]?.name ?? ""
+        case .rig(let id): armatures.first { $0.rig.skeleton.id == id }?.rig.objectName ?? ""
+        case .shapes(let id): doc.objects[id]?.kind.meshData.flatMap { doc.meshNames[$0.meshID] } ?? doc.objects[id]?.name ?? ""
+        }
+    }
+
+    init(_ source: DocumentSnapshot) {
+        doc = source
         guard !doc.isReadOnly, doc.repairIssues.isEmpty, doc.unknownOptionalJSON.isEmpty else {
             errors.insert("Resolve repair issues and unsupported document data before saving.")
             return
@@ -133,13 +146,21 @@ struct BlendSavePlan {
             errors.insert("Use 1–4,096 ordered objects and up to 1,024 materials.")
             return
         }
-        if !doc.skeletons.isEmpty { errors.insert("Separate rigs before saving this scene.") }
-        if !doc.clips.isEmpty || doc.propertyAnimation != nil {
-            do {
-                motion = try BlendMotion(doc)
+        do {
+            let projected = try BlendProjection(source)
+            projection = projected
+            doc = projected.doc
+            losses.formUnion(projected.losses)
+            motion = projected.motions.first
+            if motion != nil {
                 losses.insert("Object curves become separate Blender actions on one timeline. Rotations use sampled quaternion components. Clip names and curve groups stay in MacPoly.")
-            } catch { errors.insert(error.localizedDescription) }
+            }
+            for (i,rig) in projected.armatures.enumerated() { armatures.append((rig,3_500_000+i*64,3_000_000+i*64)) }
+        } catch {
+            errors.insert(error.localizedDescription)
+            return
         }
+        let doc = doc
         if !doc.libraryLinks.isEmpty || doc.sceneLayout != nil {
             errors.insert("Use a single local scene without library links, instances or view layers.")
         }
@@ -182,7 +203,6 @@ struct BlendSavePlan {
                 }
                 parent = item.parentID
             }
-            if !object.constraints.isEmpty { errors.insert("Bake or remove object constraints before saving.") }
             guard let collection = doc.collections[object.collectionID], collection.viewportVisible,
                   collection.renderVisible else { errors.insert("Make all owning collections visible before saving."); continue }
             if object.locked || collection.locked { losses.insert("Editor locks are omitted.") }
@@ -223,8 +243,8 @@ struct BlendSavePlan {
                    !(0...1e12).contains(lamp.intensity) { errors.insert("Use finite lamp energy and linear colors in 0–1.") }
             case .mesh(let data):
                 guard let mesh = doc.meshes[data.meshID], mesh.meshID == data.meshID, !mesh.isReadOnlyPreview,
-                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.geometryGraph == nil else {
-                    errors.insert("Resolve missing geometry and apply or remove skinning, shape keys and graph instances.")
+                      data.geometryGraph == nil else {
+                    errors.insert("Resolve missing geometry and apply or remove graph instances.")
                     continue
                 }
                 guard data.modifiers.count <= 256 else {
@@ -301,6 +321,12 @@ struct BlendSavePlan {
                 slotsByMesh[data.meshID] = data.materialSlots
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64
                 meshes.append((mesh,name,data.materialSlots))
+                if data.skinBinding != nil || !data.shapeKeys.isEmpty {
+                    let rig = data.skinBinding.flatMap { skin in armatures.first { $0.rig.skeleton.id == skin.skeletonID }?.rig }
+                    characters[mesh.meshID] = .init(skin:data.skinBinding,armature:rig,shapes:data.shapeKeys,
+                                                    animated:motion?.channels[.shapes(id)] != nil)
+                    shapeOwners[mesh.meshID] = id
+                }
             }
         }
         if instances > BlendLimits.evaluatedCorners { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }

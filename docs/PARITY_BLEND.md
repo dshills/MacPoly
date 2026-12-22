@@ -60,8 +60,9 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, weighted creases, up to eight UV sets including pins and independent active and render links, face slot indices. Ordered stacks can retain boundary-preserving Catmull–Clark, single-axis Mirror and translation-only Array. See [supported settings](#editable-edge-marks-and-uv-pins). |
 | Appearance | Principled materials with all five image slots and their factors. See [materials](#materials-and-packed-images). Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
 | Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, custom shader graphs, drawing, tracking, compositing and editing timelines. |
-| Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
-| Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
+| Characters | Armatures, skins, poses, shape keys, constraints and their actions. See [characters and constraints](#characters-and-constraints). |
+| Animation | The active clip as editable actions for objects, rigs and shape weights. Other clips become unassigned actions. See the [motion profile](#object-action-round-trips). |
+| Blockers | Evaluation errors, zero or negative animated scale, procedural sources, grooms, live sculpts, linked data, scene layouts, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
 New files state Blender 5.3's factory values for render, color, bake, EEVEE and tool settings. Files saved by earlier versions left these at zero: opening them worked, but rendering crashed Cycles (missing motion blur shutter curve) and EEVEE (empty light probe pool), and saving them again in Blender did not help. Save such a scene from MacPoly again. Run `python3 Scripts/Parity/blend_render.py --output .build/parity/render.json` after building the tests. It renders the starter scene and a textured scene in Cycles, EEVEE and Workbench with motion blur, bakes, saves from Blender and repeats every step on the saved copy. A factory Blender scene is the control. Each step is its own process and any nonzero exit fails.
 
@@ -77,6 +78,45 @@ python3 Scripts/Parity/blend_save.py --output .build/parity/blend-save.json
 
 The Q32 fixture creates a native document with no source Blender project. With executable search disabled, two CLI saves produced identical 15,556-byte files. The probe checks refusal without approval, a mirror modifier with bisect and an existing destination. Only then does it start Blender 5.3.1 build `6dba84d904e6`. Blender found five objects, one six-quad cage shared by two objects, an active UV set, a named material, a camera and a sun. Mesh validation made no repairs. The largest measured vector error across parent placement, transformed point, camera location and camera direction was below 1.4 × 10⁻⁷. Blender translated the shared mesh in Edit Mode, edited a UV, material roughness and the live subdivision level, saved and reopened. Evaluated vertex count changed from 26 to 98. MacPoly inspected and converted both the compact output and Blender's subsequent full-schema save.
 
+## Characters and constraints
+
+MacPoly's skeletons, bindings, shape keys and constraints stay the source of truth. The writer translates them by fixed rules and names every part that has no Blender form.
+
+| MacPoly | Blender | Notes |
+| --- | --- | --- |
+| Skeleton | Armature object at the origin and armature data | The object folds away again on import unless something uses it. |
+| Bind pose | Bone rest matrices | A uniform bind scale moves into the pose. |
+| Current rest and pose overrides | Pose channels | |
+| Connected joints, collections | Connected bones, bone collections | |
+| Skin weights | Vertex groups and an Armature modifier placed first | Dual quaternion skinning maps to Preserve Volume. |
+| Locked joints | Locked vertex groups | Not read back. |
+| Shape keys | Relative shape keys | Correctives become sampled weights. |
+| Child Of, Copy Location, Copy Rotation, Copy Scale, Track To, Limit Location, Limit Rotation | The same constraint | Muted state and influence transfer, including animated Child Of influence. |
+| Copy Location with an offset, Orbit, Follow Path, Track To axes that Blender lacks | Sampled motion or a fixed placement | Named per object. |
+| Bone constraints with a constant target | The same constraint aimed at an empty named `… (target)` | The empty folds away on import. |
+| Inverse kinematics | An IK constraint, switched off, with solved bone keys | See below. |
+| Other clips | Unassigned actions | Only the active clip reads back. |
+
+MacPoly and Blender solve IK chains differently, so the bones carry MacPoly's solution at every frame. Blender's solver moves the tail of the parent bone to the goal. When the parent points at the end joint, the constraint also works live after its sampled keys are deleted. The report says for each constraint whether that holds. The studio robot's arm bones do not point along its arms, so leave IK off there.
+
+These parts do not transfer and the report names them: pose libraries, camera, lamp and material animation, bone scale or non-uniform object scale under dual quaternion skinning (the deformation differs), and constraints without a target. A mesh shared by objects with different weights or shape keys is split into one mesh per object.
+
+Before publishing, MacPoly reopens the new bytes and compares placements, skin matrices, shape weights, vertex weights and constraints with the source. A difference stops the save.
+
+```sh
+python3 Scripts/Parity/blend_character.py --output .build/parity/character.json
+```
+
+The probe writes a constrained, skinned and animated scene. Blender 5.3.0 measures it, saves it again, and MacPoly reopens both files and writes a second copy. It also starts from a character authored in Blender with mixed rotation modes, eased keys, a scaled armature object and one action shared by a mesh and its shape keys. Every value must agree within 2 × 10⁻⁴.
+
+| Largest difference | MacPoly file in Blender | Reopened after a Blender save | Blender-authored character in MacPoly |
+| --- | ---: | ---: | ---: |
+| Object matrices | 5.9 × 10⁻⁷ | 1.0 × 10⁻⁷ | 2.2 × 10⁻⁸ |
+| Deformed vertices | 6.2 × 10⁻⁷ | 9.1 × 10⁻⁸ | 1.8 × 10⁻⁶ |
+| Bone matrices | 4.4 × 10⁻⁷ | 1.8 × 10⁻⁷ | 1.7 × 10⁻⁶ |
+| Shape key values | 1.7 × 10⁻⁸ | 1.1 × 10⁻⁸ | 3.7 × 10⁻⁸ |
+| Vertex weights | 0 | 6.0 × 10⁻⁸ | 0 |
+
 ## Object action round trips
 
 [Open the animated Pendulum scene](milestones/Pendulum.blend) or [inspect the verified matrix errors](milestones/Pendulum-Verification.json). The Blender actions are editable. The native file retains materials, the embedded script and the original clip structure.
@@ -88,11 +128,13 @@ macpoly blend convert Swing.blend Reopened.macpoly --accept-losses
 python3 Scripts/Parity/blend_motion.py --output .build/parity/blend-motion.json
 ```
 
-The writer accepts one unlayered clip at integer 1–120 fps with scene bounds between frames 0 and 1,048,574. Each animated object gets a single-slot Blender action with a full-length strip. Its editable curves store local translation, positive scale and quaternion rotation. Translation and scale support constant, linear and cubic keys. Native property curves can carry weighted handles. Group names, clip names and the original rotation key count can change. Native linear rotation follows the shortest spherical arc. Blender normalizes linearly interpolated components, so the writer adds component keys at intervals of at most two degrees. Constant segments keep the jump at the key.
+The writer accepts integer 1–120 fps with scene bounds between frames 0 and 1,048,574. Each animated object gets a single-slot Blender action with a full-length strip. Its editable curves store local translation, positive scale and quaternion rotation. Translation and scale support constant, linear and cubic keys. Native property curves can carry weighted handles. Group names, clip names and the original rotation key count can change. Native linear rotation follows the shortest spherical arc. Blender normalizes linearly interpolated components, so the writer adds component keys at intervals of at most two degrees. Constant segments keep the jump at the key.
+
+Motion that these curves cannot hold (cycles, layers, drivers, keys closer than Blender stores) is sampled at every frame. The report names the object and the reason. Positions between frames can then differ.
 
 Native conversion resolves each assigned slot, layer, strip and channel bag on the active scene clock. Objects with separate actions play together, including animated children of animated parents. Blender XYZ Euler channels can use constant, linear or Bézier interpolation. Quaternion channels must have four normalized components keyed together, with linear segments in one hemisphere or constant jumps. Keyed rotation components must align in time and agree on stepped segments. The reader tests quarter, half and three-quarter positions against shortest arcs and subdivides above 0.000002 radians of sampled error. This is an approximation with measured sample errors. It does not certify arbitrary trajectories.
 
-Use constant extrapolation, positive base scale and an identity parent inverse on animated objects. Apply unsupported motion first. Active unsupported object channels, layered strips, NLA, drivers, curve modifiers, animated optical parents with animated children and constrained actions can block conversion. Standalone inactive actions and data-block animation such as lens keys stay in Blender. Native export also refuses rig motion, terminal keys and clips with action settings. The profile limits source or output motion to 4,096 F-curves, 100,000 keys per curve and 200,000 keys total. Resampling stops at 100,000 native rotation keys, depth 18 or insufficient time precision. Compact outputs remain subject to the project-wide file, control count and path budgets.
+For import, use constant extrapolation, positive base scale and an identity parent inverse on animated objects. Active unsupported object channels, layered strips, NLA, drivers, curve modifiers, and animated optical parents with animated children can block conversion. Standalone inactive actions and data-block animation such as lens keys stay in Blender. The profile limits source or output motion to 16,384 F-curves, 100,000 keys per curve and 1,000,000 keys total. Resampling stops at 100,000 native rotation keys, depth 18 or insufficient time precision. Compact outputs remain subject to the project-wide file, control count and path budgets.
 
 ### Independent motion measurements
 
@@ -183,8 +225,8 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Meshes | Direct position and polygon arrays, material slots, sharp edges, seams, weighted creases, up to eight UV sets and their pins, live Catmull–Clark levels 0–6, local Mirror and fixed-count constant Array | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
 | Scenes | Active scene, names and shared object membership grouped into native collections | Per-scene frame ranges, layer restrictions and original nested collection structure remain in Blender. |
 | Materials | Principled factors, packed images on base color, metallic, roughness, normal, emission and alpha, occlusion multiplied into base color, and simple scalar value groups | Other node patterns and external images stay in Blender and are named per material. Native groups are local to their material. |
-| Motion | A shared integer-rate timeline for local object actions with location, scale and sampled rotation. Constant, linear and weighted cubic location and scale controls survive conversion. | Bake unsupported enabled channels, constraints, NLA, drivers, parent inverses and layered or multi-slot actions before conversion. |
-| Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
+| Motion | A shared integer-rate timeline for local actions on objects, pose bones and shape keys, including actions with several slots. Constant, linear and weighted cubic location and scale controls survive conversion. Rotation is sampled. | Bake NLA, drivers, unsupported channels and layered actions before conversion. |
+| Rigs | Rest hierarchy, bind transforms, connected bones, bone collections, poses, direct authorized linked armatures, four strongest normalized vertex weights, shape keys and the constraints [listed here](#characters-and-constraints) | Unsupported constraints are named. IK returns with zero influence because the bones already hold its pose. Live external resync stays in Blender. |
 | Bundled scripts | Text stays inert on import. Native conversion preserves local embedded text as [document blocks](PARITY_TEXT.md). It ignores module flags and never resolves external script paths. | No Python execution or third-party add-on compatibility is inferred. |
 
 ## Native Zstandard decoding

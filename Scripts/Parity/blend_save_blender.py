@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import sys
 
-import bpy
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blender_guard  # noqa: E402,F401
+import bpy  # noqa: E402
 from mathutils import Vector
 
 root = Path(sys.argv[-1])

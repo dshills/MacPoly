@@ -3,12 +3,14 @@ import PolyCore
 import simd
 
 extension BlendRecord {
-    func rig() throws -> SkeletonResource {
+    /// Rest bones, connections and collections. `world` places the armature
+    /// object, because MacPoly skeletons live in world space.
+    func rig(world placement: simd_double4x4 = matrix_identity_double4x4) throws -> SkeletonResource {
         try BlendLimits.check(layout.name == "bArmature")
         let title = String(try nested("id").string("name").dropFirst(2))
         var rig = SkeletonResource(name:title)
-        let basis = simd_double4x4(columns:(SIMD4(1,0,0,0),SIMD4(0,0,-1,0),SIMD4(0,1,0,0),SIMD4(0,0,0,1)))
-        var seen = Set<UInt64>()
+        let basis = placement*BlendAxes.basis
+        var seen = Set<UInt64>(), members = [UInt64:JointID](), connected = [JointID]()
         func descend(_ root:BlendRecord, _ listName:String, _ parent:JointID?,
                      _ parentWorld:simd_double4x4, _ depth:Int) throws {
             try BlendLimits.check(depth <= 256)
@@ -18,17 +20,38 @@ extension BlendRecord {
                 var matrix = matrix_identity_double4x4
                 for j in 0..<16 { matrix[j/4][j%4] = try archive.float(start+j*4) }
                 let world = basis * matrix
-                let local = try Transform.decompose(matrix:parentWorld.inverse * world)
+                var local = try Transform.decompose(matrix:parentWorld.inverse * world)
                 let length = try simd_distance(bone.vector("arm_head"),bone.vector("arm_tail"))
+                let reach = rig.joints.last { $0.id == parent }?.boneLength ?? 0
+                let joins = try parent != nil && bone.int("flag") & BlendArmature.connectedFlag != 0 &&
+                    simd_distance(local.translation,[0,reach,0]) <= 1e-4*max(1,reach)
+                // MacPoly pins a connected head exactly to its parent's tail.
+                if joins { local.translation = [0,reach,0] }
                 let joint = try JointNode(name:bone.string("name"),parentJointID:parent,
                                           restLocalTransform:local,boneLength:length)
                 rig.joints.append(joint)
+                members[address] = joint.id
+                if joins { connected.append(joint.id) }
                 try descend(bone,"childbase",joint.id,world,depth+1)
             }
         }
         try descend(self,"bonebase",nil,matrix_identity_double4x4,0)
         try BlendLimits.check(!rig.joints.isEmpty)
         rig.recomputeInverseBindMatrices()
+        var groups = [BoneCollection]()
+        for (_,item) in try list("collections",expected:"BoneCollection") {
+            var joints = [JointID](), known = Set<JointID>()
+            for (_,entry) in try item.list("bones",expected:"BoneCollectionMember",limit:4096) {
+                if let id = try members[entry.pointer("bone")], known.insert(id).inserted { joints.append(id) }
+            }
+            let name = try item.string("name")
+            if !name.isEmpty { groups.append(.init(name:name,joints:joints)) }
+        }
+        if !groups.isEmpty || !connected.isEmpty {
+            var authoring = RigAuthoring(collections:groups)
+            authoring.connectedJoints = connected.isEmpty ? nil : connected
+            rig.rigAuthoring = authoring
+        }
         return rig
     }
 
@@ -80,21 +103,212 @@ extension BlendRecord {
     }
 }
 
+struct BlendRigHost {
+    let skeletonID: SkeletonID
+    let object: ObjectID
+    let record: BlendRecord
+}
+
+extension DocumentSnapshot {
+    /// Placement without animation or constraints.
+    func staticWorld(_ id: ObjectID?) -> simd_double4x4 {
+        var matrix = matrix_identity_double4x4, next = id, depth = 0
+        while let key = next, let object = objects[key], depth < 256 {
+            matrix = object.transform.matrix*matrix
+            next = object.parentID
+            depth += 1
+        }
+        return matrix
+    }
+
+    mutating func removeImported(_ ids: Set<ObjectID>) {
+        guard !ids.isEmpty else { return }
+        objectOrder.removeAll { ids.contains($0) }
+        for id in ids {
+            if let owner = objects[id]?.collectionID { collections[owner]?.objectIDs.removeAll { ids.contains($0) } }
+            objects[id] = nil
+        }
+    }
+
+    /// Armature objects and bone targets that add nothing in MacPoly.
+    mutating func foldBlenderHelpers(hosts: Set<ObjectID>) {
+        var used = Set(objects.values.compactMap(\.parentID))
+        for object in objects.values {
+            for item in object.constraints { if let id = item.kind.targetObjectID { used.insert(id) } }
+        }
+        for rig in skeletons.values { used.formUnion(rig.ikConstraints.compactMap(\.targetObjectID)) }
+        for clip in clips.values { used.formUnion(clip.tracks.map(\.target.objectID)) }
+        used.formUnion(propertyAnimation?.curves.map { ObjectID(rawValue:$0.target.owner) } ?? [])
+        removeImported(Set(objects.values.filter { object in
+            guard !used.contains(object.id), object.parentID == nil, object.constraints.isEmpty,
+                  case .empty = object.kind else { return false }
+            return hosts.contains(object.id) || object.name.hasSuffix(BlendProjection.helperSuffix)
+        }.map(\.id)))
+    }
+}
+
+extension ObjectConstraintKind {
+    var targetObjectID: ObjectID? {
+        switch self {
+        case .childOf(let id,_): id
+        case .trackTo(let id,_,_), .copyLocation(let id,_,_,_,_), .copyRotation(let id,_,_,_), .copyScale(let id,_,_,_),
+             .orbitAround(let id,_,_,_,_): id
+        case .followCurve(let id,_,_,_): id
+        case .limitLocation, .limitRotation, .followPath: nil
+        }
+    }
+}
+
+extension BlendRecord {
+    /// A rotation in Blender's axes for any rotation mode. Bone axes agree.
+    static func rotation(mode: Int, quaternion q: SIMD4<Double>, euler e: SIMD3<Double>,
+                         axis: SIMD3<Double>, angle: Double) -> Quatd? {
+        if mode == 0 { return Quatd(x:q.y,y:q.z,z:q.w,w:q.x).normalized() }
+        if mode == -1 {
+            return simd_length(axis) > 1e-9 ? Quatd(axis:simd_normalize(axis),angleRadians:angle).normalized() : .identity
+        }
+        let orders = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]
+        guard orders.indices.contains(mode-1) else { return nil }
+        let units: [SIMD3<Double>] = [[1,0,0],[0,1,0],[0,0,1]]
+        // The first named axis turns first.
+        return orders[mode-1].reduce(Quatd.identity) { Quatd(axis:units[$1],angleRadians:e[$1])*$0 }.normalized()
+    }
+
+    /// The pose channel of a bone: location, rotation and scale from rest.
+    func poseBasis() throws -> Transform {
+        let q = try field("quat",size:16), mode = try short("rotmode")
+        let values = try SIMD4(archive.float(q),archive.float(q+4),archive.float(q+8),archive.float(q+12))
+        guard let rotation = try Self.rotation(mode:mode,quaternion:values,euler:vector("eul"),axis:vector("rotAxis"),
+                                               angle:float("rotAngle")) else {
+            throw ExchangeError.invalidInput("Invalid pose rotation on bone \(try string("name")).")
+        }
+        return try .init(translation:vector("loc"),rotation:rotation,scale:vector("size"))
+    }
+
+    /// Static pose, bone constraints with a fixed target, and IK goals.
+    fileprivate func poses(into rig: inout SkeletonResource, objects: [UInt64:ObjectID], document: DocumentSnapshot,
+                           archive a: BlendArchive) throws {
+        guard try pointer("pose") != 0 else { return }
+        let pose = try archive.record(target("pose"))
+        var byName = [String:Int]()
+        for (i,joint) in rig.joints.enumerated() { byName[joint.name] = i }
+        var constraints = [BoneConstraint]()
+        for (_,item) in try pose.list("chanbase",expected:"bPoseChannel",limit:4096) {
+            guard let i = try byName[item.string("name")] else { continue }
+            let joint = rig.joints[i]
+            let basis = try item.poseBasis()
+            if simd_length(basis.translation) > 1e-9 || basis.rotation.angularDistanceRadians(to:.identity) > 1e-7 ||
+                simd_distance(basis.scale,SIMD3(repeating:1)) > 1e-7 {
+                rig.poseOverrides[joint.id] = joint.posed(basis,connected:rig.rigAuthoring?.connectedJoints?.contains(joint.id) == true)
+            }
+            for (_,entry) in try item.list("constraints",expected:"bConstraint",limit:256) {
+                guard let kind = try BlendConstraint.Kind(rawValue:entry.short("type")) else { continue }
+                let data = try archive.record(entry.target("data")), muted = try entry.short("flag") & BlendConstraint.muted != 0
+                if kind == .ik {
+                    if let goal = try data.goal(name:entry.string("name"),joint:i,rig:rig,weight:muted ? 0 : entry.float("enforce"),
+                                                objects:objects,document:document) { rig.ikConstraints.append(goal) }
+                    continue
+                }
+                let channel: BoneConstraint.Channel
+                switch kind {
+                case .copyTransforms: channel = .transform
+                case .copyLocation: channel = .location
+                case .copyRotation: channel = .rotation
+                case .copyScale: channel = .scale
+                default: continue
+                }
+                let space = try entry.byte("ownspace")
+                // Only a still target gives the constant that MacPoly stores.
+                let tar = try objects[data.pointer("tar")]
+                let whole = kind == .copyTransforms ? true : try data.int("flag") & 7 == 7
+                guard !muted || document.isHelper(tar), space <= 1, try entry.byte("tarspace") == 0, whole,
+                      let matrix = document.fixedTarget(tar), try data.string("subtarget").isEmpty,
+                      let target = try? Transform.decompose(matrix:space == 0 ? BlendAxes.basis*matrix : matrix) else { continue }
+                constraints.append(.init(jointID:joint.id,channel:channel,space:space == 0 ? .world : .local,target:target,
+                                         influence:muted ? 0 : try entry.float("enforce")))
+            }
+        }
+        if !constraints.isEmpty {
+            var authoring = rig.rigAuthoring ?? RigAuthoring()
+            authoring.constraints = constraints
+            rig.rigAuthoring = authoring
+        }
+    }
+
+    private func goal(name: String, joint: Int, rig: SkeletonResource, weight: Double, objects: [UInt64:ObjectID],
+                      document: DocumentSnapshot) throws -> IKConstraint? {
+        guard let target = objects[try pointer("tar")], let place = document.objects[target],
+              try string("subtarget").isEmpty, try string("polesubtarget").isEmpty else { return nil }
+        var tip = joint
+        if try int16Flag("flag",1) {
+            // Blender reaches with the tail. MacPoly reaches with a joint head.
+            let bone = rig.joints[joint]
+            guard let child = rig.joints.firstIndex(where: {
+                $0.parentJointID == bone.id && simd_distance($0.restLocalTransform.translation,[0,bone.boneLength,0]) <= 1e-3*bone.boneLength
+            }) else { return nil }
+            tip = child
+        }
+        var depth = 0, cursor = rig.joints[tip].parentJointID
+        while let id = cursor { depth += 1; cursor = rig.joints.first { $0.id == id }?.parentJointID }
+        let requested = try short("rootbone")
+        guard depth > 0 else { return nil }
+        let pole = try document.objects[objects[pointer("poletar")] ?? target]
+        let hasPole = try objects[pointer("poletar")] != nil
+        let world = document.staticWorld(target).columns.3
+        return .init(name:name,endEffectorJointID:rig.joints[tip].id,chainLength:requested == 0 ? min(32,depth) : min(32,min(depth,requested)),
+                     targetObjectID:document.isHelper(place.id) ? nil : target,targetWorldPosition:[world.x,world.y,world.z],
+                     poleTargetPosition:hasPole ? pole.map { let p = document.staticWorld($0.id).columns.3; return [p.x,p.y,p.z] } : nil,
+                     weight:max(0,min(1,weight)))
+    }
+
+    private func int16Flag(_ key: String, _ bit: Int) throws -> Bool { try short(key) & bit != 0 }
+}
+
+private extension DocumentSnapshot {
+    func isHelper(_ id: ObjectID?) -> Bool { id.flatMap { objects[$0]?.name.hasSuffix(BlendProjection.helperSuffix) } ?? false }
+
+    /// The raw Blender matrix of a target without parents.
+    func fixedTarget(_ id: ObjectID?) -> simd_double4x4? {
+        guard let id, let object = objects[id], object.parentID == nil, !object.isOptical else { return nil }
+        return BlendAxes.basis.inverse*object.transform.matrix*BlendAxes.basis
+    }
+}
+
+extension JointNode {
+    /// Apply a Blender pose channel to this joint's rest transform.
+    func posed(_ basis: Transform, connected: Bool) -> Transform {
+        let rest = restLocalTransform
+        return .init(translation:connected ? rest.translation : rest.translation+rest.rotation.rotate(rest.scale*basis.translation),
+                     rotation:rest.rotation*basis.rotation,scale:rest.scale*basis.scale)
+    }
+}
+
 extension BlendProject {
-    func importRigs(objects:inout [UInt64:ObjectID],document:inout DocumentSnapshot,libraryRoot:URL?) throws {
+    /// Returns the local armatures, which later receive pose keys.
+    func importRigs(objects:inout [UInt64:ObjectID],document:inout DocumentSnapshot,libraryRoot:URL?) throws -> [BlendRigHost] {
+        var hosts = [BlendRigHost]()
         var owners = [UInt64:SkeletonID]()
         let a = archive
-        func attach(_ object:BlendRecord,address:UInt64) throws {
+        func attach(_ object:BlendRecord,address:UInt64,world:simd_double4x4 = matrix_identity_double4x4) throws {
             let id = try object.pointer("data")
             guard let index = object.archive.addresses[.init(scope:-1,address:id)],
                   object.archive.blocks[index].code == "AR" else { return }
-            let rig = try object.archive.record(object.archive.blocks[index]).rig()
+            var rig = try object.archive.record(object.archive.blocks[index]).rig(world:world)
+            // Two objects can share armature data. Their skeletons are separate.
+            var taken = Set(document.skeletons.values.map(\.name))
+            rig.name = BlendAxes.unique(rig.name,&taken,limit:255)
+            if let host = objects[address] {
+                hosts.append(.init(skeletonID:rig.id,object:host,record:object))
+                try object.poses(into:&rig,objects:objects,document:document,archive:a)
+            }
             document.skeletons[rig.id] = rig
             owners[address] = rig.id
         }
         for block in a.blocks where block.code == "OB" && objects[block.address] != nil {
             let object = try a.record(block)
-            if try object.short("type") == 25 { try attach(object,address:block.address) }
+            if try object.short("type") == 25 {
+                try attach(object,address:block.address,world:document.staticWorld(objects[block.address]))
+            }
         }
         if let libraryRoot {
             // A caller-selected root unlocks direct linked armatures only.
@@ -122,7 +336,7 @@ extension BlendProject {
                     guard try ref.pointer("lib") == library.address else { continue }
                     let key = try ref.string("name")
                     guard let object = available[key] else { continue }
-                    try attach(object,address:b.address)
+                    try attach(object,address:b.address,world:object.transform().matrix)
                     let host = try SceneObject(id:ObjectID(),name:String(key.dropFirst(2)),
                         collectionID:document.rootCollectionID,childOrder:document.objectOrder.count,
                         transform:object.transform(),kind:.empty)
@@ -147,5 +361,6 @@ extension BlendProject {
             object.kind = .mesh(data)
             document.objects[id] = object
         }
+        return hosts
     }
 }
