@@ -80,6 +80,9 @@ public struct StudioRootView: View {
         .sheet(isPresented: $editorState.isCommandPalettePresented) {
             CommandPaletteView(editorState: editorState)
         }
+        .sheet(item: $editorState.deletionReview) { review in
+            ObjectDeletionSheet(editor: editorState, review: review)
+        }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }

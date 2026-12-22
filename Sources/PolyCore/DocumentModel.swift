@@ -494,6 +494,20 @@ public struct DocumentSnapshot: Sendable, Equatable {
             .map(\.id)
     }
 
+    /// Inclusive closure in a single hierarchy walk, even for overlapping selections.
+    public func objectSubtrees(rootedAt roots: Set<ObjectID>) -> Set<ObjectID> {
+        var children: [ObjectID: [ObjectID]] = [:]
+        for object in objects.values {
+            if let parent = object.parentID { children[parent, default: []].append(object.id) }
+        }
+        var result = roots
+        var pending = Array(roots)
+        while let id = pending.popLast() {
+            for child in children[id] ?? [] where result.insert(child).inserted { pending.append(child) }
+        }
+        return result
+    }
+
     public func descendantObjectIDs(of parentID: ObjectID) -> [ObjectID] {
         var result: [ObjectID] = []
         var queue = childObjectIDs(of: parentID)

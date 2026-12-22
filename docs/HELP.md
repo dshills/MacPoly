@@ -98,6 +98,10 @@ In Object mode, **Select Matches** replaces your selection with all unlocked mat
 
 In Object mode, Shift-click rows or search and choose **Select Matches**. Choose **Edit → Batch Rename** or **Rename** above the tree. Review all selected objects, including selected rows outside the current filter. Choose a base name, start and minimum digits to number in document order, add a prefix or suffix, or replace exact text. New names must be nonempty and distinct. **Cancel** leaves the project untouched. **⌘Z** reverses the entire rename.
 
+### Review object deletion
+
+The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera and objects with animation tracks. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.
+
 ### Keyboard-Only & VoiceOver Accessibility
 
 - **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.

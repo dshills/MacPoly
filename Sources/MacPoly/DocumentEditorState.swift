@@ -286,6 +286,7 @@ public final class DocumentEditorState {
     public var highlightedModifierID: ModifierID?
 
     // Sheets / overlays driven by document state
+    var deletionReview: ObjectDeletion?
     var renameSelection: RenameSelection?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
@@ -2673,23 +2674,7 @@ public final class DocumentEditorState {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
             guard !selection.selectedObjectIDs.isEmpty else { return }
-            let hasChildren = selection.selectedObjectIDs.contains { !snapshot.childObjectIDs(of: $0).isEmpty }
-            if hasChildren {
-                let alert = NSAlert()
-                alert.messageText = "Delete Parent Object(s)?"
-                alert.informativeText = "Selected objects have children. Choose whether to delete the entire subtree or keep children in place."
-                alert.addButton(withTitle: "Delete Subtree")
-                alert.addButton(withTitle: "Keep Children in Place")
-                alert.addButton(withTitle: "Cancel")
-                let resp = alert.runModal()
-                if resp == .alertFirstButtonReturn {
-                    _ = commit(.deleteObjects(objectIDs: selection.selectedObjectIDs, keepChildren: false))
-                } else if resp == .alertSecondButtonReturn {
-                    _ = commit(.deleteObjects(objectIDs: selection.selectedObjectIDs, keepChildren: true))
-                }
-            } else {
-                _ = commit(.deleteObjects(objectIDs: selection.selectedObjectIDs, keepChildren: false))
-            }
+            requestObjectDeletion(selection.selectedObjectIDs)
         }
     }
 
@@ -3145,10 +3130,12 @@ public final class DocumentEditorState {
         let bToA = snapshot.worldMatrix(objectID: activeID).inverse * snapshot.worldMatrix(objectID: secondaryObjectID)
         switch meshA.boolean(with: meshB, otherToSelf: bToA, op: operation) {
         case .success(let resultMesh):
-            if commit(.replaceMesh(meshID: mDataA.meshID, newMesh: resultMesh, label: "Boolean \(operation.displayName)")) {
-                if deleteSecondary {
-                    _ = commit(.deleteObjects(objectIDs: [secondaryObjectID], keepChildren: false))
-                }
+            let label = "Boolean \(operation.displayName)"
+            let replace = DocumentCommand.replaceMesh(meshID: mDataA.meshID, newMesh: resultMesh, label: label)
+            let command: DocumentCommand = deleteSecondary
+                ? .batch(commands: [replace, .deleteObjects(objectIDs: [secondaryObjectID], keepChildren: true)], label: label)
+                : replace
+            if commit(command) {
                 statusBannerMessage = "Boolean \(operation.displayName) complete (\(resultMesh.faceCount) faces)."
             }
         case .failure(let err):

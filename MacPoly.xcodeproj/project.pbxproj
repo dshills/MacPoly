@@ -476,6 +476,7 @@
 		A29D4E4A76B3CC85E8A877D6 /* EditableText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2451A8E6E3FD5159A02F67BC /* EditableText.swift */; };
 		A2DFEBEDFDE1A814F151DE12 /* TilePNG.swift in Sources */ = {isa = PBXBuildFile; fileRef = B580173788B5D87C82A9CD50 /* TilePNG.swift */; };
 		A2F624E69AF079F4A32DCF00 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B49CD7152A9D3F743BECB033 /* Security.framework */; };
+		A30353ADBED4900C540F80DF /* ObjectDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C0AF26A803BA07F7165BA4 /* ObjectDeletion.swift */; };
 		A36F4C1C46ADE3AD025D4C44 /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
 		A3B4498E1A3EABBB9E042709 /* SurfaceModifierView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5ACF17564EEF7DF8B9B30B /* SurfaceModifierView.swift */; };
 		A4120BB828CD2FAE51E2C6D4 /* CompositeMetalSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D257BC50F86A094BDDF4B94 /* CompositeMetalSource.swift */; };
@@ -1667,6 +1668,7 @@
 		736C21E9759D81751B9CD16F /* FaceMergeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceMergeSettings.swift; sourceTree = "<group>"; };
 		73F424724D2600DFE63284C5 /* MaterialIR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialIR.swift; sourceTree = "<group>"; };
 		748D06DD38FB74FB0A02435B /* AdditionalExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdditionalExchange.swift; sourceTree = "<group>"; };
+		74C0AF26A803BA07F7165BA4 /* ObjectDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectDeletion.swift; sourceTree = "<group>"; };
 		74CE1ABA770FD1345F389AC3 /* SolidPoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidPoints.swift; sourceTree = "<group>"; };
 		752410DA1F7A4603B5B8A174 /* SolidSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidSolverTests.swift; sourceTree = "<group>"; };
 		757D6688E223938AFF6580E6 /* BlendMeshWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendMeshWriter.swift; sourceTree = "<group>"; };
@@ -2342,6 +2344,7 @@
 				B4A574916778CFBA0AC68BD4 /* MaterialProgramEditor.swift */,
 				812B078B9A28A0558FB5C234 /* MeshLayerControls.swift */,
 				FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */,
+				74C0AF26A803BA07F7165BA4 /* ObjectDeletion.swift */,
 				EBAB659FA1B174E4EF8E5169 /* ProjectSettingsView.swift */,
 				F5DD38CE070EE662B42B7F5F /* PropertyAnimationInspector.swift */,
 				C01909383B0687D7A88338AD /* PythonConsolePane.swift */,
@@ -4591,6 +4594,7 @@
 				756153E132A44E01B79BF06A /* MaterialProgramEditor.swift in Sources */,
 				728B6A113D64E6C4098C47F8 /* MeshLayerControls.swift in Sources */,
 				F05299ABB4AC080A3E1B9AD7 /* NodeGraphEditorView.swift in Sources */,
+				A30353ADBED4900C540F80DF /* ObjectDeletion.swift in Sources */,
 				47DCA717D97A0ED0255A7F0E /* ProjectSettingsView.swift in Sources */,
 				EFF5D0F10169481493658858 /* PropertyAnimationInspector.swift in Sources */,
 				926FFA1B7B02E3DE2B3AF4F5 /* PythonConsolePane.swift in Sources */,

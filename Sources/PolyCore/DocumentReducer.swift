@@ -675,9 +675,7 @@ public enum DocumentReducer {
                         toDelete.insert(oid)
                     }
                     if !keepChildren {
-                        for oid in objectIDs {
-                            toDelete.formUnion(next.descendantObjectIDs(of: oid))
-                        }
+                        toDelete = next.objectSubtrees(rootedAt: toDelete)
                     }
                     for oid in toDelete {
                         try ensureUnlocked(oid, in: next)

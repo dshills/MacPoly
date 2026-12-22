@@ -668,6 +668,55 @@ struct KeyboardSmoke {
         try require(editor.snapshot.objects == after.objects, "Redo lost names")
     }
 
+    static func checkObjectDeletion() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = scene.objectOrder[0]
+        let camera = scene.objectOrder[1]
+        let light = scene.objectOrder[2]
+        scene.objects[cube]?.transform.translation.x = 2.25
+        scene.objects[camera]?.parentID = cube
+        scene.objects[light]?.parentID = camera
+        scene.objects[light]?.viewportVisible = false
+        let original = scene.worldMatrix(objectID: camera)
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        editor.requestObjectDeletion([cube])
+        guard let first = editor.deletionReview else { throw Failure("No parent review") }
+        try require(first.descendants == [camera, light] && first.hidden == [light] && first.camera == camera,
+                    "Subtree review missed affected objects")
+        editor.deletionReview = nil
+        try require(!editor.confirmDeletion(first, includeDescendants: true) && !editor.canUndo, "Cancel deleted objects")
+        editor.deleteSelection()
+        guard let second = editor.deletionReview else { throw Failure("No keyboard review") }
+        editor.updateSelection { $0.selectSingleObject(camera) }
+        try require(!editor.confirmDeletion(second, includeDescendants: true) && !editor.canUndo, "Stale delete applied")
+        editor.requestObjectDeletion([cube])
+        guard let third = editor.deletionReview else { throw Failure("No keep review") }
+        try require(editor.confirmDeletion(third, includeDescendants: false), "Keep children failed")
+        let after = editor.snapshot.worldMatrix(objectID: camera)
+        try require(editor.snapshot.objects[cube] == nil && editor.snapshot.objects.count == 2
+                    && editor.snapshot.objects[camera]?.parentID == nil && editor.snapshot.objects[light]?.parentID == camera
+                    && after.columns.3 == original.columns.3, "Child moved or was removed")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects == scene.objects && !editor.canUndo, "Hierarchy undo failed")
+        editor.requestObjectDeletion([cube, camera])
+        guard let all = editor.deletionReview else { throw Failure("No multi-object review") }
+        try require(all.descendants == [light], "Overlapping subtrees were counted twice")
+        try require(editor.confirmDeletion(all, includeDescendants: true) && editor.snapshot.objects.isEmpty,
+                    "Explicit subtree delete failed")
+        _ = try editor.performUndoThrowing()
+        scene.objects[light]?.locked = true
+        let locked = DocumentEditorState(initialSnapshot: scene)
+        locked.requestObjectDeletion([cube])
+        guard let plan = locked.deletionReview else { throw Failure("No lock review") }
+        try require(!locked.confirmDeletion(plan, includeDescendants: true) && !locked.canUndo, "Locked descendant lost")
+        let hidden = DocumentEditorState(initialSnapshot: scene)
+        hidden.requestObjectDeletion([light])
+        try require(hidden.deletionReview?.hidden == [light], "Hidden leaf bypassed review")
+        let single = DocumentEditorState(initialSnapshot: .makeDefault())
+        single.deleteSelection()
+        try require(single.deletionReview == nil && single.snapshot.objects.count == 2, "Visible leaf deletion regressed")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -690,6 +739,7 @@ struct KeyboardSmoke {
         try checkSavedViews(scene)
         try checkSceneTree()
         try checkBatchRename()
+        try checkObjectDeletion()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)
@@ -751,7 +801,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"openRecent":true,"savedViews":true,"sceneTree":true,"batchRename":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"delete":true,"openRecent":true,"savedViews":true,"sceneTree":true,"batchRename":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

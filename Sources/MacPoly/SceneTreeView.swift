@@ -692,8 +692,9 @@ public struct SceneTreeView: View {
             }
             Divider()
             Button("Delete", role: .destructive) {
-                _ = editorState.commit(.deleteObjects(objectIDs: [object.id], keepChildren: false))
+                editorState.requestObjectDeletion([object.id])
             }
+            .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))")
