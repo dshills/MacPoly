@@ -45,6 +45,56 @@ FaceSpec faceToSpec(const PGMeshOpaque& mesh, uint32_t fi, bool reverseWinding =
     return fs;
 }
 
+// Winding changes permute corner samples, not edges or vertices. Keep all
+// original IDs and loose geometry. Only a reversal needs fresh adjacency.
+template<class ShouldFlip>
+std::unique_ptr<PGMeshOpaque> orientedCopy(const PGMeshOpaque& mesh,
+        std::vector<PGVertexRecord> vertices, ShouldFlip flip, const double* normalMatrix = nullptr) {
+    std::vector<uint8_t> reversed(mesh.faces.size());
+    bool changed = false;
+    for (size_t i = 0; i < reversed.size(); ++i) {
+        reversed[i] = flip(i);
+        changed |= reversed[i];
+    }
+    auto out = changed ? std::make_unique<PGMeshOpaque>() : std::make_unique<PGMeshOpaque>(mesh.sharedTopo);
+    std::memcpy(out->uuid, mesh.uuid, sizeof(out->uuid));
+    out->nextID = mesh.nextID;
+    out->vertices = std::move(vertices);
+    out->edges = mesh.edges;
+    out->faces = mesh.faces;
+    out->corners = mesh.corners;
+    if (changed) {
+        std::vector<uint32_t> source;
+        if (mesh.layers) source.resize(mesh.corners.size());
+        for (size_t fi = 0; fi < mesh.faces.size(); ++fi) {
+            const auto& f = mesh.faces[fi];
+            for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                const auto dst = f.cornerStart + k;
+                const auto src = reversed[fi] ? f.cornerStart + f.cornerCount - 1 - k : dst;
+                if (mesh.layers) source[dst] = src;
+                if (!reversed[fi]) continue;
+                auto& corner = out->corners[dst];
+                corner = mesh.corners[src];
+                corner.edgeID = mesh.corners[mesh.cornerPrev[src]].edgeID;
+                if (!normalMatrix && (corner.flags & PG_CORNER_HAS_SPLIT_NORMAL))
+                    corner.splitNormal = toVec3f(neg(toVec3d(corner.splitNormal)));
+            }
+        }
+        out->rebuildTopology();
+        transferMapLayers(mesh, *out, source);
+    } else {
+        out->layers = mesh.layers;
+        out->refreshBounds();
+    }
+    if (normalMatrix) {
+        for (auto& c : out->corners) {
+            if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL)
+                c.splitNormal = toVec3f(normalize(applyMat3RowMajor(normalMatrix, toVec3d(c.splitNormal))));
+        }
+    }
+    return out;
+}
+
 // The proportional brush uses the nearest selected position, including
 // across disconnected components. Partition the local copy in place so
 // dense selections don't require a full scan per unselected vertex.
@@ -415,6 +465,12 @@ PGStatus pg_mesh_transform_vertices(
         }
 
         // Fast local-split path when only a subset of faces warped (avoids O(N) FaceSpec/EdgeMap rebuild!)
+        std::vector<uint32_t> source;
+        if (mesh->layers) source.reserve(mesh->corners.size() + warpedFaces.size() * 6);
+        auto keepFace = [&](const PGFaceRecord& f) {
+            if (mesh->layers)
+                for (uint32_t k = 0; k < f.cornerCount; ++k) source.push_back(f.cornerStart + k);
+        };
         {
             bool canUseFastLocalSplit = true;
             uint64_t nextID = mesh->nextID;
@@ -443,6 +499,7 @@ PGStatus pg_mesh_transform_vertices(
             for (uint32_t fi = 0; fi < mesh->faces.size() && canUseFastLocalSplit; ++fi) {
                 const auto& f = mesh->faces[fi];
                 if (!warpedFaces.count(fi)) {
+                    keepFace(f);
                     PGFaceRecord nf = f;
                     nf.cornerStart = static_cast<uint32_t>(outCorners.size());
                     outFaces.push_back(nf);
@@ -516,6 +573,7 @@ PGStatus pg_mesh_transform_vertices(
                         nc.id = nextID++;
                         nc.edgeID = eid;
                         outCorners.push_back(nc);
+                        if (mesh->layers) source.push_back(f.cornerStart + lt[j]);
                     }
                     if (!canUseFastLocalSplit) break;
 
@@ -526,7 +584,7 @@ PGStatus pg_mesh_transform_vertices(
             }
 
             if (canUseFastLocalSplit) {
-                auto* candidate = new PGMeshOpaque();
+                auto candidate = std::make_unique<PGMeshOpaque>();
                 std::memcpy(candidate->uuid, mesh->uuid, 16);
                 candidate->nextID = nextID;
                 candidate->vertices = std::move(newVerts);
@@ -534,13 +592,15 @@ PGStatus pg_mesh_transform_vertices(
                 candidate->faces = std::move(outFaces);
                 candidate->corners = std::move(outCorners);
                 candidate->rebuildTopology();
-                *outMesh = candidate;
+                transferMapLayers(*mesh, *candidate, source);
+                *outMesh = candidate.release();
                 remap.flush(outRemap);
                 return PG_OK;
             }
         }
 
         RemapBuilder remap;
+        source.clear();
         auto preservedEdges = collectPreservedEdges(*mesh);
         uint64_t nextID = mesh->nextID;
 
@@ -551,6 +611,7 @@ PGStatus pg_mesh_transform_vertices(
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             const auto& f = mesh->faces[fi];
             if (f.cornerCount <= 3) {
+                keepFace(f);
                 newFaces.push_back(faceToSpec(*mesh, fi, false));
                 continue;
             }
@@ -571,6 +632,7 @@ PGStatus pg_mesh_transform_vertices(
                     fs.flags = f.flags;
                     for (int j = 0; j < 3; ++j) {
                         const auto& c = mesh->corners[f.cornerStart + lt[j]];
+                        if (mesh->layers) source.push_back(f.cornerStart + lt[j]);
                         fs.vertexIDs.push_back(c.vertexID);
                         fs.uvs.push_back(c.uv);
                         fs.splitNormals.push_back(c.splitNormal);
@@ -582,12 +644,18 @@ PGStatus pg_mesh_transform_vertices(
                     newFaces.push_back(std::move(fs));
                 }
             } else {
+                keepFace(f);
                 newFaces.push_back(faceToSpec(*mesh, fi, false));
             }
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
+        for (size_t e = 0; e < mesh->edges.size(); ++e)
+            if (mesh->edgeCorners[e].empty()) candidate->edges.push_back(mesh->edges[e]);
+        if (candidate->edges.size() != candidate->edgeIndex.size()) candidate->rebuildTopology();
+        transferMapLayers(*mesh, *candidate, source);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
@@ -643,26 +711,8 @@ PGStatus pg_mesh_apply_transform(
             }
         }
 
-        auto preservedEdges = collectPreservedEdges(*mesh);
-        std::vector<FaceSpec> newFaces;
-        newFaces.reserve(mesh->faces.size());
-        for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-            FaceSpec fs = faceToSpec(*mesh, fi, reverseWinding);
-            // Transform authored split normals using inverse-transpose
-            for (size_t k = 0; k < fs.cornerFlags.size(); ++k) {
-                if (fs.cornerFlags[k] & PG_CORNER_HAS_SPLIT_NORMAL) {
-                    // Undo sign flip from faceToSpec when reverseWinding is true, then apply nMat directly
-                    PGVec3d sn = toVec3d(fs.splitNormals[k]);
-                    if (reverseWinding) sn = neg(sn);
-                    sn = normalize(applyMat3RowMajor(nMat, sn));
-                    fs.splitNormals[k] = toVec3f(sn);
-                }
-            }
-            newFaces.push_back(std::move(fs));
-        }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, mesh->nextID, newVerts, newFaces, &preservedEdges, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        auto candidate = orientedCopy(*mesh, std::move(newVerts), [reverseWinding](size_t) { return reverseWinding; }, nMat);
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
@@ -3942,15 +3992,8 @@ PGStatus pg_mesh_flip_normals(
             }
         }
 
-        auto preservedEdges = collectPreservedEdges(*mesh);
-        std::vector<FaceSpec> faces;
-        faces.reserve(mesh->faces.size());
-        for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-            faces.push_back(faceToSpec(*mesh, fi, toFlip.count(fi) > 0));
-        }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, mesh->nextID, mesh->vertices, faces, &preservedEdges, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        auto candidate = orientedCopy(*mesh, mesh->vertices, [&](uint32_t i) { return toFlip.contains(i); });
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
@@ -4044,15 +4087,8 @@ PGStatus pg_mesh_recalculate_normals(
             }
         }
 
-        auto preservedEdges = collectPreservedEdges(*mesh);
-        std::vector<FaceSpec> faces;
-        faces.reserve(nf);
-        for (uint32_t fi = 0; fi < nf; ++fi) {
-            faces.push_back(faceToSpec(*mesh, fi, flipFlag[fi] == 1));
-        }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, mesh->nextID, mesh->vertices, faces, &preservedEdges, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        auto candidate = orientedCopy(*mesh, mesh->vertices, [&](size_t i) { return flipFlag[i] == 1; });
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

@@ -246,3 +246,48 @@ final class UVCanvasSelectionTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.meshes[m.meshID], flipped)
     }
 }
+
+extension MeshLayerTests {
+    func testTransformsAndWindingRemapEveryCornerLayer() throws {
+        let raw = MeshHandle.cube()
+        let pinned = try raw.uvSetPins(cornerIDs: [raw.corners[0].id, raw.corners[9].id], pinned: true).get().mesh
+        let uv = (0..<raw.cornerCount).map { SIMD2<Float>(Float($0) / 24, 0.5) }
+        let mesh = try pinned.addingUVLayer(name: "Detail", coordinates: uv)
+            .addingColorLayer(name: "Tint", colors: uv.map { [$0.x, $0.y, 0.1, 1] })
+            .settingRenderUVLayer(1)
+        let initial = mesh.contentHashHex
+        let indices = Dictionary(uniqueKeysWithValues: mesh.corners.enumerated().map { ($1.id, $0) })
+        let reflected = try mesh.applyTransform(Transform(scale: [-1, 2, 3]).matrix).get().mesh
+        let flipped = try mesh.flipNormals().get().mesh
+        for edit in [reflected, flipped, try flipped.recalculateNormals().get().mesh,
+                     try mesh.applyTransform(Transform(scale: [1, 2, 3]).matrix).get().mesh] {
+            XCTAssertTrue(edit.validate().isValid)
+            XCTAssertEqual(edit.uvLayers, mesh.uvLayers)
+            XCTAssertEqual(edit.colorLayers, mesh.colorLayers)
+            let order = try edit.corners.map { try XCTUnwrap(indices[$0.id]) }
+            for layer in mesh.uvLayers {
+                let samples = try XCTUnwrap(mesh.uvCoordinates(layerID: layer.id))
+                XCTAssertEqual(edit.uvCoordinates(layerID: layer.id), order.map { samples[$0] })
+            }
+            let tint = try XCTUnwrap(mesh.cornerColors())
+            XCTAssertEqual(edit.cornerColors(), order.map { tint[$0] })
+            XCTAssertEqual(edit.corners.map(\.flags), order.map { mesh.corners[$0].flags })
+            XCTAssertEqual(try MeshHandle.decodeMPMesh(data: edit.encodeMPMesh().get()).get().mesh, edit)
+        }
+        XCTAssertEqual(mesh.contentHashHex, initial)
+    }
+
+    func testWarpedQuadKeepsLayersAcrossNewDiagonal() throws {
+        let base = MeshHandle.plane()
+        let mesh = try base.addingUVLayer(name: "Decal", coordinates: [[2,1],[3,1],[3,2],[2,2]])
+            .addingColorLayer(name: "RGBA", colors: [[1,0,0,1],[0,1,0,1],[0,0,1,1],[1,1,0,1]])
+        let original = Dictionary(uniqueKeysWithValues: mesh.corners.enumerated().map { ($1.vertexID, $0) })
+        let warped = try mesh.transformVertices(vertexIDs: [mesh.vertices[0].id],
+            transform: Transform(translation: [0,0.25,0]).matrix, pivot: .zero).get().mesh
+        XCTAssertEqual(warped.faceCount, 2)
+        let order = try warped.corners.map { try XCTUnwrap(original[$0.vertexID]) }
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: 1)), tint = try XCTUnwrap(mesh.cornerColors())
+        XCTAssertEqual(warped.uvCoordinates(layerID: 1), order.map { uv[$0] })
+        XCTAssertEqual(warped.cornerColors(), order.map { tint[$0] })
+    }
+}
