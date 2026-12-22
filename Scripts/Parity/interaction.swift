@@ -67,6 +67,20 @@ struct InteractionProbe {
                   state.selectionSummaryText.contains(word),
                   value.hasPrefix(state.selectionSummaryText + ",") else { exit(4) }
             print("Viewport accessibility value", value)
+            if key == "3" {
+                guard let face = state.activeMeshHandle?.faces.first?.id else { exit(11) }
+                state.updateSelection { $0.selectedFaceIDs = [face] }
+                for (command, count) in [("select.boundary", 4), ("select.smallerRegion", 1),
+                                         ("select.boundary", 4), ("select.largerRegion", 5)] {
+                    state.executeCommand(id: command)
+                    for _ in 0..<100 where state.selection.totalComponentCount != count {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    guard state.selection.totalComponentCount == count,
+                          state.history.undoCount == 0 else { exit(12) }
+                }
+                print("Verified boundary and region selection through editor commands.")
+            }
         }
         guard let id = state.selection.activeObjectID,
               state.committedSnapshot.semanticHash() == original.semanticHash(),

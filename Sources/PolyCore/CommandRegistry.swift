@@ -670,6 +670,18 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, domain) in [("select.boundary", "Region to Boundary Loop", ComponentDomain.face),
+                                    ("select.smallerRegion", "Loop to Region (Smaller)", .edge),
+                                    ("select.largerRegion", "Loop to Region (Larger)", .edge)] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Selection", tooltip: title,
+                                           scope: .editMode)) { ctx in
+                guard ctx.mode == .edit, ctx.domain == domain, ctx.selection.componentCount(in: domain) > 0 else {
+                    return .disabled(reason: domain == .face ? "Select faces in Edit mode." : "Select closed edge loops in Edit mode.")
+                }
+                return .enabled
+            }
+        }
+
         reg.register(CommandDescriptor(id: "select.similar", title: "Select Similar", category: "Selection",
             tooltip: "Extend the selection by matching properties on each mesh.", scope: .editMode)) { ctx in
             guard ctx.mode == .edit, ctx.selection.totalComponentCount > 0 else {

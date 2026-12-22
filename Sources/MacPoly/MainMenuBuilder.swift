@@ -177,7 +177,8 @@ public enum MainMenuBuilder {
         menu.addItem(topologyItem)
         for (tag, title) in ["Non-Manifold", "Loose Geometry", "Faces by Sides…", "Sharp Edges…",
                              "Edge Ring", "Select Linked", "Grow Selection", "Shrink Selection",
-                             "Shortest Path…", "Select Similar…"].enumerated() {
+                             "Shortest Path…", "Select Similar…", "Region to Boundary Loop",
+                             "Loop to Region (Smaller)", "Loop to Region (Larger)"].enumerated() {
             if tag == 4 { topology.addItem(.separator()) }
             let entry = topology.addItem(withTitle: title,
                 action: #selector(StudioWindowController.selectMeshTopology(_:)), keyEquivalent: "")

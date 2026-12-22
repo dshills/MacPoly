@@ -4169,6 +4169,23 @@ public final class DocumentEditorState {
         case "model.bridge": applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
         case "model.mergeCenter": applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
         case "model.mergeActive": applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")
+        case "select.boundary", "select.smallerRegion", "select.largerRegion":
+            guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }
+            let seeds = selection, base = committedSnapshot, stamp = history.request
+            Task { [weak self] in
+                do {
+                    let next = try await Task.detached(priority: .userInitiated) {
+                        var result = seeds
+                        if id == "select.boundary" { try result.selectBoundaryLoop(in: base) }
+                        else { try result.selectLoopRegion(in: base, larger: id == "select.largerRegion") }
+                        return result
+                    }.value
+                    guard let self, history.accepts(stamp), selection == seeds, !hasActivePreview else { return }
+                    updateSelection { $0 = next }
+                } catch {
+                    if let self, history.accepts(stamp), selection == seeds { reportTransientError(error.localizedDescription) }
+                }
+            }
         case "select.similar":
             let request = VertexPathRequest(stamp: history.request, selection: selection)
             Task { @MainActor [weak self] in
