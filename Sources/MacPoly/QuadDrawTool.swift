@@ -140,12 +140,14 @@ final class QuadDrawTool {
     }
 
     func drag(_ p: NSPoint, view: Lens?, editor: DocumentEditorState) {
+        pointer = view.map { (p, $0) }
         guard owns(editor), let view = sync(view, editor) else { return }
         session?.drag(point(p), in: view)
         editor.onRequestViewportRedraw?()
     }
 
     func release(_ p: NSPoint, view: Lens?, editor: DocumentEditorState) {
+        pointer = view.map { (p, $0) }
         guard owns(editor), let view = sync(view, editor) else { session?.cancel(); return }
         let action = session?.release(point(p), in: view)
         commit(action, editor)

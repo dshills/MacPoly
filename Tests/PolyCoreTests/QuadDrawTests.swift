@@ -280,15 +280,18 @@ final class QuadDrawTests: XCTestCase {
     func testStaysInteractiveOnDenseSculpt() throws {
         let dense = MeshHandle.uvSphere(radius: 1, segments: 512, rings: 256)
         let cage = try dense.quadRemesh(QuadRemeshSettings(targetFaces: 5_000)).mesh
+        let clock = ContinuousClock()
         var session = QuadDrawSession(surface: try QuadDrawSurface(dense), cage: cage)
-        let clock = ContinuousClock(), began = clock.now
+        let large = MeshHandle.uvSphere(radius: 1, segments: 1024, rings: 512)
+        let start = try clock.measure { _ = try QuadDrawSurface(large) }
+        let began = clock.now
         for i in 0..<30 { session.hover(SIMD2(450 + Double(i) * 10, 390), intent: i % 2 == 0 ? .draw : .fill, in: view) }
         let hover = (clock.now - began) / 30
         let commit = try clock.measure {
             let mesh = try QuadDrawAction.move(cage.vertices[0].id, to: SIMD3(pgVec3d: cage.vertices[0].position) * 1.001).apply(to: cage)
             session.update(cage: mesh)
         }
-        print("quad draw: hover \(hover), commit \(commit) on \(dense.faceCount) target faces, \(cage.faceCount) cage faces")
+        print("quad draw: start \(start) on \(large.faceCount) faces, hover \(hover), commit \(commit) on \(dense.faceCount) target faces, \(cage.faceCount) cage faces")
         XCTAssertLessThan(hover, .milliseconds(150)) // Debug build. Release is far quicker.
     }
 }
