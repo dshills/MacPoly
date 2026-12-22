@@ -291,3 +291,87 @@ extension MeshLayerTests {
         XCTAssertEqual(warped.cornerColors(), order.map { tint[$0] })
     }
 }
+
+extension MeshLayerTests {
+    func testLayeredExtrudeAndInsetCarryMappedCapsAndSampleWallColors() throws {
+        // The adjacent faces deliberately disagree at their two shared vertices.
+        let raw = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[1,0,0],[2,0,0],[0,1,0],[1,1,0],[2,1,0],[8,9,10]],
+            faceCornerCounts: [4,4], faceVertexIndices: [0,1,4,3,1,2,5,4],
+            cornerUVs: [[0,0],[1,0],[1,1],[0,1],[2,0],[3,0],[3,1],[2,1]], faceMaterialSlots: [2,3]
+        ).get().mesh
+        let tint = (0..<8).map { SIMD4<Float>(Float($0)/8, 0, 0.25, 1) }
+        let uv = try XCTUnwrap(raw.uvCoordinates()).map { $0 + SIMD2<Float>(2,3) }
+        let marked = try raw.setEdgeFlags(edgeIDs: [raw.corners[1].edgeID], setFlags: 1).get().mesh
+        let base = try marked.uvSetPins(cornerIDs: [marked.corners[0].id], pinned: true).get().mesh
+        let mesh = try base.addingUVLayer(name: "Decal", coordinates: uv)
+            .addingColorLayer(name: "Tint", colors: tint)
+            .addingColorLayer(name: "Other", colors: Array(tint.reversed()))
+            .activatingUVLayer(1).settingRenderUVLayer(0)
+            .uvSetPins(cornerIDs: [base.corners[4].id], pinned: true).get().mesh
+        let before = mesh.contentHashHex
+        let ids = mesh.faces.map(\.id)
+        for result in [try mesh.extrudeRegion(faceIDs: ids, distance: -0.4).get(),
+                       try mesh.insetFaces(faceIDs: ids, thickness: 0.1, depth: 0.05).get()] {
+            let out = result.mesh
+            XCTAssertTrue(out.validate().isValid)
+            XCTAssertEqual(out.uvLayers, mesh.uvLayers)
+            XCTAssertEqual(out.colorLayers, mesh.colorLayers)
+            XCTAssertEqual(try out.selectTopology(.loose(.vertex)), try mesh.selectTopology(.loose(.vertex)))
+            XCTAssertEqual(out.faceCount, 8)
+            XCTAssertEqual(out.corners.prefix(8).map(\.id), mesh.corners.map(\.id))
+            XCTAssertEqual(out.findEdge(id: out.corners[1].edgeID)?.flags, 1)
+            for layer in mesh.uvLayers {
+                let old = try mesh.activatingUVLayer(layer.id)
+                let new = try out.activatingUVLayer(layer.id)
+                XCTAssertEqual(new.corners.prefix(8).map(\.flags), old.corners.map(\.flags))
+                XCTAssertTrue(new.corners.dropFirst(8).allSatisfy { $0.flags == 0 })
+                let data = try XCTUnwrap(new.uvCoordinates(layerID: layer.id))
+                XCTAssertEqual(Array(data.prefix(8)), old.uvCoordinates(layerID: layer.id))
+                for start in stride(from: 8, to: data.count, by: 4) {
+                    let u = data[start+1] - data[start], v = data[start+3] - data[start]
+                    XCTAssertGreaterThan(u.x * v.y - u.y * v.x, 0)
+                }
+            }
+            for layer in mesh.colorLayers {
+                let input = try XCTUnwrap(mesh.cornerColors(layerID: layer.id))
+                let output = try XCTUnwrap(out.cornerColors(layerID: layer.id))
+                XCTAssertEqual(Array(output.prefix(8)), input)
+                for wall in out.faces.dropFirst(2) {
+                    let start = Int(wall.cornerStart)
+                    let vertex = out.corners[start].vertexID
+                    let face = try XCTUnwrap(mesh.faces.first { $0.materialSlot == wall.materialSlot })
+                    let offset = Int(face.cornerStart)
+                    let k = try XCTUnwrap((0..<4).first { mesh.corners[offset+$0].vertexID == vertex })
+                    let a = input[offset+k], b = input[offset+(k+1)%4]
+                    XCTAssertEqual(Array(output[start..<(start+4)]), [a,b,b,a])
+                }
+            }
+            XCTAssertEqual(try MeshHandle.decodeMPMesh(data: out.encodeMPMesh().get()).get().mesh, out)
+        }
+        XCTAssertEqual(mesh.contentHashHex, before)
+    }
+
+    @MainActor func testLayeredRegionEditsCommitAndUndo() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let source = try XCTUnwrap(doc.meshes.values.first)
+        let mesh = try source.addingUVLayer(name: "Atlas").addingColorLayer(name: "Ink")
+        doc.meshes[mesh.meshID] = mesh
+        var selection = doc.defaultInitialSelection
+        selection.mode = .edit
+        selection.domain = .face
+        selection.selectedFaceIDs = [mesh.faces[0].id]
+        let history = TransactionHistory(initialSnapshot: doc, initialSelection: selection)
+        for edit in [MeshEditOperation.extrude(distance: 0.25), .inset(thickness: 0.05, depth: 0)] {
+            let output = try edit.prepare(label: "Layered edit", snapshot: doc, selection: selection)
+            XCTAssertTrue(history.commit(command: output.command).isCommitted)
+            XCTAssertEqual(history.undoCount, 1)
+            let edited = history.currentSnapshot.semanticHash()
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), doc.semanticHash())
+            _ = try history.redo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), edited)
+            _ = try history.undo().get()
+        }
+    }
+}

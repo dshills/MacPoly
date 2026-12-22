@@ -724,6 +724,57 @@ PGStatus pg_mesh_apply_transform(
 // pg_mesh_extrude_region
 // ============================================================================
 
+// Both operations retain all original face corners, then append a quad for
+// each boundary edge. A cap vertex may have distinct colors on either side
+// of a seam, so sample the selected face's two loops, never the vertex.
+template<typename Boundary>
+static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst,
+                             const std::vector<Boundary>& boundary) {
+    const size_t old = src.corners.size();
+    if (dst.corners.size() != old + 4 * boundary.size())
+        throw std::invalid_argument("Invalid region corner layout");
+    // The face builder does not emit loose edges. Keep those edges, and
+    // carry seam, sharp and crease marks to displaced copies on the cap.
+    for (uint32_t i = 0; i < src.edges.size(); ++i) {
+        const auto& edge = src.edges[i];
+        if (src.edgeCorners[i].empty()) dst.edges.push_back(edge);
+    }
+    if (dst.edgeIndex.size() != dst.edges.size()) dst.rebuildTopology();
+    for (uint32_t i = 0; i < src.corners.size(); ++i) {
+        const auto& from = src.corners[i];
+        const auto& to = dst.corners[i];
+        if (from.edgeID == to.edgeID) continue;
+        const auto& edge = src.edges[src.edgeIndex.at(from.edgeID)];
+        if (edge.flags) dst.edges[dst.edgeIndex.at(to.edgeID)].flags = edge.flags;
+    }
+    if (!src.layers) return;
+    if (!src.layers->withinBudget(dst.corners.size()))
+        throw std::length_error("Region exceeds the map layer budget");
+    auto layers = std::make_shared<PGMeshLayers>(*src.layers);
+    for (auto& map : layers->uv.maps) {
+        if (!map.data) continue; // active UV is stored on the corner records
+        auto samples = std::make_shared<PGMapSample>();
+        samples->uv.reserve(dst.corners.size());
+        samples->uv.insert(samples->uv.end(), map.data->uv.begin(), map.data->uv.end());
+        samples->flags = map.data->flags;
+        samples->flags.resize(dst.corners.size(), PG_CORNER_NONE);
+        for (size_t i = old; i < dst.corners.size(); ++i) samples->uv.push_back(dst.corners[i].uv);
+        map.data = std::move(samples);
+    }
+    for (auto& map : layers->color.maps) {
+        auto samples = std::make_shared<PGMapSample>();
+        samples->color.reserve(dst.corners.size());
+        const auto& input = map.data->color;
+        samples->color.insert(samples->color.end(), input.begin(), input.end());
+        for (const auto& edge : boundary) {
+            auto a = input[edge.cornerIdx], b = input[src.cornerNext[edge.cornerIdx]];
+            samples->color.insert(samples->color.end(), {a, b, b, a});
+        }
+        map.data = std::move(samples);
+    }
+    dst.layers = std::move(layers);
+}
+
 PGStatus pg_mesh_extrude_region(
     PGMeshRef mesh,
     const uint64_t* faceIDs,
@@ -886,8 +937,10 @@ PGStatus pg_mesh_extrude_region(
             newFaces.push_back(std::move(wall));
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
+        finishRegionEdit(*mesh, *candidate, perimeter);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
@@ -1123,7 +1176,7 @@ PGStatus pg_mesh_inset_faces(
         std::vector<FaceSpec> newFaces;
         newFaces.reserve(mesh->faces.size() + n);
 
-        // Compute UV centroid for inward UV interpolation
+        // Retain cap corner IDs, UVs, pins and authored layers.
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             FaceSpec fs = faceToSpec(*mesh, fi, false);
             if (selFaces.count(fi)) {
@@ -1134,30 +1187,34 @@ PGStatus pg_mesh_inset_faces(
             newFaces.push_back(std::move(fs));
         }
 
-        // Build rim quads reusing interior face material
+        // A duplicated pair of edge UVs would collapse every rim quad.
+        // Unroll a strip using the boundary length and the sloped rim width.
+        double runningU = 0.0;
+        const auto vSpan = static_cast<float>(std::hypot(thickness, depth));
         for (size_t i = 0; i < n; ++i) {
             const auto& be = loop[i];
             uint64_t i0 = insetVertMap.at(be.v0);
             uint64_t i1 = insetVertMap.at(be.v1);
             const auto& origF = mesh->faces[be.faceIdx];
-            uint32_t c0Idx = be.cornerIdx;
-            uint32_t c1Idx = mesh->cornerNext[c0Idx];
-            PGVec2f uv0 = mesh->corners[c0Idx].uv;
-            PGVec2f uv1 = mesh->corners[c1Idx].uv;
+            const float u0 = static_cast<float>(runningU);
+            runningU += dist(origPts[i], origPts[(i + 1) % n]);
+            const float u1 = static_cast<float>(runningU);
 
             FaceSpec rim;
             rim.id = nextID++;
             rim.materialSlot = origF.materialSlot;
             rim.flags = origF.flags;
             rim.vertexIDs = {be.v0, be.v1, i1, i0};
-            rim.uvs = {uv0, uv1, uv1, uv0};
+            rim.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, vSpan}, {u0, vSpan}};
             rim.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
             remap.createdFaces.push_back(rim.id);
             newFaces.push_back(std::move(rim));
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
+            mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
+        finishRegionEdit(*mesh, *candidate, loop);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
