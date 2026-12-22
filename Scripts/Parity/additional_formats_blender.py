@@ -1,4 +1,13 @@
 """Independent Blender producer/consumer for the Q30 mesh profiles."""
+import ctypes
+
+# End on a crash with the signal number and no system dialog.
+libc = ctypes.CDLL(None)
+libc.signal.argtypes = [ctypes.c_int, ctypes.c_void_p]
+libc.signal.restype = ctypes.c_void_p
+for number in (4, 6, 8, 10, 11):
+    libc.signal(number, ctypes.cast(libc._exit, ctypes.c_void_p))
+
 import itertools
 import json
 import sys
@@ -64,9 +73,10 @@ def consume_mesh(ext):
     volume = 0
     for face in obj.data.polygons:
         a, b, c = (vertices[i] for i in face.vertices)
-        cross = (b-a).cross(c-a)
+        # FBX keeps the reflected transform, which turns the winding around in world space.
+        cross = (b-a).cross(c-a) * (-1 if obj.matrix_world.determinant() < 0 else 1)
         assert cross.dot(a-Vector((2, 3, 4))) > 0, (ext, "reversed face")
-        volume += a.dot(b.cross(c)) / 6
+        volume += a.dot(b.cross(c)) / 6 * (-1 if obj.matrix_world.determinant() < 0 else 1)
     assert abs(volume-6) < 0.0001, (ext, volume)
     return {"maxPositionErrorMeters": err, "signedVolume": volume, "outwardFaces": 12}
 

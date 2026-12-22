@@ -318,6 +318,7 @@ private extension DocumentCommand {
         case .addConstraint: return "Add Constraint"
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
+        case .setGameAsset: return "Edit Game Asset"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton: return "Create Armature"

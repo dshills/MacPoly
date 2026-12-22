@@ -119,6 +119,8 @@ public struct GLBExportOptions: Sendable {
     public var useMotionPivots: Bool
     /// Explicitly opt into lossy sequential Draco position and UV0 quantization (8...20 bits).
     public var dracoBits: Int?
+    /// Spelling of detail levels and collision. Nil uses glTF extensions.
+    public var gameAssets: GameAssetConvention?
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -128,7 +130,8 @@ public struct GLBExportOptions: Sendable {
         approvedLosses: Set<ExchangeLossCode> = [],
         evaluator: SceneEvaluator? = nil,
         useMotionPivots: Bool = false,
-        dracoBits: Int? = nil
+        dracoBits: Int? = nil,
+        gameAssets: GameAssetConvention? = nil
     ) {
         self.selectedObjectIDs = selectedObjectIDs
         self.currentPoseFrame = currentPoseFrame
@@ -138,6 +141,7 @@ public struct GLBExportOptions: Sendable {
         self.evaluator = evaluator
         self.useMotionPivots = useMotionPivots
         self.dracoBits = dracoBits
+        self.gameAssets = gameAssets
     }
 }
 

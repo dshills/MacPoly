@@ -195,6 +195,8 @@ public enum DocumentCommand: Sendable {
     case addConstraint(objectID: ObjectID, constraint: ObjectConstraint)
     case updateConstraint(objectID: ObjectID, constraint: ObjectConstraint)
     case removeConstraint(objectID: ObjectID, constraintID: UUID)
+    /// Replace detail levels and collision. Nil removes them.
+    case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -295,6 +297,7 @@ public enum DocumentCommand: Sendable {
         case .addConstraint: return "Add Constraint"
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
+        case .setGameAsset: return "Edit Game Asset"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -542,7 +545,8 @@ public enum DocumentReducer {
                         viewportVisible: src.viewportVisible,
                         renderVisible: src.renderVisible,
                         locked: false,
-                        kind: newKind, constraints: constraints
+                        kind: newKind, constraints: constraints,
+                        gameAsset: src.gameAsset?.remappingSources(oldToNewObject)
                     )
                     next.objects[newOID] = dupObj
                     next.objectOrder.append(newOID)
@@ -733,6 +737,16 @@ public enum DocumentReducer {
                             next.collections[obj.collectionID]?.objectIDs.removeAll { $0 == oid }
                         }
                     }
+                    var dependents = [ObjectID]()
+                    for (id, object) in next.objects {
+                        guard let spec = object.gameAsset, !toDelete.isDisjoint(with: spec.sourceObjectIDs) else { continue }
+                        try ensureUnlocked(id, in: next)
+                        next.objects[id]?.gameAsset = spec.removingSources(toDelete)
+                        dependents.append(id)
+                        diagnostics.append(.init(code: "GAME_ASSET_SOURCE_DELETED", severity: .warning,
+                            message: "Removed the detail levels or collision that ‘\(object.name)’ took from deleted objects. Undo to restore them.",
+                            targetEntity: id.uuidString))
+                    }
                     next.objectOrder.removeAll { toDelete.contains($0) }
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
@@ -742,7 +756,7 @@ public enum DocumentReducer {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
                     }
                     nextSelection.prune(validObjectIDs: Set(next.objects.keys))
-                    affectedObjectIDs = Array(toDelete)
+                    affectedObjectIDs = Array(toDelete) + dependents.sorted()
 
                 case .duplicateObjects(let objectIDs, let linked, let offset):
                     try duplicateObjects(objectIDs, linked, offset)
@@ -1963,6 +1977,12 @@ public enum DocumentReducer {
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey:
                 try editRig()
+            case .setGameAsset(let objectID, let spec):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
+                affectedObjectIDs = [objectID]
+
             case .setGeometryGraph(let objectID, let graph):
                 try ensureUnlocked(objectID, in: next)
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
@@ -2057,6 +2077,7 @@ public enum DocumentReducer {
             if !next.shaderAOVs.isEmpty {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
+            if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int

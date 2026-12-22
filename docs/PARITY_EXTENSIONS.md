@@ -127,7 +127,7 @@ Lattice, hair and particle modifiers can be listed, enabled, moved, applied and 
 
 ### Exports
 
-A script never writes a file. `document.export` names a `stem` of letters, digits, hyphens and underscores and a `format` of `glb`, `gltf`, `obj`, `usda` or `usdz`. It cannot give a path. `ids` limits the export to those objects. Without it, the whole scene is exported. A run can request 16 files.
+A script never writes a file. `document.export` names a `stem` of letters, digits, hyphens and underscores and a `format` of `glb`, `gltf`, `fbx`, `obj`, `usda` or `usdz`. It cannot give a path. `ids` limits the export to those objects. Without it, the whole scene is exported. A run can request 16 files.
 
 All exports use the document as it is after the batch's edits. The app lists the files, object counts and conversion losses. The user approves each loss and names a new folder. The host writes to a hidden folder beside it, then makes everything appear with one exclusive rename. An existing file, folder or link at that name is refused. If the edit fails, the files are removed. **Undo** reverses the edit but leaves exported files in place.
 
@@ -139,7 +139,7 @@ The whole batch is staged on a copy. A crash, timeout, refused command or invali
 
 An app version without API 2 reports a catalog containing an API 2 package as damaged. Remove those packages before going back to an older version.
 
-Split normals, images made by a script and FBX, STL, PLY or Alembic export are outside API 2.
+Split normals, images made by a script and STL, PLY or Alembic export are outside API 2.
 
 ## Runtime boundaries
 

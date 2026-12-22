@@ -19,7 +19,7 @@ struct ExtensionRejection: Error {
 /// One file an extension asks the host to write. It carries no directory. The
 /// user picks a new folder and approves conversion losses before anything is written.
 public struct ExtensionExport: Sendable, Equatable {
-    public static let formats = ["glb", "gltf", "obj", "usda", "usdz"]
+    public static let formats = ["glb", "gltf", "fbx", "obj", "usda", "usdz"]
     public static let limit = 16
     public let stem: String
     public let format: String

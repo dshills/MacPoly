@@ -76,18 +76,19 @@ MacPoly exchanges self-contained binary glTF 2.0 (`.glb`) conforming to the [Khr
 | **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation, [optional sequential Draco](PARITY_EXCHANGE.md#draco-mesh-compression). | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, Draco Edgebreaker and other compression profiles outside the [exchange matrix](PARITY_EXCHANGE.md). |
 | **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided`, wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
 | **Animation & Rigging** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation; **V1.5 glTF 2.0 `skins` (joints, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`) and morph targets (`targets`, `weights`) import/export**. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected cleanly). |
-| **Cameras & Lights** | Perspective and orthographic static cameras. | Lights (`KHR_lights_punctual`), studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
+| **Cameras & Lights** | Perspective and orthographic static cameras. Directional, point and spot lights through `KHR_lights_punctual`, both directions. | Rectangular area lights, studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
+| **Game Assets** | [Detail levels](PARITY_GAME_ASSETS.md) through `MSFT_lod` and collision through `OMI_physics_shape`/`OMI_physics_body` or engine names on export. | Reading either back (ignored on import). |
 | **Authoring Data** | Evaluated meshes exported at full modifier settings; Current Pose export option freezes a single frame. | Base edit cages, modifier stacks, sculpt masks, UV pins, pivot helpers remain native to `.macpoly` (reported as informational conversions). |
 
 ### Frozen Conversion Loss Codes (`IO-01`, `IO-02`, `AUTO-01`)
 
 | Loss Code | Meaning |
 | --- | --- |
-| `lighting` | Authored lights and/or studio environment lighting omitted from export. |
+| `lighting` | Lights the target format cannot express (area lights in glTF) and/or studio environment lighting omitted from export. |
 | `optics` | Animated camera focal length, animated light intensity, or camera-only properties omitted. |
 | `materials` | Material definitions, `.mtl` libraries, or embedded textures omitted (e.g. OBJ export). |
 | `animation` | Animation clips omitted (e.g. OBJ export or Current Pose export). |
-| `hierarchy` | Scene parent-child hierarchy flattened or stripped (e.g. OBJ export). |
+| `hierarchy` | Scene parent-child hierarchy flattened or stripped (e.g. OBJ export), or detail levels and collision omitted. |
 
 ---
 

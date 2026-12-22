@@ -2,10 +2,35 @@ import Foundation
 import simd
 import zlib
 
-// Binary FBX static mesh profile. Parse only the common mesh and transform
-// records. Media, links, properties and scripts never trigger secondary I/O.
-private enum FBXValue {
-    case text(String), int(Int32), id(Int64), real(Double), array(UInt8,Data)
+// Binary FBX records and the static mesh reader. The reader parses only the common
+// mesh and transform records. Media, links, properties and scripts never trigger
+// secondary I/O. FBXScene.swift writes complete scenes with the same records.
+enum FBXValue {
+    case text(String), int(Int32), id(Int64), real(Double), raw(Data), array(UInt8,Data)
+
+    static func reals(_ values: some Sequence<Double>) -> FBXValue {
+        var data = Data()
+        for value in values { data.appendLE(value.bitPattern) }
+        return .array(100, data)
+    }
+
+    static func floats(_ values: some Sequence<Double>) -> FBXValue {
+        var data = Data()
+        for value in values { data.appendLE(Float(value).bitPattern) }
+        return .array(102, data)
+    }
+
+    static func ints(_ values: some Sequence<Int>) -> FBXValue {
+        var data = Data()
+        for value in values { data.appendLE(Int32(truncatingIfNeeded: value)) }
+        return .array(105, data)
+    }
+
+    static func longs(_ values: some Sequence<Int64>) -> FBXValue {
+        var data = Data()
+        for value in values { data.appendLE(value) }
+        return .array(108, data)
+    }
 
     var number: Double? {
         switch self {
@@ -24,9 +49,13 @@ private enum FBXValue {
         case .int(let value): buffer.append(73); buffer.appendLE(value)
         case .id(let value): buffer.append(76); buffer.appendLE(value)
         case .real(let value): buffer.append(68); buffer.appendLE(value.bitPattern)
+        case .raw(let data):
+            buffer.append(82)
+            buffer.appendLE(UInt32(data.count))
+            buffer.append(data)
         case .array(let kind, let data):
             buffer.append(kind)
-            buffer.appendLE(UInt32(data.count / (kind == 100 ? 8 : 4)))
+            buffer.appendLE(UInt32(data.count / (kind == 100 || kind == 108 ? 8 : 4)))
             buffer.appendLE(UInt32(0))
             buffer.appendLE(UInt32(data.count))
             buffer.append(data)
@@ -34,7 +63,7 @@ private enum FBXValue {
     }
 }
 
-private struct FBXNode {
+struct FBXNode {
     static let header = Data("Kaydara FBX Binary  \0\u{1a}\0".utf8)
     let name: String
     var properties: [FBXValue]
@@ -191,46 +220,6 @@ private struct FBXReader {
 }
 
 extension ProfileMesh {
-    func fbx() throws -> Data {
-        var xyz = Data(), polygons = Data()
-        for p in points { for j in 0..<3 { xyz.appendLE((p[j]*100).bitPattern) } }
-        for (i,index) in indices.enumerated() { polygons.appendLE(i % 3 == 2 ? ~index : index) }
-        let axes: [(String, Int32)] = [("UpAxis",1),("UpAxisSign",1),("FrontAxis",2),
-                                        ("FrontAxisSign",1),("CoordAxis",0),("CoordAxisSign",1)]
-        var settings = axes.map { key, value in
-            FBXNode("P",[.text(key),.text("int"),.text("Integer"),.text(""),.int(value)])
-        }
-        settings.append(.init("P",[.text("UnitScaleFactor"),.text("double"),.text("Number"),.text(""),.real(1)]))
-        let nodes: [FBXNode] = [
-            .init("FBXHeaderExtension",[],[.init("FBXHeaderVersion",[.int(1003)]),.init("FBXVersion",[.int(7400)]),
-                                           .init("Creator",[.text("MacPoly")])]),
-            .init("GlobalSettings",[],[.init("Version",[.int(1000)]),.init("Properties70",[],settings)]),
-            .init("Documents",[],[.init("Count",[.int(1)]),
-                                  .init("Document",[.id(1),.text("Scene"),.text("Scene")],[.init("RootNode",[.id(0)])])]),
-            .init("Definitions",[],[.init("Version",[.int(100)]),.init("Count",[.int(2)]),
-                                    .init("ObjectType",[.text("Model")],[.init("Count",[.int(1)])]),
-                                    .init("ObjectType",[.text("Geometry")],[.init("Count",[.int(1)])])]),
-            .init("Objects",[],[
-                .init("Geometry",[.id(2),.text("Mesh\0\u{1}Geometry"),.text("Mesh")],[
-                    .init("GeometryVersion",[.int(124)]),.init("Vertices",[.array(100,xyz)]),
-                    .init("PolygonVertexIndex",[.array(105,polygons)])]),
-                .init("Model",[.id(3),.text("Mesh\0\u{1}Model"),.text("Mesh")],[
-                    .init("Version",[.int(232)]),.init("Properties70"),.init("Culling",[.text("CullingOff")])])]),
-            .init("Connections",[],[.init("C",[.text("OO"),.id(3),.id(0)]),
-                                    .init("C",[.text("OO"),.id(2),.id(3)])])]
-        var bytes = FBXNode.header
-        bytes.appendLE(UInt32(7400))
-        for node in nodes { node.append(to: &bytes) }
-        bytes.append(Data(repeating: 0,count: 13))
-        bytes.append(contentsOf: [0xfa,0xbc,0xab,0x09,0xd0,0xc8,0xd4,0x66,0xb1,0x76,0xfb,0x83,0x1c,0xf7,0x26,0x7e])
-        bytes.append(Data(repeating: 0,count: 4))
-        bytes.append(Data(repeating: 0,count: 16-bytes.count%16))
-        bytes.appendLE(UInt32(7400))
-        bytes.append(Data(repeating: 0,count: 120))
-        bytes.append(contentsOf: [0xf8,0x5a,0x8c,0x6a,0xde,0xf5,0xd9,0x7e,0xec,0xe9,0x0c,0xe3,0x75,0x8f,0x29,0x0b])
-        return bytes
-    }
-
     static func readFBX(_ data: Data) throws -> Self {
         try check(data.starts(with: FBXNode.header), "Expected binary FBX.")
         var reader = FBXReader(input: .init(data: data, offset: FBXNode.header.count))
@@ -244,13 +233,18 @@ extension ProfileMesh {
         }
         let unit = (settings["UnitScaleFactor"]?.first ?? 1) / 100
         try check(unit > 0 && unit < 1e6)
-        var models = [Int64:simd_double4x4](), links = [Int64:[Int64]](), result = Self()
+        var models = [Int64:simd_double4x4](), names = [Int64:String](), links = [Int64:[Int64]](), result = Self()
         for node in root["Objects"]?.children ?? [] where node.name == "Model" {
             guard case .id(let id) = node.properties.first, id != 0, models[id] == nil else {
                 throw ExchangeError.invalidInput("Missing or duplicate FBX model.")
             }
             models[id] = try node.transform()
+            if node.properties.count > 1, case .text(let text) = node.properties[1] {
+                names[id] = text.components(separatedBy: "\0").first ?? text
+            }
         }
+        let detailed = Set(names.values)
+        func standsIn(_ id: Int64) -> Bool { names[id].map { GameAssetNaming.standsIn($0, among: detailed) } ?? false }
         for node in root["Connections"]?.children ?? [] {
             let p = node.properties
             if p.count == 3, case .text("OO") = p[0], case .id(let child) = p[1], case .id(let parent) = p[2] {
@@ -265,7 +259,7 @@ extension ProfileMesh {
                 throw ExchangeError.invalidInput("Incomplete FBX mesh.")
             }
             try check(!v.isEmpty && v.count % 24 == 0 && !f.isEmpty && f.count % 4 == 0)
-            for instance in instances {
+            for instance in instances where !standsIn(instance) {
                 var matrix = matrix_identity_double4x4, model = instance, depth = 0
                 while model != 0 {
                     guard let m = models[model], depth < 128, (links[model]?.count ?? 0) <= 1 else {

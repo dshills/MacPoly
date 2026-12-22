@@ -97,6 +97,9 @@ public enum GLBExporter {
         let materialSlots: [MaterialID?]
         let cameraData: CameraData?
         let evaluatedFocalLengthMM: Double?
+        let light: PunctualLight?
+        /// Name of the most detailed mesh when lower levels exist.
+        let detailName: String?
         let skinBinding: MeshSkinBinding?
         let shapeKeys: [ShapeKey]
     }
@@ -148,6 +151,26 @@ public enum GLBExporter {
         let pivots: [ObjectID: PivotNode]
         let report: ExchangeConversionReport
         let quantizers: [String: DracoMesh.Quantizer]
+        let gameAssets: GameAssetRealization?
+        let convention: GameAssetConvention
+
+        /// Set when the object is written as a physics record instead of a visible mesh.
+        func collisionRecord(_ id: ObjectID) -> CollisionShape? {
+            guard convention == .gltf, case .some(.collision(let owner, let index)) = gameAssets?.roles[id] else { return nil }
+            return gameAssets?.assets[owner]?.collisions[index].shape
+        }
+    }
+
+    /// Selected objects with their subtrees, or the whole scene.
+    private static func scope(_ snapshot: DocumentSnapshot, _ options: GLBExportOptions) -> Set<ObjectID> {
+        guard let selected = options.selectedObjectIDs else { return Set(orderedObjectIDs(in: snapshot)) }
+        var expanded = Set<ObjectID>()
+        for oid in selected where snapshot.objects[oid] != nil {
+            expanded.insert(oid)
+            guard options.expandObjectSelection else { continue }
+            expanded.formUnion(snapshot.descendantObjectIDs(of: oid))
+        }
+        return expanded
     }
 
     private static func prepareExportPlan(
@@ -159,6 +182,22 @@ public enum GLBExporter {
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
 
+        // 0. Replace detail levels and collision with ordinary objects on a copy.
+        var snapshot = snapshot, options = options
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        let convention = options.gameAssets ?? .gltf
+        var scopeIDs = scope(snapshot, options)
+        let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset != nil && snapshot.effectiveRenderVisible(objectID: $0) }
+        let gameAssets = owners.isEmpty ? nil : GameAssetRealization(
+            snapshot, owners: owners, collisionBesideOwner: convention.placesCollisionBesideOwner, evaluator: evaluator)
+        if let gameAssets {
+            snapshot = gameAssets.snapshot
+            errors += gameAssets.errors
+            warnings += gameAssets.warnings + convention.warnings(gameAssets, format: .glb)
+            scopeIDs.subtract(gameAssets.consumed)
+            scopeIDs.formUnion(gameAssets.roles.keys)
+        }
+
         // Resolve material programs into a temporary export snapshot. Leave
         // editable graphs and source bindings untouched in the document.
         var prepared = snapshot
@@ -166,7 +205,6 @@ public enum GLBExporter {
         // 1. Evaluate scene at full quality (GEO-03: never use reduced viewport levels for export).
         // When exporting rest geometry + skins/morphs/animations (currentPoseFrame == nil), strip skinBinding/shapeKeys
         // and activeClipID from the evaluation snapshot so base POSITION attributes are exact undeformed bind-pose geometry.
-        let evaluator = options.evaluator ?? SceneEvaluator()
         let evalSnapshot: DocumentSnapshot
         let evalClipID: ClipID?
         let evalFrame: Int
@@ -214,22 +252,7 @@ public enum GLBExporter {
 
         // 2. Determine exportable object scope in deterministic scene order
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
-        let scopeIDs: Set<ObjectID>
-        if let selected = options.selectedObjectIDs {
-            var expanded = Set<ObjectID>()
-            for oid in selected where snapshot.objects[oid] != nil {
-                expanded.insert(oid)
-                guard options.expandObjectSelection else { continue }
-                for desc in snapshot.descendantObjectIDs(of: oid) {
-                    expanded.insert(desc)
-                }
-            }
-            scopeIDs = expanded
-        } else {
-            scopeIDs = Set(allOrderedIDs)
-        }
-
-        // Partition into actively exported non-light objects, omitted lights, and hidden warnings
+        // Partition into actively exported objects, lights without a punctual form, and hidden warnings
         var activeExportIDs = Set<ObjectID>()
         var omittedLightNames: [String] = []
         var hiddenIncludedNames: [String] = []
@@ -240,7 +263,8 @@ public enum GLBExporter {
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
             let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
 
-            if case .light = obj.kind {
+            if case .light(let light) = obj.kind,
+               PunctualLight(light, intensity: light.intensity, calibrated: snapshot.calibratedLighting == true) == nil {
                 if renderVis {
                     omittedLightNames.append(obj.name)
                 }
@@ -249,7 +273,7 @@ public enum GLBExporter {
 
             guard renderVis else { continue }
 
-            if !viewportVis {
+            if !viewportVis, gameAssets?.roles[oid] == nil {
                 if options.includeHiddenRenderEnabled {
                     hiddenIncludedNames.append(obj.name)
                     warnings.append(DiagnosticItem(
@@ -294,7 +318,7 @@ public enum GLBExporter {
             }
         }
 
-        // 3. Check lighting loss (lights or studio/ambient environment)
+        // 3. Check lighting loss (area lights or studio/ambient environment)
         let hasEnvironmentLighting = snapshot.environment.studioPreviewOverride
             || (snapshot.environment.preset != .transparent && snapshot.environment.ambientIntensity > 0.0)
             || abs(snapshot.environment.exposureStops) > 1e-9
@@ -306,9 +330,9 @@ public enum GLBExporter {
             }
             let detail: String
             if !omittedLightNames.isEmpty && hasEnvironmentLighting {
-                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s) and the \(snapshot.environment.preset.rawValue) environment."
+                detail = "glTF has no rectangular area light. This export omits \(omittedLightNames.count) area light(s) and the \(snapshot.environment.preset.rawValue) environment."
             } else if !omittedLightNames.isEmpty {
-                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s)."
+                detail = "glTF has no rectangular area light. This export omits \(omittedLightNames.count) area light(s). Use a point or spot light instead."
             } else {
                 detail = "glTF 2.0 core export omits the \(snapshot.environment.preset.rawValue) environment lighting."
             }
@@ -330,6 +354,7 @@ public enum GLBExporter {
         var checkedMaterialIDs = Set<MaterialID>()
         var unsupportedMaterialEntities: [String] = []
         var portals: [String] = []
+        var shadowlessLights: [String] = []
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -369,6 +394,8 @@ public enum GLBExporter {
         var childrenMap: [ObjectID: [ObjectID]] = [:]
         for oid in orderedExportIDs {
             guard let obj = snapshot.objects[oid] else { continue }
+            // Lower levels hang from the MSFT_lod record alone.
+            if case .some(.level) = gameAssets?.roles[oid] { continue }
             if let pid = obj.parentID, includedIDs.contains(pid) {
                 childrenMap[pid, default: []].append(oid)
             } else {
@@ -388,10 +415,30 @@ public enum GLBExporter {
 
         for oid in orderedExportIDs {
             guard let obj = snapshot.objects[oid] else { continue }
-            let uniqueName = nameAllocator.allocate(obj.name, fallback: "Node")
+            let role = gameAssets?.roles[oid]
+            var collision: CollisionShape?
+            var desiredName = obj.name
+            if let role, let ownerPlan = nodes[role.owner], let asset = gameAssets?.assets[role.owner] {
+                switch role {
+                case .level(_, let index): desiredName = "\(ownerPlan.uniqueName)_LOD\(index)"
+                case .collision(_, let index):
+                    let shape = asset.collisions[index].shape
+                    collision = shape
+                    desiredName = convention.collisionName(render: ownerPlan.detailName ?? ownerPlan.uniqueName,
+                                                           index: index, geometry: shape.geometry)
+                }
+            }
+            let hasLevels = gameAssets?.assets[oid]?.levels.isEmpty == false
+            if hasLevels, desiredName.lowercased().hasSuffix("_lod0"), desiredName.count > 5 { desiredName.removeLast(5) }
+            let uniqueName = nameAllocator.allocate(desiredName, fallback: "Node")
+            // Node transforms never move a skinned mesh, and glTF wants it at the scene root.
+            let detailName = hasLevels && obj.kind.meshData?.skinBinding == nil ? nameAllocator.allocate("\(uniqueName)_LOD0", fallback: "LOD0") : nil
             let isAncestorEmpty = ancestorOnlyIDs.contains(oid)
             let localTransform: Transform
-            if constrained.contains(oid), let world = packet.worldMatrices[oid] {
+            if convention == .gltf, let collision, OMIPhysics.primitive(collision.geometry) != nil {
+                // The record carries the size, so the node places the shape.
+                localTransform = collision.transform
+            } else if constrained.contains(oid), let world = packet.worldMatrices[oid] {
                 do {
                     localTransform = try Transform.reparent(worldMatrix: world,
                         newParentWorld: obj.parentID.flatMap { packet.worldMatrices[$0] } ?? matrix_identity_double4x4)
@@ -423,6 +470,7 @@ public enum GLBExporter {
             var materialSlots: [MaterialID?] = []
             var cameraData: CameraData? = nil
             var evaluatedFocalLength: Double? = nil
+            var light: PunctualLight? = nil
             var skinBinding: MeshSkinBinding? = nil
             var shapeKeys: [ShapeKey] = []
 
@@ -431,8 +479,11 @@ public enum GLBExporter {
                 case .empty:
                     break
 
-                case .light:
-                    break
+                case .light(let data):
+                    let intensity = options.currentPoseFrame == nil ? data.intensity
+                        : packet.evaluatedPose.lightIntensities[oid] ?? data.intensity
+                    light = PunctualLight(data, intensity: intensity, calibrated: snapshot.calibratedLighting == true)
+                    if !data.castsShadows { shadowlessLights.append(obj.name) }
 
                 case .camera(let cam):
                     cameraData = cam
@@ -712,11 +763,19 @@ public enum GLBExporter {
                 materialSlots: materialSlots,
                 cameraData: cameraData,
                 evaluatedFocalLengthMM: evaluatedFocalLength,
+                light: light,
+                detailName: detailName,
                 skinBinding: skinBinding,
                 shapeKeys: shapeKeys
             )
         }
 
+        if nodes.values.contains(where: { $0.light != nil }), snapshot.calibratedLighting == true {
+            informationalNotes.append("Converted calibrated light power to lux and candela at 683 lm/W for KHR_lights_punctual.")
+        }
+        if !shadowlessLights.isEmpty {
+            informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -788,7 +847,7 @@ public enum GLBExporter {
         }
         for original in sortedClips {
             let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
-            let clip: AnimationClip
+            var clip: AnimationClip
             if bake && options.useMotionPivots {
                 errors.append(DiagnosticItem(code: "GLB_PIVOT_BAKE", severity: .error,
                     message: "Disable motion pivots for actions, drivers or a controlled rig requiring a separate bake."))
@@ -807,6 +866,7 @@ public enum GLBExporter {
             } else {
                 clip = original
             }
+            if let gameAssets { clip = gameAssets.mirroringShapeChannels(clip) }
             // Already sampled object locals must not pass through constraints twice.
             let motionIDs: Set<ObjectID> = bake ? [] : constrained
             let hasAnyNonEmptyTrack = clip.tracks.contains { !$0.keyframes.isEmpty }
@@ -1055,7 +1115,7 @@ public enum GLBExporter {
             }
         }
 
-        ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
+        ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses, carriesGameAssets: true)
         var report = ExchangeConversionReport(
             losses: losses,
             informationalNotes: informationalNotes,
@@ -1082,7 +1142,8 @@ public enum GLBExporter {
             referencedSkeletonIDs: referencedSkeletonIDs,
             clips: bakedClips,
             pivots: pivots,
-            report: report, quantizers: quantizers
+            report: report, quantizers: quantizers,
+            gameAssets: gameAssets, convention: convention
         )
     }
 
@@ -2293,6 +2354,11 @@ public enum GLBExporter {
         var camerasJSON: [[String: Any]] = []
         var cameraNameAllocator = UniqueNameAllocator()
 
+        var lightsJSON: [[String: Any]] = []
+        var shapesJSON: [[String: Any]] = []
+        var detailNodes: [(owner: ObjectID, node: [String: Any])] = []
+        var rootExtensions: [String: Any] = [:]
+
         // Skins & joint node tracking (V1.5: emitted only when referenced skeletons exist)
         // Different objects sharing a skeleton can have distinct bind transforms.
         let skinnedObjects = plan.orderedNodeIDs.filter { plan.nodes[$0]?.skinBinding != nil }
@@ -2387,7 +2453,24 @@ public enum GLBExporter {
                     }
                 }
 
-                if gltfMeshIdx >= 0 {
+                if gltfMeshIdx >= 0, let shape = plan.collisionRecord(oid) {
+                    nodeObj["extensions"] = OMIPhysics.body(shape: shapesJSON.count)
+                    shapesJSON.append(OMIPhysics.primitive(shape.geometry) ?? OMIPhysics.mesh(shape.geometry, index: gltfMeshIdx))
+                } else if gltfMeshIdx >= 0, let asset = plan.gameAssets?.assets[oid], !asset.levels.isEmpty {
+                    extensionsUsed.insert("MSFT_lod")
+                    let detail: [String: Any] = ["MSFT_lod": ["ids": asset.levels.compactMap { nodeIndexByObjectID[$0.objectID] }]]
+                    let extras: [String: Any] = ["MSFT_screencoverage": asset.levels.map(\.screenCoverage) + [asset.cullCoverage]]
+                    // The mesh moves below its transform node. Lower levels then line up
+                    // whether a reader treats them as siblings (Babylon) or children (UnityGLTF).
+                    if let detailName = nodePlan.detailName {
+                        detailNodes.append((oid, ["name": detailName, "mesh": gltfMeshIdx, "extensions": detail, "extras": extras]))
+                    } else {
+                        nodeObj["mesh"] = gltfMeshIdx
+                        nodeObj["skin"] = skinIndexByObject[oid]
+                        nodeObj["extensions"] = detail
+                        nodeObj["extras"] = extras
+                    }
+                } else if gltfMeshIdx >= 0 {
                     nodeObj["mesh"] = gltfMeshIdx
                     if let skinIdx = skinIndexByObject[nodePlan.objectID] {
                         nodeObj["skin"] = skinIdx
@@ -2430,7 +2513,20 @@ public enum GLBExporter {
                 nodeObj["camera"] = camIdx
             }
 
+            if let light = nodePlan.light {
+                nodeObj["extensions"] = [PunctualLight.extensionName: ["light": lightsJSON.count]]
+                lightsJSON.append(light.json(name: nodePlan.uniqueName))
+            }
+
             nodesJSON.append(nodeObj)
+        }
+
+        var detailIndex: [ObjectID: Int] = [:]
+        for (owner, node) in detailNodes {
+            guard let parent = nodeIndexByObjectID[owner] else { continue }
+            detailIndex[owner] = nodesJSON.count
+            nodesJSON[parent]["children"] = [nodesJSON.count] + (nodesJSON[parent]["children"] as? [Int] ?? [])
+            nodesJSON.append(node)
         }
 
         // A glTF mesh owns its primitive materials. Keep one set of vertex/index
@@ -2614,7 +2710,7 @@ public enum GLBExporter {
                     guard let idx = pivotIndex[oid] else { throw ExchangeError.invalidInput("Missing motion pivot.") }
                     nodeIdx = idx
                 case .object(let oid):
-                    guard let idx = nodeIndexByObjectID[oid] else { continue }
+                    guard let idx = (track.path == "weights" ? detailIndex[oid] : nil) ?? nodeIndexByObjectID[oid] else { continue }
                     nodeIdx = idx
                 case .joint(let skelID, let jointID):
                     guard let idx = jointNodeIndexByKey[JointKey(skeletonID: skelID, jointID: jointID)] else { continue }
@@ -2687,6 +2783,15 @@ public enum GLBExporter {
             extensionsUsed.insert(DracoMesh.name)
             gltfRoot["extensionsRequired"] = [DracoMesh.name]
         }
+        if !lightsJSON.isEmpty {
+            extensionsUsed.insert(PunctualLight.extensionName)
+            rootExtensions[PunctualLight.extensionName] = ["lights": lightsJSON]
+        }
+        if !shapesJSON.isEmpty {
+            extensionsUsed.formUnion([OMIPhysics.shapeExtension, OMIPhysics.bodyExtension])
+            rootExtensions[OMIPhysics.shapeExtension] = ["shapes": shapesJSON]
+        }
+        if !rootExtensions.isEmpty { gltfRoot["extensions"] = rootExtensions }
         if !extensionsUsed.isEmpty { gltfRoot["extensionsUsed"] = extensionsUsed.sorted() }
         if !nodesJSON.isEmpty { gltfRoot["nodes"] = nodesJSON }
         if !meshesJSON.isEmpty { gltfRoot["meshes"] = meshesJSON }

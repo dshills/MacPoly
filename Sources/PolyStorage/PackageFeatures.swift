@@ -8,6 +8,7 @@ import PolyGeometry
 public enum PackageFeature: String, CaseIterable, Sendable {
     case edgeCreases = "weighted-creases.v1"
     case childOf = "child-of.v1"
+    case gameAssets = "game-assets.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
     case drawing = "drawing.v1"
@@ -40,7 +41,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
-        case .edgeCreases, .childOf, .geometrySockets: return "1.12.0"
+        case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .textBlocks: return "1.12.0"
         case .drawing: return "1.10.0"
@@ -67,6 +68,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
+        case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
@@ -128,6 +130,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         var features: [PackageFeature] = []
         if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
+        if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

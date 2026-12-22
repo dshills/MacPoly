@@ -214,7 +214,7 @@ public enum LibraryService {
             .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
             .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
             .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind })
+            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind })
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),

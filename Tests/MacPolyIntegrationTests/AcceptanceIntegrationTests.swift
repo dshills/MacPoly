@@ -678,6 +678,46 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertEqual(json["documentHash"] as? String, scene.semanticHash())
     }
 
+    func testCLIAuthorsAndExportsGameAssets() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let folder = try makeTempDirectory()
+        let source = folder.appendingPathComponent("Crate.macpoly"), authored = folder.appendingPathComponent("Asset.macpoly")
+        let document = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(document.objects.values.first { $0.kind.meshData != nil })
+        _ = try PackageWriter().write(snapshot: document, to: source)
+        func run(_ arguments: String...) throws -> (code: Int32, json: [String: Any]) {
+            let result = try runCLI(executable: cli, arguments: ["exchange"] + arguments + ["--json"])
+            return (result.exitCode, (try? JSONSerialization.jsonObject(with: result.stdout)) as? [String: Any] ?? [:])
+        }
+
+        let made = try run("game-asset", source.path, "--object", cube.name, "--output", authored.path,
+                           "--lods", "0.5", "--screen", "0.3", "--cull", "0.02", "--collision", "box,convex")
+        XCTAssertEqual(made.code, 0, String(describing: made.json["errors"]))
+        let spec = try XCTUnwrap(PackageReader().read(at: authored).snapshot.objects[cube.id]?.gameAsset)
+        XCTAssertEqual(spec.levels.map(\.screenCoverage), [0.3])
+        XCTAssertEqual(spec.cullCoverage, 0.02)
+        XCTAssertEqual(spec.collisions.count, 2)
+
+        let fbx = folder.appendingPathComponent("Asset.fbx")
+        let sent = try run("export", authored.path, "--format", "fbx", "--engine", "unreal", "--output", fbx.path,
+                           "--allow-loss", "lighting,optics,materials,animation,hierarchy")
+        XCTAssertEqual(sent.code, 0, String(describing: sent.json["errors"]))
+        let bytes = try Data(contentsOf: fbx)
+        for name in ["\(cube.name)_LOD1", "UBX_\(cube.name)_LOD0_00", "UCX_\(cube.name)_LOD0_01"] {
+            XCTAssertNotNil(bytes.range(of: Data(name.utf8)), name)
+        }
+
+        // Existing packages stay, unknown objects and impossible pairs are refused.
+        XCTAssertNotEqual(try run("game-asset", source.path, "--object", cube.name, "--output", authored.path, "--collision", "box").code, 0)
+        XCTAssertNotEqual(try run("game-asset", source.path, "--object", "Nope", "--output", folder.path + "/x.macpoly", "--collision", "box").code, 0)
+        XCTAssertNotEqual(try run("preflight", authored.path, "--format", "fbx", "--engine", "gltf").code, 0)
+        XCTAssertNotEqual(try run("preflight", authored.path, "--format", "obj", "--engine", "unity").code, 0)
+        XCTAssertNotEqual(try run("game-asset", source.path, "--object", cube.name, "--output", folder.path + "/y.macpoly",
+                                  "--lods", "0.5,0.2", "--screen", "0.3").code, 0)
+    }
+
     func testT17CLIAutomationEndToEnd() throws {
         guard let cliURL = locateCLIExecutable() else {
             throw XCTSkip("macpoly CLI executable not built alongside test bundle.")

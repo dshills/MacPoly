@@ -276,6 +276,7 @@ public struct InspectorView: View {
                             case .empty:
                                 EmptyView()
                             }
+                            if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
                             PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
                         } else {

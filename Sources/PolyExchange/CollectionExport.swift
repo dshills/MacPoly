@@ -6,7 +6,7 @@ import PolyCore
 /// A portable recipe deliberately has no destination or permission to accept loss.
 /// A name must match exactly once. The editor saves stable collection UUIDs.
 public struct CollectionExportRecipe: Codable, Sendable, Equatable {
-    public static let formats: [ExchangeFormat] = [.glb, .gltf, .obj, .usda, .usdz]
+    public static let formats: [ExchangeFormat] = [.glb, .gltf, .fbx, .obj, .usda, .usdz]
     public static let maxBytes = 1 << 20
     public static let limit = 128
 
@@ -166,8 +166,11 @@ public struct CollectionExportPlan: Sendable {
             guard members.contains(where: { oid in
                 guard let object = snapshot.objects[oid] else { return false }
                 switch (job.format, object.kind) {
-                case (.obj, .mesh): return true
-                case (.obj, _), (.glb, .light), (.gltf, .light): return false
+                case (.obj, .mesh), (.fbx, .mesh): return true
+                case (.obj, _), (.fbx, _): return false
+                case (.glb, .light(let light)), (.gltf, .light(let light)):
+                    if case .area = light.kind { return false }
+                    return true
                 default: return true
                 }
             }) else {
@@ -198,6 +201,7 @@ public struct CollectionExportPlan: Sendable {
                 if let target = c.kind.dependency { stack.append(target) }
             }
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
+            stack += object.gameAsset?.sourceObjectIDs ?? []
             for modifier in mesh.modifiers where modifier.enabled {
                 if let target = modifier.kind.targetObjectID { stack.append(target) }
             }
