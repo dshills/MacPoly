@@ -33,7 +33,8 @@ final class AdditionalExchangeTests: XCTestCase {
                 try sentinel.write(to: url)
                 let report = AdditionalExchange.preflight(format, snapshot: snapshot, selection: selection, frame: 1)
                 XCTAssertFalse(report.isBlocked)
-                XCTAssertEqual(report.requiredLossCodes, [.hierarchy,.materials])
+                // FBX keeps the hierarchy but reduces the material.
+                XCTAssertEqual(report.requiredLossCodes, format == .fbx ? [.materials] : [.hierarchy,.materials])
                 XCTAssertThrowsError(try AdditionalExchange.write(format, snapshot: snapshot, to: url,
                     selection: selection, frame: 1, approved: [], overwrite: true))
                 XCTAssertEqual(try Data(contentsOf: url),sentinel)

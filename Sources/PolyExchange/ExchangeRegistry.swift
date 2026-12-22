@@ -58,8 +58,8 @@ public enum ExchangeRegistry {
 
     // Kept inside the legacy export plans too, so a direct exporter call cannot
     // bypass disclosures that were presented by the registry.
-    static func appendAuthoringLosses(_ snapshot: DocumentSnapshot, to losses: inout [ExchangeLossItem]) {
-        let extras = authoringResources(snapshot)
+    static func appendAuthoringLosses(_ snapshot: DocumentSnapshot, to losses: inout [ExchangeLossItem], carriesGameAssets: Bool = false) {
+        let extras = authoringResources(snapshot, carriesGameAssets: carriesGameAssets)
         if !extras.isEmpty {
             losses.append(.init(code: .hierarchy,
                 message: "The exchange file omits native editing resources. Keep a native package.",
@@ -67,8 +67,11 @@ public enum ExchangeRegistry {
         }
     }
 
-    static func authoringResources(_ snapshot: DocumentSnapshot) -> [String] {
+    static func authoringResources(_ snapshot: DocumentSnapshot, carriesGameAssets: Bool = false) -> [String] {
         var extras = [String]()
+        if !carriesGameAssets, snapshot.objects.values.contains(where: { $0.gameAsset != nil }) {
+            extras.append("Detail levels and collision shapes")
+        }
         if !snapshot.libraryLinks.isEmpty { extras.append("Library links and local overrides") }
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             extras.append("Gaussian splats (sampled opaque proxy mesh only, no opacity or spherical harmonics)")
@@ -86,7 +89,12 @@ public enum ExchangeRegistry {
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
                                  selection: SelectionState? = nil, frame: Int? = nil,
                                  sidecars: Bool = false, expandObjectSelection: Bool = true,
-                                 dracoBits: Int? = nil) -> ExchangeConversionReport {
+                                 dracoBits: Int? = nil, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
+        if let gameAssets, !GameAssetConvention.supported(by: format).contains(gameAssets) {
+            return .init(errors: [.init(code: "exchange.profile", severity: .error,
+                message: "\(gameAssets.displayName) detail levels and collision are not available for \(format.rawValue.uppercased()).",
+                suggestedAction: "Use GLB, glTF or FBX.")])
+        }
         if dracoBits != nil, format != .glb, format != .gltf {
             return .init(errors: [.init(code: "exchange.profile", severity: .error,
                                          message: "Draco compression is only available for GLB and glTF.")])
@@ -100,7 +108,7 @@ public enum ExchangeRegistry {
         let ids = selection.map { Set($0.selectedObjectIDs) }
         switch format {
         case .glb, .gltf:
-            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, dracoBits: dracoBits)
+            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, dracoBits: dracoBits, gameAssets: gameAssets)
             options.expandObjectSelection = expandObjectSelection
             return GLBExporter.preflightGLBExport(snapshot: snapshot, options: options)
         case .obj:
@@ -110,7 +118,8 @@ public enum ExchangeRegistry {
                               OBJExchange.preflightOBJExport(snapshot: snapshot, options: options)
         case .usd, .usda, .usdc, .usdz:
             return USDExporter.preflightUSDExport(snapshot: snapshot, options: .init(selectedObjectIDs: ids, currentPoseFrame: frame))
-        default: return AdditionalExchange.preflight(format, snapshot: snapshot, selection: selection, frame: frame)
+        default: return AdditionalExchange.preflight(format, snapshot: snapshot, selection: selection, frame: frame,
+                                                     expandObjectSelection: expandObjectSelection, gameAssets: gameAssets)
         }
     }
 
@@ -119,12 +128,12 @@ public enum ExchangeRegistry {
                              selection: SelectionState? = nil, frame: Int? = nil,
                              approved: Set<ExchangeLossCode> = [], sidecars: Bool = false,
                              overwrite: Bool = false, expandObjectSelection: Bool = true,
-                             dracoBits: Int? = nil) throws -> ExchangeConversionReport {
+                             dracoBits: Int? = nil, gameAssets: GameAssetConvention? = nil) throws -> ExchangeConversionReport {
         guard url.pathExtension.lowercased() == format.rawValue else {
             throw ExchangeError.invalidInput("The destination extension does not match the selected profile.")
         }
         let report = preflight(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars,
-                               expandObjectSelection: expandObjectSelection, dracoBits: dracoBits)
+                               expandObjectSelection: expandObjectSelection, dracoBits: dracoBits, gameAssets: gameAssets)
         guard !report.isBlocked else { throw ExchangeError.blocked(report) }
         let missing = report.requiredLossCodes.subtracting(approved)
         guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
@@ -132,7 +141,7 @@ public enum ExchangeRegistry {
         switch format {
         case .glb,.gltf:
             var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved,
-                                           dracoBits: dracoBits)
+                                           dracoBits: dracoBits, gameAssets: gameAssets)
             options.expandObjectSelection = expandObjectSelection
             if format == .gltf { return try GLTFExchange.write(snapshot, to: url, options: options, overwrite: overwrite) }
             let result = try GLBExporter.exportGLB(snapshot: snapshot, options: options)
@@ -150,7 +159,8 @@ public enum ExchangeRegistry {
                 options: .init(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved), overwrite: overwrite)
         default:
             return try AdditionalExchange.write(format, snapshot: snapshot, to: url, selection: selection,
-                                                frame: frame, approved: approved, overwrite: overwrite)
+                                                frame: frame, approved: approved, overwrite: overwrite,
+                                                expandObjectSelection: expandObjectSelection, gameAssets: gameAssets)
         }
     }
 

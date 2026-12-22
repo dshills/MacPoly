@@ -55,6 +55,13 @@ public enum AdditionalExchange {
         let scope = direction == .write
             ? "Visible evaluated triangles at one frame, flattened to world space with reflected winding corrected."
             : "Geometry only. No external references are resolved. Materials, animation and authored attributes are omitted."
+        if format == .fbx, direction == .write {
+            return .init(format: format, direction: direction, units: "cm", axes: "Right handed, +Y up",
+                         native: [.geometry, .normals, .uvSets, .colors, .skin, .morph, .instances, .hierarchy],
+                         partial: [.animation, .timing, .materials, .alpha],
+                         notes: ["Binary FBX 7.4 scene with bones, skin weights, blend shapes, sampled clips, detail levels and collision for game engines. A chosen frame freezes the pose.",
+                                 "Materials carry base color, normal and emission. Lights and cameras are omitted."], available: true)
+        }
         var note: String, units = "m", axes = "Right handed, +Y up"
         var available = true, partial: Set<ExchangeCapability> = [.geometry]
         switch format {
@@ -69,7 +76,7 @@ public enum AdditionalExchange {
             partial.insert(.caches)
         case .fbx:
             units = "cm"
-            note = "Binary FBX 7.x static mesh, standard axis and XYZ transforms. Embedded geometry only."
+            note = "Binary FBX 7.x static mesh, standard axis and XYZ transforms. Embedded geometry only. Lower _LODn levels and engine collision meshes are skipped."
             if direction == .read { partial.insert(.compressed) }
         case .svg:
             axes = "XY plane, +Y down"
@@ -178,10 +185,6 @@ public enum AdditionalExchange {
             try ProfileMesh.check(!meshNames.isEmpty, "No visible geometry in scope.")
             if format != .vdb { try result.mesh.validate() }
             if format == .svg { _ = try result.mesh.svg() }
-            if format == .fbx {
-                try ProfileMesh.check(24 * result.mesh.points.count + 4 * result.mesh.indices.count < ProfileMesh.bytes - 65536,
-                                      "FBX data exceeds the file budget.")
-            }
             func loss(_ code: ExchangeLossCode, _ message: String, _ names: [String]) {
                 if names.isEmpty { return }
                 result.report.losses.append(.init(code: code, message: message, affectedEntities: names))
@@ -221,13 +224,29 @@ public enum AdditionalExchange {
         return result
     }
 
+    private static func fbx(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool,
+                            _ convention: GameAssetConvention?) -> FBXExporter {
+        FBXExporter(snapshot, options: .init(selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame,
+                                             convention: convention ?? .unreal))
+    }
+
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot, selection: SelectionState?,
-                                 frame: Int?) -> ExchangeConversionReport {
-        plan(format, snapshot, selection, frame).report
+                                 frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
+        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets).report }
+        return plan(format, snapshot, selection, frame).report
     }
 
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL, selection: SelectionState?,
-                             frame: Int?, approved: Set<ExchangeLossCode>, overwrite: Bool = false) throws -> ExchangeConversionReport {
+                             frame: Int?, approved: Set<ExchangeLossCode>, overwrite: Bool = false,
+                             expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) throws -> ExchangeConversionReport {
+        if format == .fbx {
+            let export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets)
+            if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
+            let missing = export.report.requiredLossCodes.subtracting(approved)
+            if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }
+            try ExchangeFiles(url).publish(try export.scene.encoded(), overwrite: overwrite)
+            return export.report
+        }
         let plan = plan(format, snapshot, selection, frame)
         if plan.report.isBlocked { throw ExchangeError.blocked(plan.report) }
         let missing = plan.report.requiredLossCodes.subtracting(approved)
@@ -238,11 +257,11 @@ public enum AdditionalExchange {
         case .ply: bytes = plan.mesh.ply()
         case .svg: bytes = try plan.mesh.svg()
         case .abc: bytes = try plan.mesh.alembic()
-        case .fbx: bytes = try plan.mesh.fbx()
         case .vdb:
             guard let grid = plan.grid else { throw ExchangeError.invalidInput("Missing volume.") }
             bytes = try GridBridge.encode(grid)
-        default: throw ExchangeError.unsupportedFeature(format.rawValue)
+        // FBX returned above. Other formats have their own writers.
+        case .fbx, .glb, .gltf, .obj, .usd, .usda, .usdc, .usdz, .spz: throw ExchangeError.unsupportedFeature(format.rawValue)
         }
         try ProfileMesh.check(!bytes.isEmpty && bytes.count <= ProfileMesh.bytes)
         try ExchangeFiles(url).publish(bytes, overwrite: overwrite)

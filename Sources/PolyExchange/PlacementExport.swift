@@ -6,7 +6,7 @@ import simd
 /// GLB and USD write references, never transformed copies. OBJ explicitly
 /// flattens a bounded number of vertices only after loss approval.
 enum PlacementExport {
-    enum Format: String { case glb = "GLB", usd = "USD", obj = "OBJ" }
+    enum Format: String { case glb = "GLB", usd = "USD", obj = "OBJ", fbx = "FBX" }
 
     struct Tint: Hashable {
         let material: MaterialID?
@@ -119,11 +119,11 @@ enum PlacementExport {
                 guard tint.min() >= 0 && tint.max() <= 1 else {
                     return issue(host.objectID, "A color channel is outside the 0–1 range.", "Normalize the tint field.")
                 }
-                if format == .glb {
+                if format == .glb || format == .fbx {
                     let m = placement.localMatrix
                     let x = simd_normalize(m.columns.0), y = simd_normalize(m.columns.1), z = simd_normalize(m.columns.2)
                     guard abs(simd_dot(x,y)) < 1e-5, abs(simd_dot(x,z)) < 1e-5, abs(simd_dot(y,z)) < 1e-5 else {
-                        return issue(host.objectID, "glTF node matrices cannot contain shear.", "Apply the nested scale or use USD.")
+                        return issue(host.objectID, "\(format == .fbx ? "FBX" : "glTF") node matrices cannot contain shear.", "Apply the nested scale or use USD.")
                     }
                 }
                 if colors.insert(tint).inserted {

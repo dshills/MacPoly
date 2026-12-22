@@ -37,7 +37,7 @@ import simd
             let dest = root.appendingPathComponent("native."+f.rawValue)
             let plan = AdditionalExchange.preflight(f,snapshot:snapshot,selection:nil,frame:1)
             try require(!plan.isBlocked, "\(f) blocked: \(plan.errors)")
-            try require(plan.requiredLossCodes.isSuperset(of: [.hierarchy,.materials,.optics,.lighting]),
+            try require(plan.requiredLossCodes.isSuperset(of: f == .fbx ? [.materials,.optics,.lighting] : [.hierarchy,.materials,.optics,.lighting]),
                         "\(f) lacks explicit preflight losses")
             let published = try AdditionalExchange.write(f,snapshot:snapshot,to:dest,selection:nil,frame:1,
                                                         approved:plan.requiredLossCodes)

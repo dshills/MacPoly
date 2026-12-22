@@ -261,7 +261,10 @@ public extension CollisionShape {
         case .mesh:
             return try source()
         case .convexHull:
-            let hull = try ConvexHull(of: source().vertices.map { SIMD3(pgVec3d: $0.position) })
+            let mesh = try source()
+            // Vertices borrow the mesh's memory.
+            let cloud = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+            let hull = try ConvexHull(of: cloud)
             points = hull.points
             for t in hull.triangles { face([t.x, t.y, t.z]) }
         case .box(let size):

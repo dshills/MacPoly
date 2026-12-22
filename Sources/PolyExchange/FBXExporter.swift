@@ -1,0 +1,532 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+import simd
+
+/// Translates a document into an `FBXScene`: hierarchy, meshes, skeletons, skins,
+/// shape keys, sampled animation, detail levels and collision.
+struct FBXExporter {
+    struct Options {
+        var selection: Set<ObjectID>?
+        var expandSelection = true
+        /// Freezes one evaluated frame. Nil keeps the rig and every clip.
+        var frame: Int?
+        var convention = GameAssetConvention.unreal
+    }
+
+    private(set) var report = ExchangeConversionReport()
+    private(set) var scene = FBXScene()
+
+    private var snapshot: DocumentSnapshot
+    private let options: Options
+    private var packet: RenderPacket
+    private var names = UniqueNameAllocator()
+    private var nodeIndex = [ObjectID: Int]()
+    private var jointIndex = [JointID: Int]()
+    private var materialIndex = [MaterialID: Int]()
+    private var plainMaterial: Int?
+    private var imageIndex = [ImageID: Int]()
+    private var sharedGeometry = [String: Int]()
+    /// Geometries whose shapes follow the pose, with the key of each shape.
+    private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
+    private var skinned = [(object: ObjectID, bind: simd_double4x4)]()
+    private var skeletonIDs = [SkeletonID]()
+    private var lossy = [String: [String]]()
+
+    static let maximumKeys = 2_000_000
+
+    init(_ source: DocumentSnapshot, options: Options) {
+        self.options = options
+        snapshot = source
+        packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
+        do { try build(source) } catch {
+            report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
+        }
+        report.requiredLossCodes = Set(report.losses.map(\.code))
+        report.isBlocked = report.errors.contains { $0.severity == .error }
+    }
+
+    private mutating func fail(_ message: String, _ id: UUID? = nil, _ action: String? = nil) {
+        report.errors.append(.init(code: "exchange.fbx", severity: .error, message: message, targetEntity: id?.uuidString, suggestedAction: action))
+    }
+
+    private mutating func lose(_ code: ExchangeLossCode, _ message: String, _ affected: [String]) {
+        if !affected.isEmpty { report.losses.append(.init(code: code, message: message, affectedEntities: affected)) }
+    }
+
+    // MARK: - Scene
+
+    private mutating func build(_ source: DocumentSnapshot) throws {
+        var scope = options.selection ?? Set(source.objectOrder)
+        if options.expandSelection { for id in options.selection ?? [] { scope.formUnion(source.descendantObjectIDs(of: id)) } }
+        func exportable(_ id: ObjectID, _ scene: DocumentSnapshot) -> Bool {
+            guard let object = scene.objects[id] else { return false }
+            return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)
+        }
+        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset != nil && exportable($0, source) })
+        var assets = GameAssetRealization(source, owners: owners, collisionBesideOwner: options.convention.placesCollisionBesideOwner)
+        report.errors += assets.errors
+        if options.convention == .godot, !assets.assets.values.allSatisfy(\.levels.isEmpty) {
+            // Godot has no FBX detail groups and would draw every level at once.
+            lose(.hierarchy, "Godot generates its own detail levels on import. This file carries only LOD0.",
+                 owners.sorted().filter { assets.assets[$0]?.levels.isEmpty == false }.compactMap { source.objects[$0]?.name })
+            assets.removeLevels()
+        }
+        report.warnings += assets.warnings + options.convention.warnings(assets, format: .fbx)
+        scope.subtract(assets.consumed)
+        scope.formUnion(assets.roles.keys)
+        snapshot = assets.snapshot
+
+        try evaluate()
+        let order = snapshot.objectOrder.filter { exportable($0, snapshot) }
+        var included = Set(order.filter { id in
+            switch snapshot.objects[id]?.kind {
+            case .mesh, .empty: return true
+            default: return false
+            }
+        })
+        guard included.contains(where: { snapshot.objects[$0]?.kind.meshData != nil }) else {
+            throw ExchangeError.invalidInput("No visible geometry in scope.")
+        }
+        for id in included {
+            var parent = snapshot.objects[id]?.parentID
+            while let current = parent, included.insert(current).inserted { parent = snapshot.objects[current]?.parentID }
+        }
+        var notes = [String]()
+        report.errors += PlacementExport.preflight(.fbx, snapshot: snapshot, packet: packet, ids: Set(order), frame: options.frame, notes: &notes)
+        if options.frame == nil {
+            var motion = snapshot
+            // Sampled joints already contain the IK result.
+            if !snapshot.clips.isEmpty { for id in snapshot.skeletons.keys { motion.skeletons[id]?.ikConstraints = [] } }
+            report.errors += ConstrainedMotion.unsupportedMotion(motion, ids: included)
+            for object in included.compactMap({ snapshot.objects[$0] }) where snapshot.clips.isEmpty && ConstrainedMotion.timeDriven(object) {
+                fail("Add a clip for ‘\(object.name)’ or export a single pose.", object.id.rawValue)
+            }
+        }
+
+        try addNodes(included, drawing: Set(order), roles: assets)
+        if options.frame == nil { try sampleClips(included) }
+        summarize(source, order: order, notes: notes)
+    }
+
+    private mutating func evaluate() throws {
+        var input = snapshot
+        var clip = snapshot.renderSettings.activeClipID
+        if options.frame == nil {
+            clip = nil
+            input.renderSettings.activeClipID = nil
+            if snapshot.propertyAnimation?.isEmpty == false {
+                let checked = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID, frame: 0)
+                report.errors += checked.diagnostics.filter { $0.severity == .error }
+                input.propertyAnimation = nil
+            }
+            // Bind-pose geometry. Skins and shapes travel as deformers.
+            for (id, object) in input.objects {
+                guard var data = object.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty else { continue }
+                data.skinBinding = nil
+                data.shapeKeys = []
+                input.objects[id]?.kind = .mesh(data)
+            }
+        }
+        packet = SceneEvaluator().evaluate(snapshot: input, clipID: clip, frame: options.frame ?? 0, quality: .full)
+        report.warnings += packet.diagnostics.filter { $0.severity == .warning }
+        report.errors += packet.diagnostics.filter { $0.severity == .error }
+    }
+
+    private func localTransform(_ id: ObjectID, _ object: SceneObject) throws -> Transform {
+        if ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot), let world = packet.worldMatrices[id] {
+            return try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { packet.worldMatrices[$0] } ?? matrix_identity_double4x4)
+        }
+        return options.frame == nil ? object.transform : packet.evaluatedPose.objectTransforms[id] ?? object.transform
+    }
+
+    private mutating func addNodes(_ included: Set<ObjectID>, drawing: Set<ObjectID>, roles: GameAssetRealization) throws {
+        // Parents first, siblings in scene order.
+        var children = [ObjectID?: [ObjectID]]()
+        for id in snapshot.objectOrder where included.contains(id) { children[snapshot.objects[id]?.parentID, default: []].append(id) }
+        var pending = Array((children[nil] ?? []).reversed())
+        let instances = Dictionary(packet.instances.map { ($0.objectID, $0) }, uniquingKeysWith: { first, _ in first })
+        let batches = Dictionary(grouping: packet.instanceBatches, by: \.prototype.objectID)
+        var renderName = [ObjectID: String](), late = [(ObjectID, RenderInstance, Int)]()
+        while let id = pending.popLast() {
+            guard let object = snapshot.objects[id] else { continue }
+            let kids = (children[id] ?? []).enumerated().sorted {
+                (snapshot.objects[$0.element]?.childOrder ?? 0, $0.offset) < (snapshot.objects[$1.element]?.childOrder ?? 0, $1.offset)
+            }
+            pending += kids.reversed().map(\.element)
+            var desired = object.name
+            switch roles.roles[id] {
+            case .level(let owner, let index): desired = "\(scene.nodes[nodeIndex[owner] ?? 0].name)_LOD\(index)"
+            case .collision(let owner, let index):
+                guard let shape = roles.assets[owner]?.collisions[index].shape else { continue }
+                desired = options.convention.collisionName(render: renderName[owner] ?? object.name, index: index, geometry: shape.geometry)
+            case nil: break
+            }
+            let levels = roles.assets[id]?.levels ?? []
+            if !levels.isEmpty, desired.lowercased().hasSuffix("_lod0"), desired.count > 5 { desired.removeLast(5) }
+            let transform = try localTransform(id, object)
+            try transform.validate()
+            var node = FBXScene.Node(name: names.allocate(desired, fallback: "Node"), parent: object.parentID.flatMap { nodeIndex[$0] },
+                                     kind: .null, transform: transform)
+            let index = scene.nodes.count
+            nodeIndex[id] = index
+            var mesh = index
+            if !levels.isEmpty {
+                if options.convention == .unreal {
+                    let cull = roles.assets[id]?.cullCoverage ?? 0
+                    node.kind = .detailGroup(thresholds: levels.map { $0.screenCoverage * 100 } + (cull > 0 ? [cull * 100] : []))
+                }
+                scene.nodes.append(node)
+                mesh = scene.nodes.count
+                node = .init(name: names.allocate("\(node.name)_LOD0", fallback: "LOD0"), parent: index, kind: .null, transform: .identity)
+            }
+            renderName[id] = node.name
+            scene.nodes.append(node)
+
+            // An ancestor outside the scope only contributes its transform.
+            guard object.kind.meshData != nil, drawing.contains(id) else { continue }
+            if let instance = instances[id] {
+                // Skins refer to joints, which follow all objects.
+                late.append((id, instance, mesh))
+            }
+            for batch in batches[id] ?? [] {
+                let geometry = try geometry(batch.prototype, object: object, name: node.name)
+                guard geometry >= 0 else { continue }
+                let materials = try materials(batch.prototype, geometry: geometry)
+                if batch.placements.contains(where: { $0.color != .one }) { lossy["Placement tints", default: []].append(object.name) }
+                for (number, placement) in batch.placements.enumerated() {
+                    let local: Transform
+                    do { local = try Transform.decompose(matrix: ProfileMesh.doubleMatrix(placement.localMatrix), shearTolerance: 1e-4) } catch {
+                        throw ExchangeError.invalidInput("A placement of ‘\(object.name)’ has shear. Use Realize Instances first.")
+                    }
+                    scene.nodes.append(.init(name: names.allocate("\(node.name)_\(number + 1)", fallback: "Instance"), parent: mesh,
+                                             kind: .mesh(geometry: geometry), transform: local, materials: materials))
+                }
+            }
+        }
+        for (id, instance, node) in late {
+            guard let object = snapshot.objects[id] else { continue }
+            if instance.hasInvalidModifier || packet.meshes[instance.contentKey]?.isReadOnlyPreview == true {
+                fail("Resolve invalid geometry or modifiers on ‘\(object.name)’ before exchange.", id.rawValue)
+                continue
+            }
+            let geometry = try geometry(instance, object: object, name: scene.nodes[node].name)
+            guard geometry >= 0 else { continue }
+            scene.nodes[node].kind = .mesh(geometry: geometry)
+            scene.nodes[node].materials = try materials(instance, geometry: geometry)
+        }
+    }
+
+    // MARK: - Geometry
+
+    private var slotsInUse = [Int: [Int]]()
+
+    private mutating func geometry(_ instance: RenderInstance, object: SceneObject, name: String) throws -> Int {
+        guard let evaluated = packet.meshes[instance.contentKey], let data = object.kind.meshData else {
+            throw ExchangeError.invalidInput("Missing evaluated mesh for ‘\(object.name)’.")
+        }
+        let deforms = options.frame == nil && (data.skinBinding != nil || !data.shapeKeys.isEmpty)
+        if !deforms, let known = sharedGeometry[instance.contentKey] { return known }
+        let mesh = evaluated.meshHandle, display = evaluated.displayMesh
+        guard display.indexCount > 0 else {
+            report.warnings.append(.init(code: "FBX_EMPTY_MESH", severity: .warning, message: "‘\(object.name)’ has no triangles and exports as an empty node.",
+                                         targetEntity: object.id.uuidString))
+            return -1
+        }
+        // Display vertices are the mesh's corners in order.
+        try ProfileMesh.check(display.vertexCount == mesh.cornerCount && display.indexCount % 3 == 0, "The evaluated mesh has incomplete corners.")
+        var result = FBXScene.Geometry(name: name, points: [], triangles: [], corners: [], normals: [])
+        var point = [UInt64: Int]()
+        for vertex in display.vertices {
+            if point[vertex.vertexID] == nil {
+                point[vertex.vertexID] = result.points.count
+                result.points.append(SIMD3(Double(vertex.position.x), Double(vertex.position.y), Double(vertex.position.z)))
+            }
+            let n = SIMD3(Double(vertex.normal.x), Double(vertex.normal.y), Double(vertex.normal.z)), length = simd_length(n)
+            result.normals.append(length > 1e-12 ? n / length : [0, 1, 0])
+        }
+        try ProfileMesh.check(result.points.allSatisfy(\.isFinite))
+        let vertices = display.vertices, indices = display.indices
+        var ranges = display.submeshes.filter { $0.indexCount > 0 }.map { (slot: Int($0.materialSlot), start: Int($0.indexOffset), count: Int($0.indexCount)) }
+        if ranges.isEmpty { ranges = [(0, 0, display.indexCount)] }
+        let slots = Array(Set(ranges.map(\.slot))).sorted()
+        for range in ranges {
+            let slot = slots.firstIndex(of: range.slot) ?? 0
+            for i in range.start..<(range.start + range.count) {
+                let corner = Int(indices[i])
+                result.corners.append(corner)
+                result.triangles.append(point[vertices[corner].vertexID] ?? 0)
+                if i % 3 == 0 { result.slots.append(slot) }
+            }
+        }
+        // The render map comes first because engines use the first one by default.
+        for map in mesh.uvLayers.sorted(by: { $0.render != $1.render ? $0.render : $0.id < $1.id }) {
+            guard let values = mesh.uvCoordinates(layerID: map.id) else { continue }
+            result.maps.append((map.name, values.map { SIMD2(Double($0.x), Double($0.y)) }))
+        }
+        if mesh.uvLayers.isEmpty { result.maps = [("UVMap", vertices.map { SIMD2(Double($0.uv.x), Double($0.uv.y)) })] }
+        for color in mesh.colorLayers.sorted(by: { $0.render != $1.render ? $0.render : $0.id < $1.id }) {
+            guard let values = mesh.cornerColors(layerID: color.id) else { continue }
+            result.colors.append((color.name, values.map { SIMD4(Double($0.x), Double($0.y), Double($0.z), Double($0.w)) }))
+        }
+
+        let index = scene.geometries.count
+        if deforms {
+            try bind(data, to: &result, points: point, object: object, mesh: mesh, world: instance.worldMatrix)
+            if !data.shapeKeys.isEmpty {
+                for key in data.shapeKeys {
+                    guard key.vertexDeltas.allSatisfy({ point[$0.key] != nil && $0.value.isFinite }) else {
+                        throw ExchangeError.invalidInput("Repair stale or invalid shape offsets in ‘\(key.name)’ on ‘\(object.name)’.")
+                    }
+                    let deltas = key.vertexDeltas.compactMap { id, delta in point[id].map { ($0, delta) } }.sorted { $0.0 < $1.0 }
+                    result.shapes.append(.init(name: key.name, weight: key.weight, points: deltas.map(\.0), deltas: deltas.map(\.1)))
+                }
+                shapeKeys.append((index, data.shapeKeys.map(\.id)))
+            }
+        } else { sharedGeometry[instance.contentKey] = index }
+        slotsInUse[index] = slots
+        scene.geometries.append(result)
+        return index
+    }
+
+    private mutating func bind(_ data: MeshObjectData, to result: inout FBXScene.Geometry, points: [UInt64: Int], object: SceneObject,
+                               mesh: MeshHandle, world: simd_double4x4) throws {
+        guard let binding = data.skinBinding else { return }
+        guard let skeleton = snapshot.skeletons[binding.skeletonID], !skeleton.joints.isEmpty else {
+            throw ExchangeError.invalidInput("Missing or empty armature for ‘\(object.name)’.")
+        }
+        guard binding.weightReport(mesh: mesh, skeleton: skeleton).isValid else {
+            throw ExchangeError.invalidInput("Repair skin weights for ‘\(object.name)’ before export.")
+        }
+        if binding.useDualQuaternion { lossy["Dual-quaternion skinning", default: []].append(object.name) }
+        try addSkeleton(skeleton)
+        result.bind = world
+        skinned.append((object.id, world))
+        var influence = [Int: [(Int, Double)]]()
+        for (id, vertex) in binding.vertexWeights {
+            guard let point = points[id] else { continue }
+            for k in 0..<4 where vertex.weights[k] > 0 { influence[Int(vertex.jointIndices[k]), default: []].append((point, Double(vertex.weights[k]))) }
+        }
+        for joint in influence.keys.sorted() {
+            guard let node = jointIndex[skeleton.joints[joint].id] else { continue }
+            // One vertex may name a joint twice.
+            let merged = Dictionary((influence[joint] ?? []).map { ($0.0, $0.1) }, uniquingKeysWith: +).sorted { $0.key < $1.key }
+            result.clusters.append(.init(node: node, points: merged.map(\.key), weights: merged.map(\.value),
+                                         bind: skeleton.joints[joint].inverseBindMatrix.inverse))
+        }
+    }
+
+    private mutating func addSkeleton(_ skeleton: SkeletonResource) throws {
+        guard !skeletonIDs.contains(skeleton.id) else { return }
+        skeletonIDs.append(skeleton.id)
+        try skeleton.validateRig()
+        // Engines expect one root bone.
+        var root: Int?
+        if skeleton.joints.filter({ $0.parentJointID == nil }).count > 1 {
+            root = scene.nodes.count
+            scene.nodes.append(.init(name: names.allocate(skeleton.name, fallback: "Armature"), parent: nil, kind: .null, transform: .identity))
+        }
+        var waiting = skeleton.joints
+        while !waiting.isEmpty {
+            let ready = waiting.filter { joint in joint.parentJointID.map { jointIndex[$0] != nil } ?? true }
+            guard !ready.isEmpty else { throw ExchangeError.invalidInput("‘\(skeleton.name)’ has a cyclic or missing joint parent.") }
+            for joint in ready {
+                try joint.restLocalTransform.validate()
+                jointIndex[joint.id] = scene.nodes.count
+                scene.nodes.append(.init(name: names.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
+                                         kind: .joint(length: joint.boneLength), transform: joint.restLocalTransform))
+            }
+            waiting.removeAll { jointIndex[$0.id] != nil }
+        }
+    }
+
+    // MARK: - Materials
+
+    private mutating func materials(_ instance: RenderInstance, geometry: Int) throws -> [Int] {
+        guard geometry >= 0 else { return [] }
+        let ids = (slotsInUse[geometry] ?? []).map { instance.materialSlots.indices.contains($0) ? instance.materialSlots[$0] : nil }
+        guard ids.contains(where: { $0 != nil }) else { return [] }
+        return try ids.map { id in
+            guard let id else {
+                if let plainMaterial { return plainMaterial }
+                plainMaterial = scene.materials.count
+                scene.materials.append(.init(name: "Default", color: .init(repeating: 0.5), opacity: 1, emission: .zero, metallic: 0, roughness: 0.5))
+                return scene.materials.count - 1
+            }
+            return try material(id)
+        }
+    }
+
+    private mutating func material(_ id: MaterialID) throws -> Int {
+        if let known = materialIndex[id] { return known }
+        guard var source = snapshot.materials[id] else { throw ExchangeError.invalidInput("An object references a missing material.") }
+        if source.shaderGraph?.formatVersion == 2 { source = try MaterialIR.compile(material: source).resolvedMaterial(from: source) }
+        let base = source.baseColorFactor
+        var result = FBXScene.Material(name: source.name, color: [base.x, base.y, base.z], opacity: source.alphaMode.isOpaque ? 1 : base.w,
+                                       emission: source.emissiveFactor, metallic: source.metallicFactor, roughness: source.roughnessFactor)
+        for (property, binding) in [("DiffuseColor", source.baseColorTexture), ("NormalMap", source.normalTexture), ("EmissiveColor", source.emissiveTexture)] {
+            guard let binding, let image = snapshot.images[binding.imageID] else {
+                if binding != nil { throw ExchangeError.invalidInput("‘\(source.name)’ references a missing image.") }
+                continue
+            }
+            guard !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                throw ExchangeError.invalidInput("Relink or replace the image ‘\(image.name)’ before exporting.")
+            }
+            guard image.format != .hdr, binding.udimTiles == nil else {
+                lossy["HDR and UDIM textures", default: []].append(source.name)
+                continue
+            }
+            result.textures.append(.init(property: property, image: imageNode(binding.imageID, image),
+                                         map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
+        }
+        lossy["Materials", default: []].append(source.name)
+        materialIndex[id] = scene.materials.count
+        scene.materials.append(result)
+        return scene.materials.count - 1
+    }
+
+    private func mapName(_ id: UInt32) -> String? {
+        packet.meshes.values.lazy.compactMap { $0.meshHandle.uvLayers.first { $0.id == id }?.name }.first
+    }
+
+    private mutating func imageNode(_ id: ImageID, _ image: ImageResource) -> Int {
+        if let known = imageIndex[id] { return known }
+        let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
+        imageIndex[id] = scene.images.count
+        scene.images.append(.init(filename: names.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
+                                  data: image.encodedBytes))
+        return scene.images.count - 1
+    }
+
+    // MARK: - Animation
+
+    private mutating func sampleClips(_ included: Set<ObjectID>) throws {
+        let clips = snapshot.clips.values.sorted {
+            let active = snapshot.renderSettings.activeClipID
+            return ($0.id == active ? 0 : 1, $0.name, $0.id.uuidString) < ($1.id == active ? 0 : 1, $1.name, $1.id.uuidString)
+        }
+        scene.framesPerSecond = clips.first?.preciseFPS ?? 24
+        if !clips.isEmpty { try snapshot.validateActions() }
+        let objects = included.sorted(), skeletons = skeletonIDs.compactMap { snapshot.skeletons[$0] }
+        var clipNames = UniqueNameAllocator(), moving = Set<ObjectID>()
+        for clip in clips {
+            let last = clip.terminalKeyFrame ?? clip.endFrame
+            let count = Int128(last) - Int128(clip.startFrame) + 1
+            let tracks = Int128(objects.count + skeletons.reduce(0) { $0 + $1.joints.count }) * 3 + Int128(shapeKeys.reduce(0) { $0 + $1.keys.count })
+            guard count > 0, count <= 100_000, count * max(1, tracks) <= Int128(Self.maximumKeys) * 8 else {
+                throw ExchangeError.invalidInput("‘\(clip.name)’ is too long to sample. Shorten the clip or export fewer objects.")
+            }
+            var transforms = [Int: [Transform]](), weights = shapeKeys.map { $0.keys.map { _ in [Double]() } }
+            var times = [Double]()
+            for frame in clip.startFrame...last {
+                try Task.checkCancellation()
+                let tick = clip.tick(atFrame: frame)
+                times.append(TimeClock.ticksToSeconds(tick - clip.tick(atFrame: clip.startFrame)))
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip.id, tick: tick)
+                guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
+                let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
+                let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds)
+                for id in objects {
+                    guard let object = snapshot.objects[id], let world = worlds[id], let node = nodeIndex[id] else { continue }
+                    let local = ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot)
+                        ? try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4)
+                        : pose.objectTransforms[id] ?? object.transform
+                    try local.validate()
+                    transforms[node, default: []].append(local)
+                }
+                for joint in skeletons.flatMap(\.joints) {
+                    guard let node = jointIndex[joint.id] else { continue }
+                    let rest = joint.restLocalTransform
+                    transforms[node, default: []].append(Transform(translation: pose.jointTranslations[joint.id] ?? rest.translation,
+                                                                   rotation: pose.jointRotations[joint.id] ?? rest.rotation, scale: rest.scale))
+                }
+                for (i, entry) in shapeKeys.enumerated() {
+                    for (k, key) in entry.keys.enumerated() {
+                        weights[i][k].append(pose.shapeKeyWeights[key] ?? scene.geometries[entry.geometry].shapes[k].weight)
+                    }
+                }
+                for (id, bind) in skinned {
+                    guard let world = worlds[id] else { continue }
+                    let offset = (0..<4).map { simd_length(world[$0] - bind[$0]) }.max() ?? 0
+                    if offset > 1e-5 { moving.insert(id) }
+                }
+            }
+            var result = FBXScene.Clip(name: clipNames.allocate(clip.name, fallback: "Animation"), times: times)
+            for node in transforms.keys.sorted() {
+                guard let samples = transforms[node] else { continue }
+                let rest = scene.nodes[node].transform
+                if samples.contains(where: { simd_distance($0.translation, rest.translation) > 1e-9 }) {
+                    result.transforms.append((node, .translation, samples.map(\.translation)))
+                }
+                let q = rest.rotation
+                if samples.contains(where: { s in
+                    let r = s.rotation
+                    return 1 - abs(r.x * q.x + r.y * q.y + r.z * q.z + r.w * q.w) > 1e-14
+                }) {
+                    var previous = FBXScene.euler(rest.rotation)
+                    result.transforms.append((node, .rotation, samples.map {
+                        previous = FBXScene.euler($0.rotation, near: previous)
+                        return previous
+                    }))
+                }
+                if samples.contains(where: { simd_distance($0.scale, rest.scale) > 1e-9 }) {
+                    result.transforms.append((node, .scale, samples.map(\.scale)))
+                }
+            }
+            for (i, entry) in shapeKeys.enumerated() {
+                for (k, values) in weights[i].enumerated() where values.contains(where: { abs($0 - scene.geometries[entry.geometry].shapes[k].weight) > 1e-9 }) {
+                    result.weights.append((entry.geometry, k, values))
+                }
+            }
+            if !result.transforms.isEmpty || !result.weights.isEmpty { scene.clips.append(result) }
+        }
+        lose(.animation, "The mesh object moves in addition to its skeleton. Engines follow only the joints.",
+             moving.sorted().compactMap { snapshot.objects[$0]?.name })
+        if !scene.clips.isEmpty {
+            report.informationalNotes.append("Sampled \(scene.clips.map(\.name).joined(separator: ", ")) once per frame. Steps between frames blend over one frame.")
+        }
+    }
+
+    // MARK: - Report
+
+    private mutating func summarize(_ source: DocumentSnapshot, order: [ObjectID], notes: [String]) {
+        var cameras = [String](), lights = [String]()
+        for id in order {
+            guard let object = source.objects[id] else { continue }
+            switch object.kind {
+            case .camera: cameras.append(object.name)
+            case .light: lights.append(object.name)
+            default: break
+            }
+        }
+        if options.selection == nil, source.environment.preset != .transparent { lights.append("Environment") }
+        lose(.lighting, "Lighting and environment omitted. GLB carries punctual lights.", lights)
+        lose(.optics, "Cameras omitted.", cameras)
+        lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
+             (lossy["Materials"] ?? []).sorted())
+        lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())
+        lose(.materials, "Placement tints omitted.", (lossy["Placement tints"] ?? []).sorted())
+        lose(.animation, "FBX skinning is linear here. Dual-quaternion twisting may differ.", lossy["Dual-quaternion skinning"] ?? [])
+        if let frame = options.frame {
+            let deformed = order.compactMap { id -> String? in
+                guard let data = source.objects[id]?.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty else { return nil }
+                return source.objects[id]?.name
+            }
+            lose(.animation, "Skin and morph channels baked into geometry at frame \(frame).", deformed)
+            lose(.animation, "Animation sampled at frame \(frame).", source.clips.values.map(\.name).sorted())
+        } else {
+            let controlled = skeletonIDs.compactMap { source.skeletons[$0] }.filter {
+                $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
+                    || $0.rigAuthoring?.correctives.isEmpty == false
+            }.map(\.name)
+            let driven = source.propertyAnimation?.isEmpty == false ? ["Property drivers and curves"] : []
+            lose(.animation, source.clips.isEmpty ? "Without an animation range only the rest rig and default shape weights are exported."
+                : "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted.", controlled + driven)
+        }
+        let extras = ExchangeRegistry.authoringResources(source, carriesGameAssets: true)
+        lose(.hierarchy, "These editing resources cannot be represented in this file.", extras)
+        report.informationalNotes += notes
+        report.informationalNotes.append("Exported \(scene.geometries.count) triangulated meshes on \(scene.nodes.count) nodes with modifiers applied.")
+    }
+}

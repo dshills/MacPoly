@@ -92,7 +92,8 @@ final class GameAssetTests: XCTestCase {
                     }
                 }
                 let mesh = try shape.polygons { throw PolyCoreError.invalidOperation("Primitives need no source.") }
-                XCTAssertGreaterThan(try ConvexHull(of: mesh.vertices.map { SIMD3(pgVec3d: $0.position) }).volume, 0)
+                let points = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+                XCTAssertGreaterThan(try ConvexHull(of: points).volume, 0)
                 XCTAssertGreaterThan(signedVolume(mesh), 0, "\(kind) must face outward")
             }
         }
