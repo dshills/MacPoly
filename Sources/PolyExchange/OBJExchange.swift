@@ -511,8 +511,8 @@ public enum OBJExchange {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
-        let text = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile)
-        return (data: Data(text.utf8), report: report)
+        let data = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile)
+        return (data: data, report: report)
     }
 
     public static func exportOBJ(
@@ -553,9 +553,9 @@ public enum OBJExchange {
         let output = try ExchangeFiles(file)
         let ids = Set(plan.exportedMeshIDs.flatMap { snapshot.objects[$0]?.kind.meshData?.materialSlots.compactMap { $0 } ?? [] })
         let resources = try OBJMaterials.assets(ids, snapshot: snapshot)
-        let text = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile,
+        let data = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile,
                              library: output.prefix + "Scene.mtl")
-        try output.publish(Data(text.utf8), resources: resources, overwrite: overwrite)
+        try output.publish(data, resources: resources, overwrite: overwrite)
         return report
     }
 
@@ -811,14 +811,14 @@ public enum OBJExchange {
         plan: OBJExportPlan,
         profile: OBJAxisProfile,
         library: String? = nil
-    ) -> String {
+    ) -> Data {
         let instancesByID = Dictionary(uniqueKeysWithValues: plan.packet.instances.map { ($0.objectID, $0) })
-        var lines: [String] = []
-        lines.append("# Exported by MacPoly PolyExchange \(PolyExchangeModule.version)")
-        lines.append("# Units: \(profile.sourceUnit.rawValue), Up-Axis: +\(profile.upAxis.rawValue.uppercased())")
+        var output = OBJWriter()
+        output.line("# Exported by MacPoly PolyExchange \(PolyExchangeModule.version)")
+        output.line("# Units: \(profile.sourceUnit.rawValue), Up-Axis: +\(profile.upAxis.rawValue.uppercased())")
 
         var nameAllocator = UniqueNameAllocator()
-        if let library { lines.append("mtllib " + library) }
+        if let library { output.line("mtllib " + library) }
         var globalVertexOffset = 1 // 1-based Wavefront OBJ indexing
 
         func write(_ name: String, mesh: EvaluatedRenderMesh, slots: [MaterialID?], worldMatrix: simd_double4x4) {
@@ -828,7 +828,7 @@ public enum OBJExchange {
             guard !vertices.isEmpty && indices.count >= 3 else { return }
 
             let sanitizedName = sanitizeOBJGroupName(nameAllocator.allocate(name, fallback: "Mesh"))
-            lines.append("g \(sanitizedName)")
+            output.line("g \(sanitizedName)")
 
             let upper3 = worldMatrix.upperLeft3x3
             let det = simd_determinant(upper3)
@@ -840,19 +840,19 @@ public enum OBJExchange {
                 let localP = SIMD3<Double>(Double(v.position.x), Double(v.position.y), Double(v.position.z))
                 let worldP = worldMatrix.transformPoint(localP)
                 let outP = profile.fromNativePosition(worldP)
-                lines.append("v \(formatOBJFloat(outP.x)) \(formatOBJFloat(outP.y)) \(formatOBJFloat(outP.z))")
+                output.vertex("v", outP)
             }
 
             for v in vertices {
                 let uv = profile.convertUV(SIMD2<Double>(Double(v.uv.x), Double(v.uv.y)))
-                lines.append("vt \(formatOBJFloat(uv.x)) \(formatOBJFloat(uv.y))")
+                output.vertex("vt", uv)
             }
 
             for v in vertices {
                 let localN = SIMD3<Double>(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z))
                 let worldN = (normalMat * localN).normalized() ?? SIMD3<Double>(0, 1, 0)
                 let outN = profile.fromNativeDirection(worldN).normalized() ?? SIMD3<Double>(0, 1, 0)
-                lines.append("vn \(formatOBJFloat(outN.x)) \(formatOBJFloat(outN.y)) \(formatOBJFloat(outN.z))")
+                output.vertex("vn", outN)
             }
 
             // Write triangles, reversing winding when det(worldMatrix3x3) < 0 (T09!)
@@ -866,14 +866,14 @@ public enum OBJExchange {
                 }
             }
             for t in 0..<triCount {
-                if let binding = bindings[t] { lines.append("usemtl " + binding) }
+                if let binding = bindings[t] { output.line("usemtl " + binding) }
                 let a = Int(indices[t * 3]) + globalVertexOffset
                 let b = Int(indices[t * 3 + 1]) + globalVertexOffset
                 let c = Int(indices[t * 3 + 2]) + globalVertexOffset
                 if reverseWinding {
-                    lines.append("f \(a)/\(a)/\(a) \(c)/\(c)/\(c) \(b)/\(b)/\(b)")
+                    output.line("f \(a)/\(a)/\(a) \(c)/\(c)/\(c) \(b)/\(b)/\(b)")
                 } else {
-                    lines.append("f \(a)/\(a)/\(a) \(b)/\(b)/\(b) \(c)/\(c)/\(c)")
+                    output.line("f \(a)/\(a)/\(a) \(b)/\(b)/\(b) \(c)/\(c)/\(c)")
                 }
             }
 
@@ -895,8 +895,7 @@ public enum OBJExchange {
             }
         }
 
-        lines.append("")
-        return lines.joined(separator: "\n")
+        return Data(output.bytes)
     }
 
     // MARK: - Parsing & Formatting Helpers
@@ -1023,8 +1022,50 @@ public enum OBJExchange {
         return cleaned.isEmpty ? "Mesh" : cleaned
     }
 
-    private static func formatOBJFloat(_ value: Double) -> String {
-        let clean = abs(value) < 1e-12 ? 0.0 : value
-        return String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), clean)
+    /// Write numeric fields directly to the UTF-8 buffer. Keeping every line
+    /// in a String array would retain several extra copies of large exports.
+    private struct OBJWriter {
+        var bytes = [UInt8]()
+
+        mutating func line(_ value: String) {
+            bytes.append(contentsOf: value.utf8)
+            bytes.append(10)
+        }
+
+        mutating func vertex<Vector: SIMD>(_ directive: String, _ vector: Vector) where Vector.Scalar == Double {
+            bytes.append(contentsOf: directive.utf8)
+            for index in vector.indices {
+                bytes.append(32)
+                number(vector[index])
+            }
+            bytes.append(10)
+        }
+
+        private mutating func number(_ value: Double) {
+            let clean = abs(value) < 1e-12 ? 0.0 : value
+            let scaled = abs(clean) * 1_000_000
+            let rounded = scaled.rounded(.toNearestOrEven)
+            // Foundation formats the decimal representation, which can round
+            // differently from the binary product at a half-unit boundary.
+            // Keep the original formatter for ambiguous rounds, large numbers
+            // and nonfinite input. Only convert bounded values to integers.
+            guard scaled < 1e13, abs(scaled - rounded) < 0.5 - 1e-13 * max(scaled, 1) else {
+                let text = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), clean)
+                bytes.append(contentsOf: text.utf8)
+                return
+            }
+            if clean < 0 { bytes.append(45) }
+            let digits = Int(rounded)
+            let whole = digits / 1_000_000
+            if whole < 10 {
+                bytes.append(48 + UInt8(whole))
+            } else {
+                bytes.append(contentsOf: String(whole).utf8)
+            }
+            bytes.append(46)
+            for divisor in [100_000, 10_000, 1_000, 100, 10, 1] {
+                bytes.append(48 + UInt8(digits / divisor % 10))
+            }
+        }
     }
 }

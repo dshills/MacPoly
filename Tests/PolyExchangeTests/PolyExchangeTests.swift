@@ -165,6 +165,45 @@ final class PolyExchangeTests: XCTestCase {
         XCTAssertEqual(mesh.signedVolume, 16.0, accuracy: 1e-3)
     }
 
+    func testOBJPositionTextMatchesSixDecimalPOSIXRounding() throws {
+        var doc = DocumentSnapshot.makeEmpty(name: "Rounding")
+        doc.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0)
+        let cube = MeshHandle.cube(size: SIMD3(repeating: 2))
+        doc.meshes[cube.meshID] = cube
+        let id = ObjectID()
+        doc.objectOrder = [id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [id]
+
+        // Each axis includes both origin ± 1. Exercise ties, tiny negatives,
+        // carry across a decimal point, very large values and regular fields.
+        let origins: [SIMD3<Double>] = [
+            [0.1234565, 0.1234575, 0.9999999],
+            [12.9999998, 1 - 1e-13, -987.6543212],
+            [12_345_678.12345679, 0.0000005, -0.0000005],
+        ]
+        func reference(_ value: Double) -> String {
+            let clean = abs(value) < 1e-12 ? 0.0 : value
+            return String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), clean)
+        }
+        for origin in origins {
+            doc.objects[id] = SceneObject(
+                id: id, name: "Boîte", collectionID: doc.rootCollectionID,
+                transform: Transform(translation: origin), kind: .mesh(MeshObjectData(meshID: cube.meshID)))
+            let text = String(decoding: try exportOBJ(snapshot: doc).data, as: UTF8.self)
+            XCTAssertTrue(text.contains("g Boîte\n"))
+            XCTAssertTrue(text.hasSuffix("\n"))
+            let lines = text.split(separator: "\n").filter { $0.hasPrefix("v ") }
+            var expected = Set<String>()
+            for i in 0..<8 {
+                let x = reference(origin.x + (i & 1 == 0 ? -1 : 1))
+                let y = reference(origin.y + (i & 2 == 0 ? -1 : 1))
+                let z = reference(origin.z + (i & 4 == 0 ? -1 : 1))
+                expected.insert("v \(x) \(y) \(z)")
+            }
+            XCTAssertEqual(Set(lines.map(String.init)), expected)
+        }
+    }
+
     func testT09_OBJRejectsBadIndicesWithExactLineNumbersAndIgnoresMtllib() throws {
         // 1. Out-of-bounds positive index on exact line 6
         let badPositive = """
