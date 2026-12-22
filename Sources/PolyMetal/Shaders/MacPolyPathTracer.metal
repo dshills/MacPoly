@@ -2781,8 +2781,11 @@ kernel void pathtrace_rows_kernel(
         return;
     }
 
-    // V3.7 Adaptive Variance-Guided Pixel Sampling: early-out converged sky/flat regions after warmup
-    uint minAdaptiveSamples = (params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u;
+    // At a glass interface the first few samples can all transmit and
+    // appear noiseless. Allow a full stratified block before early exit.
+    bool calibrated = params.passInfo.w != 0u;
+    uint minAdaptiveSamples = calibrated ? 256u :
+        ((params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u);
     const bool verifying = visibilityMode == 2u;
     const uint sample = params.sampleIndex + localPixel.z;
     const uint visibilityIndex = gid.y * params.width + gid.x;
@@ -2887,7 +2890,6 @@ kernel void pathtrace_rows_kernel(
     float3 primaryAlbedo = float3(0.0f);
     float4 primaryNormal = float4(0.0f); // xyz = world normal, w = 1 if primary hit
     float primaryDepth = 0.0f;
-    bool calibrated = params.passInfo.w != 0u;
     // A millimeter-scale bias can skip a thin pane or lift a contact shadow.
     // Use the CPU minimum on secondary rays, scaling the launch offset below
     // to cover float position roundoff far from the camera.
@@ -3232,9 +3234,9 @@ kernel void pathtrace_rows_kernel(
         // Next Event Estimation (NEE): Direct Lighting + Hardware Shadow Rays
         float4 energy = float4(1.0f);
         if (calibrated) {
-            // Evaluate the authored material before widening a secondary lobe.
-            energy = ptSurfaceEnergy(dot(V,N), roughness, ior, baseColor, metallic);
+            // Use the width actually sampled for both GGX and its energy loss.
             roughness = max(roughness, sqrt(minAlpha));
+            energy = ptSurfaceEnergy(dot(V,N), roughness, ior, baseColor, metallic);
         }
         if (limit > 0.0f && bounce >= 2u) {
             // Match the effective survival probability of a path terminated
@@ -3521,7 +3523,11 @@ kernel void pathtrace_rows_kernel(
             : 0.0f;
         float pCoat = clamp(FcCoat, 0.0f, 0.85f);
 
-        float uLobe = rngNextFloat(rng);
+        // Stratify the choice of lobe and the dielectric branch separately
+        // from the normal. Keep the original random stream for legacy jobs.
+        float2 decision = calibrated ? ptSamplePair(rng, dimension, sequence, true)
+                                     : float2(rngNextFloat(rng), 0.0f);
+        float uLobe = decision.x;
         float2 scatter = ptSamplePair(rng, dimension, sequence, calibrated);
         float u1 = scatter.x, u2 = scatter.y;
 
@@ -3582,7 +3588,7 @@ kernel void pathtrace_rows_kernel(
                 float Fr = calibrated ? ptInterfaceReflectance(cosI, eta) : ptFresnelSchlickScalar(cosI, f0Disp);
 
                 bool tir = (sin2T >= 1.0f);
-                if (tir || rngNextFloat(rng) < Fr) {
+                if (tir || (calibrated ? decision.y : rngNextFloat(rng)) < Fr) {
                     nextDir = reflect(-V, H);
                     if (dot(Ng, nextDir) <= 0.0f) {
                         nextDir = reflect(-V, Ng);
@@ -3621,9 +3627,11 @@ kernel void pathtrace_rows_kernel(
                 float uOpaque = saturate((uBase - transmission) / pOpaque);
                 float opaqueWeight = calibrated ? baseAtten : baseAtten / pOpaque;
 
-                float3 Fview = ptFresnelSchlick(NdotV, F0);
+                float3 Fview = calibrated && iridFactor == 0.0f
+                    ? ptSurfaceFresnel(NdotV, baseColor, metallic, ior) : ptFresnelSchlick(NdotV, F0);
+                float3 diffuseView = calibrated && iridFactor == 0.0f ? float3(energy.w) : Fview;
                 float specW = max(ptLuminance(Fview), 1e-4f);
-                float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - Fview)), 1e-4f);
+                float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - diffuseView)), 1e-4f);
                 float pSpec = (metallic > 0.99f) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
 
                 if (uOpaque < pSpec) {
@@ -3690,10 +3698,11 @@ kernel void pathtrace_rows_kernel(
             break;
         }
 
-        // Calibrated roulette starts after the third scattering event.
+        // Budget an entry and exit before roulette on camera transmission.
         // Killing a pending transmitted light sample before applying the
         // nonlinear clamp would darken its expectation.
-        if (bounce >= (calibrated ? 2u : 3u) && (transmissionMask == 0u || indirectLimit == 0.0f)) {
+        uint rouletteStart = calibrated ? (layers.lobe == 2u ? 4u : 2u) : 3u;
+        if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
             float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
             if (rngNextFloat(rng) > pSurvive) {

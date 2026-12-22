@@ -132,7 +132,8 @@ final class TransportPassTests: XCTestCase {
                         distance: Double = 1, offset: Double = 0, block: Double? = nil,
                         linked: Bool = true, range: Double? = nil, reverse: Bool = false,
                         calibrated: Bool = true, roughness: Double = 0.02, ior: Double = 1.01,
-                        exitCosine: Double? = nil, mirror: Bool = false, indirectClamp: Float? = nil) throws -> PathTraceTile {
+                        exitCosine: Double? = nil, mirror: Bool = false, indirectClamp: Float? = nil,
+                        samples: Int = 4, start: Int = 0) throws -> PathTraceTile {
         let pane = try MeshHandle.buildFromRaw(
             positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
             faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
@@ -171,9 +172,9 @@ final class TransportPassTests: XCTestCase {
         scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
         let links = [LightLink(light: source.id, receivers: linked ? [panel.id] : [])]
-        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: calibrated,
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, sampleStart: start, calibrated: calibrated,
                                      transport: .init(links: links), indirectClamp: indirectClamp)
-        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: bounces, enableDenoiser: false,
+        let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: false,
                                           enableAOVExport: true)
         var result: PathTraceTile?
         if let tracer {
@@ -250,6 +251,28 @@ final class TransportPassTests: XCTestCase {
 
     func testPortableAreaRadianceSeenThroughGlass() throws {
         try checkWindow(nil)
+    }
+
+    func testPortableStratifiedFresnel() throws {
+        try checkStratifiedFresnel(nil)
+    }
+
+    func testMetalStratifiedFresnel() throws {
+        try checkStratifiedFresnel(tracer())
+    }
+
+    private func checkStratifiedFresnel(_ renderer: MetalPathTracer?) throws {
+        // At normal incidence Fresnel reflects 4% for IOR 1.5. In a complete
+        // 256-stratum block each pixel must transmit either 245 or 246 rays.
+        // The blue-channel radiance per transmitted ray is 4 * 0.8 / 1.5².
+        let perRay: Float = 4 * 0.8 / 2.25
+        for start in [0, 256] {
+            let pane = try window(renderer, ior: 1.5, samples: 256, start: start)
+            let pass = try XCTUnwrap(pane.passes["Transmission"])
+            let counts = pass.map { $0.z * 256 / perRay }
+            XCTAssertEqual(counts.count, 24*24)
+            XCTAssertTrue(counts.allSatisfy { abs($0.rounded() - $0) < 0.15 && (245...246).contains(Int($0.rounded())) })
+        }
     }
 
     private func checkWindow(_ renderer: MetalPathTracer?) throws {

@@ -48,8 +48,8 @@ enum CalibratedGloss {
     // Approximate the projected GGX hemispherical integral for a dielectric.
     // Fit to 192² midpoint quadrature over the GGX normal distribution at
     // 20 roughness levels and 21 incidence angles. The second fit estimates
-    // (1-E)/E, the energy missing from single scattering. Compute it from
-    // authored roughness before any indirect filtering.
+    // (1-E)/E, the energy missing from single scattering. Use the same
+    // width here as in the sampled GGX distribution.
     static func directionalFit(cosine m: Float, alpha a: Float) -> (cosine: Float, loss: Float) {
         let a2 = a*a
         let c = m + 6.33*a2*(1-m)/max(1e-8,m + 3.27*a + 9.61*a2 + 9.19*m*m)
@@ -481,11 +481,20 @@ private struct CPUIntegrator: Sendable {
             scoreTransmitted(until: p)
             guard bounce < settings.maxBounces else { break }
             let color = RGB(base.x,base.y,base.z)
-            let horizon = calibrated && m.glass == 0 && simd_length_squared(hit.geometric).isFinite
-            let inside = simd_dot(horizon ? hit.geometric : hit.normal,d) > 0
-            let smooth = inside ? -hit.normal : hit.normal
-            let n = horizon ? CalibratedGloss.adjusted(smooth, view: -d,
-                                                       surface: inside ? -hit.geometric : hit.geometric) : smooth
+            // The triangle decides which side of the interface we hit.
+            // A smoothed normal can point below the facet near silhouettes.
+            let face = calibrated && simd_length_squared(hit.geometric).isFinite ? hit.geometric : hit.normal
+            let inside = simd_dot(face,d) > 0
+            let ng = inside ? -face : face
+            let n: RGB
+            if !calibrated {
+                n = ng
+            } else if m.glass == 0 {
+                n = CalibratedGloss.adjusted(hit.normal, view: -d, surface: ng)
+            } else {
+                let smooth = simd_dot(ng,hit.normal) < 0 ? -hit.normal : hit.normal
+                n = simd_dot(smooth,-d) < 1e-4 ? ng : smooth
+            }
             if bounce == 0 {
                 result.emission = throughput * m.light
                 result.normal = n
@@ -513,12 +522,13 @@ private struct CPUIntegrator: Sendable {
             let f0 = RGB(repeating:f*f)*(1-m.metal)+color*m.metal
             var layerF: Float = f*f
             var multiplier = RGB.one
+            let rough = max(m.rough,sqrt(minAlpha))
+            let a = rough*rough
             if calibrated {
-                let alpha = m.rough*m.rough
-                let fit = CalibratedGloss.directionalFit(cosine: min(1,nv), alpha: alpha)
+                let fit = CalibratedGloss.directionalFit(cosine: min(1,nv), alpha: a)
                 // Kulla-Conty multiple-scattering compensation. Integrate
                 // Schlick over the hemisphere, then sum repeated reflections.
-                let average = 1/(1+1.6*alpha*alpha)
+                let average = 1/(1+1.6*a*a)
                 let dielectric = f*f + (1-f*f)/21
                 let albedo = simd_clamp(color,RGB.zero,RGB.one)
                 let tint = RGB(repeating:dielectric)*(1-m.metal) + (albedo+(RGB.one-albedo)/21)*m.metal
@@ -531,8 +541,6 @@ private struct CPUIntegrator: Sendable {
                 let dielectric = interfaceReflectance(vh,eta:1/m.eta)
                 return RGB(repeating:dielectric*(1-m.metal)) + (color+(RGB.one-color)*s)*m.metal
             }
-            let rough = max(m.rough,sqrt(minAlpha))
-            let a = rough*rough
             let alpha2 = a*a
             // On smooth surfaces a random point on the lamp almost always
             // misses the specular lobe. Draw the half vector from the visible
@@ -544,12 +552,12 @@ private struct CPUIntegrator: Sendable {
                 let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                 let r = simd_reflect(d,h)
                 let nl = simd_dot(n,r)
-                if nl > 0 {
+                if nl > 0 && simd_dot(ng,r) > 0 {
                     // Visible normal density times the reflection Jacobian is D*G1/(4*NdotV).
                     let nh = min(1,max(0,simd_dot(n,h)))
                     let den = (1-nh*nh) + nh*nh*alpha2
                     let pdf = alpha2 / (4*Float.pi*den*den*nv*(1+smithLambda(nv,alpha:a)))
-                    let le = areaRadiance(origin: p+n*epsilon, direction: r, distance: nil,
+                    let le = areaRadiance(origin: p+ng*epsilon, direction: r, distance: nil,
                                           receiver: hit.pickID, glossyPDF: combine ? pdf : 0)
                     let vh = min(1,max(0,simd_dot(-d,h)))
                     var reflection = surfaceFresnel(vh)
@@ -573,8 +581,8 @@ private struct CPUIntegrator: Sendable {
                    !plan.transport.allows(light:light.objectID,receiver:object) { continue }
                 guard let l = lamp(light,at:p,rng:&rng) else { continue }
                 let nl = simd_dot(n,l.direction)
-                guard nl > 0 else { continue }
-                if light.castsShadows, scene.intersect(origin:p+n*epsilon,direction:l.direction,near:epsilon,
+                guard nl > 0, simd_dot(ng,l.direction) > 0 else { continue }
+                if light.castsShadows, scene.intersect(origin:p+ng*epsilon,direction:l.direction,near:epsilon,
                                                          far:l.distance - epsilon) != nil {
                     if bounce == 0 { result.shadow = 1 }
                     continue
@@ -613,30 +621,34 @@ private struct CPUIntegrator: Sendable {
                     result.recordIndirect(limited(radiance), from:firstLobe)
                 }
             }
-            let fresnel = f0 + (RGB.one-f0)*pow(1-min(1,nv),5)
+            let fresnel = surfaceFresnel(min(1,nv))
             var pr = min(1,max(0.001,fresnel.max()))
             if calibrated {
                 let spec = max(0.0001,simd_reduce_add(fresnel)/3)
                 let diffuse = max(0.0001,simd_reduce_add(color)*(1-layerF)/3)*(1-m.metal)
                 pr = m.metal >= 1 ? 1 : min(0.95,max(0.08,spec/(diffuse+spec)))
             }
-            if calibrated && m.glass > 0 && rng.unit() < m.glass {
+            // Partition one stratified dimension into glass, opaque specular
+            // and diffuse intervals. The other dimension selects the branch
+            // at a dielectric interface independently of the sampled normal.
+            let decision = calibrated ? rng.pair() : .zero
+            if calibrated && decision.x < m.glass {
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
                 let eta = inside ? m.eta : 1/m.eta
                 let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                 let next = simd_refract(d,h,eta)
                 let reflectance = interfaceReflectance(-simd_dot(d,h),eta: eta)
-                if simd_length_squared(next) < 1e-10 || rng.unit() < reflectance {
+                if simd_length_squared(next) < 1e-10 || decision.y < reflectance {
                     let ray = simd_reflect(d,h)
-                    d = simd_normalize(simd_dot(ray,n) > 0 ? ray : simd_reflect(d,n))
+                    d = simd_normalize(simd_dot(ray,ng) > 0 ? ray : simd_reflect(d,ng))
                     if bounce == 0 { firstLobe = .glossy }
                 } else {
-                    guard simd_dot(next,n) < 0 else { break }
+                    guard simd_dot(next,ng) < 0 else { break }
                     d = simd_normalize(next)
                     throughput *= simd_max(color, RGB.zero).squareRoot() * (eta*eta)
                     rouletteEta /= eta*eta
-                    transmitted = (p - n*epsilon, hit.pickID)
+                    transmitted = (p - ng*epsilon, hit.pickID)
                     if bounce == 0 { firstLobe = .transmission }
                 }
                 if rough >= 0.04 {
@@ -644,13 +656,13 @@ private struct CPUIntegrator: Sendable {
                     let ll = smithLambda(simd_dot(n,d),alpha:a)
                     throughput *= (1+lv)/(1+lv+ll)
                 }
-            } else if rng.unit() < pr {
+            } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                     let vh = min(1,max(0,simd_dot(-d,h)))
                     d = simd_normalize(simd_reflect(d,h))
                     let nl = simd_dot(n,d)
-                    guard nl > 0 else { break }
+                    guard nl > 0, simd_dot(d,ng) > 0 else { break }
                     let lv = smithLambda(nv,alpha:a)
                     let weight = (1+lv)/(1+lv+smithLambda(nl,alpha:a))
                     throughput *= multiplier * surfaceFresnel(vh) * (weight/pr)
@@ -661,7 +673,7 @@ private struct CPUIntegrator: Sendable {
                     throughput *= fresnel/pr
                 }
                 if bounce == 0 { firstLobe = .glossy }
-            } else if rng.unit() < m.glass && !calibrated {
+            } else if !calibrated && rng.unit() < m.glass {
                 let transmitted = simd_refract(d,n,inside ? m.eta : 1/m.eta)
                 d = simd_length_squared(transmitted) < 1e-10 ? simd_reflect(d,n) : simd_normalize(transmitted)
                 throughput *= color * (RGB.one-fresnel) * ((1-m.metal)/(1-pr))
@@ -671,18 +683,22 @@ private struct CPUIntegrator: Sendable {
                 // A diffuse bounce has a broad PDF. Broaden subsequent
                 // narrow lobes to suppress high-variance indirect caustics.
                 if calibrated {
+                    let height = simd_dot(d,ng)
+                    if height <= 0 { d = simd_normalize(d + ng*(0.05-height)) }
                     minAlpha = max(minAlpha,0.5*sqrt(1-max(0,simd_dot(d,n))/Float.pi))
                 }
                 let diffuseF = calibrated ? RGB(repeating:layerF) : fresnel
                 throughput *= color * (RGB.one-diffuseF) * ((1-m.metal)/(1-pr))
             }
-            o = p + n * (simd_dot(d,n) >= 0 ? epsilon : -epsilon)
+            o = p + ng * (simd_dot(d,ng) >= 0 ? epsilon : -epsilon)
             bounce += 1
             if throughput.max() < 0.0001 { break }
             // Keep the transmitted emitter connection alive through its
             // visibility query. A second roulette draw here would apply the
             // indirect clamp to the survival-compensated weight too early.
-            if bounce >= 3 && (transmitted == nil || indirectLimit == 0) {
+            // Budget an entry and exit before roulette on camera transmission.
+            let rouletteStart = calibrated && firstLobe == .transmission ? 5 : 3
+            if bounce >= rouletteStart && (transmitted == nil || indirectLimit == 0) {
                 let peak = throughput.max()*rouletteEta
                 let chance = calibrated ? min(0.95,max(0.05,sqrt(peak))) : min(0.95,peak)
                 guard rng.unit() < chance else { break }
@@ -809,7 +825,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:integrator.calibrated ? "cpu-v5" : "cpu-v3",initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:integrator.calibrated ? "cpu-v6" : "cpu-v3",initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

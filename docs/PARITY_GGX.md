@@ -1,5 +1,28 @@
 # Calibrated reflections and the camera response
 
+## Calibrated transport in CPU v6 and Metal v5
+
+Smooth normals shape reflections. Triangle normals determine which side of a surface the path occupies. The CPU now uses the latter for visibility, ray offsets, refraction and rejection of glossy samples below the surface. This prevents false bright reflections at grazing angles. Both engines evaluate the GGX energy correction at the roughness actually sampled after an indirect diffuse bounce.
+
+The choice of lobe and the Fresnel branch at a glass interface now use a separate stratified pair. Paths whose first event transmits through glass have a two-event allowance before stochastic termination to account for entry and exit. Metal allows the first 256 samples before adaptive early exit on calibrated renders. This costs extra work on flat regions but prevents classifying an initially uniform set of transmitted rays as fully converged. At normal incidence on glass of index 1.5, a 256-sample block must transmit 245 or 246 rays. Both backends check this per pixel in two consecutive blocks in `TransportPassTests`.
+
+The new checkpoint revisions cover stills and temporal renders. Repeating a single-tile Solstice job on each backend with shutter 0 and 0.25 confirmed that the new engine ignored the old tiles, then reused its own tiles with byte-identical EXRs. Legacy checkpoint revisions are unchanged.
+
+### Solstice comparison
+
+Same fixture and frozen reference as the artist comparison below. Both local optimized builds used 800 × 560, 128-pixel tiles, 256 samples starting at zero, eight bounces, indirect clamp 10, passes on and denoising off. Timings are the CLI's reported elapsed seconds on a shared Mac during development. They describe one run per build and do not establish a speed ratio.
+
+| Backend | Frame RMS | Cap RMS | Glass RMS | Shadow RMS | Display SSIM | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU v5 | 5.00% | 12.71% | 10.15% | 3.12% | 0.9692 | 52.94 |
+| CPU v6 | 3.85% | 6.27% | 8.54% | 2.81% | 0.9727 | 82.04 |
+| Metal v4 | 4.21% | 6.22% | 9.86% | 3.19% | 0.9686 | 9.68 |
+| Metal v5 | 3.83% | 6.20% | 8.55% | 2.74% | 0.9733 | 10.01 |
+
+Concurrent builds affected elapsed time. Process user CPU time rose from 634 to 695 seconds across all cores. A separate CPU v6 run took 63.85 seconds elapsed and 675 seconds of user CPU time with the same metrics.
+
+The largest change was the CPU cap error, reduced by half. Alpha and silhouette matched throughout. Global RMS remains above 3%, cap and glass exceed 5%, and display SSIM remains below 0.98.
+
 ## Artist update for CPU v5 and Metal v4
 
 Both calibrated engines now estimate directional dielectric reflectance and compensate for repeated GGX scattering. After a diffuse bounce they filter very narrow reflection lobes. Film sampling uses a shifted Sobol sequence. The light, hemisphere and visible-normal samples use separately scrambled pairs. Seeds use absolute film coordinates and sample indices so crop and checkpoint restarts keep the same rays. The calibrated checkpoint revisions changed on both backends, including temporal renders.
