@@ -1,4 +1,4 @@
-"""Opt-in Blender 5.3 bridge for MacPoly's default UV base color textures."""
+"""Verify MacPoly's native packed textures with optional independent Blender readback."""
 import argparse
 import hashlib
 import json
@@ -43,54 +43,32 @@ def materials(package):
     return result
 
 
-def pack(source, plan, output):
+def verify_in_blender(output, plan):
     import bpy
     table = json.loads(plan.read_text())
-    bpy.ops.wm.open_mainfile(filepath=str(source), use_scripts=False, load_ui=True)
-    objects = sorted(obj.name for obj in bpy.context.scene.objects)
-    if not objects:
+    bpy.ops.wm.open_mainfile(filepath=str(output), use_scripts=False, load_ui=True)
+    if not bpy.context.scene.objects:
         raise ValueError("Expected an editable scene")
-    cache = {}
     for name, item in table.items():
         if not item['image']:
             continue
-        mat = bpy.data.materials[name]
-        if mat.node_tree is None:
-            old = mat
-            old.name = 'MacPoly replaced material'
-            mat = bpy.data.materials.new(name)
-            old.user_remap(mat)
-            bpy.data.materials.remove(old)
-        tree = mat.node_tree
-        tree.nodes.clear()
-        output_node = tree.nodes.new('ShaderNodeOutputMaterial')
-        shader = tree.nodes.new('ShaderNodeBsdfPrincipled')
-        shader.location = (-320, 0)
-        shader.inputs['Roughness'].default_value = item['roughness']
-        shader.inputs['Metallic'].default_value = item['metallic']
-        shader.inputs['Alpha'].default_value = item['color'][3]
-        tex = tree.nodes.new('ShaderNodeTexImage')
-        tex.location = (-690, 0)
-        name = Path(item['image']).name
-        if name not in cache:
-            image = bpy.data.images.load(str(plan.parent / name))
-            image.filepath_raw = '//' + name
-            image.pack(data=(plan.parent / name).read_bytes(), data_len=(plan.parent / name).stat().st_size)
-            cache[name] = image
-        tex.image = cache[name]
-        tree.links.new(tex.outputs['Color'], shader.inputs['Base Color'])
-        tree.links.new(shader.outputs['BSDF'], output_node.inputs['Surface'])
-    bpy.ops.wm.save_as_mainfile(filepath=str(output), compress=False, relative_remap=False)
-    bpy.ops.wm.open_mainfile(filepath=str(output), use_scripts=False, load_ui=True)
-    if objects != sorted(obj.name for obj in bpy.context.scene.objects):
-        raise ValueError("Reopened Blender object list differs")
-    for name, item in table.items():
-        if item['image']:
-            nodes = bpy.data.materials[name].node_tree.nodes
-            image = next(node.image for node in nodes if node.type == 'TEX_IMAGE')
-            packed = image.packed_file
-            if not packed or hashlib.sha256(packed.data).hexdigest() != Path(item['image']).stem:
-                raise ValueError(f"Packed image readback failed for {name}")
+        tree = bpy.data.materials[name].node_tree
+        target = next(node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL' and node.is_active_output)
+        surface, = target.inputs['Surface'].links
+        shader = surface.from_node
+        color, = shader.inputs['Base Color'].links
+        if (shader.type != 'BSDF_PRINCIPLED' or color.from_node.type != 'TEX_IMAGE' or
+                color.from_socket.name != 'Color'):
+            raise ValueError(f"Incorrect material links for {name}")
+        image = color.from_node.image
+        packed = image.packed_file
+        if (not packed or hashlib.sha256(packed.data).hexdigest() != Path(item['image']).stem or
+                image.colorspace_settings.name != 'sRGB' or not all(image.size)):
+            raise ValueError(f"Packed image readback failed for {name}")
+        for key, expected in (('Metallic', item['metallic']), ('Roughness', item['roughness']),
+                              ('Alpha', item['color'][3])):
+            if not math.isclose(shader.inputs[key].default_value, expected, abs_tol=1e-6):
+                raise ValueError(f"Incorrect {key} on {name}")
 
 
 def main():
@@ -98,7 +76,7 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--cli', default='macpoly')
-    parser.add_argument('--blender', default='/Applications/Blender.app/Contents/MacOS/Blender')
+    parser.add_argument('--blender', help='Optionally reopen the staged file with this Blender 5.3 executable')
     parser.add_argument('--accept-losses', required=True, action='store_true')
     args = parser.parse_args()
     source = args.source.resolve()
@@ -107,19 +85,18 @@ def main():
         parser.error('Choose a new .blend file outside the source package')
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         root = Path(folder)
-        stage, output, check = root / 'Base.blend', root / 'Packed.blend', root / 'Check.macpoly'
-        subprocess.run([args.cli, 'blend', 'save', source, stage, '--accept-losses'], check=True)
+        output, check = root / 'Packed.blend', root / 'Check.macpoly'
+        subprocess.run([args.cli, 'blend', 'save', source, output, '--accept-losses'], check=True)
         table = materials(source)
         images = {m['image'] for m in table.values() if m['image']}
         if not images:
             parser.error('No supported base color textures')
-        for path in images:
-            (root / Path(path).name).write_bytes((source / path).read_bytes())
-        plan = root / 'plan.json'
-        plan.write_text(json.dumps(table))
-        subprocess.run([args.blender, '-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1',
-                        '--python', Path(__file__).resolve(), '--', stage, plan, output],
-                       check=True, env=dict(os.environ, HOME=folder, BLENDER_USER_RESOURCES=folder))
+        if args.blender:
+            plan = root / 'plan.json'
+            plan.write_text(json.dumps(table))
+            subprocess.run([args.blender, '-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1',
+                            '--python', Path(__file__).resolve(), '--', output, plan],
+                           check=True, env=dict(os.environ, HOME=folder, BLENDER_USER_RESOURCES=folder))
         subprocess.run([args.cli, 'blend', 'convert', output, check, '--accept-losses'], check=True, stdout=subprocess.PIPE)
         returned = materials(check)
         for name, original in table.items():
@@ -136,6 +113,6 @@ def main():
 
 if __name__ == '__main__':
     if 'bpy' in sys.modules and '--' in sys.argv:
-        pack(*map(Path, sys.argv[sys.argv.index('--') + 1:]))
+        verify_in_blender(*map(Path, sys.argv[sys.argv.index('--') + 1:]))
     else:
         main()

@@ -7,6 +7,7 @@ final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
     var schema: BlendSchema {
+        if !plan.packedImages.isEmpty { return .textured }
         if plan.needsStackSchema { return plan.motion == nil ? .stack : .animatedStack }
         return plan.motion == nil ? .profile : .animated
     }
@@ -46,8 +47,16 @@ final class BlendWriter {
         for mat in plan.materials {
             guard let address = plan.materialAddresses[mat.id] else { throw ExchangeError.invalidInput("Missing Blender material.") }
             let c = mat.baseColorFactor
-            try block("MA","Material",address,["id":try id("MA"+mat.name),"r":.f(c.x),"g":.f(c.y),
-                "b":.f(c.z),"a":.f(c.w),"roughness":.f(mat.roughnessFactor),"metallic":.f(mat.metallicFactor)])
+            var fields: [String:Value] = ["id":try id("MA"+mat.name),"r":.f(c.x),"g":.f(c.y),
+                "b":.f(c.z),"a":.f(c.w),"roughness":.f(mat.roughnessFactor),"metallic":.f(mat.metallicFactor)]
+            let image = plan.packedBindings[mat.id].flatMap { plan.imageAddresses[$0] }
+            if image != nil { fields["nodetree"] = .i(16); fields["use_nodes"] = .i(1) }
+            try block("MA","Material",address,fields)
+            if let image { try colorTree(mat, owner:address, image:image) }
+        }
+        for image in plan.packedImages {
+            try Task.checkCancellation()
+            try packedImage(image)
         }
         bytes.append(try schema.block("DNA1","raw_data",1_000_000,schema.data))
         bytes.append(try schema.block("ENDB","raw_data",0,Data(),count:0))
@@ -207,5 +216,84 @@ final class BlendWriter {
                 "diff_fac":.f(1),"spec_fac":.f(1),"transmission_fac":.f(1),"volume_fac":.f(1)])
         default: break
         }
+    }
+}
+
+extension BlendWriter {
+    private func packedImage(_ image: ImageResource) throws {
+        guard let address = plan.imageAddresses[image.id] else { throw ExchangeError.invalidInput("Missing image address.") }
+        let filename = image.sha256 + "." + image.format.fileExtension
+        // Never store a source file path. Even the prospective unpack path is
+        // relative, single-component and derived from verified image bytes.
+        let path = "//" + filename
+        let color = try schema.record("ColorManagedColorspaceSettings",["name":.str("sRGB")])
+        try block("IM","Image",address,["id":try id("IM"+filename),"name":.str(path),"source":.i(1),
+            "seam_margin":.i(8),"packedfile":.i(32),"packedfiles":try list(16),
+            "gen_x":.i(image.width),"gen_y":.i(image.height),"aspx":.f(1),"aspy":.f(1),
+            "colorspace_settings":.raw(color),"tiles":try list(64),"stereo3d_format":.i(80)])
+        try block("DATA","ImagePackedFile",16,["packedfile":.i(32),"tile_number":.i(1001),"filepath":.str(path)])
+        try block("DATA","PackedFile",32,["size":.i(image.encodedBytes.count),"data":.i(48)])
+        try raw(image.encodedBytes,48)
+        try block("DATA","ImageTile",64,["tile_number":.i(1001),"gen_x":.i(image.width),"gen_y":.i(image.height),
+            "gen_depth":.i(32),"gen_color":.floats([0,0,0,1])])
+        try block("DATA","Stereo3dFormat",80,[:])
+    }
+
+    private func colorTree(_ mat: MaterialResource, owner: Int, image: Int) throws {
+        // Embedded shader trees use DATA handles scoped to their Material.
+        // The image is a separate IM block shared by every referencing tree.
+        let texture = 32, shader = 48, output = 64, colorLink = 80, surfaceLink = 96, storage = 112
+        let color = 200, base = 300, metal = 320, rough = 340, alpha = 360, bsdf = 400, surface = 500
+        try block("DATA","bNodeTree",16,["id":try id("NTShader Nodetree",flag:1024),"owner_id":.i(owner),
+            "idname":.str("ShaderNodeTree"),"nodes":try list(texture,output),"links":try list(colorLink,surfaceLink),
+            "next_node_identifier_seed":.i(3),"default_group_node_width":.i(140)])
+        func node(_ address: Int, _ name: String, _ identifier: String, _ type: Int,
+                  _ x: Double, inputs: Value, outputs: Value) throws {
+            try block("DATA","bNode",address,["next":.i(address == output ? 0 : address+16),
+                "prev":.i(address == texture ? 0 : address-16),"inputs":inputs,"outputs":outputs,
+                "identifier":.i(address),"ui_order":.i(address/16-1),"name":.str(name),"idname":.str(identifier),
+                "type":.i(type),"flag":.i(address == output ? 65619 : 65539),
+                "id":.i(address == texture ? image : 0),"storage":.i(address == texture ? storage : 0),
+                "custom1":.i(address == shader ? 4 : 0),"custom2":.i(address == shader ? 6 : 0),
+                "location":.floats([x,100]),"locx":.f(x),"locy":.f(100),"width":.f(address == output ? 140 : 240),
+                "height":.f(100),"color":.floats([0.608,0.608,0.608])])
+        }
+        try node(texture,"Image Texture","ShaderNodeTexImage",143,-580,inputs:list(0),outputs:list(color))
+        try node(shader,"Principled BSDF","ShaderNodeBsdfPrincipled",193,-240,inputs:list(base,alpha),outputs:list(bsdf))
+        try node(output,"Material Output","ShaderNodeOutputMaterial",124,120,inputs:list(surface),outputs:list(0))
+        let identity: [Double] = (0..<16).map { $0 % 5 == 0 ? 1 : 0 }
+        let mapping = try schema.record("TexMapping",["size":.floats([1,1,1]),"projx":.i(1),"projy":.i(2),
+            "projz":.i(3),"mat":.floats(identity),"max":.floats([1,1,1])])
+        let adjust = try schema.record("ColorMapping",["bright":.f(1),"contrast":.f(1),
+            "saturation":.f(1),"blend_color":.floats([0.8,0.8,0.8])])
+        try block("DATA","NodeTexImage",storage,[
+            "base":.raw(try schema.record("NodeTexBase",["tex_mapping":.raw(mapping),"color_mapping":.raw(adjust)])),
+            "iuser":.raw(try schema.record("ImageUser",["frames":.i(100),"sfra":.i(1)]))])
+        // Blender reconstructs unconnected sockets from its type declarations.
+        func socket(_ address:Int, _ name:String, type:Int, prev:Int = 0, next:Int = 0,
+                    link:Int = 0, value: Double = 0) throws {
+            let outgoing = address == color || address == bsdf
+            let socketType = type == 2 ? "Color" : (type == 3 ? "Shader" : "FloatFactor")
+            try block("DATA","bNodeSocket",address,["prev":.i(prev),"next":.i(next),"name":.str(name),
+                "identifier":.str(name),"idname":.str("NodeSocket"+socketType),"type":.i(type),
+                "flag":.i(outgoing || link != 0 ? 68 : 64),"limit":.i(outgoing ? 4095 : 1),
+                "in_out":.i(outgoing ? 2 : 1),"link":.i(link),"default_value":.i(type == 3 ? 0 : address+1)])
+            if type == 2 {
+                try block("DATA","bNodeSocketValueRGBA",address+1,["value":.floats([1,1,1,1])])
+            } else if type == 0 {
+                try block("DATA","bNodeSocketValueFloat",address+1,["subtype":.i(15),"value":.f(value),"max":.f(1)])
+            }
+        }
+        try socket(color,"Color",type:2)
+        try socket(base,"Base Color",type:2,next:metal,link:colorLink)
+        try socket(metal,"Metallic",type:0,prev:base,next:rough,value:mat.metallicFactor)
+        try socket(rough,"Roughness",type:0,prev:metal,next:alpha,value:mat.roughnessFactor)
+        try socket(alpha,"Alpha",type:0,prev:rough,value:mat.baseColorFactor.w)
+        try socket(bsdf,"BSDF",type:3)
+        try socket(surface,"Surface",type:3,link:surfaceLink)
+        try block("DATA","bNodeLink",colorLink,["next":.i(surfaceLink),"fromnode":.i(texture),"tonode":.i(shader),
+            "fromsock":.i(color),"tosock":.i(base),"flag":.i(2)])
+        try block("DATA","bNodeLink",surfaceLink,["prev":.i(colorLink),"fromnode":.i(shader),"tonode":.i(output),
+            "fromsock":.i(bsdf),"tosock":.i(surface),"flag":.i(2)])
     }
 }

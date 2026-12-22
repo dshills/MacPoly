@@ -244,3 +244,91 @@ final class BlendSaveTests: XCTestCase {
         }
     }
 }
+
+extension BlendSaveTests {
+    private func texturedScene() throws -> (DocumentSnapshot,MaterialID,ImageID) {
+        var scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objectOrder.first)
+        var mesh = try XCTUnwrap(scene.objects[object]?.kind.meshData)
+        let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(repeating:175,count:16),width:2,height:2).get()
+        let image = ImageResource(name:"Private-source.png",format:.png,width:2,height:2,encodedBytes:bytes,
+                                  originalRelativePath:"//Private-resources/Private-source.png")
+        let material = MaterialResource(name:"Paint",baseColorFactor:[1,1,1,0.75],metallicFactor:0.66,roughnessFactor:0.28,
+                                        baseColorTexture:.init(imageID:image.id,uvLayerID:scene.meshes[mesh.meshID]?.activeUVLayerID))
+        scene.images[image.id] = image
+        scene.materials[material.id] = material
+        mesh.materialSlots = [material.id]
+        scene.objects[object]?.kind = .mesh(mesh)
+        return (scene,material.id,image.id)
+    }
+
+    func testNativePackedTexturesHaveStableBytesAndSharedImageIdentity() throws {
+        let dir = try scratch()
+        var (scene,_,imageID) = try texturedScene()
+        let png = try XCTUnwrap(scene.images[imageID]?.encodedBytes)
+        let twin = ImageResource(name:"Duplicate",format:.png,width:2,height:2,encodedBytes:png)
+        let other = MaterialResource(name:"Shared",baseColorFactor:[1,1,1,1],baseColorTexture:.init(imageID:twin.id))
+        scene.images[twin.id] = twin
+        scene.materials[other.id] = other
+        let object = try XCTUnwrap(scene.objectOrder.first)
+        var data = try XCTUnwrap(scene.objects[object]?.kind.meshData)
+        data.materialSlots.append(other.id)
+        data.modifiers = [.init(name:"Reflect",kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0.001,bisect:false))]
+        scene.objects[object]?.kind = .mesh(data)
+        let first = dir.appendingPathComponent("First.blend"), second = dir.appendingPathComponent("Second.blend")
+        let report = try BlendSave.write(snapshot:scene,to:first,acceptLosses:true)
+        XCTAssertTrue(report.notes.contains { $0.contains("Embedding 1") })
+        _ = try BlendSave.write(snapshot:scene,to:second,acceptLosses:true)
+        let saved = try Data(contentsOf:first)
+        XCTAssertEqual(saved,try Data(contentsOf:second))
+        XCTAssertNil(saved.range(of:Data("Private-".utf8)))
+        let project = try BlendProject(from:first)
+        XCTAssertEqual(project.inventory.structures["Image"],1)
+        XCTAssertEqual(project.inventory.structures["bNodeTree"],2)
+        let copy = try project.convert(acceptLosses:true)
+        XCTAssertEqual(copy.images.count,1)
+        XCTAssertEqual(copy.images.values.first?.encodedBytes,png)
+        let material = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+        let shared = try XCTUnwrap(copy.materials.values.first { $0.name == "Shared" })
+        XCTAssertEqual(try XCTUnwrap(material.baseColorTexture?.imageID),shared.baseColorTexture?.imageID)
+        XCTAssertEqual(material.baseColorFactor.w,0.75,accuracy:1e-6)
+        XCTAssertEqual(material.metallicFactor,0.66,accuracy:1e-6)
+        XCTAssertEqual(material.roughnessFactor,0.28,accuracy:1e-6)
+        XCTAssertEqual(copy.objects.values.compactMap { $0.kind.meshData?.modifiers.first?.name }.first,"Reflect")
+    }
+
+    func testPackedTextureFallbackIsReviewedAndDamagedImagesNeverPublish() throws {
+        let (input,mat,id) = try texturedScene()
+        let directory = try scratch()
+        for i in 0..<4 {
+            var scene = input
+            switch i {
+            case 0: scene.materials[mat]?.baseColorFactor.x = 0.5
+            case 1: scene.materials[mat]?.baseColorTexture?.minFilter = .nearest
+            case 2: scene.materials[mat]?.baseColorTexture?.uvLayerID = 999
+            default: scene.materials[mat]?.baseColorTexture?.udimTiles = [1002:id]
+            }
+            let url = directory.appendingPathComponent("Fallback-\(i).blend")
+            let report = BlendSave.preflight(snapshot:scene)
+            XCTAssertTrue(report.losses.contains { $0.contains("Base color image on Paint") })
+            XCTAssertThrowsError(try BlendSave.write(snapshot:scene,to:url))
+            _ = try BlendSave.write(snapshot:scene,to:url,acceptLosses:true)
+            XCTAssertTrue(try BlendProject(from:url).convert(acceptLosses:true).images.isEmpty)
+        }
+        for i in 0..<4 {
+            var scene = input
+            switch i {
+            case 0: scene.images[id] = nil
+            case 1: scene.images[id]?.sha256 = "wrong"
+            case 2: scene.images[id]?.width = 3
+            default:
+                let truncated = Data(try XCTUnwrap(scene.images[id]).encodedBytes.prefix(24))
+                scene.images[id]?.encodedBytes = truncated
+                scene.images[id]?.sha256 = ImageResource.computeSHA256Hex(truncated)
+            }
+            let url = directory.appendingPathComponent("Blocked.blend")
+            XCTAssertThrowsError(try BlendSave.write(snapshot:scene,to:url,acceptLosses:true))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+        }
+    }
+}

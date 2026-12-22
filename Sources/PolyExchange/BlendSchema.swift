@@ -19,7 +19,11 @@ struct BlendSchema: Sendable {
     static let stack = BlendSchema(optics: true, stack: true)
     static let animatedStack = BlendSchema(optics: true, animated: true, stack: true)
 
-    private init(optics: Bool, animated: Bool = false, stack: Bool = false) {
+    // One superset for packed projects, including animated modifier stacks.
+    // Earlier scene-only profiles retain their exact DNA bytes.
+    static let textured = BlendSchema(optics: true, animated: true, stack: true, textured: true)
+
+    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false) {
         var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
@@ -43,7 +47,7 @@ struct BlendSchema: Sendable {
             ("AttributeStorage","Attribute:*dna_attributes int:dna_attributes_num"),
             ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute"),
             ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype"),
-            ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree"),
+            ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree" + (textured ? " char:use_nodes" : "")),
             ("Camera","ID:id char:type float:clipsta float:clipend float:lens float:ortho_scale float:sensor_x float:sensor_y" + (optics ? " char:sensor_fit float:drawsize" : "")),
             ("Lamp","ID:id short:type int:mode float:r float:g float:b float:radius float:spotsize float:spotblend short:area_shape float:area_size float:area_sizey float:sun_angle float:energy_new" + (optics ? " float:att_dist float:diff_fac float:spec_fac float:transmission_fac float:volume_fac float:area_spread" : "")),
             ("ModifierData","ModifierData:*next ModifierData:*prev int:type int:mode int:persistent_uid char:name[64]"),
@@ -66,6 +70,27 @@ struct BlendSchema: Sendable {
                 ("ActionChannelBag","int:slot_handle int:fcurve_array_num FCurve:**fcurve_array"),
                 ("FCurve","FCurve:*next FCurve:*prev ChannelDriver:*driver ListBase:modifiers BezTriple:*bezt int:totvert int:active_keyframe_index short:flag short:extend int:array_index char:*rna_path int:color_mode"),
                 ("BezTriple","float:vec[3][3] char:ipo uchar:h1 uchar:h2 uchar:f1 uchar:f2 uchar:f3")
+            ]
+        }
+        if textured {
+            definitions += [
+                ("ColorManagedColorspaceSettings","char:name[64]"),
+                ("Image","ID:id char:name[1024] short:source short:seam_margin PackedFile:*packedfile ListBase:packedfiles int:gen_x int:gen_y float:aspx float:aspy ColorManagedColorspaceSettings:colorspace_settings ListBase:tiles Stereo3dFormat:*stereo3d_format"),
+                ("ImageTile","ImageTile:*next ImageTile:*prev int:tile_number int:gen_x int:gen_y short:gen_depth float:gen_color[4]"),
+                ("Stereo3dFormat","short:flag char:display_mode"),
+                ("ImagePackedFile","ImagePackedFile:*next ImagePackedFile:*prev PackedFile:*packedfile int:tile_number char:filepath[1024]"),
+                ("PackedFile","int:size int:seek void:*data"),
+                ("bNodeTree","ID:id ID:*owner_id char:idname[64] int:next_node_identifier_seed ListBase:nodes ListBase:links int:type int:default_group_node_width"),
+                ("bNode","bNode:*next bNode:*prev ListBase:inputs ListBase:outputs char:name[64] int:identifier int:flag char:idname[64] short:type short:ui_order short:custom1 short:custom2 ID:*id void:*storage float:location[2] float:width float:height float:locx float:locy float:color[3]"),
+                ("bNodeSocket","bNodeSocket:*next bNodeSocket:*prev char:identifier[64] char:name[64] short:type short:flag short:limit short:in_out char:idname[64] void:*default_value bNodeLink:*link"),
+                ("bNodeLink","bNodeLink:*next bNodeLink:*prev bNode:*fromnode bNode:*tonode bNodeSocket:*fromsock bNodeSocket:*tosock int:flag"),
+                ("bNodeSocketValueRGBA","float:value[4]"),
+                ("bNodeSocketValueFloat","int:subtype float:value float:min float:max"),
+                ("ImageUser","int:frames int:sfra"),
+                ("TexMapping","float:size[3] char:projx char:projy char:projz float:mat[4][4] float:max[3]"),
+                ("ColorMapping","float:bright float:contrast float:saturation float:blend_color[3]"),
+                ("NodeTexBase","TexMapping:tex_mapping ColorMapping:color_mapping"),
+                ("NodeTexImage","NodeTexBase:base ImageUser:iuser int:projection int:interpolation int:extension")
             ]
         }
         let primitives = [("char",1),("uchar",1),("short",2),("ushort",2),("int",4),("long",4),("ulong",4),

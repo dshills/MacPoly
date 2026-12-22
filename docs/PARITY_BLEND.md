@@ -8,13 +8,24 @@ Choose **Inspect Blender Project** to examine the first 1,000 resources and any 
 
 The native converter can recover a packed local sRGB PNG or JPEG when Image Texture Color feeds Principled Base Color directly. Use flat projection, linear repeat sampling, the default UVs and no other connected Principled inputs. It also reads roughness, metallic and constant alpha. It ignores external paths, linked images, custom mappings, UDIMs and unsupported graphs. Review conversion losses before saving.
 
-For a textured Blender copy, use the optional bridge with Blender 5.3 and the current MacPoly CLI. The native Save Blender Scene Copy command still writes viewport factors only for textured materials. The bridge requires distinct material names, a white RGB multiplier and the default UV0 sampler. It rebuilds the supported nodes, embeds the original bytes and reopens the result in both applications before publishing a new file. Other channels and unsupported features remain subject to the native preflight losses.
+**File → Save Blender Scene Copy** and `macpoly blend save` now embed supported base color images directly. Blender and Python are unnecessary for writing. The writer emits Image Texture → Principled BSDF → Material Output, restores metallic, roughness and constant alpha, and shares identical encoded images across materials. Each unpack path uses the digest and extension relative to the Blender file. The writer never stores the original image path or fetches external data.
+
+Use an untinted RGB multiplier, the render UV map, linear repeat sampling and one PNG or JPEG per binding. Explicit UV layer IDs must match every mesh using the material. Custom graphs, tinting, other channels, per-pixel opacity, HDR and UDIMs remain outside the profile. Review the listed losses before saving. Unsupported bindings retain viewport factors. Missing or damaged required image data prevents publication. Encoded images count toward the 256 MiB file limit. The writer also enforces the document's decoded texture memory limit, verifies that each packed image decodes and compares material bindings and image digests after native readback.
+
+`Scripts/packed_blend.py` remains available for stricter verification of the original UV0 profile. Supply `--blender` for an additional independent check of the native stream in background mode. The parity script creates paired images in Blender, verifies shared packed PNG and JPEG bytes, shader links, roughness, metallic, unlinked external images and deterministic output, and runs the direct save with an empty executable search path.
 
 ```sh
 macpoly blend preflight Study.macpoly
-python3 Scripts/packed_blend.py Study.macpoly Painted.blend --accept-losses
+macpoly blend save Study.macpoly Painted.blend --accept-losses
+python3 Scripts/packed_blend.py Study.macpoly Checked.blend --accept-losses --blender /Applications/Blender.app/Contents/MacOS/Blender
 Scripts/Parity/blend_packed.sh .build/packed-check
 ```
+
+### Packed texture results
+
+On the local M4 Pro the optimized native save of a single 8 × 8 PNG on the Glaze fixture measured 0.703 ms at `829b896` with no image in the output, then 1.122 ms with the exact PNG and a linked shader. The file grew from 13,691 to 23,782 bytes. Each median covers nine saves after one warmup, including native readback and publication, excluding package load and launch. The prior writer needed an additional Blender process to deliver that texture. That process is outside these timings.
+
+Blender 5.3.0 also reopened the two-material PNG and JPEG fixtures. Each file contained one copy of the original image, connected to both shaders. The external-only input imported without images. The isolated native writer and verification wrapper produced identical bytes.
 
 ## Save a new Blender scene
 
@@ -32,8 +43,8 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | --- | --- |
 | Objects | One local scene and collection, empties, parenting, shared meshes with equal slot counts and object-specific material overrides, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
 | Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, sharp edges, seams, weighted creases, up to eight UV sets including pins and independent active and render links, face slot indices. Ordered stacks can retain boundary-preserving Catmull–Clark, single-axis Mirror and translation-only Array. See [supported settings](#editable-edge-marks-and-uv-pins). |
-| Appearance | Named viewport materials with RGBA, metallic and roughness. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
-| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
+| Appearance | Named viewport materials with RGBA, metallic and roughness plus supported packed base color textures. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
+| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, custom shader graphs, unsupported textures, emission, drawing, tracking, compositing and editing timelines. |
 | Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
 | Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
@@ -41,7 +52,7 @@ The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh
 
 ### File format and independent evidence
 
-The Swift writer generates a compact SDNA table from its own field declarations and assigns deterministic file-local handles. It ships no Blender startup file, workspace, Blender source code, project template, Python runtime or third-party assets. The native reader accepts the original compact schema and the optics and animation revisions alongside the previously qualified full schema and rejects unknown layouts. The verification scripts run Blender separately. Blender 5.3.1 warns **Library file, loading empty scene** for the file without workspace UI. In the tested background reopen with UI loading enabled the active scene and its objects were present and editable. Interactive workspace behavior and other Blender versions remain unqualified.
+The Swift writer generates a compact SDNA table from its own field declarations and assigns deterministic file-local handles. It ships no Blender startup file, workspace, Blender source code, project template, Python runtime or third-party assets. The native reader accepts the original compact schema and the optics, animation, modifier stack and packed texture revisions alongside the previously qualified full schema and rejects unknown layouts. The verification scripts run Blender separately. Blender 5.3.1 warns **Library file, loading empty scene** for the file without workspace UI. In the tested background reopen with UI loading enabled the active scene and its objects were present and editable. Interactive workspace behavior and other Blender versions remain unqualified.
 
 ```sh
 python3 Scripts/Parity/blend_save.py --output .build/parity/blend-save.json
