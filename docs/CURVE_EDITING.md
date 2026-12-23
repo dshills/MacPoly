@@ -79,4 +79,8 @@ Measured with a Release build on a Mac that other work shared (load average 16).
 
 The last two build all faces at every step, as does the first step of a drag (about 35 ms for 200 points). `simplified(maxVertices:)` lowers samples and sides for a preview. Use it above 200,000 vertices, or whenever a step takes longer than 16 ms. Releasing the mouse commits full detail.
 
+## Sharp corners
+
+A curve passes a corner in its middle direction. The usual tangent leans to the longer side. Where that makes the curve point backwards, the sweep now aims exactly between both sides instead of refusing the curve. Curves that worked before keep their frames. A path that turns straight back on itself is still refused, as is a profile that crosses itself while its ends are closed.
+
 Where a tube is wider than its bend, the faces along it fold over themselves. Such a curve used to be refused. Now only the folded faces become triangles, and all other tubes keep the exact mesh they had. The Curve to Mesh node still refuses them.

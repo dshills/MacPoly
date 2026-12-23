@@ -285,6 +285,44 @@ final class CurveLinkTests: XCTestCase {
         }
     }
 
+    /// The tangent at a sharp corner beside a longer side used to point backwards, and the curve was refused.
+    func testSharpCornersSweepAndStayClosed() throws {
+        func check(_ curve: CurveSource, _ name: String, line: UInt = #line) throws {
+            for shape in [nil, CurveProfile.Shape.square, .star, .channel] {
+                var curve = curve
+                curve.profile = shape.map(CurveProfile.init)
+                let mesh = try curve.generateMesh()
+                XCTAssertTrue(mesh.validate().isValid, name, line: line)
+                let report = try mesh.inspect().get()
+                XCTAssertTrue(report.isWatertight, "\(name) \(String(describing: shape))", line: line)
+                XCTAssertTrue(report.nonManifoldEdges.isEmpty, name, line: line)
+            }
+        }
+        let zigzag: [SIMD3<Double>] = [[0, 0, 0], [1, 1, 0], [2, 0, 0], [3, 1, 0]]
+        for radius in [0.01, 0.2] {
+            for cyclic in [true, false] {
+                try check(CurveSource(points: zigzag.map { CurvePoint($0) }, cyclic: cyclic, bevelRadius: radius), "polyline \(cyclic)")
+                let bezier = CurveSource(points: zigzag.map { CurvePoint($0) }, basis: .bezier, cyclic: cyclic, bevelRadius: radius)
+                try check(bezier.applying(.handles(.straight), to: .all(of: bezier)).0, "straight handles \(cyclic)")
+            }
+            try check(CurveSource(points: [CurvePoint(.zero), CurvePoint([2, 0, 0]), CurvePoint([1, 0.4, 0])], cyclic: true, bevelRadius: radius), "triangle")
+            for height in [0.1, 0.01] {
+                let points = [CurvePoint(.zero), CurvePoint([1, 0, 0]), CurvePoint([-1, height, 0])]
+                try check(CurveSource(points: points, bevelRadius: radius), "hairpin \(height)")
+                try check(CurveSource(points: points, basis: .bezier, bevelRadius: radius), "Bézier hairpin \(height)")
+            }
+        }
+        // These have no shape.
+        XCTAssertThrowsError(try CurveSource(points: [CurvePoint(.zero), CurvePoint([1, 0, 0]), CurvePoint([-1, 0, 0])]).generateMesh()) {
+            XCTAssertTrue($0.localizedDescription.contains("collapsed or reversed"), $0.localizedDescription)
+        }
+        var crossed = CurveSource(points: [CurvePoint(.zero), CurvePoint([1, 0, 0])])
+        crossed.profile = CurveProfile(points: [CurvePoint([0, 0, 0]), CurvePoint([1, 1, 0]), CurvePoint([1, 0, 0]), CurvePoint([0, 1, 0])])
+        XCTAssertThrowsError(try crossed.generateMesh()) { XCTAssertTrue($0.localizedDescription.contains("profile crosses itself"), $0.localizedDescription) }
+        crossed.capEnds = false
+        XCTAssertNoThrow(try crossed.generateMesh())
+    }
+
     func testPreviewsUseFewerSamplesOnlyWhenHeavy() throws {
         let heavy = CurveEditingTests.wavy()
         XCTAssertEqual(heavy.simplified(maxVertices: 40_000), heavy)

@@ -198,6 +198,17 @@ public struct CurveSource: Codable, Sendable, Hashable {
         return simd_normalize(value(at: hi).position - value(at: lo).position)
     }
 
+    /// The middle direction of a corner. `tangent` leans to the longer side, and at a sharp corner beside
+    /// a much longer side it can point backwards. Nil where the path turns straight back.
+    private func cornerTangent(at t: Double) -> SIMD3<Double>? {
+        let step = 1e-6 / Double(segmentCount), here = value(at: t).position
+        let lo = t < step && cyclic ? 1 + t - step : max(0, t - step)
+        let hi = t + step > 1 && cyclic ? t + step - 1 : min(1, t + step)
+        let sides = [here - value(at: lo).position, value(at: hi).position - here].filter { simd_length_squared($0) > 0 }.map { simd_normalize($0) }
+        let sum = sides.reduce(.zero, +)
+        return simd_length(sum) > 1e-3 ? simd_normalize(sum) : nil
+    }
+
     public struct Frame: Sendable {
         public let position: SIMD3<Double>
         public let tangent: SIMD3<Double>
@@ -212,6 +223,13 @@ public struct CurveSource: Codable, Sendable, Hashable {
     /// uses the display resolution. `samplesPerSegment` asks for another one.
     public func frames(samplesPerSegment: Int? = nil) throws -> [Frame] {
         try validate()
+        // Curves that always worked keep their exact frames. Only the others get the corner tangents.
+        if let frames = try frames(samplesPerSegment, evenCorners: false) ?? frames(samplesPerSegment, evenCorners: true) { return frames }
+        throw PolyCoreError.invalidOperation("A curve segment collapsed or reversed. Check handles and resolution.")
+    }
+
+    /// Nil when two neighbouring samples coincide or point in opposite directions.
+    private func frames(_ samplesPerSegment: Int?, evenCorners: Bool) throws -> [Frame]? {
         let intervals = segmentCount * max(1, samplesPerSegment ?? (basis == .poly ? 1 : resolution))
         var parameters = [trimStart]
         for i in 1..<intervals {
@@ -223,14 +241,12 @@ public struct CurveSource: Codable, Sendable, Hashable {
         var twists: [Double] = []
         for t in parameters {
             let value = value(at: t)
-            let tangent = self.tangent(at: t)
+            guard let tangent = evenCorners ? cornerTangent(at: t) : tangent(at: t) else { return nil }
             let normal: SIMD3<Double>
             var distance = 0.0
             if let prior = raw.last {
                 let ds = simd_distance(prior.position, value.position)
-                guard ds.isFinite, ds > 1e-9, simd_dot(prior.tangent, tangent) > -0.999999 else {
-                    throw PolyCoreError.invalidOperation("A curve segment collapsed or reversed. Check handles and resolution.")
-                }
+                guard ds.isFinite, ds > 1e-9, simd_dot(prior.tangent, tangent) > -0.999999 else { return nil }
                 distance = prior.distance + ds
                 normal = simd_quatd(from: prior.tangent, to: tangent).act(prior.normal)
             } else {

@@ -201,7 +201,15 @@ public enum CurveSweep {
             remember(mesh, layout)
             return mesh
         }
-        return try build(made.splittingFoldedFaces()).get()
+        do { return try build(made.splittingFoldedFaces()).get() } catch PolyCoreError.geometryFailure(let status, _, let diagnostics) where status == .degenerateGeometry {
+            // Only an end cap can still cross itself, or the tube collapses.
+            options.capEnds = false
+            let capsFail = curve.capEnds && !curve.closed
+                && (try? build(surface(along: [curve], sections: [section], options: options).splittingFoldedFaces()).get()) != nil
+            throw PolyCoreError.geometryFailure(status: status, message: capsFail
+                ? "The profile crosses itself, so the ends of the tube cannot be closed. Correct the profile or turn off end caps."
+                : "The tube collapses at a tight bend. Use a smaller radius there or a wider bend.", diagnostics: diagnostics)
+        }
     }
 
     private struct Layout: Equatable {
