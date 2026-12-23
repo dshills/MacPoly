@@ -47,11 +47,12 @@ struct AddPanel: View {
     private static let curves: [Entry] = [
         Entry(id: "curve.draw", title: "Draw", symbol: "scribble.variable", keywords: "curve freehand pen bezier line path") { $0.executeCommand(id: "curve.draw") },
         source("Curve", "point.topleft.down.to.point.bottomright.curvepath", name: "Curve", keywords: "bezier path line",
-               .curve(smooth([[-1.5, 0.3, 0], [-0.5, 1.3, 0], [0.5, 0.3, 0], [1.5, 1.3, 0]], radius: 0.08))),
+               .curve(smooth([[-1.5, 0.3, 0], [-0.5, 1.3, 0], [0.5, 0.3, 0], [1.5, 1.3, 0]], radius: 0.14))),
         source("Circle", "circle", name: "Curve Circle", keywords: "curve ring bezier loop", .curve({
             var ring = CurveSource.circle(radius: 1)
+            ring.bevelRadius = 0.12
             ring.points = ring.points.map { point in
-                func stand(_ p: SIMD3<Double>) -> SIMD3<Double> { p + [0, 1.08, 0] }
+                func stand(_ p: SIMD3<Double>) -> SIMD3<Double> { p + [0, 1.12, 0] }
                 return CurvePoint(stand(point.position), incoming: point.incoming.map(stand), outgoing: point.outgoing.map(stand))
             }
             return ring
