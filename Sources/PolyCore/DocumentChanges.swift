@@ -193,6 +193,7 @@ public struct DocumentChangeSet: Sendable {
             record(.object, id.rawValue, .geometry, .topology)
             record(.object, id.rawValue, .bindings, .bindings)
         }
+        for id in changes(old.paintStacks, new.paintStacks) { record(.material, id.rawValue, .surface, .shading) }
         if old.libraryLinks != new.libraryLinks {
             record(.document,documentID.rawValue,.identity,.metadata)
         }

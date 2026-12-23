@@ -138,6 +138,7 @@ public enum DocumentCommand: Sendable {
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
     case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
+    indirect case setPaintLayers(PaintLayersChange)
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
@@ -271,6 +272,7 @@ public enum DocumentCommand: Sendable {
         case .assignMaterial: return "Assign Material"
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
+        case .setPaintLayers(let change): return change.label
         case .paintTiles: return "Paint Texture"
         case .applyMaterialTexture(_, _, _, _, _, _, let label): return label
         case .removeUnusedResources: return "Remove Unused Resources"
@@ -1179,6 +1181,7 @@ public enum DocumentReducer {
                     }
                     let copy = src.copy(id: newID, name: newName ?? "\(src.name) Copy")
                     next.materials[newID] = copy
+                    next.duplicatePaintLayers(from: materialID, to: newID)
 
                 case .deleteMaterial(let materialID):
                     guard next.materials[materialID] != nil else {
@@ -1327,7 +1330,8 @@ public enum DocumentReducer {
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs)
+                    for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.paintImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -2005,6 +2009,14 @@ public enum DocumentReducer {
                 for material in materials { try validateMaterial(material, in: next) }
                 affectedObjectIDs = [objectID]
 
+            case .setPaintLayers(let change):
+                if let id = change.objectID {
+                    try ensureUnlocked(id, in: next)
+                    affectedObjectIDs = [id]
+                }
+                try next.applyPaintLayers(change)
+                if let material = next.materials[change.materialID] { try validateMaterial(material, in: next) }
+
             case .setGeometryGraph(let objectID, let graph):
                 try ensureUnlocked(objectID, in: next)
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
@@ -2101,11 +2113,14 @@ public enum DocumentReducer {
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
+            if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
                 deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
+            } else if case .setPaintLayers(let change) = command {
+                deltaBytes = PaintLayersDelta(change: change, before: snapshot, after: next).estimatedBytes
             } else {
                 deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             }
@@ -2492,6 +2507,9 @@ public enum DocumentReducer {
                 bytes += groom.guides.count * MemoryLayout<GroomGuide>.stride
                 bytes += groom.segmentCount / (groom.children + 1) * MemoryLayout<SIMD3<Float>>.stride
             }
+        }
+        for id in Set(before.paintStacks.keys).union(after.paintStacks.keys) where before.paintStacks[id] != after.paintStacks[id] {
+            bytes += (before.paintStacks[id]?.storedBytes ?? 0) + (after.paintStacks[id]?.storedBytes ?? 0)
         }
         if before.libraryLinks != after.libraryLinks {
             bytes += (try? LibraryCoding.data(before.libraryLinks).count) ?? 0

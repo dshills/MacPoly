@@ -107,15 +107,9 @@ public struct TilePaintPatch: Sendable {
 
 /// Copy-on-write stroke on a binding. Only touched tiles are decoded.
 /// Evicted pages keep only changed row spans over the immutable source.
-public final class TilePaintStroke {
-    /// A tightly packed RGBA8 rectangle. The source image and the patch
-    /// history remain immutable while the viewport consumes these pixels.
-    public struct PreviewRegion: Sendable {
-        public let imageID: ImageID
-        public let dimensions: SIMD2<Int>
-        public let x, y, width, height: Int
-        public let bytes: [UInt8]
-    }
+public final class TilePaintStroke: PaintPreviewSource {
+    /// The source image and the patch history remain immutable while the viewport consumes these pixels.
+    public typealias PreviewRegion = PaintPreviewRegion
 
     private struct Bounds {
         var x0, y0, x1, y1: Int

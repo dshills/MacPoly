@@ -6,6 +6,8 @@ private struct Field<Row> {
     let name: String
     let hash: (Row) throws -> String
     let retain: (inout Row,Row) -> Void
+    /// Missing from baselines while empty, so that links made without this field stay as they are.
+    var isOptional = false
 
     init<Value: Encodable>(_ name: String, _ path: WritableKeyPath<Row,Value>) {
         self.name = name
@@ -17,6 +19,20 @@ private struct Field<Row> {
         self.name = name
         self.hash = hash
         self.retain = retain
+    }
+}
+
+/// Layers and the maps they made change together.
+private struct PaintedMaterial {
+    var material: MaterialResource
+    var paint: PaintStack?
+}
+
+private extension Field where Row == PaintedMaterial {
+    static var paintLayers: Field {
+        var field = Field("paint layers",hash:{ row in row.paint.map { $0.contentHash } ?? "" },retain:{ $0.paint = $1.paint })
+        field.isOptional = true
+        return field
     }
 }
 
@@ -89,7 +105,8 @@ private struct LibraryMerge {
             guard let item = next ?? here else { continue }
             let label = name(item)
             func digest(_ value: Value) throws -> [String:String] {
-                try Dictionary(uniqueKeysWithValues:fields.map { ($0.name,try $0.hash(value)) })
+                try Dictionary(uniqueKeysWithValues:fields.map { ($0.name,$0.isOptional,try $0.hash(value)) }
+                    .filter { !$0.1 || !$0.2.isEmpty }.map { ($0.0,$0.2) })
             }
             let incoming = try next.map(digest)
             let current = try here.map(digest)
@@ -128,7 +145,8 @@ private struct LibraryMerge {
             var changed = false
             for field in fields {
                 let member = field.name
-                guard let previous = base[member], let a = current[member], let b = incoming[member] else {
+                let empty: String? = field.isOptional ? "" : nil
+                guard let previous = base[member] ?? empty, let a = current[member] ?? empty, let b = incoming[member] ?? empty else {
                     throw LibraryError("Unsupported baseline for \(kind.rawValue) \(member).")
                 }
                 if a == b { continue }
@@ -251,8 +269,14 @@ public enum LibraryService {
             ImageResource(id:id,name:image.name,sha256:image.sha256,format:image.format,width:image.width,
                           height:image.height,encodedBytes:image.encodedBytes)
         }
-        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
-                        name:{ $0.name }) { value,_ in try ns.remap(value) }
+        let paintedSource = source.materials.mapValues { PaintedMaterial(material:$0,paint:source.paintStacks[$0.id]) }
+        var painted = destination.materials.mapValues { PaintedMaterial(material:$0,paint:destination.paintStacks[$0.id]) }
+        try merge.merge(.material,remote:paintedSource,local:&painted,fields:materialFields,
+                        name:{ $0.material.name }) { value,_ in
+            PaintedMaterial(material:try ns.remap(value.material),paint:try value.paint?.remapped(by:ns))
+        }
+        target.materials = painted.mapValues(\.material)
+        target.paintStacks = painted.compactMapValues(\.paint)
         try merge.properties(source:source,destination:&target,link:link)
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
@@ -278,38 +302,39 @@ public enum LibraryService {
                            transition:.init(before:destination,after:target,label:label))
     }
 
-    private static var materialFields: [Field<MaterialResource>] { [
-        .init("name",\.name),
-        .init("baseColorFactor",\.baseColorFactor),
-        .init("metallicFactor",\.metallicFactor),
-        .init("roughnessFactor",\.roughnessFactor),
-        .init("normalScale",\.normalScale),
-        .init("occlusionStrength",\.occlusionStrength),
-        .init("emissiveFactor",\.emissiveFactor),
-        .init("doubleSided",\.doubleSided),
-        .init("alphaMode",\.alphaMode),
-        .init("baseColorTexture",\.baseColorTexture),
-        .init("metallicRoughnessTexture",\.metallicRoughnessTexture),
-        .init("normalTexture",\.normalTexture),
-        .init("occlusionTexture",\.occlusionTexture),
-        .init("emissiveTexture",\.emissiveTexture),
-        .init("clearcoatFactor",\.clearcoatFactor),
-        .init("clearcoatRoughness",\.clearcoatRoughness),
-        .init("sheenColor",\.sheenColor),
-        .init("sheenRoughness",\.sheenRoughness),
-        .init("transmissionFactor",\.transmissionFactor),
-        .init("ior",\.ior),
-        .init("dispersion",\.dispersion),
-        .init("iridescenceFactor",\.iridescenceFactor),
-        .init("iridescenceThicknessNM",\.iridescenceThicknessNM),
-        .init("surfacePattern",\.surfacePattern),
-        .init("patternScale",\.patternScale),
-        .init("subsurfaceFactor",\.subsurfaceFactor),
-        .init("subsurfaceColor",\.subsurfaceColor),
-        .init("anisotropy",\.anisotropy),
-        .init("volumeDensity",\.volumeDensity),
-        .init("hairRoughness",\.hairRoughness),
-        .init("shaderGraph",\.shaderGraph),
+    private static var materialFields: [Field<PaintedMaterial>] { [
+        .init("name",\.material.name),
+        .init("baseColorFactor",\.material.baseColorFactor),
+        .init("metallicFactor",\.material.metallicFactor),
+        .init("roughnessFactor",\.material.roughnessFactor),
+        .init("normalScale",\.material.normalScale),
+        .init("occlusionStrength",\.material.occlusionStrength),
+        .init("emissiveFactor",\.material.emissiveFactor),
+        .init("doubleSided",\.material.doubleSided),
+        .init("alphaMode",\.material.alphaMode),
+        .init("baseColorTexture",\.material.baseColorTexture),
+        .init("metallicRoughnessTexture",\.material.metallicRoughnessTexture),
+        .init("normalTexture",\.material.normalTexture),
+        .init("occlusionTexture",\.material.occlusionTexture),
+        .init("emissiveTexture",\.material.emissiveTexture),
+        .init("clearcoatFactor",\.material.clearcoatFactor),
+        .init("clearcoatRoughness",\.material.clearcoatRoughness),
+        .init("sheenColor",\.material.sheenColor),
+        .init("sheenRoughness",\.material.sheenRoughness),
+        .init("transmissionFactor",\.material.transmissionFactor),
+        .init("ior",\.material.ior),
+        .init("dispersion",\.material.dispersion),
+        .init("iridescenceFactor",\.material.iridescenceFactor),
+        .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),
+        .init("surfacePattern",\.material.surfacePattern),
+        .init("patternScale",\.material.patternScale),
+        .init("subsurfaceFactor",\.material.subsurfaceFactor),
+        .init("subsurfaceColor",\.material.subsurfaceColor),
+        .init("anisotropy",\.material.anisotropy),
+        .init("volumeDensity",\.material.volumeDensity),
+        .init("hairRoughness",\.material.hairRoughness),
+        .init("shaderGraph",\.material.shaderGraph),
+        .paintLayers,
     ] }
 }
 
@@ -469,7 +494,7 @@ private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
             }
         }
     }
-    if let graph = (resource as? MaterialResource)?.shaderGraph {
+    if let graph = (resource as? PaintedMaterial)?.material.shaderGraph {
         for node in graph.nodes { ids.insert(["shader",node.id.uuidString]) }
         if let program = graph.program {
             for node in program.nodes { ids.insert(["program",node.id]) }

@@ -243,6 +243,9 @@ public enum USDExporter {
                         mat.volumeDensity > 0 || mat.hairRoughness > 0 {
                         conversion.append("Preview Surface approximates directional, scattering or transmissive lobes.")
                     }
+                    if snapshot.paintStacks[id]?.maps[.normal] != nil {
+                        conversion.append("Painted bumps are left out. Color, roughness and metalness are delivered.")
+                    }
                     if !conversion.isEmpty {
                         losses.append(.init(code: .materials, message: conversion.joined(separator: " "), affectedEntities: [mat.name]))
                     }

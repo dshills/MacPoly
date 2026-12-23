@@ -406,7 +406,7 @@ public enum PackageCodec {
         let inventoryLossless = invArr.allSatisfy { $0.objectValue?.count == 3 } && entries.allSatisfy { entry in
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
-                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) ||
+                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || PaintMember.materialID(path) != nil ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(

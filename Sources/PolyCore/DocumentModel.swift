@@ -204,6 +204,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var propertyAnimation: PropertyAnimation?
     public var tracking: TrackingProject?
     public var grooms: [ObjectID: GroomResource]
+    /// Paint layers of materials. The materials show their flattened result.
+    public var paintStacks: [MaterialID: PaintStack]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -242,6 +244,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         propertyAnimation: PropertyAnimation? = nil,
         tracking: TrackingProject? = nil,
         grooms: [ObjectID: GroomResource] = [:],
+        paintStacks: [MaterialID: PaintStack] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -278,6 +281,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.propertyAnimation = propertyAnimation
         self.tracking = tracking
         self.grooms = grooms
+        self.paintStacks = paintStacks
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -755,6 +759,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("groom.v1")
             feedString(host.uuidString)
             feedString(grooms[host]!.contentHash)
+        }
+        for id in paintStacks.keys.sorted() {
+            feedTag("paint-layers.v1")
+            feedString(id.uuidString)
+            paintStacks[id]!.digest(into: &hasher)
         }
 
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
