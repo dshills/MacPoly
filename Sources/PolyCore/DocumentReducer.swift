@@ -2024,6 +2024,9 @@ public enum DocumentReducer {
                     throw PolyCoreError.objectNotFound(objectID)
                 }
                 try graph?.validateForEvaluation()
+                if let lost = next.geometryKeysLost(to: [(objectID, graph)]) {
+                    throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
+                }
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -2119,6 +2122,10 @@ public enum DocumentReducer {
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
+            if let animation = next.propertyAnimation {
+                let followed = next.followingGeometryInputs(animation)
+                if followed != animation { next.propertyAnimation = followed }
+            }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int

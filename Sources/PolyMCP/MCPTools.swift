@@ -1019,7 +1019,8 @@ internal struct MCPToolRegistry: Sendable {
             description: "Remove any attached GeometryNodeGraph from a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID.")
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "removeKeys": MCPSchemaBuilder.boolean("Also remove keys and drivers of the graph's values. Without it a keyed graph is not removed.")
                 ],
                 required: ["object"]
             )
@@ -4532,7 +4533,8 @@ internal struct MCPToolRegistry: Sendable {
                 let (object, _, input) = try resolveMeshObject(requireString("object", in: arguments), in: snapshot)
                 return try await handleGeometryFields(name, arguments, object: object, input: input,
                                                        snapshot: snapshot)
-            case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share":
+            case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
+                 "geo_nodes_key_input":
                 return try await handleGeometryGraph(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
@@ -8430,7 +8432,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let previousGraph = obj.kind.meshData?.geometryGraph
         _ = try await host.applyCommand(
-            .setGeometryGraph(objectID: obj.id, graph: nil),
+            snapshot.settingGeometryGraphs([(obj.id, nil)], label: "Remove Geometry Nodes", removingKeys: args["removeKeys"]?.boolValue == true),
             label: "Remove Geometry Nodes"
         )
 

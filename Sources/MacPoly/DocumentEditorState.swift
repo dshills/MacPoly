@@ -3764,7 +3764,29 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview first.")
             return
         }
-        _ = commit(.setGeometryGraph(objectID: objectID, graph: graph))
+        commitGeometryGraphs([(objectID, graph)], label: graph == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes")
+    }
+
+    /// Asks before an edit that would leave keys or drivers without a value to move.
+    @discardableResult
+    func commitGeometryGraphs(_ graphs: [(id: ObjectID, graph: GeometryNodeGraph?)], label: String) -> Bool {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return false
+        }
+        guard !graphs.isEmpty else { return false }
+        let lost = snapshot.geometryKeysLost(to: graphs)
+        if let lost, !confirmRemovingKeys(lost.names) { return false }
+        return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
+    }
+
+    private func confirmRemovingKeys(_ names: [String]) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Remove the keys and drivers as well?"
+        alert.informativeText = "This change takes away values that are keyed or driven: \(names.prefix(6).joined(separator: ", "))\(names.count > 6 ? " and \(names.count - 6) more" : ""). One undo brings everything back."
+        alert.addButton(withTitle: "Remove Keys and Continue")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// Shows each step of a slider at once and makes the whole drag one undo step.
@@ -3811,7 +3833,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a mesh object to apply geometry nodes.")
             return
         }
-        if commit(.setGeometryGraph(objectID: activeID, graph: preset)) {
+        if commitGeometryGraphs([(activeID, preset)], label: "Edit Geometry Nodes") {
             statusBannerMessage = "Applied '\(preset.name)' geometry node graph to '\(obj.name)'."
         }
     }

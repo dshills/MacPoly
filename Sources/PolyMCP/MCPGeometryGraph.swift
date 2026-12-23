@@ -7,6 +7,7 @@ extension MCPToolRegistry {
     static let geometryGraphSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let object = S.string("Mesh object name or UUID.")
+        let removeKeys = S.boolean("Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.")
         return [
             MCPToolSchema(name: "geo_nodes_catalog", description: "List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation.",
                 inputSchema: S.object(properties: ["search": S.string("Words that the node's name, purpose or group must contain.")])),
@@ -15,7 +16,8 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "geo_nodes_apply_starter", description: "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.",
                 inputSchema: S.object(properties: [
                     "object": object, "starter": S.string("Starter graph", enumValues: GeometryStarter.allCases.map(\.rawValue)),
-                    "source": S.string("Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene.")
+                    "source": S.string("Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene."),
+                    "removeKeys": removeKeys
                 ], required: ["object", "starter"])),
             MCPToolSchema(name: "geo_nodes_edit_graph", description: "Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.",
                 inputSchema: S.object(properties: [
@@ -24,9 +26,11 @@ extension MCPToolRegistry {
                         Up to 256 steps. Name nodes by name or UUID. \
                         {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, \
                         {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, \
-                        {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}. \
+                        {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, \
+                        {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. \
                         Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
-                        """), "items": .object(["type": .string("object")])])
+                        """), "items": .object(["type": .string("object")])]),
+                    "removeKeys": removeKeys
                 ], required: ["object", "steps"])),
             MCPToolSchema(name: "geo_nodes_set_inputs", description: "Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs.",
                 inputSchema: S.object(properties: [
@@ -35,8 +39,15 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "geo_nodes_share", description: "Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit.",
                 inputSchema: S.object(properties: [
                     "object": object, "targets": .object(["type": .string("array"), "description": .string("Names or UUIDs. Leave out to update every object that already uses this graph."),
-                                                          "items": .object(["type": .string("string")])])
-                ], required: ["object"]))
+                                                          "items": .object(["type": .string("string")])]),
+                    "removeKeys": removeKeys
+                ], required: ["object"])),
+            MCPToolSchema(name: "geo_nodes_key_input", description: "Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.",
+                inputSchema: S.object(properties: [
+                    "object": object, "input": S.string("Input ID or name."), "frame": S.integer("Frame of the clip."),
+                    "value": .object(["description": .string("Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value.")]),
+                    "clip": S.string("Animation clip name or UUID. By default the active clip.")
+                ], required: ["object", "input", "frame"]))
         ]
     }()
 
@@ -61,10 +72,25 @@ extension MCPToolRegistry {
                     return try resolveMeshObject(text, in: snapshot).0.id
                 }.filter { $0 != object.id }
             } else { targets = snapshot.objectsSharingGeometryGraph(with: object.id) }
-            guard let command = snapshot.sharingGeometryGraph(from: object.id, to: targets) else { throw problem("No other object uses this graph. List targets.") }
+            guard let command = try snapshot.sharingGeometryGraph(from: object.id, to: targets, removingKeys: args["removeKeys"]?.boolValue == true) else {
+                throw problem("No other object uses this graph. List targets.")
+            }
             try await unchanged(since: snapshot)
             _ = try await host.applyCommand(command, label: "Share Geometry Nodes")
             return .json(.object(["graphID": .string(current.id.uuidString), "updated": .array(targets.map { .string($0.uuidString) })]))
+        }
+
+        if name == "geo_nodes_key_input" {
+            guard let current else { throw problem("‘\(object.name)’ has no geometry nodes.") }
+            let input = try input(try requireString("input", in: args), of: current)
+            let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
+            guard let frame = args["frame"]?.doubleValue.flatMap(Int.init(exactly:)), (-1_000_000...1_000_000).contains(frame) else { throw problem("Pass a whole frame number.") }
+            let value = try args["value"].map { try value($0, like: input.value, reference: nil, name: input.name, in: snapshot) } ?? current.value(of: input)
+            try checkRange(value, of: input, in: current)
+            let command = try snapshot.keyingGeometryInput(input.id, to: value, of: object.id, clip: clip.id, tick: clip.tick(atFrame: frame))
+            try await unchanged(since: snapshot)
+            _ = try await host.applyCommand(command, label: "Key \(input.name)")
+            return .json(.object(["input": .string(input.id), "clip": .string(clip.name), "frame": .int(Int64(frame)), "value": value.fieldJSON]))
         }
 
         var graph: GeometryNodeGraph
@@ -84,17 +110,11 @@ extension MCPToolRegistry {
             guard let values = args["values"]?.objectValue, !values.isEmpty else { throw problem("Pass at least one input value.") }
             graph = current
             for (key, raw) in values.sorted(by: { $0.key < $1.key }) {
-                let found = current.inputs.filter { $0.id == key }
-                let matches = found.isEmpty ? current.inputs.filter { $0.name == key } : found
-                guard let input = matches.first, matches.count == 1 else {
-                    throw problem("No single input is called “\(key)”. Inputs: \(current.inputs.map(\.id).joined(separator: ", ")).")
-                }
+                let input = try input(key, of: current)
                 if case .null = raw { graph.inputValues[input.id] = nil; continue }
                 let reference: GeometryNodeParameter.Reference? = input.kind == .object ? .object : input.kind == .collection ? .collection : nil
                 let value = try value(raw, like: input.value, reference: reference, name: input.name, in: snapshot)
-                guard input.accepts(value) else {
-                    throw problem("“\(input.name)” takes \(range(input.minimum, input.maximum) ?? "another type of value").")
-                }
+                try checkRange(value, of: input, in: current)
                 graph.inputValues[input.id] = value
             }
         default:
@@ -114,12 +134,13 @@ extension MCPToolRegistry {
         }
         try graph.validateForEvaluation()
         // Try it on the document as it would be. An edit that cannot run is refused whole.
-        let trial = try DocumentReducer.apply(command: .setGeometryGraph(objectID: object.id, graph: graph), to: snapshot, selection: .init()).get().snapshot
+        let command = snapshot.settingGeometryGraphs([(object.id, graph)], label: "Edit Geometry Nodes", removingKeys: args["removeKeys"]?.boolValue == true)
+        let trial = try DocumentReducer.apply(command: command, to: snapshot, selection: .init()).get().snapshot
         guard let input = trial.meshes[object.kind.meshData!.meshID] else { throw problem("The object's mesh is missing.") }
         let scene = try renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: trial)
         let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, scene: scene).get()
         try await unchanged(since: snapshot)
-        _ = try await host.applyCommand(.setGeometryGraph(objectID: object.id, graph: graph), label: "Edit Geometry Nodes")
+        _ = try await host.applyCommand(command, label: "Edit Geometry Nodes")
         guard case .object(var response) = report(graph, in: snapshot) else { return .json(report(graph, in: snapshot)) }
         response["faces"] = .int(Int64(result.mesh.faceCount))
         response["copies"] = .int(Int64(result.instanceSets.reduce(0) { $0 + $1.placements.count }))
@@ -129,6 +150,22 @@ extension MCPToolRegistry {
     private func unchanged(since snapshot: DocumentSnapshot) async throws {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
+        }
+    }
+
+    private func input(_ key: String, of graph: GeometryNodeGraph) throws -> GeometryGraphInput {
+        let found = graph.inputs.filter { $0.id == key }
+        let matches = found.isEmpty ? graph.inputs.filter { $0.name == key } : found
+        guard let input = matches.first, matches.count == 1 else {
+            throw problem("No single input is called “\(key)”. Inputs: \(graph.inputs.map(\.id).joined(separator: ", ")).")
+        }
+        return input
+    }
+
+    private func checkRange(_ value: NodeValue, of input: GeometryGraphInput, in graph: GeometryNodeGraph) throws {
+        let input = graph.narrowed(input)
+        guard input.accepts(value) else {
+            throw problem("“\(input.name)” takes \(range(input.minimum, input.maximum) ?? "another type of value").")
         }
     }
 
@@ -166,8 +203,12 @@ extension MCPToolRegistry {
                 guard let setting = graph.nodes[i].kind.parameter(key) else {
                     throw problem("“\(graph.nodes[i].name)” has no setting “\(key)”. Settings: \(graph.nodes[i].kind.parameterList.map(\.key).joined(separator: ", ")).")
                 }
-                let known = graph.nodes[i].parameters[key] ?? setting.value
-                graph.nodes[i].parameters[key] = try value(raw, like: known, reference: setting.reference, name: setting.label, in: snapshot)
+                // A setting offered on the object is stored there, and the node's own copy is not read.
+                let target = GeometryGraphInput.Target(graph.nodes[i].id, key: key), input = graph.inputs.first { $0.targets.contains(target) }
+                let known = input.map(graph.value(of:)) ?? graph.nodes[i].parameters[key] ?? setting.value
+                let made = try value(raw, like: known, reference: setting.reference, name: setting.label, in: snapshot)
+                if let input { try checkRange(made, of: input, in: graph) }
+                graph = graph.setting(made, for: target)
             }
         }
         switch action {
@@ -208,11 +249,22 @@ extension MCPToolRegistry {
             let last = graph.inputs.count - 1
             if let low = step["minimum"]?.doubleValue { graph.inputs[last].minimum = low }
             if let high = step["maximum"]?.doubleValue { graph.inputs[last].maximum = high }
-            graph.inputs[last].value = graph.inputs[last].clamped(graph.inputs[last].value)
-        case "hideFromObject":
-            let key = try text("input")
-            guard graph.inputs.contains(where: { $0.id == key }) else { throw problem("There is no input “\(key)”.") }
-            graph.removeInput(key)
+            graph.inputs[last].value = graph.clamped(graph.inputs[last].value, for: graph.inputs[last])
+        case "hideFromObject": graph.removeInput(try input(try text("input"), of: graph).id)
+        case "editInput":
+            let known = try input(try text("input"), of: graph), i = graph.inputs.firstIndex { $0.id == known.id }!
+            if let name = step["name"]?.stringValue { graph.inputs[i].name = name }
+            func limit(_ key: String, _ old: Double?) throws -> Double? {
+                guard let raw = step[key] else { return old }
+                if case .null = raw { return nil }
+                guard [.float, .int, .vec3].contains(known.kind), let number = raw.doubleValue else { throw problem("“\(key)” takes a number or null, on an input that is a number.") }
+                return number
+            }
+            graph.inputs[i].minimum = try limit("minimum", known.minimum)
+            graph.inputs[i].maximum = try limit("maximum", known.maximum)
+            let changed = graph.inputs[i]
+            graph.inputs[i].value = graph.clamped(changed.value, for: changed)
+            if let own = graph.inputValues[known.id] { graph.inputValues[known.id] = graph.clamped(own, for: changed) }
         default: throw problem("Unknown step “\(action)”.")
         }
     }
@@ -254,16 +306,17 @@ extension MCPToolRegistry {
 
     private func report(_ graph: GeometryNodeGraph, in snapshot: DocumentSnapshot) -> JSONValue {
         let names = Dictionary(graph.nodes.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let used = graph.applyingInputs()
         return .object([
             "graphID": .string(graph.id.uuidString), "name": .string(graph.name),
-            "nodes": .array(graph.nodes.map { node in
+            "nodes": .array(used.nodes.map { node in
                 .object(["id": .string(node.id.uuidString), "name": .string(node.name), "kind": .string(node.kind.rawValue), "muted": .bool(node.muted),
                          "hasFields": .bool(node.fields != nil), "settings": .object(node.parameters.mapValues(\.fieldJSON))])
             }),
             "links": .array(graph.links.map { link in
                 .string("\(names[link.fromNodeID] ?? "?").\(link.fromSocket) → \(names[link.toNodeID] ?? "?").\(link.toSocket)")
             }),
-            "inputs": .array(graph.inputs.map { input in
+            "inputs": .array(graph.inputs.map(graph.narrowed).map { input in
                 var item: [String: JSONValue] = ["id": .string(input.id), "name": .string(input.name), "kind": .string(input.kind.rawValue),
                                                  "value": graph.value(of: input).fieldJSON, "default": input.value.fieldJSON]
                 if let low = input.minimum { item["minimum"] = .double(low) }

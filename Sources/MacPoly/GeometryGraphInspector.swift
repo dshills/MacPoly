@@ -45,17 +45,17 @@ struct GeometryGraphInspector: View {
         let chosen = graph.inputValues[input.id] != nil, keyed = editor.hasKeys(input, graph: graph, of: object.id)
         let value = dragged?.id == input.id ? dragged!.value : shown(input, graph)
         return HStack(spacing: 4) {
-            GeometryValueControl(title: input.name, value: value, range: span(input), reference: reference(input, graph),
+            GeometryValueControl(title: input.name, value: value, range: span(graph.narrowed(input)), reference: reference(input, graph),
                                  help: keyed ? "\(input.name) is keyed. A change sets the key at the playhead." : chosen ? "\(input.name), set for this object" : "\(input.name), the graph’s default",
                                  identifier: "macpoly.inspector.geometryNodes.input.\(input.id)", labelWidth: 92,
                                  host: object.id, editor: editor) { value, moving in
                 if keyed {
-                    dragged = moving ? (input.id, input.clamped(value)) : nil
-                    if !moving { editor.keyGeometryInput(input, value: input.clamped(value), graph: graph, of: object.id) }
+                    dragged = moving ? (input.id, graph.clamped(value, for: input)) : nil
+                    if !moving { editor.keyGeometryInput(input, value: graph.clamped(value, for: input), of: object.id) }
                     return
                 }
                 var next = graph
-                next.inputValues[input.id] = input.clamped(value)
+                next.inputValues[input.id] = graph.clamped(value, for: input)
                 editor.changeGeometryGraph(next, for: object.id, moving: moving)
             }
             if keyed { Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(.tint).accessibilityLabel("Keyed") }
@@ -63,7 +63,7 @@ struct GeometryGraphInspector: View {
             Menu {
                 Button("Reset to Default") { change(graph) { $0.inputValues[input.id] = nil } }.disabled(!chosen)
                 let keys = GeometryNodeGraph.animationKeys(of: input)
-                Button(keys.isEmpty ? "Cannot Be Keyed" : "Add Key at Frame \(editor.currentFrame)") { editor.keyGeometryInput(input, value: value, graph: graph, of: object.id) }
+                Button(keys.isEmpty ? "Cannot Be Keyed" : "Add Key at Frame \(editor.currentFrame)") { editor.keyGeometryInput(input, value: value, of: object.id) }
                     .disabled(keys.isEmpty)
                 Divider()
                 Button("Name and Range…") { edited = input.id }
@@ -79,7 +79,8 @@ struct GeometryGraphInspector: View {
                 change(graph) { draft in
                     guard let i = draft.inputs.firstIndex(where: { $0.id == input.id }) else { return }
                     draft.inputs[i] = changed
-                    if let value = draft.inputValues[input.id] { draft.inputValues[input.id] = changed.clamped(value) }
+                    draft.inputs[i].value = draft.clamped(changed.value, for: changed)
+                    if let value = draft.inputValues[input.id] { draft.inputValues[input.id] = draft.clamped(value, for: changed) }
                 }
             }
         }
@@ -188,8 +189,8 @@ private struct GeometryInputForm: View {
 
 extension DocumentEditorState {
     func shareGeometryGraph(from id: ObjectID, to targets: [ObjectID]) {
-        guard let command = snapshot.sharingGeometryGraph(from: id, to: targets) else { return }
-        _ = commit(command)
+        do { commitGeometryGraphs(try snapshot.geometryGraphs(sharedBy: id, with: targets), label: "Share Geometry Nodes") }
+        catch { reportTransientError(error.localizedDescription) }
     }
 
     func hasKeys(_ input: GeometryGraphInput, graph: GeometryNodeGraph, of id: ObjectID) -> Bool {
@@ -199,23 +200,9 @@ extension DocumentEditorState {
     }
 
     /// Key every part of an input at the playhead, as one undo step.
-    func keyGeometryInput(_ input: GeometryGraphInput, value: NodeValue, graph: GeometryNodeGraph, of id: ObjectID) {
+    func keyGeometryInput(_ input: GeometryGraphInput, value: NodeValue, of id: ObjectID) {
         guard let clip = activeClip else { return reportTransientError("Create a clip in the timeline to key this value.") }
-        let tick = clip.tick(atFrame: currentFrame)
-        var data = snapshot.propertyAnimation ?? .init()
-        var graph = graph
-        graph.inputValues[input.id] = value
-        for key in GeometryNodeGraph.animationKeys(of: input) {
-            guard let number = graph.animatedValue(key) else { continue }
-            let path = AnimatedPath(id.rawValue, .geometryInput, element: graph.id.rawValue, key: key)
-            var curve = data.curves.first { $0.target == path && $0.clipID == clip.id } ?? PropertyCurve(clipID: clip.id, target: path, keys: [])
-            if let i = curve.keys.firstIndex(where: { $0.tick == tick }) { curve.keys[i].value = .scalar(number) } else {
-                curve.keys.append(.init(tick: tick, value: .scalar(number), interpolation: input.kind == .bool ? .step : .linear))
-                curve.keys.sort { $0.tick < $1.tick }
-            }
-            data.curves.removeAll { $0.id == curve.id }
-            data.curves.append(curve)
-        }
-        _ = commit(.setPropertyAnimation(data))
+        do { _ = commit(try snapshot.keyingGeometryInput(input.id, to: value, of: id, clip: clip.id, tick: clip.tick(atFrame: currentFrame))) }
+        catch { reportTransientError(error.localizedDescription) }
     }
 }

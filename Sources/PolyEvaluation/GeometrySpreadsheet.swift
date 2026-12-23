@@ -25,8 +25,7 @@ public struct GeometrySpreadsheet: Sendable {
         guard (1...256).contains(limit), offset >= 0, frame >= 0 else {
             throw PolyCoreError.invalidOperation("Enter a nonnegative frame and offset and a page size of 1–256.")
         }
-        try graph.validateForEvaluation()
-        let graph = graph.applyingInputs()
+        let graph = try graph.resolvedForEvaluation()
         let lookups = GeometrySurfaceLookups(scene, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
         guard let node = graph.nodes.first(where: { $0.id == nodeID }) else {
             throw PolyCoreError.invalidOperation("No matching geometry node.")
@@ -56,10 +55,9 @@ public struct GeometrySpreadsheet: Sendable {
             if domain == .point {
                 let points = evaluated.distributedPoints
                 if let pointFields {
-                    let positions = points.map(\.position), ids = points.map(\.stableID)
                     let fields: GeometryFieldResult
                     if let simulationCache {
-                        let solver = try GeometryZoneSolver(program: pointFields, positions: positions, ids: ids)
+                        let solver = try GeometryZoneSolver(program: pointFields, points: points, scene: scene)
                         fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
                     } else {
                         let context = try GeometryFieldContext(points: points)
@@ -114,7 +112,7 @@ public struct GeometrySpreadsheet: Sendable {
             let surface = try surfaceInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
             let fields: GeometryFieldResult
             if let simulationCache {
-                let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain)
+                let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain, scene: scene)
                 fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
             } else {
                 let context = GeometryFieldContext(mesh: surface)

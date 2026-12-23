@@ -61,6 +61,7 @@ public enum GeometryFieldInterpreter {
             // A resumed state must come from the same surroundings too.
             if let digest = context.lookups?.digest, !digest.isEmpty { hash.update(data: Data(digest.utf8)) }
             if let places = context.parameters { places.withUnsafeBytes { hash.update(bufferPointer: $0) } }
+            if let tangents = context.tangents { tangents.map { SIMD4($0, 0) }.withUnsafeBytes { hash.update(bufferPointer: $0) } }
         }
         let signature = Data(hash.finalize())
         if let resume, resume.signature != signature {

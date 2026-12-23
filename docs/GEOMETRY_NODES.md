@@ -52,13 +52,15 @@ A field is a small formula that gives each point, face or copy its own value. Op
 - Curve: the place along the curve from 0 to 1, and its direction. These work in Set Curve Radius and on points from Curve to Points.
 - Another object: position, normal and distance of the nearest surface, a ray's hit, and the UV, mask, color or material slot at the nearest point.
 
-The table lists fields on meshes, points and copies. Fields on a curve have no table.
+The table lists fields on meshes, points and copies. Fields on a curve have no table. Baking a simulation zone also works with fields that read another object or the curve under the points.
 
 ## Settings on the object
 
 **Show on Object** on a node puts a setting in the Inspector as a slider, switch, color or picker. The menu beside it changes the name and range, returns to the default, adds a key at the playhead, or takes the setting away again.
 
-Select more objects and choose **Use on Other Selected Objects** to give them the same graph. Each object keeps its own values. After changing the graph on one of them, **Update Them** brings the others along.
+The range can be narrower than the setting allows. A wider one is kept, but the setting still decides what it takes. Keys and drivers on a setting move with it when it is shown on the object. Taking away a keyed or driven value asks first, and removes its keys in the same undo step.
+
+Select more objects and choose **Use on Other Selected Objects** to give them the same graph. Each object keeps its own values. After changing the graph on one of them, **Update Them** brings the others along. Sharing is refused if an object would then read its own result.
 
 ## Files
 
@@ -69,4 +71,4 @@ Select more objects and choose **Use on Other Selected Objects** to give them th
 
 ## Outside the app
 
-The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`, `geo_nodes_edit_graph`, `geo_nodes_apply_starter`, `geo_nodes_set_inputs` and `geo_nodes_share`. An edit that cannot run is refused whole.
+The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`, `geo_nodes_edit_graph`, `geo_nodes_apply_starter`, `geo_nodes_set_inputs`, `geo_nodes_key_input` and `geo_nodes_share`. An edit that cannot run is refused whole. An edit that takes away a keyed or driven value is refused unless it passes `removeKeys`.
