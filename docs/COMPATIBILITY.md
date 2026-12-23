@@ -82,6 +82,8 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 
 - Geometry nodes: the curve, scene and field nodes added in 1.14, and settings shown on the object (`geometry-scene.v1`).
 
+UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

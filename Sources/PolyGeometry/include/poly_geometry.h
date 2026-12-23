@@ -1010,6 +1010,76 @@ PGStatus pg_uv_pack_islands(PGMeshRef mesh, uint32_t textureSize, uint32_t paddi
 PGStatus pg_uv_stitch_edges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis);
 
+typedef struct PGVec2d {
+    double x, y;
+} PGVec2d;
+
+// Return false to cancel.
+typedef bool (*PGUVContinue)(void* context);
+
+typedef enum PGUVRotation {
+    PG_UV_ROTATE_NONE = 0,
+    PG_UV_ROTATE_QUARTER = 1,
+    PG_UV_ROTATE_ANY = 2
+} PGUVRotation;
+
+typedef struct PGUVPackOptions {
+    PGVec2d min, max;  // Area to fill.
+    double gap;        // Distance between pieces and to the edge of the area, in UV units.
+    double pixel;      // Used by pg_uv_pack_islands only.
+    PGUVRotation rotation;
+    bool keepScale;    // Place pieces at their present size, or fail.
+    bool equalize;     // Give every piece the same UV area per surface area first.
+    bool keepStacks;   // Pieces that lie exactly on top of each other stay together.
+} PGUVPackOptions;
+
+// Packs the pieces that own one of the faces, or all without faces. Pinned pieces and all others stay and are avoided.
+PGStatus pg_uv_pack(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, const PGUVPackOptions* options,
+                    PGUVContinue keepGoing, void* context, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// Replaces the active map. Pins, seams and the other maps stay. A corner that changes counts as mapped.
+PGStatus pg_uv_set_coordinates(PGMeshRef mesh, const PGVec2f* uv, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// An immutable description of the active map. A point is every corner that shares a mesh vertex, a piece and a place.
+// It may be read from several threads. Arrays live as long as the layout.
+typedef struct PGUVLayoutOpaque* PGUVLayoutRef;
+typedef struct PGUVSolverOpaque* PGUVSolverRef;
+typedef enum PGUVPointFlag {
+    PG_UV_POINT_PINNED = 1 << 0,
+    PG_UV_POINT_BORDER = 1 << 1
+} PGUVPointFlag;
+
+PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnosticList* outDiagnostics);
+void pg_uv_layout_free(PGUVLayoutRef layout);
+size_t pg_uv_layout_point_count(PGUVLayoutRef layout);
+size_t pg_uv_layout_piece_count(PGUVLayoutRef layout);
+const PGVec2f* pg_uv_layout_points(PGUVLayoutRef layout);
+const uint8_t* pg_uv_layout_point_flags(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_corner_points(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_face_pieces(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_corner_twins(PGUVLayoutRef layout);  // UINT32_MAX on an open edge
+const uint8_t* pg_uv_layout_corner_joined(PGUVLayoutRef layout);  // The edge that leaves the corner continues on its other side.
+
+// Per face stretch for a set of points. Area is log2 of the detail compared with the average, so 0 is even.
+// Angle is 0 for a shape kept exactly and 1 for a collapsed or folded one.
+PGStatus pg_uv_layout_stretch(PGUVLayoutRef layout, const PGVec2f* points, bool angle, float* faceValues);
+
+// Eases one round area. fixedPoints holds one byte per point and may be null. Changes points in place.
+PGStatus pg_uv_layout_relax_brush(PGUVLayoutRef layout, PGVec2f* points, const uint8_t* fixedPoints, PGVec2f center, float radius, float strength);
+
+// As-rigid-as-possible solver for the points marked in movable. All others are anchors.
+PGStatus pg_uv_solver_create(PGUVLayoutRef layout, const PGVec2f* points, const uint8_t* movable, bool fitScale, PGUVSolverRef* outSolver, PGDiagnosticList* outDiagnostics);
+void pg_uv_solver_free(PGUVSolverRef solver);
+// Moves anchors. Free points of the same part follow at once, and the next step settles them.
+PGStatus pg_uv_solver_move(PGUVSolverRef solver, const uint32_t* points, const PGVec2f* positions, size_t count);
+PGStatus pg_uv_solver_step(PGUVSolverRef solver, uint32_t rounds, uint32_t innerRounds, PGUVContinue keepGoing, void* context, double* outMovement);
+// Writes all points. With guard set, a triangle that faced the right way in the starting points never comes out folded.
+void pg_uv_solver_read(PGUVSolverRef solver, bool guard, PGVec2f* points);
+
+// Lays pieces with the same faces and proportions on the piece that owns targetFace. outCounts: stacked, different, pinned.
+PGStatus pg_uv_stack_pieces(PGMeshRef mesh, uint64_t targetFace, const uint64_t* faceIDs, size_t faceCount, double tolerance,
+                            PGUVContinue keepGoing, void* context, PGMeshRef* outMesh, size_t outCounts[3], PGDiagnosticList* outDiagnostics);
+
 // ============================================================================
 // Sculpt Engine (GEO-04)
 // ============================================================================

@@ -150,7 +150,7 @@ private struct ToolRail: View {
     }
 }
 
-private struct RailButton: View {
+struct RailButton: View {
     let title: String
     let symbol: String
     let help: String
