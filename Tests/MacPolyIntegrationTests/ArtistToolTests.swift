@@ -401,6 +401,15 @@ final class ArtistToolTests: XCTestCase {
         for (name, report) in reports {
             XCTAssertTrue(report.errors.contains { $0.message.contains("nodes that read the changing object") }, "\(name): \(report.errors.map(\.message)) \(report.losses.map(\.message))")
         }
+        // The same when keyed bone scale is all that bends the body.
+        var rig = try XCTUnwrap(scene.skeletons[made.rig])
+        try rig.setRelations(Array(rig.relations.prefix(1)))
+        let clip = try XCTUnwrap(scene.clips[made.clip]), joint = rig.joints[2].id
+        let scaled = try apply([.updateSkeleton(skeleton: rig)] + [(0, 1.0), (12, 1.6)].map { frame, size in
+            .insertKeyframe(clipID: clip.id, target: .jointScale(rig.id, joint), keyframe: .init(tick: clip.tick(atFrame: frame), value: .vec3([size, 1, size])))
+        }, scene)
+        XCTAssertGreaterThan(far(try positions(host, scaled, frame: 0), try positions(host, scaled, frame: 12)), 0.01)
+        XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: scaled).errors.contains { $0.message.contains("nodes that read the changing object") })
         let still = GLBExporter.preflightGLBExport(snapshot: scene, options: .init(currentPoseFrame: 12))
         XCTAssertFalse(still.isBlocked, "\(still.errors)")
     }
