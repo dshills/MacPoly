@@ -63,6 +63,12 @@ A sheet that lies flat has no top edge. Use `corners` or a side there. `pinTarge
 | `distance` | Both in meters | None |
 | `spring`, `fixed` | None | None |
 
+Spring and distance joints hold each object at its own point. `position` is the point on the first object and defaults to its center. `secondPosition` is the point on the second object, or a fixed point in the world without one, also in world space. Leave it out, or pass `null`, for the second object's center of mass. The starting length is the distance between the two points, so give `secondPosition` when you hang an object from the world. If you give either end another object, that end goes back to its default unless you pass its point.
+
+```json
+{"name": "physics_joint", "arguments": {"action": "add", "kind": "distance", "first": "Lamp", "secondPosition": [0, 3, 0]}}
+```
+
 Changing the kind of a joint clears its limits and motor speed, because their units differ.
 
 ### When a run is refused
