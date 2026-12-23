@@ -8,6 +8,6 @@ public enum PolyStorageModule {
     public static let currentSchemaMinor = 0
     /// Package compatibility is independent of the app release number.
     public static let currentMinimumReaderVersion = "1.0.0"
-    public static let currentReaderVersion = "1.14.0"
+    public static let currentReaderVersion = "1.16.0"
     public static let supportedRequiredFeatures = Set(PackageFeature.allCases.map(\.rawValue))
 }

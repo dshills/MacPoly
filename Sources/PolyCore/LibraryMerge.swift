@@ -56,13 +56,15 @@ private struct MeshBundle {
     let geometry: GeometrySource?
     var name: String?
 
-    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil) throws {
+    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil) throws {
         guard let original = doc.meshes[id] else { throw LibraryError("Missing library mesh.") }
         mesh = local.map { original.clone(withNewID:$0) } ?? original
         if let source = doc.sculpts[id], local != nil {
             sculpt = try MultiresSculpt(cage:mesh,record:source.record)
         } else { sculpt = doc.sculpts[id] }
-        geometry = doc.geometrySources[id]
+        // The curve that a profile or text follows gets a new identity too.
+        let source = doc.geometrySources[id]
+        geometry = links.flatMap { ns in source?.curveLink.map { source?.pointingLink(to:ns.map($0)) } } ?? source
         name = doc.meshNames[id]
     }
 
@@ -271,7 +273,7 @@ public enum LibraryService {
         ],name:{ _ in "Groom guides" }) { value,_ in value }
 
         let remote = try Dictionary(uniqueKeysWithValues:source.meshes.keys.map { id in
-            (id,try MeshBundle(source,id,as:ns.map(id)))
+            (id,try MeshBundle(source,id,as:ns.map(id),links:ns))
         })
         var local = try Dictionary(uniqueKeysWithValues:destination.meshes.keys.map { id in
             (id,try MeshBundle(destination,id))

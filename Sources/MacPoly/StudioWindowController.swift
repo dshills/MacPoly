@@ -111,6 +111,13 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
+        if menuItem.action == #selector(curveCommandAction(_:)) {
+            guard let id = menuItem.representedObject as? String, let command = CurveCommand(rawValue: id) else { return false }
+            let now = state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext)
+            // The tooltip says what to do before the command can run.
+            menuItem.toolTip = now.disabledReason ?? command.tooltip
+            return now.isEnabled && window?.attachedSheet == nil
+        }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -604,6 +611,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func addCurveSweepAction(_ sender: Any?) {
         state.addDefaultCurveSweep()
+    }
+
+    @objc public func curveCommandAction(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { state.executeCommand(id: id) }
     }
 
     @objc public func addCurveCircleAction(_ sender: Any?) {
