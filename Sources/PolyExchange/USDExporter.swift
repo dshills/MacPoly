@@ -175,6 +175,8 @@ public enum USDExporter {
             notes.append("Modifier stacks and procedural geometry graphs are evaluated at full quality for USD export.")
         }
 
+        if frame == nil, let activeClip { losses.append(contentsOf: CameraCutLoss.items(snapshot, clips: [activeClip], exporting: payloadIDs)) }
+
         // Check for animated optics (focal length / light intensity) — reported as `optics` loss
         var animatedOptics: [String] = []
         if activeClip != nil {

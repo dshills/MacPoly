@@ -137,8 +137,9 @@ struct ShaderAOVPanel: View {
         panel.nameFieldStringValue = "frame-\(editor.currentFrame).exr"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard url.pathExtension.lowercased() == "exr" else { message = "Use the .exr extension."; return }
-        let snapshot = editor.committedSnapshot, frame = editor.currentFrame
-        let clip = snapshot.renderSettings.activeClipID ?? editor.activeClip?.id
+        let saved = editor.committedSnapshot, frame = editor.currentFrame
+        let clip = saved.renderSettings.activeClipID ?? editor.activeClip?.id
+        let snapshot = saved.holdingCamera(saved.shotCamera(clipID: clip, frame: frame), clipID: clip)
         var request = editor.pathTracerSettings
         request.enableAOVExport = true
         let settings = request

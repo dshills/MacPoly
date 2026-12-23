@@ -140,8 +140,8 @@ enum TileCommand {
             } ?? doc.renderSettings.activeClipID
             let camera = try options.camera.map {
                 try EntityResolver.resolveCamera(query: $0, in: doc, command: .render, documentHash: digest).id
-            } ?? doc.renderSettings.activeCameraID
-            doc.renderSettings.activeCameraID = camera
+            } ?? doc.shotCamera(clipID: clip, frame: options.frame)
+            doc = doc.holdingCamera(camera, clipID: clip) // also while the shutter is open
             let links = try options.links.map { path -> [LightLink] in
                 let source = URL(fileURLWithPath: path)
                 let info = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
