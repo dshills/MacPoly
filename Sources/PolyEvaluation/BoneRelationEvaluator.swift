@@ -118,13 +118,22 @@ extension SkinningEvaluator {
             else { setWorldRotation(extractRotation(matrix)) }
         case .limitRotation(let low, let high):
             let rest = bone.restLocalTransform.rotation
-            let angles = (rest.inverse * local.rotation).toEulerXYZDegrees()
+            let angles = anglesNearestZero(rest.inverse * local.rotation)
             let limited = simd_clamp(angles, low, high)
             // Untouched angles stay exact instead of passing through Euler and back.
             guard limited != angles else { return }
             local.rotation = Quatd.slerp(local.rotation, rest * Quatd.fromEulerXYZDegrees(limited), t: share)
         case .splineIK: break
         }
+    }
+
+    /// Every turn has two readings as X, Y and Z angles: `(x, y, z)` and `(x + 180, 180 - y, z + 180)`.
+    /// The smaller one is what an artist means. Reading a 120 degree twist as (180, 60, 180) would limit all three axes.
+    static func anglesNearestZero(_ turn: Quatd) -> SIMD3<Double> {
+        let first = turn.toEulerXYZDegrees()
+        func other(_ angle: Double) -> Double { angle > 0 ? angle - 180 : angle + 180 }
+        let second = SIMD3(other(first.x), first.y < 0 ? -180 - first.y : 180 - first.y, other(first.z))
+        return simd_length_squared(second) < simd_length_squared(first) ? second : first
     }
 
     /// Carries each bone's frame along its old chain and along the curve by the

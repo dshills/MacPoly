@@ -85,6 +85,7 @@ extension SkinningEvaluator {
                 guard let local = solvedLocal(bone, solved.jointWorldMatrices), local.isValid else {
                     throw PolyCoreError.invalidOperation("Bake cannot encode the scale on joint '\(bone.name)'.")
                 }
+                // Only a size that differs from rest is reported, so rigs that never change size bake as before.
                 if simd_distance(local.scale, bone.restLocalTransform.scale) > 1e-6 { result.jointScales[bone.id] = local.scale }
                 else { result.jointScales[bone.id] = nil }
                 result.jointRotations[bone.id] = local.rotation
@@ -94,26 +95,6 @@ extension SkinningEvaluator {
                 guard case .mesh(let mesh) = obj.kind, mesh.skinBinding?.skeletonID == skeleton.id else { continue }
                 let weights = correctedWeights(shapeKeys: mesh.shapeKeys, skeleton: skeleton, evaluated: solved, pose: pose)
                 for (key, weight) in zip(mesh.shapeKeys, weights) { result.shapeKeyWeights[key.id] = weight }
-            }
-        }
-        return result
-    }
-
-    /// Bones whose size can differ from rest somewhere in this clip.
-    static func scalableJoints(in snapshot: DocumentSnapshot, clip: AnimationClip) throws -> Set<JointID> {
-        var result = Set<JointID>()
-        for target in clip.actionTargets(in: snapshot) {
-            if case .jointScale(_, let id) = target { result.insert(id) }
-        }
-        for rig in snapshot.skeletons.values {
-            for bone in rig.joints {
-                if let pose = rig.poseOverrides[bone.id], simd_distance(pose.scale, bone.restLocalTransform.scale) > 1e-6 { result.insert(bone.id) }
-            }
-            for item in rig.rigAuthoring?.constraints ?? [] where item.influence > 0 && (item.channel == .scale || item.channel == .transform) {
-                result.insert(item.jointID)
-            }
-            for item in rig.relations where item.isActive {
-                if case .stretchTo = item.kind { result.insert(item.jointID) }
             }
         }
         return result

@@ -14,10 +14,14 @@ public struct HumanRigMarkers: Sendable, Equatable {
     /// World positions. Paired markers hold the +X side, which is the left of a body that faces +Z.
     public private(set) var points: [Marker: SIMD3<Double>]
     public var bounds: BoundingBox3d
+    /// World X of the plane between left and right.
+    public let center: Double
 
-    public init(points: [Marker: SIMD3<Double>], bounds: BoundingBox3d) {
+    /// `center` is the middle of the bounds when omitted.
+    public init(points: [Marker: SIMD3<Double>], bounds: BoundingBox3d, center: Double? = nil) {
         self.points = [:]
         self.bounds = bounds
+        self.center = center ?? bounds.center.x
         for (marker, point) in points { self[marker] = point }
     }
 
@@ -25,10 +29,29 @@ public struct HumanRigMarkers: Sendable, Equatable {
         get { points[marker] ?? .zero }
         set {
             var point = newValue
-            // The body is symmetric about the YZ plane. A paired marker may be dragged on either side.
-            point.x = marker.isCentered ? 0 : max(abs(point.x), bounds.extents.x * 0.002)
+            // The body is symmetric about its own center. A paired marker may be dragged on either side.
+            point.x = center + (marker.isCentered ? 0 : max(abs(point.x - center), bounds.extents.x * 0.002))
             points[marker] = point
         }
+    }
+
+    /// The same place on the other side of the body.
+    public func opposite(_ point: SIMD3<Double>) -> SIMD3<Double> { [2 * center - point.x, point.y, point.z] }
+
+    /// The place about which the outline matches its mirror image best. Something held in one hand moves the
+    /// middle of the bounds but not the spine, so the world's and the object's own zero come first.
+    private static func middle(of positions: [SIMD3<Double>], box: BoundingBox3d, origin: Double) -> Double {
+        let reach = box.extents.y * 0.01, grid = PointGrid(positions, cell: box.extents.y / 64)
+        let step = max(1, positions.count / 2000), sample = stride(from: 0, to: positions.count, by: step)
+        func matches(_ x: Double) -> Int {
+            sample.reduce(0) { $0 + (grid.nearest(to: [2 * x - positions[$1].x, positions[$1].y, positions[$1].z], limit: reach) == nil ? 0 : 1) }
+        }
+        var best = box.center.x, most = -1
+        for x in [0, origin, box.center.x] where abs(x - box.center.x) <= box.extents.x * 0.25 {
+            let found = matches(x)
+            if Double(found) > Double(most) * 1.01 { best = x; most = found }
+        }
+        return best
     }
 
     /// A first guess from the outline of the mesh, close enough that most markers need a small nudge.
@@ -39,28 +62,29 @@ public struct HumanRigMarkers: Sendable, Equatable {
         guard box.isValid, box.extents.y > 1e-6, box.extents.x > 1e-6 else {
             throw PolyCoreError.invalidOperation("Choose a mesh of a standing body. This one has no height.")
         }
-        let h = box.extents.y, floor = box.min.y, half = max(abs(box.min.x), abs(box.max.x))
+        let h = box.extents.y, floor = box.min.y, center = Self.middle(of: positions, box: box, origin: world.columns.3.x)
+        let half = max(abs(box.min.x - center), abs(box.max.x - center))
         /// The middle of the body's thickness near a place, or the middle of the box.
         func depth(_ x: Double, _ y: Double) -> Double {
             var low = Double.infinity, high = -Double.infinity
-            for p in positions where abs(p.y - y) < h * 0.03 && abs(abs(p.x) - x) < h * 0.04 { low = min(low, p.z); high = max(high, p.z) }
+            for p in positions where abs(p.y - y) < h * 0.03 && abs(abs(p.x - center) - x) < h * 0.04 { low = min(low, p.z); high = max(high, p.z) }
             return low <= high ? (low + high) / 2 : box.center.z
         }
         // The hand is the part farthest from the center. Its height tells a T pose from hanging arms.
-        let far = positions.filter { abs($0.x) > half * 0.94 }
+        let far = positions.filter { abs($0.x - center) > half * 0.94 }
         let handY = far.map(\.y).reduce(0, +) / Double(max(1, far.count))
         let shoulder = SIMD2(min(h * 0.105, half * 0.55), floor + h * 0.815)
         let tip = SIMD2(half, min(handY, floor + h * 0.9)), arm = tip - shoulder
         let wrist = shoulder + arm * 0.76, elbow = shoulder + arm * 0.40
         // Feet stand where the lowest part of the mesh is.
-        let soles = positions.filter { $0.y < floor + h * 0.05 && abs($0.x) > h * 0.01 }.map { abs($0.x) }
+        let soles = positions.filter { $0.y < floor + h * 0.05 && abs($0.x - center) > h * 0.01 }.map { abs($0.x - center) }
         let foot = soles.isEmpty ? h * 0.055 : max(h * 0.02, (soles.min()! + soles.max()!) / 2)
-        func point(_ x: Double, _ y: Double) -> SIMD3<Double> { [x, y, depth(x, y)] }
+        func point(_ x: Double, _ y: Double) -> SIMD3<Double> { [center + x, y, depth(x, y)] }
         self.init(points: [
             .hips: point(0, floor + h * 0.53), .spine: point(0, floor + h * 0.66), .neck: point(0, floor + h * 0.845),
             .shoulder: point(shoulder.x, shoulder.y), .elbow: point(elbow.x, elbow.y), .wrist: point(wrist.x, wrist.y),
             .knee: point(foot * 0.95, floor + h * 0.285), .ankle: point(foot, floor + h * 0.05)
-        ], bounds: box)
+        ], bounds: box, center: center)
     }
 
     /// What has to change before a rig can be made, in words for the artist.
@@ -80,8 +104,10 @@ public struct HumanRigMarkers: Sendable, Equatable {
     public func skeleton(name: String) throws -> SkeletonResource {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
         let h = bounds.extents.y, smallest = 0.0101
-        let hips = self[.hips], spine = self[.spine], neck = self[.neck], shoulder = self[.shoulder], elbow = self[.elbow]
-        let wrist = self[.wrist], knee = self[.knee], ankle = self[.ankle]
+        // The figure is built around zero and moved to its center at the end.
+        func place(_ marker: Marker) -> SIMD3<Double> { self[marker] - [center, 0, 0] }
+        let hips = place(.hips), spine = place(.spine), neck = place(.neck), shoulder = place(.shoulder), elbow = place(.elbow)
+        let wrist = place(.wrist), knee = place(.knee), ankle = place(.ankle)
         let chest = spine + (neck - spine) * 0.45
         var joints = [JointNode](), connected = [JointID](), worlds = [JointID: simd_double4x4]()
         /// Y runs along the bone. X stays as close to `side` as it can, so knees and elbows bend about it.
@@ -154,6 +180,14 @@ public struct HumanRigMarkers: Sendable, Equatable {
         }
         goal("Hand IK", hand, shoulder, elbow, wrist, natural: [0, 0, -1])
         goal("Foot IK", foot, thighHead, knee, ankle, natural: [0, 0, 1])
+        if center != 0 {
+            rig.joints[0].restLocalTransform.translation.x += center
+            for i in rig.ikConstraints.indices {
+                rig.ikConstraints[i].targetWorldPosition.x += center
+                rig.ikConstraints[i].poleTargetPosition?.x += center
+            }
+            rig.recomputeInverseBindMatrices()
+        }
         let head = rig.joints.filter { $0.name == "Head" }.map(\.id)
         let left = rig.joints.filter { $0.name.hasSuffix(".L") }.map(\.id), right = rig.joints.filter { $0.name.hasSuffix(".R") }.map(\.id)
         rig.rigAuthoring?.collections = [

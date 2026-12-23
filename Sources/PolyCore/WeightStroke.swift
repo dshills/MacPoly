@@ -26,6 +26,7 @@ public final class WeightStroke {
     private let locked: Set<UInt16>
     private let jointCount: Int
     private let opposite: [UInt16?]
+    private let center: Double
     private var nodes: [VertexSkinInfluence?]
     private var touched = Set<Int32>()
 
@@ -39,7 +40,8 @@ public final class WeightStroke {
         grid = PointGrid(graph.positions, cell: max(graph.size / 48, 1e-6))
         locked = skeleton.lockedWeightIndices
         jointCount = skeleton.joints.count
-        let pairs = skeleton.mirroredBones()
+        let (plane, pairs) = skeleton.mirrorSides()
+        center = plane
         let lookup = Dictionary(uniqueKeysWithValues: skeleton.joints.enumerated().map { ($1.id, UInt16($0)) })
         opposite = skeleton.joints.map { pairs[$0.id].flatMap { lookup[$0] } }
         var values = [VertexSkinInfluence?](repeating: nil, count: graph.nodeCount)
@@ -130,7 +132,7 @@ public final class WeightStroke {
     private func partner(of node: Int) -> Int? {
         if let known = partners[Int32(node)] { return known < 0 ? nil : Int(known) }
         let p = restPositions[node]
-        let found = (mirrorGrid ?? grid).nearest(to: [-p.x, p.y, p.z], limit: graph.size * 0.02)
+        let found = (mirrorGrid ?? grid).nearest(to: [2 * center - p.x, p.y, p.z], limit: graph.size * 0.02)
         partners[Int32(node)] = found.map(Int32.init) ?? -1
         return found
     }
