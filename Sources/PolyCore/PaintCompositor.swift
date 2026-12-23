@@ -10,7 +10,7 @@ public final class PaintCompositor: @unchecked Sendable {
     private struct Base {
         var blocks: [PaintPlace: PaintBlock] = [:]
     }
-    private let images: [ImageID: ImageResource]
+    let images: [ImageID: ImageResource]
     private let decoded = OSAllocatedUnfairLock(initialState: [PaintMap: [Int: Base]]())
 
     public init(images: [ImageID: ImageResource]) { self.images = images }

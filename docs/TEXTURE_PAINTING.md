@@ -11,8 +11,8 @@ If something is in the way, the panel says what it is and offers the fix:
 | Message | What to do |
 | --- | --- |
 | Unwrap needed | Choose **Unwrap**. Images already on the object stay where they are |
-| Made with nodes or several UV maps | Choose **Turn into Images**. Removing all layers brings the original back |
-| Shared material | Paint shows on every object with this material. **Make Its Own** gives this object a copy |
+| Made with nodes or several UV maps | Choose **Turn into Images**. Removing all layers brings the original back. Glow, glass, sheen and depth that nodes make keep one value over the whole surface |
+| Shared material | Paint shows on every object with this material. **Make Its Own** gives this object a copy. Unwrapping and turning into images need that copy first, because the other objects have UV maps of their own |
 | Shared places | Mirrored or repeated parts use the same place in the UV map, so they share their paint |
 | Several UV squares | Choose **Use Separate Images** to give each square an image of its own (UDIM) |
 
@@ -42,11 +42,11 @@ Turn on any of **Color**, **Roughness**, **Metal** and **Height**. One stroke pa
 Each layer has a name, an eye, an opacity and a blending mode: Normal, Multiply, Screen, Overlay, Add, Subtract or Color. The menu of a layer has Rename, Duplicate, Move, Merge Down, Clear Paint, Delete and the mask commands. With a mask, choose **Paint on: Mask** and paint 0 to hide the layer or 100 to show it.
 
 - **Flatten** keeps the look as ordinary images and lets the layers go.
-- **Remove All** puts the original material back exactly as it was.
+- **Remove All** puts the original material back exactly as it was. Deleting the last layer does the same.
 
 **Merge Down** looks the same when both layers use Normal blending. With other modes the look can change a little, because the lower layer still has to work on what is below it.
 
-While a material has layers, its color, bump, metal and roughness images are made by the layers and cannot be chosen by hand.
+While a material has layers, its color, bump, metal and roughness images are made by the layers and cannot be chosen by hand. **Replace** on a picture below the layers works, and the paint stays on top. For a material that was turned into images, remove the layers first.
 
 ## Paint through a picture
 
@@ -59,6 +59,7 @@ Paint goes below wear. The wear is hidden while the brush is on. Afterwards **We
 ## Limits
 
 - New images are 256 to 4096 pixels wide. A material that has images keeps their size. A stroke that reaches its memory limit stops and keeps what it has.
+- All images of a project together can take up to 1 GB when opened, which is sixteen 4096 pixel images. Painting that would go past it is refused with a message, because the project could not be saved.
 - Patterns under **Coat, Glass and Pattern**, ray portals, and missing or HDR images cannot be turned into images.
 - Generated shapes need **Convert Copy to Mesh** first.
 - Selected faces need an object without modifiers that make new faces.

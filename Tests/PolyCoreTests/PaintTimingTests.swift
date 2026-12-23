@@ -54,6 +54,37 @@ final class PaintTimingTests: XCTestCase {
             wall.sort(); cpu.sort()
             print(String(format: "DAB radius %.0f %@ %@: wall p50 %.2f p95 %.2f max %.2f ms, all cores p50 %.2f p95 %.2f ms", radius, tip?.rawValue ?? "round", "\(tool)",
                          wall[wall.count / 2], wall[wall.count * 95 / 100], wall[wall.count - 1], cpu[cpu.count / 2], cpu[cpu.count * 95 / 100]) + ", \(wall.count) moves with dabs")
+            XCTAssertLessThanOrEqual(cpu[cpu.count * 95 / 100], 16, "A dab takes at most 16 ms.")
         }
+    }
+
+    /// What the interface waits for when a stroke on 4K maps goes into the document.
+    func testCommitCost() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_PAINT_TIMING"] != nil else { throw XCTSkip("Set MACPOLY_PAINT_TIMING to measure") }
+        var f = try PaintFixture()
+        let stack = try f.start(size: 4096), surface = try f.surface(stack), compositor = PaintCompositor(images: [:]), layer = stack.layers[0].id
+        // Speckles, so that the images do not shrink to nothing.
+        func brushed(_ stack: PaintStack, _ seed: UInt32) throws -> PaintStack {
+            var brush = PaintBrush()
+            (brush.radius, brush.tip, brush.scatter, brush.seed) = (30, PaintTip.speckle.picture, 1, seed)
+            brush.values = PaintValues(color: [0.8, 0.3, 0.1], roughness: 0.4, metalness: 0.2, height: 0.8)
+            let stroke = try PaintStroke(stack: stack, layer: layer, surface: surface, slot: 0, compositor: compositor, brush: brush, view: f.view)
+            for i in 0..<60 { try stroke.move(to: PaintFixture.at(-0.9 + 0.03 * Double(i), 0.3 * sin(Double(i)))) }
+            return try stroke.result()
+        }
+        try f.commit(try brushed(stack, 1))
+        let before = f.doc, tools = PaintCompositor(images: before.images)
+        let made = try tools.change("Paint", materialID: f.material, name: "Clay", from: f.stack, to: brushed(f.stack!, 2), images: before.images)
+        var plain = made
+        plain.patches = [:]
+        let after = try DocumentReducer.apply(command: .setPaintLayers(made), to: before, selection: .init()).get().snapshot
+        for (name, change) in [("made on the main thread", plain), ("prepared", made)] {
+            let start = ContinuousClock.now
+            for _ in 0..<5 { _ = PaintLayersDelta(change: change, before: before, after: after) }
+            print(String(format: "COMMIT delta %@: %.2f ms, images of %d KB", name, (ContinuousClock.now - start) / .milliseconds(5), made.images.reduce(0) { $0 + $1.encodedBytes.count } / 1024))
+        }
+        let history = TransactionHistory(initialSnapshot: before), start = ContinuousClock.now
+        XCTAssertTrue(try history.commit(command: .setPaintLayers(made)).isCommitted)
+        print(String(format: "COMMIT all of it: %.2f ms", (ContinuousClock.now - start) / .milliseconds(1)))
     }
 }
