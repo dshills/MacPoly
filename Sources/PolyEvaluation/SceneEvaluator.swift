@@ -26,6 +26,8 @@ private final class PreviewCancellation: Sendable {
 public final class ScenePreviewSession {
     private let evaluator: SceneEvaluator
     private var pending: PreviewCancellation?
+    private var following: PreviewCancellation?
+    private var newest: (@MainActor () -> Void)?
     private var closed = false
 
     public init(evaluator: SceneEvaluator = SceneEvaluator()) { self.evaluator = evaluator }
@@ -33,6 +35,47 @@ public final class ScenePreviewSession {
     public func cancel() {
         pending?.cancel()
         pending = nil
+        following?.cancel()
+        following = nil
+        newest = nil
+    }
+
+    /// Shows a value that changes faster than the scene can be solved, such as a dragged bone. Unlike `submit`, a
+    /// newer request lets the running one finish and appear, then takes its place in line. Requests in between are
+    /// skipped, and the newest always follows. `cancel` drops everything that has not appeared.
+    /// - Returns: False when the session is closed, so that the caller evaluates by itself.
+    @discardableResult
+    public func follow(
+        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int,
+        selection: SelectionState = SelectionState(), cameraOverride: CameraOverride? = nil,
+        cameraObjectID: ObjectID? = nil, aspectRatio: Double? = nil, quality: EvaluationQuality = .viewport,
+        publish: @escaping @MainActor (RenderPacket) -> Void
+    ) -> Bool {
+        guard !closed else { return false }
+        pending?.cancel()
+        pending = nil
+        let start: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            let token = PreviewCancellation(), evaluator = self.evaluator
+            self.following = token
+            let clip = clipID ?? snapshot.renderSettings.activeClipID
+            let tick = clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
+            Task { [weak self] in
+                let packet = await Task.detached(priority: .userInitiated) {
+                    evaluator.solve(snapshot: snapshot, clipID: clip, tick: tick, quality: quality,
+                        selection: selection, cameraOverride: cameraOverride, cameraObjectID: cameraObjectID,
+                        aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles, cancellation: token)
+                }.value
+                guard let self, self.following === token else { return }
+                self.following = nil
+                let next = self.newest
+                self.newest = nil
+                next?()
+                if let packet { publish(packet) }
+            }
+        }
+        if following == nil { start() } else { newest = start }
+        return true
     }
 
     public func close() {
@@ -272,6 +315,16 @@ public final class SceneEvaluator: Sendable {
     public func cacheSummary() -> (cachedStackCount: Int, cachedDisplayCount: Int, estimatedCacheBytes: Int) {
         state.withLock { s in
             (s.stackCache.count, s.displayCache.count, s.estimatedTotalBytes)
+        }
+    }
+
+    /// Prepares the visible meshes of an armature for posing, so that the first step of a drag is as quick as the next.
+    /// Safe to call away from the main thread, and cheap to repeat.
+    public static func prepareBending(_ snapshot: DocumentSnapshot, skeletonID: SkeletonID) {
+        for id in snapshot.objectOrder where !Task.isCancelled {
+            guard let data = snapshot.objects[id]?.kind.meshData, data.skinBinding?.skeletonID == skeletonID,
+                  snapshot.effectiveViewportVisible(objectID: id) else { continue }
+            (snapshot.sculpts[data.meshID]?.visibleMesh ?? snapshot.meshes[data.meshID])?.prepareForBending()
         }
     }
 

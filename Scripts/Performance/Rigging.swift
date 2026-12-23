@@ -31,7 +31,7 @@ func body() throws -> MeshHandle {
     return try ball.rebuildingWithPositions(moved).get()
 }
 
-func run() throws {
+@MainActor func run() async throws {
     var document = DocumentSnapshot.makeDefault(name: "Rigging")
     let id = document.objectOrder.first { document.objects[$0]?.kind.meshData != nil }!, mesh = try body()
     var data = document.objects[id]!.kind.meshData!
@@ -65,6 +65,23 @@ func run() throws {
     data.skinBinding = solved.binding
     document.objects[id]!.kind = .mesh(data)
     document.skeletons[rig.id] = rig
+    for prepared in [false, true] {
+        // The same body without anything kept from before, as after opening a scene.
+        var fresh = document
+        fresh.meshes[mesh.meshID] = mesh.clone()
+        let evaluator = SceneEvaluator()
+        let pose = evaluator.evaluate(snapshot: fresh, frame: 0).evaluatedPose
+        if prepared {
+            let scene = fresh, start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            await Task.detached { SceneEvaluator.prepareBending(scene, skeletonID: rig.id) }.value
+            print(String(format: "Preparing away from the main thread %.0f ms", Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1e6))
+        }
+        let drag = try PoseDrag(skeleton: rig, bones: [rig.joints[chest].id], pose: pose, objects: [:])
+        let history = TransactionHistory(initialSnapshot: fresh)
+        _ = history.beginPreview(label: "Pose")
+        _ = try history.updatePreview(command: fresh.poseCommand(drag.change(.rotate(Quatd(axis: [0, 0, 1], angleDegrees: 5))), skeletonID: rig.id, current: drag.start, label: "Pose")).get()
+        report("First step, \(prepared ? "prepared" : "not prepared"), elapsed:", [milliseconds(CLOCK_UPTIME_RAW) { _ = evaluator.evaluate(snapshot: history.effectiveSnapshot, frame: 0) }])
+    }
     let history = TransactionHistory(initialSnapshot: document), evaluator = SceneEvaluator()
     let packet = evaluator.evaluate(snapshot: document, frame: 0)
     for name in ["Chest", "Hand.L"] {
@@ -82,10 +99,30 @@ func run() throws {
             scene.append(milliseconds(clock) { _ = evaluator.evaluate(snapshot: snapshot, frame: 0) })
             waited.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1e6)
         }
+        // As the app does it: solved in the background, and all that the main thread does for one step is counted.
+        let session = ScenePreviewSession(evaluator: evaluator)
+        var followed = [Double](), late = [Double]()
+        for i in 1...120 {
+            let part = Double(i % 60) + 1.5
+            let motion: PoseDrag.Motion = name == "Chest" ? .rotate(Quatd(axis: [0, 0, 1], angleDegrees: part * 0.5)) : .move([0, part * 0.004, 0])
+            let start = clock_gettime_nsec_np(clock)
+            _ = try history.updatePreview(command: document.poseCommand(drag.change(motion), skeletonID: rig.id, current: drag.start, label: "Pose")).get()
+            var step = history.effectiveSnapshot
+            step.revision = UInt64(1000 + i)
+            let sent = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            session.follow(snapshot: step, frame: 0) { _ in late.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - sent) / 1e6) }
+            try await Task.sleep(for: .milliseconds(8))
+            followed.append(Double(clock_gettime_nsec_np(clock) - start) / 1e6)
+        }
+        session.cancel()
+        let last = history.effectiveSnapshot, released = milliseconds(CLOCK_UPTIME_RAW) { _ = evaluator.evaluate(snapshot: last, frame: 0) }
         history.cancelPreview()
+        report("Drag \(name), followed step, all main thread CPU:", followed)
+        report("Drag \(name), from pointer to a new pose on the canvas:", late)
+        report("Drag \(name), exact pose at release, elapsed:", [released])
         report("Drag \(name), pose and preview:", pose)
         report("Drag \(name), scene evaluation, main thread CPU:", scene)
         report("Drag \(name), scene evaluation, elapsed:", waited)
     }
 }
-try run()
+try await run()

@@ -38,6 +38,7 @@ final class RigTool {
     /// World matrices when the drag or slider began. The preview moves the ones on screen.
     @ObservationIgnored private var startWorlds: [ObjectID: simd_double4x4]?
     @ObservationIgnored private var refused: String?
+    @ObservationIgnored private var preparing: Task<Void, Never>?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
     private struct Clipboard { let pose: RigPose; let names: [JointID: String] }
@@ -111,6 +112,7 @@ final class RigTool {
         if skeletonID != id { bones = []; activeBone = nil }
         skeletonID = id
         select(chosen.isEmpty ? bones : chosen, rig: rig)
+        prepare(editor)
         if editor.activeGizmoTool == .select { editor.setActiveGizmoTool(.rotate) }
         redraw(editor)
     }
@@ -164,6 +166,7 @@ final class RigTool {
     func close() {
         job?.work.cancel()
         job = nil
+        preparing?.cancel()
         weights.stop()
         human.stop()
         trails.stop()
@@ -241,16 +244,20 @@ final class RigTool {
         stop(editor: editor)
         editor.updateSelection { $0.mode = .object; $0.selectSingleObject(unsolved.object) }
         editor.setInteractionMode(.edit)
-        editor.setComponentDomain(.vertex)
-        editor.updateSelection { selection in
-            var parts = selection.components(for: unsolved.object)
-            parts[.vertex] = Set(unsolved.vertices)
-            selection.setComponents(parts, for: unsolved.object)
-        }
+        let document = editor.committedSnapshot
+        editor.updateSelection { $0.selectVertices(unsolved.vertices, of: unsolved.object, in: document) }
         self.unsolved = nil
     }
 
     // MARK: - Choosing bones
+
+    /// Gets the meshes of the armature ready while the artist aims, so that the first step of a drag does not wait.
+    private func prepare(_ editor: DocumentEditorState) {
+        guard let skeletonID else { return }
+        let document = editor.committedSnapshot
+        preparing?.cancel()
+        preparing = Task.detached(priority: .userInitiated) { SceneEvaluator.prepareBending(document, skeletonID: skeletonID) }
+    }
 
     private func select(_ ids: Set<JointID>, rig: SkeletonResource) {
         bones = ids.intersection(rig.joints.map(\.id))
@@ -266,6 +273,7 @@ final class RigTool {
             bones = toggle ? bones.union([id]) : [id]
             activeBone = id
         }
+        if stage == .pose { prepare(editor) }
         if stage == .weights { weights.joint = activeBone ?? id; weights.recolor(editor: editor) }
         editor.statusBannerMessage = nil
         redraw(editor)
@@ -305,6 +313,8 @@ final class RigTool {
     // MARK: - Posing with the gizmo
 
     var isDragging: Bool { pose != nil }
+    /// True while a drag or a slider changes the pose many times a second.
+    var isChangingPose: Bool { pose != nil || live != nil }
 
     func pivot(in editor: DocumentEditorState) -> SIMD3<Double>? {
         guard isPosing(editor), let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }

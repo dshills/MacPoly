@@ -5,6 +5,7 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 import PolyMetal
+import PolyStorage
 import simd
 
 /// Interface pictures of the rig tools. "rig-check" also drives the real canvas with made-up events,
@@ -94,7 +95,7 @@ extension InterfacePicture {
     }
 
     /// Sends one gesture through the canvas. `stop` leaves the button down.
-    private static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], stop: Bool = true) async throws {
+    private static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
         // The canvas ignores a press until it shows the current scene, and off screen nothing reports that.
         view.renderer.treatCurrentFrameAsDisplayed()
         func send(_ type: NSEvent.EventType, _ local: NSPoint) throws {
@@ -103,7 +104,7 @@ extension InterfacePicture {
             else { throw CheckFailure(description: "No event") }
             switch type { case .leftMouseDown: view.mouseDown(with: event); case .leftMouseDragged: view.mouseDragged(with: event); default: view.mouseUp(with: event) }
         }
-        try send(.leftMouseDown, points[0])
+        if start { try send(.leftMouseDown, points[0]) }
         for point in points.dropFirst() { try send(.leftMouseDragged, point) }
         if stop { try send(.leftMouseUp, points[points.count - 1]) }
     }
@@ -216,6 +217,33 @@ extension InterfacePicture {
         try await undo(state)
         try expect(state.committedSnapshot.skeletons[rigID]!.poseOverrides.isEmpty, "one undo takes back one drag")
 
+        // A dense body is followed away from the main thread. What stays after the button is up is the exact pose.
+        func shape(_ packet: RenderPacket?) -> [String] { packet?.instances.compactMap { packet?.meshes[$0.contentKey]?.meshHandle.contentHashHex } ?? [] }
+        func exact() -> [String] { shape(SceneEvaluator().evaluate(snapshot: state.snapshot, clipID: state.activeClip?.id, frame: state.currentFrame)) }
+        let usual = state.followedTriangles, still = shape(state.currentPacket)
+        state.followedTriangles = 0
+        let turn = (0...12).map { NSPoint(x: ring.x + Double($0) * 3, y: ring.y + Double($0) * 5) }
+        try await gesture(turn, canvas, stop: false)
+        try expect(shape(state.currentPacket) == still && state.hasActivePreview, "a drag step does not wait for the mesh")
+        try await wait("the newest pose") { state.currentPacket?.documentRevision == state.snapshot.revision && shape(state.currentPacket) != still }
+        let goal = exact()
+        try await wait("the exact pose under a resting pointer") { shape(state.currentPacket) == goal }
+        try await gesture(Array(turn.reversed()) + turn, canvas, start: false)
+        let released = shape(state.currentPacket)
+        try expect(!state.hasActivePreview, "releasing the mouse stores the followed pose")
+        try expect(released == exact(), "releasing the mouse shows the exact pose at once")
+        try expect(released == goal, "going back and forth ends on the same pose")
+        try await Task.sleep(for: .milliseconds(500))
+        try expect(shape(state.currentPacket) == released, "no older pose arrives after the release")
+        try await undo(state)
+        try expect(shape(state.currentPacket) == still, "one undo takes back a followed drag")
+        try await gesture(turn, canvas, stop: false)
+        try escape(canvas)
+        try expect(shape(state.currentPacket) == still, "Escape shows the pose before the drag at once")
+        try await Task.sleep(for: .milliseconds(500))
+        try expect(shape(state.currentPacket) == still && !state.hasActivePreview, "no canceled pose arrives later")
+        state.followedTriangles = usual
+
         // The end of an IK chain, with Auto Key.
         let hand = try bone("Hand.L", state), forearm = try bone("Forearm.L", state)
         state.rig.choose(forearm.jointID, toggle: false, editor: state)
@@ -240,18 +268,33 @@ extension InterfacePicture {
         _ = try await view(controller)
         let again = try grip(.yAxis, canvas, state)
         try await gesture([again, NSPoint(x: again.x, y: again.y + 60)], canvas)
-        func output() throws -> ([UInt8], Data) {
+        func output() throws -> ([UInt8], [Data]) {
             guard let packet = state.currentPacket else { throw CheckFailure(description: "Check failed: a scene to render") }
-            return (try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: 320, height: 200), try exportGLB(snapshot: state.committedSnapshot, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).data)
+            let scene = state.committedSnapshot, losses = Set(ExchangeLossCode.allCases)
+            let saved = FileManager.default.temporaryDirectory.appendingPathComponent("rig-check-\(UUID().uuidString).macpoly")
+            defer { try? FileManager.default.removeItem(at: saved) }
+            _ = try PackageWriter().write(snapshot: scene, to: saved, options: .init(includeSavedAtTimestamp: false))
+            // Each file of the package after its name.
+            var package = Data()
+            for name in try FileManager.default.subpathsOfDirectory(atPath: saved.path).sorted() {
+                package += Data(name.utf8)
+                if let content = FileManager.default.contents(atPath: saved.appendingPathComponent(name).path) { package += content }
+            }
+            try expect(package.count > 10_000, "the scene is saved")
+            return (try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: 320, height: 200),
+                    [try exportGLB(snapshot: scene, options: .init(approvedLosses: losses)).data,
+                     Data(try USDExporter.exportUSDA(snapshot: scene, options: .init(currentPoseFrame: state.currentFrame, approvedLosses: losses)).usdaString.utf8), package])
         }
         let plain = try output()
         state.rig.trails.isOn = true
+        func lines() -> Int { state.buildOverlayContext().sketch?.lines.count ?? 0 }
+        try await wait("the trail") { lines() >= 2 }
+        let paths = lines(), trailed = try output()
+        try expect(trailed == plain && plain.0.contains { $0 != plain.0[0] }, "a trail changes neither the render, the saved scene, the GLB nor the USD")
         state.rig.trails.ghostsPerSide = 2
-        _ = state.buildOverlayContext()
-        try await Task.sleep(for: .milliseconds(600))
-        try expect((state.buildOverlayContext().sketch?.lines.count ?? 0) >= 6, "trails and ghosts are drawn")
-        let shown = try output()
-        try expect(shown == plain && plain.0.contains { $0 != plain.0[0] }, "trails and ghosts change neither the render nor the GLB")
+        try await wait("the ghosts") { lines() == paths + 4 }
+        let ghosted = try output()
+        try expect(ghosted == plain, "ghosts change neither the render, the saved scene, the GLB nor the USD")
         state.setWorkspace(.render)
         try expect(state.buildOverlayContext().sketch == nil, "the render stage never shows them")
         state.setWorkspace(.model)

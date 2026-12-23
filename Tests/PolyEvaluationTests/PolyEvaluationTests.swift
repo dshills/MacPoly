@@ -193,6 +193,45 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertEqual(published[second.documentID], UInt64(TimeClock.frameToTicks(frame: 5, fps: 24)))
     }
 
+    /// A dragged value changes faster than the scene is solved. The canvas must keep moving and end on the newest value.
+    @MainActor
+    func testFollowedRequestsKeepShowingFramesAndEndOnTheNewest() async throws {
+        let session = ScenePreviewSession(), scene = DocumentSnapshot.makeDefault()
+        var shown = [UInt64]()
+        func follow(_ revision: UInt64) -> Bool {
+            var step = scene
+            step.revision = revision
+            return session.follow(snapshot: step, frame: 0) { shown.append($0.documentRevision) }
+        }
+        func settle(_ ready: () -> Bool) async throws {
+            for _ in 0..<500 where !ready() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        for step in 1...50 { XCTAssertTrue(follow(UInt64(step))) }
+        XCTAssertEqual(shown, [], "Nothing is solved while the pointer moves.")
+        try await settle { shown.last == 50 }
+        XCTAssertEqual(shown, [1, 50], "The running one appears, those between are skipped, the newest follows.")
+
+        _ = follow(51)
+        _ = follow(52)
+        session.cancel()
+        _ = follow(60)
+        try await settle { shown.last == 60 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(shown, [1, 50, 60], "Canceled values never appear, not even late.")
+
+        _ = follow(61)
+        let submitted = session.submit(snapshot: scene, frame: 0) { shown.append($0.documentRevision) }
+        await submitted?.value
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(shown, [1, 50, 60, scene.revision], "Another kind of request replaces a followed one.")
+
+        _ = follow(70)
+        session.close()
+        XCTAssertFalse(follow(71))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(shown.count, 4)
+    }
+
     func testQ06MorphReuseIgnoresCameraButInvalidatesForChangedDeltasAndWeights() throws {
         var scene = DocumentSnapshot.makeDefault()
         let camera = try XCTUnwrap(scene.renderSettings.activeCameraID)
