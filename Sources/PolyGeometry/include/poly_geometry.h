@@ -98,7 +98,12 @@ typedef enum PGEdgeFlag {
 
 typedef enum PGFaceFlag {
     PG_FACE_NONE = 0,
-    PG_FACE_SMOOTH = 1 << 0
+    PG_FACE_SMOOTH = 1 << 0,
+    // Bits 8 to 23 hold the sculpt face set, 0 for none. They live in the face
+    // record, so every operation that copies a face keeps its set.
+    PG_FACE_SET_SHIFT = 8,
+    PG_FACE_SET_BITS = 0x00FFFF00,
+    PG_FACE_SCULPT_HIDDEN = 1 << 24
 } PGFaceFlag;
 
 typedef enum PGCornerFlag {
@@ -128,7 +133,15 @@ typedef enum PGSculptBrush {
     PG_BRUSH_TWIST = 10,
     PG_BRUSH_ELASTIC_GRAB = 11,
     PG_BRUSH_SCRAPE = 12,
-    PG_BRUSH_CLOTH_FOLD = 13
+    PG_BRUSH_CLOTH_FOLD = 13,
+    PG_BRUSH_LAYER = 14,
+    PG_BRUSH_BLOB = 15,
+    PG_BRUSH_FILL = 16,
+    PG_BRUSH_NUDGE = 17,
+    PG_BRUSH_SLIDE_RELAX = 18,
+    PG_BRUSH_MULTIPLANE_SCRAPE = 19,
+    PG_BRUSH_POSE = 20,
+    PG_BRUSH_FACE_SET = 21
 } PGSculptBrush;
 
 typedef enum PGBevelFilter {
@@ -1064,6 +1077,104 @@ PGStatus pg_sculpt_session_stroke(
 PGMeshRef pg_sculpt_session_snapshot(PGSculptSessionRef session);
 PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 void pg_sculpt_session_cancel(PGSculptSessionRef session);
+
+// Everything below is optional. A session without options behaves as before.
+typedef struct PGSculptStampOpaque* PGSculptStampRef;
+
+// One grayscale picture, 0 to 1, at most 2048 on a side. The pixels are copied.
+PGStatus pg_sculpt_stamp_create(const float* pixels, uint32_t width, uint32_t height, PGSculptStampRef* outStamp);
+void pg_sculpt_stamp_release(PGSculptStampRef stamp);
+
+typedef enum PGSculptAutoMask {
+    PG_AUTOMASK_FACE_SET = 1 << 0,     // the set under the start of the stroke
+    PG_AUTOMASK_CONNECTED = 1 << 1,    // the connected part under the start
+    PG_AUTOMASK_OPEN_BORDERS = 1 << 2,
+    PG_AUTOMASK_CAVITIES = 1 << 3,
+    PG_AUTOMASK_EDGES = 1 << 4
+} PGSculptAutoMask;
+
+typedef enum PGSculptStampMode {
+    PG_STAMP_UPRIGHT = 0, // the same way up for every dab
+    PG_STAMP_ALONG = 1,   // turned with the stroke
+    PG_STAMP_ROLLED = 2   // printed along the stroke like a paint roller
+} PGSculptStampMode;
+
+typedef struct PGSculptOptions {
+    uint32_t autoMask;
+    double creaseAmount;  // 0 to 1, for cavities and edges
+    double planeAngle;    // radians between the two planes of the multi-plane scrape
+    double layerHeight;   // object units, 0 follows the brush size
+    uint32_t faceSet;     // painted by the face set brush
+    PGSculptStampRef stamp;
+    PGSculptStampMode stampMode;
+    double stampScale;    // size of the picture relative to the brush
+    double stampAngle;    // radians
+    double stampJitter;   // random turn, 0 none to 1 any angle
+    PGVec3d stampUp;      // upward direction in object space
+    bool stampWhole;      // keep the picture visible up to the rim
+    uint32_t seed;
+} PGSculptOptions;
+
+PGStatus pg_sculpt_session_set_options(PGSculptSessionRef session, const PGSculptOptions* options);
+// Radial symmetry draws one stroke in several passes. Each keeps its own state.
+PGStatus pg_sculpt_session_set_pass(PGSculptSessionRef session, uint32_t pass);
+// Take back every change of this session and start the stroke again.
+PGStatus pg_sculpt_session_reset(PGSculptSessionRef session);
+
+// What a stroke remembers from its start. Dynamic detail replaces the session
+// for every dab and carries this over.
+typedef struct PGSculptStrokeState {
+    bool started, hasMirror, hasDirection;
+    uint32_t faceSet, mirrorFaceSet;
+    uint64_t part, mirrorPart; // lowest vertex ID of the connected part
+    double travelled;
+    uint32_t dabs;
+    PGVec3d direction;
+} PGSculptStrokeState;
+PGSculptStrokeState pg_sculpt_session_stroke_state(PGSculptSessionRef session);
+PGStatus pg_sculpt_session_set_stroke_state(PGSculptSessionRef session, PGSculptStrokeState state);
+
+// One value per face: PG_FACE_SET_BITS and PG_FACE_SCULPT_HIDDEN, nothing else.
+PGStatus pg_mesh_set_face_sets(PGMeshRef mesh, const uint32_t* values, size_t count, PGMeshRef* outMesh);
+bool pg_mesh_has_face_sets(PGMeshRef mesh);
+// Add a ring of faces around one set, or give its outermost ring to the sets next to it.
+PGStatus pg_mesh_face_set_resize(PGMeshRef mesh, uint32_t faceSet, bool grow, uint32_t steps, PGMeshRef* outMesh);
+typedef enum PGFaceSetSource {
+    PG_FACE_SETS_FROM_PARTS = 0,
+    PG_FACE_SETS_FROM_UV = 1,     // UV pieces and marked seams
+    PG_FACE_SETS_FROM_SHARP = 2,  // marked sharp edges and edges above the angle
+    PG_FACE_SETS_FROM_MATERIALS = 3
+} PGFaceSetSource;
+// Writes region numbers from 1 for each face, in face order.
+PGStatus pg_mesh_face_regions(PGMeshRef mesh, PGFaceSetSource source, double angle,
+                              uint32_t* outRegions, size_t count, uint32_t* outRegionCount);
+
+typedef enum PGMaskEdit {
+    PG_MASK_GROW = 0, PG_MASK_SHRINK = 1, PG_MASK_BLUR = 2, PG_MASK_SHARPEN = 3,
+    PG_MASK_CAVITIES = 4, // protect hollows
+    PG_MASK_EDGES = 5     // protect ridges
+} PGMaskEdit;
+PGStatus pg_mesh_mask_edit(PGMeshRef mesh, PGMaskEdit edit, uint32_t steps, PGMeshRef* outMesh);
+
+// An outline drawn on the screen. `toClip` takes object space to clip space, and
+// the outline is in normalized device coordinates. `eye` is the viewer in object
+// space: a point with w 1, or the direction toward the viewer with w 0.
+typedef struct PGScreenOutline {
+    PGMat4d toClip;
+    double eye[4];
+    const double* xy; // pairs
+    size_t count;
+    bool symmetryX;
+} PGScreenOutline;
+PGStatus pg_mesh_mask_outline(PGMeshRef mesh, PGScreenOutline outline, bool frontOnly, bool erase,
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Turn the masked faces into a closed shell. A positive thickness grows outward.
+PGStatus pg_mesh_mask_extract(PGMeshRef mesh, double threshold, double thickness, const uint8_t uuid[16],
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Cut the outline out of a closed triangle mesh, or fill it from front to back.
+// The result is closed. Anything else is refused and leaves no output.
+PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet,
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh);
 PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
