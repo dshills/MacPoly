@@ -1,0 +1,202 @@
+import Foundation
+import PolyCore
+
+/// One asset in some project on disk, or in the open one.
+public struct AssetEntry: Identifiable, Equatable, Sendable {
+    public struct ID: Hashable, Sendable {
+        public let project: DocumentID
+        public let target: AssetTarget
+    }
+
+    /// Where the project is. Nil while it has never been saved.
+    public let url: URL?
+    public let projectID: DocumentID
+    public let projectName: String
+    public let target: AssetTarget
+    public let name: String
+    public let catalog: String
+    public let tags: [String]
+    public let author: String
+    public let summary: String
+    /// PNG or JPEG bytes.
+    public let picture: Data?
+
+    public var id: ID { ID(project: projectID, target: target) }
+
+    init(url: URL?, projectID: DocumentID, projectName: String, mark: AssetMark, name: String, picture: Data?) {
+        self.url = url
+        self.projectID = projectID
+        self.projectName = projectName
+        target = mark.target
+        self.name = name
+        catalog = mark.catalog
+        tags = mark.tags
+        author = mark.author
+        summary = mark.summary
+        self.picture = picture
+    }
+
+    /// Every word has to appear somewhere: in the name, catalog, tags, author, description or project.
+    public func matches(_ query: String) -> Bool {
+        let text = ([name, catalog, author, summary, projectName] + tags).joined(separator: "\n")
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains($0) }
+    }
+
+    /// Whether the asset is in a catalog or in one of those inside it.
+    public func isIn(catalog wanted: String) -> Bool { catalog == wanted || catalog.hasPrefix(wanted + "/") }
+}
+
+public enum AssetCatalog {
+    /// Finds assets without opening whole projects. A project without assets costs one small file.
+    public static func assets(in package: URL) throws -> [AssetEntry] {
+        guard package.isFileURL else { throw LibraryError("Choose a local project.") }
+        let limits = StorageLimits.default
+        let manifest = try object("manifest.json", in: package, limits: limits)
+        guard manifest["format"]?.stringValue == PolyStorageModule.packageFormatTag else { throw LibraryError("“\(package.lastPathComponent)” is not a MacPoly project.") }
+        guard manifest["requiredFeatures"]?.arrayValue?.contains(where: { $0.stringValue == PackageFeature.assetMarks.rawValue }) == true else { return [] }
+        guard let project = manifest["documentID"]?.stringValue.flatMap(DocumentID.init(uuidString:)) else { throw LibraryError("“\(package.lastPathComponent)” is damaged.") }
+        let scene = try object("scene.json", in: package, limits: limits)
+        // A project can hold linked assets without offering any.
+        guard let list = scene["assets"] else { return [] }
+        var files = [ImageID: String]()
+        for item in scene["resources"]?.objectValue?["imageResources"]?.arrayValue ?? [] {
+            guard let record = item.objectValue, let id = record["id"]?.stringValue.flatMap(ImageID.init(uuidString:)),
+                  let hash = record["sha256"]?.stringValue, let type = record["extension"]?.stringValue else { continue }
+            files[id] = "images/\(hash).\(type)"
+        }
+        let url = package.standardizedFileURL
+        return try PackageCodec.decodeAssets(list, member: "scene.json").map { mark, name in
+            let picture = mark.previewID.flatMap { files[$0] }.flatMap { try? bytes($0, in: package, limit: 8 << 20) }
+            return AssetEntry(url: url, projectID: project, projectName: url.deletingPathExtension().lastPathComponent,
+                              mark: mark, name: name, picture: picture)
+        }
+    }
+
+    /// The assets of an open project, as they are now rather than as they were saved.
+    public static func assets(in document: DocumentSnapshot, url: URL?) -> [AssetEntry] {
+        document.assets.map { mark in
+            AssetEntry(url: url?.standardizedFileURL, projectID: document.documentID,
+                       projectName: url?.deletingPathExtension().lastPathComponent ?? document.name, mark: mark,
+                       name: document.assetName(mark.target) ?? "", picture: mark.previewID.flatMap { document.images[$0]?.encodedBytes })
+        }
+    }
+
+    /// Projects in a folder and the folders inside it. Projects are folders too, and are not searched.
+    public static func projects(in folder: URL, limit: Int = 4096) -> [URL] {
+        guard let items = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
+                                                         options: [.skipsHiddenFiles]) else { return [] }
+        var result = [URL](), seen = 0
+        for case let url as URL in items {
+            seen += 1
+            if Task.isCancelled || seen > limit * 16 || result.count == limit { break }
+            guard url.pathExtension.lowercased() == "macpoly" else { continue }
+            items.skipDescendants()
+            if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true { result.append(url.standardizedFileURL) }
+        }
+        return result.sorted { $0.path < $1.path }
+    }
+
+    /// Every catalog with the ones around it, so that "Furniture/Chairs" also lists "Furniture".
+    public static func catalogs(of entries: [AssetEntry]) -> [String] {
+        var result = Set<String>()
+        for catalog in Set(entries.map(\.catalog)) {
+            let parts = catalog.split(separator: "/")
+            for count in parts.indices { result.insert(parts[...count].joined(separator: "/")) }
+        }
+        return result.sorted {
+            $0.split(separator: "/").map(String.init).lexicographicallyPrecedes($1.split(separator: "/").map(String.init)) { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
+    }
+
+    private static func object(_ member: String, in package: URL, limits: StorageLimits) throws -> [String: CanonicalJSONValue] {
+        try CanonicalJSONParser.parseObject(data: bytes(member, in: package, limit: Int(clamping: limits.maxJSONMemberBytes)), memberName: member, limits: limits)
+    }
+
+    private static func bytes(_ member: String, in package: URL, limit: Int) throws -> Data {
+        try PackagePathValidator.validateRelativeMemberPath(member)
+        let url = package.appending(path: member)
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize, size <= limit else {
+            throw LibraryError("“\(package.lastPathComponent)” could not be read.")
+        }
+        return try Data(contentsOf: url)
+    }
+}
+
+/// The folders and projects whose assets the library shows.
+public struct AssetLibraries: Codable, Equatable, Sendable {
+    public var folders: [URL]
+    public var projects: [URL]
+    /// Projects that somebody took out of the library. Saving them does not bring them back.
+    public var ignored: [URL]
+
+    public init(folders: [URL] = [], projects: [URL] = [], ignored: [URL] = []) {
+        self.folders = folders
+        self.projects = projects
+        self.ignored = ignored
+    }
+
+    public static func load(from file: URL) -> Self {
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 4 << 20,
+              let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return saved
+    }
+
+    public func save(to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: file, options: .atomic)
+    }
+
+    /// `asked` is false for projects that join because they were saved with assets.
+    public mutating func add(_ url: URL, asked: Bool = true) {
+        let url = url.standardizedFileURL
+        if asked { ignored.removeAll { $0 == url } } else if ignored.contains(url) { return }
+        if url.pathExtension.lowercased() == "macpoly" {
+            if !projects.contains(url) { projects.append(url) }
+        } else if !folders.contains(url) { folders.append(url) }
+    }
+
+    public mutating func remove(_ url: URL) {
+        let url = url.standardizedFileURL
+        folders.removeAll { $0 == url }
+        if projects.contains(url) {
+            projects.removeAll { $0 == url }
+            ignored.append(url)
+        }
+    }
+
+    public func allProjects() -> [URL] {
+        var seen = Set<URL>()
+        return (projects + folders.flatMap { AssetCatalog.projects(in: $0) }).filter { seen.insert($0).inserted }
+    }
+}
+
+/// Reads libraries in the background and only reads a project again after it was saved.
+public actor AssetIndex {
+    private struct Stamp: Equatable { let date: Date?, size: Int? }
+    private var known = [URL: (stamp: Stamp, entries: [AssetEntry])]()
+
+    public init() {}
+
+    /// `unreadable` lists projects that could not be read. Projects that are gone are left out.
+    public func entries(in projects: [URL]) -> (entries: [AssetEntry], unreadable: [URL]) {
+        var result = [AssetEntry](), failed = [URL](), seen = Set<AssetEntry.ID>()
+        for url in projects {
+            if Task.isCancelled { break }
+            let file = url.appending(path: "manifest.json")
+            guard let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else {
+                known[url] = nil
+                continue
+            }
+            let stamp = Stamp(date: values.contentModificationDate, size: values.fileSize)
+            if known[url]?.stamp != stamp {
+                do { known[url] = (stamp, try AssetCatalog.assets(in: url)) } catch { known[url] = nil; failed.append(url) }
+            }
+            // A copy of a project offers the same assets. The first one counts.
+            result += (known[url]?.entries ?? []).filter { seen.insert($0.id).inserted }
+        }
+        return (result, failed)
+    }
+}
