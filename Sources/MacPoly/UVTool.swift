@@ -31,6 +31,7 @@ final class UVTool {
 
     private(set) var layout: UVLayout?
     private(set) var marks = [Bool]()
+    private(set) var markedCount = 0
     /// Selected faces, by face. Empty without any.
     private(set) var faceMarks = [Bool]()
     /// Edges that were picked as edges, and the lines they are.
@@ -65,7 +66,7 @@ final class UVTool {
     }
 
     var isEditing: Bool { drag != nil || isBrushing || live != nil }
-    var hasSelection: Bool { marks.contains(true) }
+    var hasSelection: Bool { markedCount > 0 }
     var isWorking: Bool { busy != nil }
 
     // MARK: - Following the document
@@ -84,9 +85,10 @@ final class UVTool {
         seen = editor.selection
         let faces = editor.selection.selectedFaceIDs
         faceMarks = faces.isEmpty ? [] : layout?.mesh.faces.map { faces.contains($0.id) } ?? []
-        guard let layout else { marks = []; edges = nil; lineMarks = nil; return }
+        guard let layout else { marks = []; markedCount = 0; edges = nil; lineMarks = nil; return }
         let selection = UVSelection(editor.selection, on: layout.mesh)
         marks = layout.marks(selection.corners)
+        markedCount = UVLayout.count(marks)
         edges = selection.edges
         lineMarks = selection.edges.map(layout.lineMarks)
     }
@@ -237,7 +239,12 @@ final class UVTool {
         previewIsStale = false
         let places = points
         preview = Task {
-            let mesh = await Task.detached(priority: .userInitiated) { try? layout.mesh(withPoints: places) }.value
+            let mesh = await Task.detached(priority: .userInitiated) { () -> MeshHandle? in
+                let mesh = try? layout.mesh(withPoints: places)
+                // The interface compares scenes by the content of their meshes. The mesh keeps this, so the main thread never works it out.
+                _ = mesh?.contentHashData
+                return mesh
+            }.value
             guard !Task.isCancelled else { return }
             if let mesh, isEditing { editor.previewUVs(mesh) }
             try? await Task.sleep(for: .milliseconds(40))
@@ -306,7 +313,11 @@ final class UVTool {
         busy = edit.label
         work = Task {
             let task = Task.detached(priority: .userInitiated) { [selection] in
-                Result { try edit.apply(to: layout, selection: selection, keepGoing: { !Task.isCancelled }) }
+                Result {
+                    let output = try edit.apply(to: layout, selection: selection, keepGoing: { !Task.isCancelled })
+                    _ = output.mesh.contentHashData // Kept by the mesh, see showInViewport.
+                    return output
+                }
             }
             let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
             busy = nil

@@ -2,6 +2,7 @@
 #include "pg_uv_internal.hpp"
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <numeric>
 
 using namespace pg;
@@ -31,10 +32,18 @@ struct DisjointSet {
 } // namespace
 
 struct PGUVLayoutOpaque {
+    explicit PGUVLayoutOpaque(PGMeshRef source) : mesh(source) { pg_mesh_retain(mesh); }
+    ~PGUVLayoutOpaque() { pg_mesh_release(mesh); }
+    PGUVLayoutOpaque(const PGUVLayoutOpaque&) = delete;
+    PGUVLayoutOpaque& operator=(const PGUVLayoutOpaque&) = delete;
+
+    PGMeshRef mesh;
     std::vector<PGVec2f> points;
     std::vector<uint8_t> pointFlags;
     std::vector<uint32_t> cornerPoints, facePieces, cornerTwins;
     std::vector<uint8_t> cornerJoined;
+    // Only stretch and relaxing need these, so the first of them builds them. See needTriangles.
+    std::once_flag trianglesOnce;
     std::vector<UVTriangle> triangles;
     PGAdjacency pointTriangles;
     size_t faceCount{0}, pieceCount{0};
@@ -91,16 +100,23 @@ void buildTriangles(const PGMeshOpaque& mesh, PGUVLayoutOpaque& layout) {
     });
 }
 
+/// Safe from several threads at once.
+void needTriangles(PGUVLayoutOpaque& layout) {
+    std::call_once(layout.trianglesOnce, [&] {
+        layout.triangles.clear(); // An earlier try may have run out of memory halfway.
+        buildTriangles(*layout.mesh, layout);
+    });
+}
+
 } // namespace
 
 PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnosticList* outDiagnostics) {
     if (!mesh || !outLayout) return PG_ERR_INVALID_ARGUMENT;
     *outLayout = nullptr;
     try {
-        auto layout = std::make_unique<PGUVLayoutOpaque>();
+        auto layout = std::make_unique<PGUVLayoutOpaque>(mesh);
         const size_t corners = mesh->corners.size();
         layout->faceCount = mesh->faces.size();
-        layout->facePieces.assign(mesh->faces.size(), 0);
         layout->cornerPoints.assign(corners, kInvalidIdx);
         layout->cornerTwins = mesh->cornerTwin;
         layout->cornerTwins.resize(corners, kInvalidIdx);
@@ -112,13 +128,37 @@ PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnos
             db.flush(outDiagnostics);
             return PG_ERR_NONFINITE;
         }
-        const auto islands = computeUVIslands(*mesh, true);
-        layout->pieceCount = islands.size();
-        std::vector<uint32_t> cornerPiece(corners, 0);
-        for (uint32_t i = 0; i < islands.size(); ++i) {
-            for (uint32_t f : islands[i].faceIndices) layout->facePieces[f] = i;
-            for (uint32_t c : islands[i].cornerIndices) cornerPiece[c] = i;
+        for (uint32_t e = 0; e < mesh->edges.size(); ++e) {
+            if (mesh->edges[e].flags & PG_EDGE_SEAM) continue;
+            for (uint32_t c : mesh->edgeCorners[e]) {
+                const uint32_t twin = mesh->cornerTwin[c];
+                layout->cornerJoined[c] = twin != kInvalidIdx && uvClose(mesh->corners[c].uv, mesh->corners[mesh->cornerNext[twin]].uv) &&
+                    uvClose(mesh->corners[mesh->cornerNext[c]].uv, mesh->corners[twin].uv);
+            }
         }
+        // The same pieces in the same order as computeUVIslands, without its lists.
+        layout->facePieces.assign(mesh->faces.size(), kInvalidIdx);
+        std::vector<uint32_t> open;
+        for (uint32_t seed = 0; seed < mesh->faces.size(); ++seed) {
+            if (layout->facePieces[seed] != kInvalidIdx) continue;
+            const auto piece = static_cast<uint32_t>(layout->pieceCount++);
+            layout->facePieces[seed] = piece;
+            open.push_back(seed);
+            while (!open.empty()) {
+                const auto& face = mesh->faces[open.back()];
+                open.pop_back();
+                for (uint32_t c = face.cornerStart; c < face.cornerStart + face.cornerCount; ++c) {
+                    if (!layout->cornerJoined[c]) continue;
+                    const uint32_t other = mesh->cornerFace[mesh->cornerTwin[c]];
+                    if (other == kInvalidIdx || layout->facePieces[other] != kInvalidIdx) continue;
+                    layout->facePieces[other] = piece;
+                    open.push_back(other);
+                }
+            }
+        }
+        std::vector<uint32_t> cornerPiece(corners, 0);
+        for (uint32_t c = 0; c < corners; ++c)
+            if (mesh->cornerFace[c] != kInvalidIdx) cornerPiece[c] = layout->facePieces[mesh->cornerFace[c]];
         for (uint32_t v = 0; v < mesh->vertices.size(); ++v) {
             const auto around = mesh->vertexCorners[v];
             for (size_t i = 0; i < around.size(); ++i) {
@@ -137,18 +177,12 @@ PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnos
         }
         layout->pointFlags.assign(layout->points.size(), 0);
         for (uint32_t c = 0; c < corners; ++c) {
-            const uint32_t twin = mesh->cornerTwin[c], next = mesh->cornerNext[c];
-            bool joined = twin != kInvalidIdx && !(mesh->edges[mesh->edgeIndex.at(mesh->corners[c].edgeID)].flags & PG_EDGE_SEAM);
-            joined = joined && uvClose(mesh->corners[c].uv, mesh->corners[mesh->cornerNext[twin]].uv) &&
-                uvClose(mesh->corners[next].uv, mesh->corners[twin].uv);
-            layout->cornerJoined[c] = joined;
-            if (!joined) {
+            if (!layout->cornerJoined[c]) {
                 layout->pointFlags[layout->cornerPoints[c]] |= PG_UV_POINT_BORDER;
-                layout->pointFlags[layout->cornerPoints[next]] |= PG_UV_POINT_BORDER;
+                layout->pointFlags[layout->cornerPoints[mesh->cornerNext[c]]] |= PG_UV_POINT_BORDER;
             }
             if (mesh->corners[c].flags & PG_CORNER_UV_PINNED) layout->pointFlags[layout->cornerPoints[c]] |= PG_UV_POINT_PINNED;
         }
-        buildTriangles(*mesh, *layout);
         *outLayout = layout.release();
         return PG_OK;
     } catch (const std::exception& e) {
@@ -198,6 +232,7 @@ PGStatus pg_uv_layout_stretch(PGUVLayoutRef layout, const PGVec2f* points, bool 
     for (size_t i = 0; i < layout->points.size(); ++i) if (!isFinite(points[i])) return PG_ERR_NONFINITE;
     auto at = [&](uint32_t p) { return Vec2d(points[p].x, points[p].y); };
     try {
+        needTriangles(*layout);
         std::vector<double> faceUV(layout->faceCount, 0.0), faceRest(layout->faceCount, 0.0), faceAngle(layout->faceCount, 0.0);
         double totalUV = 0, totalRest = 0;
         for (const auto& t : layout->triangles) {
@@ -253,6 +288,7 @@ PGStatus pg_uv_solver_create(PGUVLayoutRef layout, const PGVec2f* points, const 
     if (!layout || !points || !movable || !outSolver) return PG_ERR_INVALID_ARGUMENT;
     *outSolver = nullptr;
     try {
+        needTriangles(*layout);
         auto s = std::make_unique<PGUVSolverOpaque>();
         const size_t n = layout->points.size();
         s->layout = layout;

@@ -34,7 +34,8 @@ extension InterfacePicture {
         },
         uv("uv-panel") { showUVPanels($0, $1) },
         uv("uv-panel-light", appearance: .light) { showUVPanels($0, $1) },
-        InterfacePicture("uv-check", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkUVs($0) }
+        InterfacePicture("uv-check", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkUVs($0) },
+        InterfacePicture("uv-time", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkUVs($0, timesOnly: true) }
     ]
 
     private static func uv(_ name: String, appearance: StudioAppearance = .dark,
@@ -95,7 +96,7 @@ extension InterfacePicture {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
-    private static func checkUVs(_ controller: StudioWindowController) async throws {
+    private static func checkUVs(_ controller: StudioWindowController, timesOnly: Bool = false) async throws {
         let state = controller.macPolyDocument.editorState, tool = state.uv
         func find(_ view: NSView) -> UVCanvasNSView? { (view as? UVCanvasNSView) ?? view.subviews.lazy.compactMap(find).first }
         guard let window = controller.window, let view = window.contentView.flatMap(find) else { throw CheckFailure(description: "No UV canvas") }
@@ -106,6 +107,7 @@ extension InterfacePicture {
                                               context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
             try await Task.sleep(for: .milliseconds(ms))
         }
+        if timesOnly { try await time(state, view, steps: 600) { mouse($0, $1) }; return }
         /// Four by four quads, laid flat over the middle of the tile.
         let plane = MeshHandle.plane(id: id, segX: 4, segZ: 4)
         let start = try plane.replacingActiveUVs(plane.corners.map { SIMD2($0.uv.x, $0.uv.y) * 0.5 + 0.25 })
@@ -171,6 +173,63 @@ extension InterfacePicture {
         click(SIMD2(0.9, 0.9))
         try check(selected == 0, "a click on nothing clears the selection")
         try check(uvs() == uvs0, "selecting changes nothing")
+
+        // Zooming and panning. The events are made up and go to the view alone.
+        func checkZoomAndPan() throws {
+            func wheel(_ dx: Double, _ dy: Double, at uv: SIMD2<Float>, _ flags: CGEventFlags = [], precise: Bool = true) throws {
+                guard let event = CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line, wheelCount: 2,
+                                          wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0) else { throw CheckFailure(description: "No scroll event") }
+                view.scrollWheel(with: try placed(event, at: uv, flags))
+            }
+            func placed(_ event: CGEvent, at uv: SIMD2<Float>, _ flags: CGEventFlags = []) throws -> NSEvent {
+                // An event without a window counts from the bottom of the main screen. The view reads that as a place in the window.
+                let goal = view.convert(view.place(uv), to: nil)
+                event.flags = flags
+                event.location = CGPoint(x: goal.x, y: CGDisplayBounds(CGMainDisplayID()).height - goal.y)
+                guard let made = NSEvent(cgEvent: event) else { throw CheckFailure(description: "No event") }
+                try check(hypot(made.locationInWindow.x - goal.x, made.locationInWindow.y - goal.y) < 1, "a made-up event lands where it should")
+                return made
+            }
+            func near(_ a: CGPoint, _ b: CGPoint, _ limit: CGFloat = 1.5) -> Bool { hypot(a.x - b.x, a.y - b.y) < limit }
+            func pointsUnderPointer(_ what: String) throws {
+                key("1")
+                for uv in [SIMD2<Float>(0.5, 0.5), SIMD2(0.625, 0.5)] {
+                    click(uv)
+                    try check(selected == 1 && simd_distance(tool.bounds!.min, uv) < 1e-6, "a click finds its point after \(what)")
+                }
+            }
+            view.showTile()
+            let still = SIMD2<Float>(0.6, 0.4)
+            for precise in [true, false] {
+                let place = view.place(still), size = view.unit
+                try wheel(0, precise ? 60 : 6, at: still, precise ? .maskCommand : [], precise: precise)
+                try check(view.unit > size * 1.2 && near(view.place(still), place), "zooming keeps the place under the pointer")
+                try pointsUnderPointer("zooming in")
+            }
+            let zoomed = view.unit, before = view.place(still)
+            try wheel(30, -20, at: still)
+            try check(view.unit == zoomed && near(view.place(still), CGPoint(x: before.x + 30, y: before.y - 20)), "scrolling pans")
+            try pointsUnderPointer("panning")
+            guard let pull = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDragged, mouseCursorPosition: .zero, mouseButton: .center) else { throw CheckFailure(description: "No drag event") }
+            pull.setIntegerValueField(.mouseEventDeltaX, value: -12)
+            pull.setIntegerValueField(.mouseEventDeltaY, value: 25)
+            let held = view.place(still)
+            view.otherMouseDragged(with: try placed(pull, at: still))
+            try check(near(view.place(still), CGPoint(x: held.x - 12, y: held.y + 25)), "the middle button pans")
+            try pointsUnderPointer("a pan with the middle button")
+            try wheel(0, -90, at: still, .maskCommand)
+            try pointsUnderPointer("zooming out")
+            key("4")
+            click(SIMD2(0.31, 0.31))
+            key("f")
+            try check(near(view.place(SIMD2(0.5, 0.5)), CGPoint(x: view.bounds.midX + 18, y: view.bounds.midY)) &&
+                      view.bounds.contains(view.place(SIMD2(0.25, 0.25))) && view.bounds.contains(view.place(SIMD2(0.75, 0.75))), "F shows the selection")
+            let close = view.unit
+            key("F", .shift)
+            try check(view.unit < close && view.bounds.contains(view.place(.zero)) && view.bounds.contains(view.place(SIMD2(1, 1))), "Shift-F shows the tile")
+            try check(uvs() == uvs0, "zooming and panning change nothing")
+        }
+        try checkZoomAndPan()
 
         // Dragging.
         key("w")
@@ -366,7 +425,7 @@ extension InterfacePicture {
     }
 
     /// Prints what one drag step costs the main thread, with a grid of 50,176 quads.
-    private static func time(_ state: DocumentEditorState, _ view: UVCanvasNSView, mouse: (NSEvent.EventType, SIMD2<Float>) -> Void) async throws {
+    private static func time(_ state: DocumentEditorState, _ view: UVCanvasNSView, steps: Int = 60, mouse: (NSEvent.EventType, SIMD2<Float>) -> Void) async throws {
         guard let id = state.activeObject?.kind.meshData?.meshID else { return }
         _ = state.commit(.replaceMesh(meshID: id, newMesh: MeshHandle.plane(id: id, segX: 224, segZ: 224), label: "Large shape"))
         try await Task.sleep(for: .seconds(2))
@@ -383,14 +442,14 @@ extension InterfacePicture {
         }
         state.uv.pickMode = .island
         state.setActiveGizmoTool(.translate)
-        for brush in [false, true] {
+        for brush in [true, false] {
             state.uv.usesBrush = brush
             state.uv.brushSize = 40
             mouse(.leftMouseDown, SIMD2(0.31, 0.31))
             var events = [Double](), drawing = [Double](), whole = [Double]()
-            for step in 1...60 {
+            for step in 1...steps {
                 let start = now()
-                events.append(cpu { mouse(.leftMouseDragged, SIMD2(0.31 + Float(step) * 0.002, 0.31)) })
+                events.append(cpu { mouse(.leftMouseDragged, SIMD2(0.31 + Float(step % 60) * 0.002, 0.31)) })
                 drawing.append(cpu { view.display() })
                 // Everything else on the main thread until the next step counts as well, such as the 3D canvas.
                 try await Task.sleep(for: .milliseconds(20))
@@ -401,6 +460,15 @@ extension InterfacePicture {
             let name = brush ? "brush" : "drag"
             report("\(name) event", events); report("\(name) canvas", drawing); report("\(name) with everything else", whole)
         }
+        // One drag as an artist makes it, from the button going down to the committed edit.
+        var presses = [Double](), releases = [Double]()
+        for turn in 0..<8 {
+            presses.append(cpu { mouse(.leftMouseDown, SIMD2(0.31, 0.31)); mouse(.leftMouseDragged, SIMD2(0.33, 0.31)) })
+            try await Task.sleep(for: .milliseconds(300))
+            releases.append(cpu { mouse(.leftMouseUp, SIMD2(0.33 + Float(turn) * 0.001, 0.31)) })
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        report("press", presses); report("release and commit", releases)
         report("analysis after an edit", (0..<5).map { _ in cpu { state.refreshUVAnalysis() } })
     }
 }

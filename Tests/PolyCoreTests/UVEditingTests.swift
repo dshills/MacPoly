@@ -123,6 +123,22 @@ final class UVEditingTests: XCTestCase {
         XCTAssertGreaterThan(scale.change(at: SIMD2(0.2, 0.2), snap: nil).scale.x, 0, "Never collapses for good")
     }
 
+    /// The layout finds pieces on its own for speed. They have to be the ones that packing and the report use.
+    func testPiecesMatchTheAnalysis() throws {
+        var mesh = MeshHandle.uvSphere()
+        for seed in 0..<4 {
+            let layout = try UVLayout(mesh), report = try mesh.uvAnalyze().get()
+            XCTAssertEqual(layout.pieceCount, report.islandCount)
+            var seen = 0
+            for piece in layout.facePieces { // Numbered by their first face
+                XCTAssertLessThanOrEqual(Int(piece), seen)
+                seen = max(seen, Int(piece) + 1)
+            }
+            XCTAssertEqual(seen, layout.pieceCount)
+            mesh = try UVEdit.split.apply(to: mesh, selection: faces(mesh, Array(seed * 7..<(seed * 7 + 5)))).mesh
+        }
+    }
+
     // MARK: UV-02
 
     func testSplitThenStitchBringsTheMapBack() throws {
@@ -140,6 +156,9 @@ final class UVEditingTests: XCTestCase {
         })
         let edges = UVSelection(corners: all(mesh).corners, edges: [border.id])
         XCTAssertEqual(layout.matchingLines(layout.marks(faces(away, [1]).corners)).count, 1)
+        let both = layout.points.map { _ in true }
+        XCTAssertEqual(layout.matchingLines(both).count, 0)
+        XCTAssertEqual(layout.matchingLines(both, edges: [border.id]).count, 2, "Each side of a picked edge is the partner of the other")
         let joined = try UVEdit.stitch.apply(to: away, selection: edges).mesh
         XCTAssertEqual(try UVLayout(joined).pieceCount, 1)
         XCTAssertLessThan(try worst(joined), 0.01)
