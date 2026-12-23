@@ -54,6 +54,7 @@
 		08EF9A25BCA54D324B35A6EB /* ArtistToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11588AF4722C66A7F16D34E1 /* ArtistToolTests.swift */; };
 		092D12AC240262790283677D /* SequenceTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AE5ACA63C13636402F2471 /* SequenceTimelineTests.swift */; };
 		097D3B8AB4ECBFC6DC1F4DA8 /* GeometryNodeStarters.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0ED75BE0AE6299310C1CEB /* GeometryNodeStarters.swift */; };
+		098D326A9E18DEB4FFE3F8C9 /* pg_visible_part.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 381EA226E61D09D3231FB09D /* pg_visible_part.cpp */; };
 		0999B165EFF88BE2B129044B /* MeshLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 116DA96673578D1135BD3848 /* MeshLayers.swift */; };
 		09A2DAAEF7C8F4F9E4C1A4BD /* CompositorStudioSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA6900A7EB33A59A572E7A4 /* CompositorStudioSheetView.swift */; };
 		0A5036270AE1B96A27B042F6 /* pg_remesh_decimate.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 788F17C21A2FDA3BC38BA534 /* pg_remesh_decimate.cpp */; };
@@ -1825,6 +1826,7 @@
 		37B40A0239DD17ED08DE3B88 /* EdgeRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeRouteTests.swift; sourceTree = "<group>"; };
 		37E893E1A0189EB89787E387 /* DracoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DracoTests.swift; sourceTree = "<group>"; };
 		381974C5B83756DFA7989212 /* HexText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HexText.swift; sourceTree = "<group>"; };
+		381EA226E61D09D3231FB09D /* pg_visible_part.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_visible_part.cpp; sourceTree = "<group>"; };
 		382CE8CFA36D9DC3BF9F88E4 /* ShaderTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderTypes.swift; sourceTree = "<group>"; };
 		389DC5838797BE5F73624AE3 /* DrawingStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStudioView.swift; sourceTree = "<group>"; };
 		38E230A506368CE15DAA11C1 /* RigAuthoringStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigAuthoringStorageTests.swift; sourceTree = "<group>"; };
@@ -3274,6 +3276,7 @@
 				1F5CBFC7F9A8F362DBBDACCA /* pg_uv_internal.hpp */,
 				07647C00647766A58BF892A4 /* pg_uv_layout.cpp */,
 				111E487F138C4844204FFC66 /* pg_uv.cpp */,
+				381EA226E61D09D3231FB09D /* pg_visible_part.cpp */,
 				452C6FE3A01367832FD92668 /* pg_wear.cpp */,
 				8F415C5AE98FBD7FCB89BC66 /* pg_zstd.c */,
 				CDB70E08D3AC65808E51ACDC /* vendor */,
@@ -5393,6 +5396,7 @@
 				7A6AA75628215FF8129D2AC8 /* pg_trim.cpp in Sources */,
 				E9A422707B0E2951CA79E89D /* pg_uv.cpp in Sources */,
 				29DB3B9C4395E458A57655A3 /* pg_uv_layout.cpp in Sources */,
+				098D326A9E18DEB4FFE3F8C9 /* pg_visible_part.cpp in Sources */,
 				0F46943079ACA621632A3E10 /* pg_wear.cpp in Sources */,
 				333EDC30807E63A25E94FAE5 /* pg_zstd.c in Sources */,
 				7AB740C6374D9A647E7006A1 /* vertexcodec.cpp in Sources */,

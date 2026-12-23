@@ -148,12 +148,13 @@ public extension MeshHandle {
     var nextFaceSet: UInt32 { (faces.reduce(0) { max($0, $1.flags & Self.faceSetBits) } >> Self.faceSetShift) + 1 }
     var hasHiddenFaces: Bool { faces.contains { $0.flags & Self.hiddenBit != 0 } }
 
-    /// The part to look at while sculpting. Hidden faces stay in the mesh itself.
-    func hidingSculptedFaces() throws -> MeshHandle {
-        let hidden = faces.filter { $0.flags & Self.hiddenBit != 0 }.map(\.id)
-        if hidden.isEmpty { return self }
-        guard hidden.count < faceCount else { throw PolyCoreError.invalidOperation("Keep some faces visible.") }
-        return try deleteElements(domain: .face, elementIDs: hidden).get().mesh
+    /// The part to look at while sculpting. Hidden faces stay in the mesh itself. `previous` is an earlier result of
+    /// the same stroke and makes the next one cheap.
+    func hidingSculptedFaces(_ more: [UInt32] = [], after previous: MeshHandle? = nil) throws -> MeshHandle {
+        if more.isEmpty && !hasHiddenFaces { return self }
+        return try sculptEdit("Keep some faces visible.") { out, _ in
+            more.withUnsafeBufferPointer { pg_mesh_visible_part(rawRef, $0.baseAddress, $0.count, previous?.rawRef, &out) }
+        }
     }
 
     func settingFaceSetValues(_ values: [UInt32]) throws -> MeshHandle {
