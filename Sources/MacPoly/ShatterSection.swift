@@ -80,9 +80,11 @@ private struct ShatterForm: View {
         if let failure = editor.effects.failure(for: object.id) {
             EffectCard(symbol: "xmark.octagon.fill", tint: .red, title: "It could not be shattered", detail: failure.message, isAlert: true,
                        identifier: "macpoly.shatter.problem") {
-                Button("Repair Mesh") { if editor.autoRepairActiveMesh() != nil { editor.shatterSelected() } }
-                    .help("Closes holes and joins loose points, then tries again. Undo takes it back.")
-                    .accessibilityIdentifier("macpoly.shatter.repair")
+                if failure.isRepairable {
+                    Button("Repair Mesh") { if editor.autoRepairActiveMesh() != nil { editor.shatterSelected() } }
+                        .help("Closes holes and joins loose points, then tries again. Undo takes it back.")
+                        .accessibilityIdentifier("macpoly.shatter.repair")
+                }
             }
         }
         if isBreaking {

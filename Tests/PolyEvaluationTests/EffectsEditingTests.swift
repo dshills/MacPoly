@@ -273,6 +273,39 @@ final class EffectsEditingTests: XCTestCase {
         XCTAssertNotNil(effects.failure)
     }
 
+    /// The real cutter behind the same controls.
+    func testTheRealCutterBreaksAndPutsBack() async throws {
+        let (doc, ids) = try scene(1) { _, object in object.physics = ObjectPhysics() }
+        let host = Host(doc), effects = controller(shatter: EffectsService.live.shatter)
+        effects.shatter.pieces = 6
+        effects.shatter(ids[0], in: host)
+        try await wait("the pieces") { effects.breaking == nil }
+        XCTAssertNil(effects.failure?.message)
+        let after = host.effectsDocument, group = try XCTUnwrap(after.shatterGroups.first)
+        XCTAssertGreaterThanOrEqual(group.pieces.count, 6)
+        XCTAssertEqual(after.objects.count, group.pieces.count + 1)
+        XCTAssertEqual(after.objects[ids[0]]?.physics?.isEnabled, false)
+        let original = try XCTUnwrap(after.objects[ids[0]])
+        XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(original), label: "Put Back Together")))
+        let back = host.effectsDocument
+        XCTAssertEqual(back.objects[ids[0]], doc.objects[ids[0]])
+        XCTAssertEqual(back.objects.count, 1)
+        XCTAssertTrue(back.shatterGroups.isEmpty)
+    }
+
+    func testRepairIsOfferedOnlyWhereItHelps() async throws {
+        let sheet = MeshHandle.plane()
+        var doc = DocumentSnapshot.makeEmpty()
+        let object = SceneObject(name: "Sheet", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: sheet.meshID)))
+        doc = try DocumentReducer.apply(command: .addObject(object: object, mesh: sheet), to: doc, selection: SelectionState()).get().snapshot
+        let host = Host(doc), effects = controller(shatter: EffectsService.live.shatter)
+        effects.shatter(object.id, in: host)
+        try await wait("the refusal") { effects.breaking == nil }
+        XCTAssertEqual(effects.failure(for: object.id)?.isRepairable, true, effects.failure?.message ?? "no refusal")
+        XCTAssertEqual(host.effectsDocument.revision, doc.revision)
+        XCTAssertFalse(PhysicsFailure(message: "This mesh has more than 200,000 triangles. Simplify it with Decimate, then shatter it.", objectID: object.id).isRepairable)
+    }
+
     func testPicturesOfEveryStarterCanBeDrawn() throws {
         for starter in ParticleStarter.allCases {
             let scene = try ParticlePictures.scene(starter)

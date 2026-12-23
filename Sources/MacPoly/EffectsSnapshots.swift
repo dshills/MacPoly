@@ -113,7 +113,7 @@ extension InterfacePicture {
                 (.shatter, { _ in }),
                 (.shatter, { $0.effects.aim(at: [0.6, 1.2, 0], on: $0.activeObject!.id) }),
                 (.shatter, { state in
-                    state.effects.service = service { _, _, _ in throw PolyCoreError.invalidOperation("‘Vase’ has a hole. Close it, or press Repair Mesh.") }
+                    state.effects.service = service { _, _, _ in throw PolyCoreError.invalidOperation("Only a closed mesh can shatter, and this one has open or shared edges. Close them with Auto-Repair Mesh, or give the surface a thickness with Solidify.") }
                     state.shatterSelected()
                 }),
                 (.shatter, { state in

@@ -394,3 +394,25 @@ enum ParticleRunState: Equatable {
 
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded(.down)))%" }
 }
+
+extension ShatterGroup {
+    /// The pieces that hold on to each other, in a steady order.
+    var pieces: [ObjectID] { Set(bonds.flatMap { [$0.a, $0.b] }).sorted() }
+
+    /// Deletes the pieces and brings the original back as it was. Shattering hid it and turned its physics off.
+    func puttingBack(_ original: SceneObject) -> [DocumentCommand] {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: pieces, keepChildren: true),
+                                           .setVisibility(objectIDs: [original.id], viewportVisible: true),
+                                           .setRenderIncluded(objectIDs: [original.id], renderVisible: true)]
+        if var settings = original.physics, !settings.isEnabled {
+            settings.isEnabled = true
+            commands.append(.setObjectPhysics(settings: [original.id: settings]))
+        }
+        return commands + [.selectObjects(ids: [original.id])]
+    }
+}
+
+extension PhysicsFailure {
+    /// Auto-Repair Mesh closes holes and turns faces outward. The other reasons need another remedy, which the message names.
+    var isRepairable: Bool { message.contains("Auto-Repair") || message.contains("Recalculate Normals") }
+}

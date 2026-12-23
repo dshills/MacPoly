@@ -94,16 +94,7 @@ extension DocumentEditorState: EffectsHost {
     func putBackTogether(_ group: ShatterGroup) {
         guard let original = snapshot.objects[group.original] else { return reportTransientError("The original object was deleted.") }
         stopPlayback()
-        // Shattering turned its physics off.
-        var physics = [DocumentCommand]()
-        if var settings = original.physics, !settings.isEnabled {
-            settings.isEnabled = true
-            physics.append(.setObjectPhysics(settings: [group.original: settings]))
-        }
-        commit(.batch(commands: physics + [.deleteObjects(objectIDs: group.pieces, keepChildren: true),
-                                 .setVisibility(objectIDs: [group.original], viewportVisible: true),
-                                 .setRenderIncluded(objectIDs: [group.original], renderVisible: true),
-                                 .selectObjects(ids: [group.original])], label: "Put Back Together"))
+        commit(.batch(commands: group.puttingBack(original), label: "Put Back Together"))
     }
 
     /// Commands from the palette, without the "effects." in front.
@@ -123,9 +114,4 @@ extension DocumentEditorState: EffectsHost {
             shatterSelected()
         }
     }
-}
-
-extension ShatterGroup {
-    /// The pieces that hold on to each other, in a steady order.
-    var pieces: [ObjectID] { Set(bonds.flatMap { [$0.a, $0.b] }).sorted() }
 }
