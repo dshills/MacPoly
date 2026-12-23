@@ -9,9 +9,13 @@ public enum ConstrainedMotion {
     public typealias Sample = (tick: Int64, transform: Transform)
 
     // A zero authored influence can be keyed or driven above zero.
-    private static func needsSampling(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
+    fileprivate static func needsSampling(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
         guard constraint.enabled else { return false }
         if constraint.influence > 0 { return true }
+        return keysInfluence(constraint, in: snapshot)
+    }
+
+    fileprivate static func keysInfluence(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
         guard case .childOf = constraint.kind, let animation = snapshot.propertyAnimation else { return false }
         func matches(_ path: AnimatedPath) -> Bool {
             path.channel == .constraintInfluence && path.element == constraint.id
@@ -76,7 +80,11 @@ public enum ConstrainedMotion {
         return nil
     }
 
-    static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>) -> [DiagnosticItem] {
+    /// `sampledJoints` says that the file's action holds solved joints, so IK on an exported skin is kept.
+    /// `basePose` says that the file's shapes are made without skins and shape keys. Neither helps geometry
+    /// that a graph copied from another object.
+    static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, sampledJoints: Bool = false,
+                                  basePose: Bool = false) -> [DiagnosticItem] {
         let animated = Set(snapshot.clips.values.flatMap { clip in
             clip.actionTargets(in: snapshot).filter(\.isTransformChannel).map(\.objectID)
         })
@@ -89,23 +97,11 @@ public enum ConstrainedMotion {
             }
             return false
         }
-        let changed = Set(snapshot.clips.values.flatMap { $0.actionTargets(in: snapshot).map(\.objectID) })
-        /// A graph sees its own movement too, because sources are placed relative to it.
-        func readsChange(_ host: ObjectID, _ graph: GeometryNodeGraph) -> Bool {
-            var pending = [host], seen = Set<ObjectID>()
-            while let id = pending.popLast() {
-                guard seen.insert(id).inserted else { continue }
-                if canMove(id) || id != host && changed.contains(id) { return true }
-                if let own = id == host ? graph : snapshot.objects[id]?.kind.meshData?.geometryGraph {
-                    pending += snapshot.geometryDependencies(of: own)
-                }
-            }
-            return false
-        }
+        let sources = GraphSourceChanges(snapshot)
         return ids.sorted().compactMap { id in
             guard let obj = snapshot.objects[id], case .mesh(let mesh) = obj.kind else { return nil }
             let reason: String
-            if let binding = mesh.skinBinding,
+            if !sampledJoints, let binding = mesh.skinBinding,
                snapshot.skeletons[binding.skeletonID]?.ikConstraints.contains(where: { $0.weight > 0 }) == true {
                 reason = "IK deformation"
             } else if mesh.modifiers.contains(where: {
@@ -118,8 +114,9 @@ public enum ConstrainedMotion {
                 return canMove(id) || canMove(target)
             }) {
                 reason = "changing target-dependent geometry"
-            } else if let graph = mesh.geometryGraph, graph.readsScene, readsChange(id, graph) {
-                reason = "geometry nodes that follow a moving object"
+            } else if let graph = mesh.geometryGraph, graph.readsScene,
+                      let change = sources.change(host: id, graph: graph) ?? (basePose ? sources.lostPose(host: id, graph: graph) : nil) {
+                reason = change
             } else { return nil }
             return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
                 message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",
@@ -364,5 +361,159 @@ public enum ConstrainedMotion {
             previous = values
         }
         return output
+    }
+}
+
+/// Finds what makes the geometry that a graph reads from other objects change over time.
+private struct GraphSourceChanges {
+    let snapshot: DocumentSnapshot
+    private var moved = Set<ObjectID>()
+    private var shaped = Set<ObjectID>()
+    private var bent = Set<SkeletonID>()
+
+    init(_ snapshot: DocumentSnapshot) {
+        self.snapshot = snapshot
+        for target in snapshot.clips.values.flatMap({ $0.actionTargets(in: snapshot) }) {
+            switch target {
+            case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): moved.insert(id)
+            case .shapeKeyWeight(let id, _): shaped.insert(id)
+            case .jointTranslation(let id, _), .jointRotation(let id, _): bent.insert(id)
+            case .lightIntensity, .cameraFocalLength: break
+            }
+        }
+        guard let animation = snapshot.propertyAnimation else { return }
+        for path in animation.curves.map(\.target) + animation.drivers.map(\.target) {
+            let object = ObjectID(rawValue: path.owner)
+            switch path.channel {
+            case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: moved.insert(object)
+            case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
+            case .shapeWeight, .geometryInput: shaped.insert(object)
+            case .bevelWidth, .thickness, .deformFactor:
+                let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []
+                if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
+            // Influence is checked with its constraint. The rest does not reach geometry.
+            case .constraintInfluence, .lightIntensity, .lightRed, .lightGreen, .lightBlue, .cameraFocalLength,
+                 .baseRed, .baseGreen, .baseBlue, .opacity, .roughness, .metallic, .emissionRed, .emissionGreen, .emissionBlue,
+                 .shaderInput, .custom: break
+            }
+        }
+    }
+
+    /// Follows parents and constraint targets. A constraint to something still is still.
+    private func moves(_ id: ObjectID) -> Bool {
+        var pending = [id], seen = Set<ObjectID>()
+        while let current = pending.popLast() {
+            guard seen.insert(current).inserted, let object = snapshot.objects[current] else { continue }
+            if moved.contains(current) || ConstrainedMotion.timeDriven(object) { return true }
+            if let parent = object.parentID { pending.append(parent) }
+            for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
+                if ConstrainedMotion.keysInfluence(constraint, in: snapshot) { return true }
+                if let target = constraint.kind.dependency { pending.append(target) }
+            }
+        }
+        return false
+    }
+
+    /// Whether one object moves as seen from the other. Parents they share carry both along, unless a
+    /// constraint ties one of them to the scene.
+    private func moves(_ a: ObjectID, against b: ObjectID) -> Bool {
+        func chain(_ id: ObjectID) -> [ObjectID] {
+            var result = [ObjectID](), next: ObjectID? = id
+            while let current = next, !result.contains(current) {
+                result.append(current)
+                next = snapshot.objects[current]?.parentID
+            }
+            return result
+        }
+        let first = chain(a), second = chain(b), shared = first.first(where: second.contains)
+        let carried = shared.map(moves) ?? false
+        for id in first.prefix(while: { $0 != shared }) + second.prefix(while: { $0 != shared }) {
+            guard let object = snapshot.objects[id] else { continue }
+            if moved.contains(id) || ConstrainedMotion.timeDriven(object) { return true }
+            for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
+                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.kind.dependency.map(moves) == true { return true }
+            }
+        }
+        return false
+    }
+
+    /// Whether the finished mesh changes, apart from what its own graph reads.
+    private func changesShape(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
+        if shaped.contains(id) { return true }
+        if let binding = mesh.skinBinding {
+            // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
+            if bent.contains(binding.skeletonID) || moves(id) { return true }
+            if snapshot.skeletons[binding.skeletonID]?.ikConstraints.contains(where: {
+                $0.weight > 0 && $0.targetObjectID.map(moves) == true
+            }) == true { return true }
+        }
+        // Modifiers read the base mesh of their target, so only its place matters.
+        return mesh.modifiers.contains { modifier in
+            guard modifier.enabled else { return false }
+            if case .particleEmitter = modifier.kind { return true }
+            guard let target = modifier.kind.targetObjectID, target != id else { return false }
+            return moves(id, against: target)
+        } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+    }
+
+    private func name(_ id: ObjectID) -> String { snapshot.objects[id]?.name ?? id.uuidString }
+
+    /// Why the result of `graph` changes, or nil when everything it reads is still. Keys on the graph's
+    /// own inputs are not included. Those are reported with every other keyed property.
+    func change(host: ObjectID, graph: GeometryNodeGraph) -> String? {
+        var pending = [(id: host, graph: graph)], seen: Set<ObjectID> = [host]
+        while let reader = pending.popLast() {
+            for reference in reader.graph.references {
+                let targets: [ObjectID], geometry: Bool
+                var placed = false
+                switch reference.source {
+                case .geometry(let id): (targets, geometry) = ([id], true)
+                case .curve(let id): (targets, geometry) = ([id], false)
+                // Members keep their places in the scene when they are not relative to the reader.
+                case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
+                }
+                if targets.contains(where: { reference.relative ? moves($0, against: reader.id) : placed && moves($0) }) {
+                    return "geometry nodes that follow a moving object"
+                }
+                guard geometry else { continue }
+                for id in targets where seen.insert(id).inserted {
+                    guard let mesh = snapshot.objects[id]?.kind.meshData else { continue }
+                    if changesShape(id, mesh) { return "geometry nodes that read the changing object '\(name(id))'" }
+                    if let own = mesh.geometryGraph { pending.append((id, own)) }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Names a still source whose skin or shape keys hold a pose that a file made of base shapes would drop.
+    func lostPose(host: ObjectID, graph: GeometryNodeGraph) -> String? {
+        var sources = [ObjectID](), seen: Set<ObjectID> = [host], pending = Array(snapshot.geometryDependencies(of: graph))
+        while let id = pending.popLast() {
+            guard seen.insert(id).inserted else { continue }
+            sources.append(id)
+            if let own = snapshot.objects[id]?.kind.meshData?.geometryGraph { pending += snapshot.geometryDependencies(of: own) }
+        }
+        var posed = snapshot
+        posed.renderSettings.activeClipID = nil
+        posed.propertyAnimation = nil
+        let evaluator = SceneEvaluator()
+        for id in sources.sorted() {
+            guard let object = snapshot.objects[id], var mesh = object.kind.meshData,
+                  mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty else { continue }
+            // Only the deformed base matters here, so leave out everything that comes after it.
+            mesh.modifiers = []
+            mesh.geometryGraph = nil
+            posed.objects[id]?.kind = .mesh(mesh)
+            let probe = GeometryNodeGraph(nodes: [GeometryNode(name: "Pose", kind: .objectInfo, parameters: ["object": .string(id.uuidString)])], links: [])
+            guard let shown = try? evaluator.geometryScene(for: host, graph: probe, snapshot: posed, quality: .full)?.objects[id]?.mesh,
+                  let base = snapshot.sculpts[mesh.meshID]?.activeMesh ?? snapshot.meshes[mesh.meshID] else { continue }
+            let limit = 1e-5 * max(1e-3, simd_length(base.bounds.extents))
+            let far = shown.vertexCount != base.vertexCount || zip(shown.vertices, base.vertices).contains {
+                simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) > limit
+            }
+            if far { return "geometry nodes that read the posed object '\(object.name)'" }
+        }
+        return nil
     }
 }
