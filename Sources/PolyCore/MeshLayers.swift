@@ -197,11 +197,12 @@ public extension MeshHandle {
         }
         if mode == .edge {
             let layout = try UVLayout(self)
-            guard let line = layout.line(near: point, radius: radius) else { return nil }
+            guard let index = layout.line(near: point, radius: radius) else { return nil }
             var marks = [Bool](repeating: false, count: layout.points.count)
-            marks[Int(line.a)] = true
-            marks[Int(line.b)] = true
+            marks[Int(layout.lines[index].a)] = true
+            marks[Int(layout.lines[index].b)] = true
             result.corners = layout.cornerIDs(marks)
+            result.edges = [corners[Int(layout.lineCorners[index])].edgeID]
             return result
         }
         let records = corners
@@ -293,6 +294,7 @@ public extension MeshHandle {
 public extension SelectionState {
     /// Box and lasso picks. They replace, add to or take away from the selection.
     mutating func selectUVRegion(_ picked: MeshComponentSelection, on mesh: MeshHandle, adding: Bool, removing: Bool) {
+        if !picked.edges.isEmpty { selectUVEdges(picked, on: mesh, adding ? .add : removing ? .remove : .replace); return }
         if !picked.faces.isEmpty || !picked.corners.isEmpty {
             if removing {
                 // Remove what is selected, never add the rest.
@@ -313,11 +315,34 @@ public extension SelectionState {
         }
     }
 
-    /// Point and polygon picks are exclusive. Shift toggles within either
+    private enum EdgeChange { case replace, toggle, add, remove }
+
+    /// Edges are kept as edges, because two selected points do not always mean the edge between them. The corners say
+    /// which side of an open edge is meant.
+    private mutating func selectUVEdges(_ picked: MeshComponentSelection, on mesh: MeshHandle, _ change: EdgeChange) {
+        let old = selectedFaceIDs.isEmpty && !selectedCornerIDs.isEmpty ? selectedEdgeIDs : []
+        var edges = picked.edges, corners = picked.corners
+        if change != .replace, !old.isEmpty {
+            // Picking the other side of a selected edge adds that side.
+            let removes = change == .remove || (change == .toggle && edges.isSubset(of: old) && corners.isSubset(of: selectedCornerIDs))
+            edges = removes ? old.subtracting(edges) : old.union(edges)
+            if removes { corners = selectedCornerIDs } else { corners.formUnion(selectedCornerIDs) }
+            if let layout = try? UVLayout(mesh) { corners = layout.cornerIDs(ofEdges: edges, within: layout.marks(corners)) }
+        } else if change == .remove { return }
+        domain = .face
+        selectedVertexIDs.removeAll()
+        selectedFaceIDs.removeAll()
+        selectedEdgeIDs = edges
+        selectedCornerIDs = corners
+        activeElementID = nil
+    }
+
+    /// Point, edge and polygon picks are exclusive. Shift toggles within either
     /// group, with a partially selected island expanded on the first click.
     mutating func selectUV(_ picked: MeshComponentSelection, on mesh: MeshHandle, additive: Bool) {
+        if !picked.edges.isEmpty { selectUVEdges(picked, on: mesh, additive ? .toggle : .replace); return }
         domain = .face
-        if !additive || picked.faces.isEmpty != selectedFaceIDs.isEmpty {
+        if !additive || !selectedEdgeIDs.isEmpty || picked.faces.isEmpty != selectedFaceIDs.isEmpty {
             selectedFaceIDs.removeAll()
             selectedCornerIDs.removeAll()
         } else if !picked.faces.isEmpty && !selectedFaceIDs.isEmpty && selectedCornerIDs.isEmpty {

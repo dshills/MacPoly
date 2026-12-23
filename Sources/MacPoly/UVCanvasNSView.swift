@@ -114,6 +114,8 @@ final class UVCanvasNSView: NSView {
         painter.unit = unit
         painter.size = bounds.size
         painter.faces.faces = tool.faceMarks
+        painter.edges = tool.edges
+        painter.lineMarks = tool.lineMarks
         // The report belongs to the committed map, so it would be wrong during a drag.
         if !tool.isEditing, let report = editor.uvAnalysis {
             func marks(_ ids: [UInt64], _ shown: Bool) -> [Bool] {
@@ -346,7 +348,7 @@ final class UVCanvasNSView: NSView {
         case .pan: origin.x += event.deltaX; origin.y += event.deltaY
         case .pending(let start, _):
             guard hypot(p.x - start.x, p.y - start.y) > 3 else { return }
-            let kind: UVDrag.Kind? = event.modifierFlags.contains(.shift) ? nil : [.translate: .move, .rotate: .turn, .scale: .scale][editor.activeGizmoTool]
+            let kind: UVDrag.Kind? = !event.modifierFlags.isDisjoint(with: [.shift, .command]) ? nil : [.translate: .move, .rotate: .turn, .scale: .scale][editor.activeGizmoTool]
             if let kind {
                 press = tool.begin(kind, at: uv(start), editor: editor) ? .drag : .none
                 tool.update(to: uv(p), pointsPerUnit: unit, editor: editor)
@@ -398,9 +400,10 @@ final class UVCanvasNSView: NSView {
     }
     override func mouseExited(with event: NSEvent) { hover = nil; if tool.usesBrush { needsDisplay = true } }
 
-    override func otherMouseDown(with event: NSEvent) { press = .pan }
-    override func otherMouseDragged(with event: NSEvent) { mouseDragged(with: event) }
-    override func otherMouseUp(with event: NSEvent) { press = .none }
+    // The middle button only pans, so it never touches what the left button is doing.
+    override func otherMouseDown(with event: NSEvent) {}
+    override func otherMouseDragged(with event: NSEvent) { origin.x += event.deltaX; origin.y += event.deltaY; needsDisplay = true }
+    override func otherMouseUp(with event: NSEvent) {}
 
     override func scrollWheel(with event: NSEvent) {
         guard unit > 0 else { return }

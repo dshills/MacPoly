@@ -531,6 +531,134 @@ final class UVEditingTests: XCTestCase {
         XCTAssertFalse(try base.replacingActiveUVs(uv(base).map { $0 + 1 }).hasCustomLayers, "A plain map stays plain in the file")
     }
 
+    // MARK: Review findings
+
+    /// The two upright sides of the middle quad in a grid of 3 by 2, picked on the UV canvas.
+    private func pickSides(_ mesh: MeshHandle, at places: [Float] = [0.3333, 0.6667]) throws -> SelectionState {
+        var state = SelectionState()
+        for x in places {
+            let picked = try XCTUnwrap(try mesh.uvPick(at: SIMD2(x, 0.25), mode: .edge, radius: 0.01))
+            state.selectUV(picked, on: mesh, additive: true)
+        }
+        return state
+    }
+
+    func testRipOpensOnlyThePickedEdges() throws {
+        let mesh = grid(3, 2), layout = try UVLayout(mesh)
+        let ripped = try UVEdit.rip.apply(to: mesh, selection: UVSelection(try pickSides(mesh), on: mesh)).mesh
+        let after = try UVLayout(ripped)
+        XCTAssertEqual(after.pieceCount, 1, "The edge between the two picks stays closed")
+        XCTAssertEqual(after.points.count, layout.points.count + 2)
+    }
+
+    /// The index of the face under a place on the map.
+    private func face(_ mesh: MeshHandle, at place: SIMD2<Float>) throws -> Int {
+        let picked = try XCTUnwrap(try mesh.uvPick(at: place, mode: .face, radius: 0.01))
+        return try XCTUnwrap(mesh.faces.firstIndex { $0.id == picked.active })
+    }
+
+    func testStitchAndWeldJoinOnlyThePickedEdges() throws {
+        let mesh = grid(3, 2), quad = try face(mesh, at: SIMD2(0.5, 0.25)), layout = try UVLayout(mesh)
+        let inner = layout.corners(of: quad).filter { layout.joined[$0] != 0 }.map { mesh.corners[$0].edgeID }
+        XCTAssertEqual(inner.count, 3)
+        let cut = try mesh.setEdgeFlags(edgeIDs: inner, setFlags: seam).get().mesh
+        // A smaller quad, so that the picks are its own sides and not those of its neighbors.
+        let small = try UVEdit.transform(move: .zero, radians: 0, scale: SIMD2(0.8, 0.8), pivot: nil).apply(to: cut, selection: faces(cut, [quad])).mesh
+        let sides = UVSelection(try pickSides(small, at: [0.3667, 0.6333]), on: small)
+        XCTAssertEqual(try UVLayout(small).marks(sides.corners).count { $0 }, 4)
+        for edit in [UVEdit.stitch, .weld] {
+            let joined = try edit.apply(to: small, selection: sides).mesh
+            XCTAssertEqual(joined.edges.filter { $0.flags & seam != 0 }.count, 1, "\(edit.label) keeps the cut that was not picked")
+        }
+    }
+
+    func testPickedEdgesToggleOneByOne() throws {
+        let mesh = grid(3, 2)
+        var state = try pickSides(mesh)
+        XCTAssertEqual(state.selectedEdgeIDs.count, 2)
+        let left = try XCTUnwrap(try mesh.uvPick(at: SIMD2(0.3333, 0.25), mode: .edge, radius: 0.02))
+        state.selectUV(left, on: mesh, additive: true)
+        XCTAssertEqual(state.selectedEdgeIDs.count, 1)
+        XCTAssertEqual(try UVLayout(mesh).marks(state.selectedCornerIDs).count { $0 }, 2)
+        let point = try XCTUnwrap(try mesh.uvPick(at: SIMD2(0, 0), mode: .point, radius: 0.02))
+        state.selectUV(point, on: mesh, additive: true)
+        XCTAssertTrue(state.selectedEdgeIDs.isEmpty, "Points replace edges")
+    }
+
+    func testRipWithFacesCutsOnlyTheirOutline() throws {
+        let mesh = grid(4, 4)
+        let after = try UVLayout(try UVEdit.rip.apply(to: mesh, selection: faces(mesh, [5, 6])).mesh)
+        XCTAssertEqual(after.pieceCount, 2)
+        XCTAssertEqual(after.facePieces[5], after.facePieces[6])
+    }
+
+    func testCutsLeaveDenseMapsAndPinsInPlace() throws {
+        let plain = grid(200, 200), before = uv(plain)
+        let chosen = plain.faces.indices.filter { before[$0 * 4].x < 0.499 && before[$0 * 4 + 2].x < 0.501 }
+        let onCut = plain.corners.indices.filter { abs(before[$0].x - 0.5) < 1e-5 && abs(before[$0].y - 0.5) < 1e-5 }.map { plain.corners[$0].id }
+        XCTAssertEqual(onCut.count, 4)
+        let mesh = try plain.uvSetPins(cornerIDs: onCut, pinned: true).get().mesh
+        let selection = faces(mesh, Array(chosen)), pins = Set(onCut)
+        let split = try UVEdit.split.apply(to: mesh, selection: selection).mesh, after = uv(split)
+        XCTAssertEqual(try UVLayout(split).pieceCount, 2)
+        for c in before.indices {
+            XCTAssertLessThan(simd_distance(before[c], after[c]), 0.0002)
+            if pins.contains(mesh.corners[c].id) || !selection.corners.contains(mesh.corners[c].id) { XCTAssertEqual(before[c], after[c]) }
+        }
+        let back = uv(try UVEdit.stitch.apply(to: split, selection: selection).mesh)
+        XCTAssertLessThan(zip(before, back).map { simd_distance($0, $1) }.max()!, 0.0002)
+        // A pin on one side only: that side holds and the other one moves.
+        let small = grid(2, 1), half = small.corners.filter { $0.uv.x == 0.5 }.map(\.id).filter { faces(small, [1]).corners.contains($0) }
+        let held = try small.uvSetPins(cornerIDs: half, pinned: true).get().mesh
+        let cut = uv(try UVEdit.split.apply(to: held, selection: faces(held, [1])).mesh)
+        XCTAssertEqual(Array(cut[4...]), Array(uv(held)[4...]))
+        let both = try small.uvSetPins(cornerIDs: small.corners.map(\.id), pinned: true).get().mesh
+        assertFails("pin") { _ = try UVEdit.split.apply(to: both, selection: faces(both, [1])) }
+    }
+
+    func testRelaxLeavesACollapsedPieceAlone() throws {
+        let mesh = try UVEdit.split.apply(to: grid(8, 4), selection: faces(grid(8, 4), [0, 1, 2, 3].flatMap { x in (0..<4).map { x + $0 * 8 } })).mesh
+        let layout = try UVLayout(mesh), first = layout.facePieces[0]
+        let map = try uv(bent(mesh)).enumerated().map { c, p in layout.facePieces[c / 4] == first ? SIMD2<Float>(0.1, 0.1) : p }
+        let bad = try mesh.replacingActiveUVs(map)
+        let result = try UVEdit.relax(keepBorders: false).apply(to: bad, selection: UVSelection()), after = uv(result.mesh)
+        for c in after.indices where layout.facePieces[c / 4] == first { XCTAssertEqual(after[c], map[c]) }
+        XCTAssertTrue(try XCTUnwrap(result.note).contains("collapsed"))
+        let whole = try UVLayout(bad).stretch(.angle), better = try UVLayout(result.mesh).stretch(.angle)
+        let good = layout.facePieces.indices.filter { layout.facePieces[$0] != first }
+        XCTAssertLessThan(good.map { better[$0] }.max()!, good.map { whole[$0] }.max()! * 0.5)
+        let flat = try mesh.replacingActiveUVs(map.map { _ in SIMD2(0.1, 0.1) })
+        assertFails("collapsed") { _ = try UVEdit.relax(keepBorders: false).apply(to: flat, selection: UVSelection()) }
+    }
+
+    func testScaleToNothingIsRefused() throws {
+        let mesh = grid(2, 2)
+        for scale in [SIMD2<Float>(0, 1), SIMD2(1, 0), SIMD2(1e-9, 1)] {
+            assertFails("scale") { _ = try UVEdit.transform(move: .zero, radians: 0, scale: scale, pivot: nil).apply(to: mesh, selection: all(mesh)) }
+        }
+    }
+
+    func testCutsAndJoinsKeepOtherMapsPinsAndMaterials() throws {
+        let base = grid(4, 2)
+        var mesh = try base.addingUVLayer(name: "Work").activatingUVLayer(1)
+        mesh = try mesh.setEdgeFlags(edgeIDs: [mesh.edges[0].id], setFlags: seam).get().mesh
+        mesh = try mesh.uvSetPins(cornerIDs: [mesh.corners[0].id], pinned: true).get().mesh
+        mesh = try mesh.addingColorLayer(name: "Tint", colors: uv(mesh).map { [$0.x, $0.y, 0.1, 1] })
+        let half = faces(mesh, [2, 3, 6, 7])
+        let split = try UVEdit.split.apply(to: mesh, selection: half).mesh
+        let away = try UVEdit.transform(move: SIMD2(1, 0), radians: 0, scale: .one, pivot: nil).apply(to: split, selection: half).mesh
+        for (name, before, edit) in [("split", mesh, UVEdit.split), ("rip", mesh, .rip), ("stitch", away, .stitch), ("weld", away, .weld)] {
+            let after = try edit.apply(to: before, selection: half).mesh
+            XCTAssertNotEqual(uv(after), uv(before), name)
+            XCTAssertEqual(after.uvCoordinates(layerID: 0), mesh.uvCoordinates(layerID: 0), name)
+            XCTAssertEqual(after.edges.map(\.flags), mesh.edges.map(\.flags), name)
+            XCTAssertEqual(after.corners.map(\.flags), mesh.corners.map(\.flags), name)
+            XCTAssertEqual(after.faces.map(\.materialSlot), mesh.faces.map(\.materialSlot), name)
+            XCTAssertEqual(after.colorLayers.map(\.name), mesh.colorLayers.map(\.name), name)
+            XCTAssertEqual(after.vertices.map(\.position.x), mesh.vertices.map(\.position.x), name)
+        }
+    }
+
     // MARK: Default packing
 
     /// Existing commands and bundled scenes rely on this exact result.

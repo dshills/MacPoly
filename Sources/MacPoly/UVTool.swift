@@ -33,12 +33,17 @@ final class UVTool {
     private(set) var marks = [Bool]()
     /// Selected faces, by face. Empty without any.
     private(set) var faceMarks = [Bool]()
+    /// Edges that were picked as edges, and the lines they are.
+    private(set) var edges: Set<UInt64>?
+    private(set) var lineMarks: [Bool]?
     /// Live places, by point.
     private(set) var points = [SIMD2<Float>]()
     private(set) var drag: UVDrag?
     /// The drag follows the pointer without a button, as after pressing G on the 3D canvas.
     private(set) var isModal = false
     private(set) var isBrushing = false
+    /// Asks before a copy changes objects that are not selected.
+    private(set) var pendingCopy: String?
     /// Name of the work that runs in the background.
     private(set) var busy: String?
 
@@ -75,11 +80,15 @@ final class UVTool {
             seen = nil
         }
         guard seen != editor.selection else { return }
+        pendingCopy = nil
         seen = editor.selection
         let faces = editor.selection.selectedFaceIDs
         faceMarks = faces.isEmpty ? [] : layout?.mesh.faces.map { faces.contains($0.id) } ?? []
-        guard let layout else { marks = []; return }
-        marks = layout.marks(UVSelection(editor.selection, on: layout.mesh).corners)
+        guard let layout else { marks = []; edges = nil; lineMarks = nil; return }
+        let selection = UVSelection(editor.selection, on: layout.mesh)
+        marks = layout.marks(selection.corners)
+        edges = selection.edges
+        lineMarks = selection.edges.map(layout.lineMarks)
     }
 
     var bounds: (min: SIMD2<Float>, max: SIMD2<Float>)? {
@@ -149,7 +158,9 @@ final class UVTool {
     }
 
     func finish(_ editor: DocumentEditorState) {
-        if live != nil {
+        if let now = live {
+            // A click or a key without a drag leaves the map as it is.
+            if now.goal == now.pins.map({ layout?.points[Int($0)] ?? .zero }) { cancel(editor); return }
             live!.isLast = true
             drag = nil
             stepLive(editor)
@@ -252,6 +263,7 @@ final class UVTool {
         let places = points
         endPreview(editor)
         do {
+            guard editor.committedSnapshot.meshes[layout.mesh.meshID] === layout.mesh else { throw PolyCoreError.invalidOperation("The shape changed meanwhile, so nothing was applied. Try again.") }
             let mesh = try layout.mesh(withPoints: places)
             guard mesh !== layout.mesh else { editor.reevaluateScene(); return }
             if !editor.commit(.replaceMesh(meshID: mesh.meshID, newMesh: mesh, label: label)) {
@@ -290,6 +302,7 @@ final class UVTool {
         var selection = UVSelection(editor.selection, on: layout.mesh)
         if case .pack = edit, !packsSelection { selection = UVSelection() }
         let faces = !editor.selection.selectedFaceIDs.isEmpty
+        let started = editor.selection
         busy = edit.label
         work = Task {
             let task = Task.detached(priority: .userInitiated) { [selection] in
@@ -307,15 +320,17 @@ final class UVTool {
                     editor.reportTransientError("The shape changed meanwhile, so nothing was applied. Try again.")
                     return
                 }
+                // The artist may have gone on to something else, which stays selected.
+                let isCurrent = editor.selection == started
                 if output.mesh !== layout.mesh, !editor.commit(.replaceMesh(meshID: output.mesh.meshID, newMesh: output.mesh, label: edit.label)) { return }
-                if let corners = output.corners { select(corners, faces: faces, on: output.mesh, editor) }
+                if isCurrent, let corners = output.corners { select(corners, faces: faces, on: output.mesh, editor) }
                 if let note = output.note { editor.statusBannerMessage = note }
                 sync(editor)
             }
         }
     }
 
-    func stopWork() { work?.cancel() }
+    func stopWork() { work?.cancel(); pendingCopy = nil }
 
     private func select(_ corners: Set<UInt64>, faces: Bool, on mesh: MeshHandle, _ editor: DocumentEditorState) {
         var picked = MeshComponentSelection()
@@ -361,19 +376,52 @@ final class UVTool {
         return Set(ids).subtracting([source]).sorted()
     }
 
-    func copyToSelected(_ editor: DocumentEditorState) {
+    /// Objects that are not selected but share a mesh with a target, so a copy would change them too.
+    private func copyBystanders(_ targets: [MeshID], _ editor: DocumentEditorState) -> [String] {
+        let snapshot = editor.committedSnapshot, chosen = Set(editor.selection.selectedObjectIDs)
+        return targets.flatMap { snapshot.objectsUsingMesh($0) }.filter { !chosen.contains($0) }.compactMap { snapshot.objects[$0]?.name }.sorted()
+    }
+
+    func cancelCopy() { pendingCopy = nil }
+
+    func copyToSelected(_ editor: DocumentEditorState, includingShared: Bool = false) {
         sync(editor)
+        pendingCopy = nil
         guard let source = layout?.mesh, obstacle(to: nil, editor: editor) == nil else { return }
-        do {
-            let commands = try copyTargets(editor).compactMap { id -> DocumentCommand? in
-                guard let mesh = editor.committedSnapshot.meshes[id] else { return nil }
-                return .replaceMesh(meshID: id, newMesh: try mesh.copyingUVs(from: source), label: "Copy UVs")
+        let targets = copyTargets(editor), others = copyBystanders(targets, editor)
+        guard !targets.isEmpty else { return }
+        if !others.isEmpty, !includingShared {
+            let names = others.prefix(3).joined(separator: ", ") + (others.count > 3 ? " and \(others.count - 3) more" : "")
+            pendingCopy = "\(names) \(others.count == 1 ? "shares" : "share") a map with the selected objects and would change too."
+            return
+        }
+        let snapshot = editor.committedSnapshot
+        let meshes = targets.compactMap { snapshot.meshes[$0] }, objects = Set(targets.flatMap { snapshot.objectsUsingMesh($0) }).count
+        busy = "Copy UVs"
+        work = Task {
+            let task = Task.detached(priority: .userInitiated) {
+                Result { try meshes.map { mesh in
+                    try Task.checkCancellation()
+                    return DocumentCommand.replaceMesh(meshID: mesh.meshID, newMesh: try mesh.copyingUVs(from: source), label: "Copy UVs")
+                } }
             }
-            guard !commands.isEmpty else { return }
-            if editor.commit(.batch(commands: commands, label: "Copy UVs")) {
-                editor.statusBannerMessage = commands.count == 1 ? "Copied the UVs to 1 shape." : "Copied the UVs to \(commands.count) shapes."
+            let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+            busy = nil
+            work = nil
+            switch result {
+            case .failure(is CancellationError): break
+            case .failure(let error): editor.reportTransientError(error.localizedDescription)
+            case .success(let commands):
+                guard !Task.isCancelled else { return }
+                guard meshes.allSatisfy({ editor.committedSnapshot.meshes[$0.meshID] === $0 }) else {
+                    editor.reportTransientError("The shapes changed meanwhile, so nothing was copied. Try again.")
+                    return
+                }
+                if editor.commit(.batch(commands: commands, label: "Copy UVs")) {
+                    editor.statusBannerMessage = objects == 1 ? "Copied the UVs to 1 object." : "Copied the UVs to \(objects) objects."
+                }
             }
-        } catch { editor.reportTransientError(error.localizedDescription) }
+        }
     }
 
     func savePicture(_ editor: DocumentEditorState) {

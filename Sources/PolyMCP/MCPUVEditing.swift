@@ -10,7 +10,7 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "uv_edit", description: "Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
-                    "action": S.string("inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces.", enumValues: UVAction.allCases.map(\.rawValue)),
+                    "action": S.string("inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces.", enumValues: UVAction.allCases.map(\.rawValue)),
                     "faces": S.array(items: S.integer("Face ID"), description: "Faces to work on. The first is the active one. Without faces, edges or corners, relax and pack take the whole map."),
                     "edges": S.array(items: S.integer("Edge ID"), description: "Edges for rip, stitch and weld, or both ends of each edge for other actions."),
                     "corners": S.array(items: S.integer("Corner ID"), description: "Face corners to work on. Every corner at the same UV point follows."),
@@ -18,7 +18,10 @@ extension MCPToolRegistry {
                     "degrees": S.number("Turn in degrees, clockwise on screen."),
                     "pivot": S.array(items: S.number("Number"), description: "Center of the turn and scale. Default is the middle of the selection."),
                     "positions": S.array(items: S.array(items: S.number("Number"), description: "[cornerID, u, v]"), description: "For set and movePins."),
-                    "keepBorders": S.boolean("For relax. Keep outlines in place (default true)."),
+                    "path": S.array(items: pair, description: "For relaxBrush. Places in UV space, one dab each."),
+                    "radius": S.number("For relaxBrush. Radius in UV units (default 0.1)."),
+                    "strength": S.number("For relaxBrush. 0 to 1 (default 0.5)."),
+                    "keepBorders": S.boolean("For relax and relaxBrush. Keep outlines in place (default true)."),
                     "follow": S.boolean("For straighten. Go on through connected quads (default false)."),
                     "side": S.string("For align.", enumValues: UVAlignment.allCases.map(\.rawValue)),
                     "axis": S.string("For distribute.", enumValues: UVAxis.allCases.map(\.rawValue)),
@@ -46,7 +49,7 @@ extension MCPToolRegistry {
     }()
 
     enum UVAction: String, CaseIterable {
-        case inspect, transform, set, split, rip, stitch, weld, relax, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy
+        case inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy
     }
 
     private func uvInvalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_UV_EDIT", message: message) }
@@ -71,6 +74,11 @@ extension MCPToolRegistry {
             guard other.meshID != meshID else { throw uvInvalid("‘\(source.name)’ and ‘\(object.name)’ already use the same mesh.") }
             edited = try mesh.copyingUVs(from: other)
             label = "Copy UVs"
+        } else if action == .pin || action == .unpin {
+            let layout = try UVLayout(mesh), ids = layout.cornerIDs(layout.marks(selection.corners))
+            guard !ids.isEmpty else { throw uvInvalid("Give the faces, edges or corners to \(action.rawValue).") }
+            edited = try mesh.uvSetPins(cornerIDs: ids.sorted(), pinned: action == .pin).get().mesh
+            label = action == .pin ? "Pin UVs" : "Unpin UVs"
         } else {
             let edit = try uvEditValue(action, args, object: object, in: snapshot, mesh: mesh, selection: selection)
             let output = try edit.apply(to: mesh, selection: selection, keepGoing: { !Task.isCancelled })
@@ -132,7 +140,7 @@ extension MCPToolRegistry {
             return result
         }
         switch action {
-        case .inspect, .copy: throw uvInvalid("This action does not edit.")
+        case .inspect, .copy, .pin, .unpin: throw uvInvalid("This action does not edit.")
         case .set: return .place(try positions())
         case .movePins: return .movePins(try positions())
         case .transform:
@@ -148,6 +156,19 @@ extension MCPToolRegistry {
         case .rip: return .rip
         case .stitch: return .stitch
         case .weld: return .weld
+        case .relaxBrush:
+            func number(_ key: String, _ fallback: Double) throws -> Float {
+                guard let raw = args[key] else { return Float(fallback) }
+                guard let value = raw.doubleValue, abs(value) < 1e6 else { throw uvInvalid("Give a number for \(key).") }
+                return Float(value)
+            }
+            let path = try (args["path"]?.arrayValue ?? []).map { item -> SIMD2<Float> in
+                guard let list = item.arrayValue, list.count == 2, let u = list[0].doubleValue, let v = list[1].doubleValue, abs(u) < 1e6, abs(v) < 1e6 else {
+                    throw uvInvalid("Give each place of the path as [u, v].")
+                }
+                return SIMD2(Float(u), Float(v))
+            }
+            return .relaxBrush(path: path, radius: try number("radius", 0.1), strength: try number("strength", 0.5), keepBorders: args["keepBorders"]?.boolValue ?? true)
         case .relax: return .relax(keepBorders: args["keepBorders"]?.boolValue ?? true)
         case .straighten: return .straighten(follow: args["follow"]?.boolValue ?? false)
         case .align:

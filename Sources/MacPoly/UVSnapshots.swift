@@ -275,6 +275,92 @@ extension InterfacePicture {
         try check(state.commit(.duplicateObjects(objectIDs: [object], linked: true, offset: SIMD3(3, 0, 0))), "a linked copy")
         state.updateSelection { $0.selectSingleObject(object) }
         try check(state.activeMeshSharedCount == 2, "the canvas knows that the map is shared")
+        // Each of these once damaged work. All of them run, so that one failure does not hide the next.
+        var broken = [String]()
+        func expect(_ condition: Bool, _ what: String) { if !condition { broken.append(what) } }
+        /// The test shape as it was, with nothing open.
+        func reset() async throws {
+            tool.cancel(state)
+            state.updateSelection { $0.selectSingleObject(object) }
+            if mesh() != start { _ = state.commit(.replaceMesh(meshID: id, newMesh: start, label: "Reset")) }
+            tool.unfoldsLive = false
+            view.refresh()
+            try await pause()
+        }
+        state.updateSelection { $0.selectSingleObject(object) }
+        view.refresh()
+        let other = state.committedSnapshot.objectOrder.last { $0 != object && state.committedSnapshot.objects[$0]?.kind.meshData != nil }!
+        _ = state.commit(.makeMeshUnique(objectID: other))
+        try await pause()
+        let twin = state.committedSnapshot.objects[other]!.kind.meshData!.meshID
+        _ = state.commit(.duplicateObjects(objectIDs: [other], linked: true, offset: SIMD3(3, 0, 0)))
+        state.updateSelection { $0.selectSingleObject(object) }
+        view.refresh()
+        func fresh(_ what: String) async throws { try await done(); expect(!state.hasActivePreview && !tool.isEditing, "\(what) leaves nothing open") }
+
+        // 6 and 7: buttons and Command during a drag.
+        key("4")
+        state.setActiveGizmoTool(.translate)
+        click(SIMD2(0.31, 0.31))
+        var steps = state.committedSnapshot.revision
+        mouse(.leftMouseDown, SIMD2(0.31, 0.31))
+        mouse(.leftMouseDragged, SIMD2(0.4, 0.4))
+        let wheel = NSEvent.mouseEvent(with: .otherMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        view.otherMouseDown(with: wheel)
+        view.otherMouseUp(with: wheel)
+        mouse(.leftMouseUp, SIMD2(0.41, 0.4))
+        try await fresh("a middle click during a drag")
+        expect(state.committedSnapshot.revision == steps + 1, "the drag still ends in one step")
+        try await reset()
+        steps = state.committedSnapshot.revision
+        key("3")
+        drag([SIMD2(0.2, 0.2), SIMD2(0.8, 0.8)])
+        expect(state.selection.selectedFaceIDs.count == 16, "all faces are selected")
+        drag([SIMD2(0.31, 0.31), SIMD2(0.5, 0.31), SIMD2(0.8, 0.45)], .command)
+        expect(state.committedSnapshot.revision == steps && uvs() == uvs0, "a drag with Command moves nothing")
+        expect(state.selection.selectedFaceIDs.count < 16, "it takes away")
+
+        try await reset()
+
+        // 2: Live Unfold without a drag.
+        key("1")
+        click(SIMD2(0.25, 0.25))
+        state.setUVPins(pinned: true)
+        try await pause()
+        _ = state.commit(.replaceMesh(meshID: id, newMesh: try mesh().replacingActiveUVs(uvs0.map { $0 + SIMD2(sin($0.y * 14), 0) * 0.04 }), label: "Bend"))
+        view.refresh()
+        try await pause()
+        steps = state.committedSnapshot.revision
+        tool.unfoldsLive = true
+        key("g")
+        key("\r", code: 36)
+        try await fresh("G and Return")
+        expect(state.committedSnapshot.revision == steps, "Live Unfold without a drag changes nothing")
+        try await reset()
+
+        // 5: selecting something else while a command runs.
+        key("3")
+        state.setActiveGizmoTool(.select)
+        drag([SIMD2(0.2, 0.2), SIMD2(0.5, 0.8)])
+        tool.run(.split, editor: state)
+        state.updateSelection { $0.selectSingleObject(other) }
+        try await done()
+        expect(tool.layout?.mesh.meshID == twin && state.selection.selectedFaceIDs.isEmpty && state.selection.selectedCornerIDs.isEmpty, "a finished command leaves the new selection alone")
+        try await reset()
+
+        // 3: copying to an object that shares its mesh.
+        _ = state.commit(.replaceMesh(meshID: id, newMesh: try mesh().replacingActiveUVs(uvs0.map { $0 * 0.5 }), label: "Shrink"))
+        state.updateSelection { $0.selectedObjectIDs = [other, object]; $0.activeObjectID = object }
+        view.refresh()
+        try await pause()
+        let kept = state.committedSnapshot.meshes[twin]
+        tool.copyToSelected(state)
+        try await done()
+        expect(state.committedSnapshot.meshes[twin] === kept, "a copy that would change other objects asks first")
+        try await reset()
+        try check(broken.isEmpty, broken.joined(separator: "; "))
+
         try await time(state, view, mouse: { mouse($0, $1, []) })
         print("CHECKED uv")
     }

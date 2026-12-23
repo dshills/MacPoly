@@ -32,13 +32,13 @@ The row below the map has exact numbers for the place, size and turn of the sele
 | Command | Result |
 | --- | --- |
 | Split | The selected faces become a piece of their own. |
-| Rip | Opens a piece along the selected edges. An edge that touches no outline needs a second edge next to it, because one alone cannot open. |
+| Rip | Opens a piece along the selected edges, or around the selected faces. An edge that touches no outline needs a second edge next to it, because one alone cannot open. |
 | Stitch | Moves the piece on the other side of the selected edges here and joins it. A pinned piece stays, then the one with the selection, then the larger one. |
 | Weld | Joins the selected edges halfway. |
 | Relax | Reduces stretching in the selection, or everywhere without one. **Keep outlines** holds the border. Pins always stay. |
 | Straighten | Makes a strip or grid of quads even. **Follow strip** goes on through connected quads. |
 
-Split and Rip leave a small gap between the parts and add no cut marks, because cut marks belong to every map of the mesh. Stitch removes the cut marks on the edges it joins.
+Split and Rip leave a gap of about a ten-thousandth of the image between the parts. Pinned points do not move. They add no cut marks, because cut marks belong to every map of the mesh. Stitch removes the cut marks on the edges it joins.
 
 The **Relax Brush** evens out places under the pointer. [ and ] change its size.
 
@@ -54,18 +54,19 @@ Align and even out the gaps between pieces, level them on their longest edge, st
 
 ## Reuse a map
 
-**Copy to Selected** gives the map to the other selected objects. They need the same faces in the same order. **Save Picture** writes a PNG of the outlines with a clear background.
+**Copy to Selected** gives the map to the other selected objects. They need the same faces in the same order. When other objects share a map with them, MacPoly names those and asks first. **Save Picture** writes a PNG of the outlines with a clear background.
 
 When several objects share one mesh, the map says so before you change it, and **Change Only This One** separates the active object.
 
 ## MCP
 
-`uv_edit` runs all of this on faces, edges or corners by ID. It refuses a mesh that several objects share unless `allowShared` is true. `uv_layout_image` writes the PNG.
+`uv_edit` runs all of this on faces, edges or corners by ID, and sets and clears pins. It refuses a mesh that several objects share unless `allowShared` is true. `uv_layout_image` writes the PNG.
 
 ## Limits
 
 * Relax, Live Unfold and Stretch measure the mesh itself. An uneven object scale is not taken into account. Apply the scale first.
 * Relax holds points back where faces would turn over, so very crumpled places can stay stretched. Straighten or unfold them again.
+* A piece that is collapsed to a line or a point is left alone by Relax, and a message says where it is.
 * Straighten needs four-sided faces that form one regular strip or grid.
 * Maps with more than 6,000 lines are drawn in the background, so lines can follow a fast zoom a moment later.
 * Packing thousands of pieces can take a while. It runs in the background and can be stopped.
