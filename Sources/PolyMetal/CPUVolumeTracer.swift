@@ -42,6 +42,12 @@ struct CPUVolumeTracer: Sendable {
         return Float(((word >> 22) ^ word) >> 8) / 16777216
     }
 
+    /// A loop count from any number. Zero, negative and NaN give one step, and infinity gives `cap`.
+    static func count(_ wanted: Float, _ cap: Int) -> Int {
+        guard wanted > 1 else { return 1 }
+        return wanted < Float(cap) ? min(Int(wanted.rounded(.up)), cap) : cap
+    }
+
     // MARK: - Density
 
     private static func lattice(_ x: Int32, _ y: Int32, _ z: Int32, _ seed: UInt32) -> Float {
@@ -71,7 +77,8 @@ struct CPUVolumeTracer: Sendable {
         return t * t * (3 - 2 * t)
     }
 
-    static func fog(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
+    static func fog(_ v: VolumeMedium, _ place: SIMD3<Float>) -> Float {
+        let q = simd_clamp(place, .zero, .one)
         var amount: Float = 1
         if v.fog.y > 0 {
             for axis in 0..<3 { amount *= smoothstep(0, v.fog.y, 1 - abs(2 * q[axis] - 1)) }
@@ -107,7 +114,9 @@ struct CPUVolumeTracer: Sendable {
 
     private func density(_ volume: Volume, _ q: SIMD3<Float>) -> Float {
         if volume.medium.cells.w > 0.5 { return volume.medium.color.w * Self.fog(volume.medium, q) }
-        return volume.medium.color.w * sample(volume, q) { SIMD2(Float(Float16(bitPattern: UInt16(truncatingIfNeeded: $0))), 0) }.x
+        let now = sample(volume, q) { SIMD2(Float(Float16(bitPattern: UInt16(truncatingIfNeeded: $0))), 0) }.x
+        // A damaged bake can hold infinity or NaN.
+        return now > 0 ? volume.medium.color.w * min(now, 65_504) : 0
     }
 
     private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD3<Float> {
@@ -120,7 +129,7 @@ struct CPUVolumeTracer: Sendable {
 
     private struct Span {
         var start, step: SIMD3<Float>, from, to, cells: Float
-        func count(_ cap: Int) -> Int { Int(max(1, min(Float(cap), ((to - from) * cells).rounded(.up)))) }
+        func count(_ cap: Int) -> Int { CPUVolumeTracer.count((to - from) * cells, cap) }
     }
 
     private static func cross(_ medium: VolumeMedium, _ origin: SIMD3<Float>, _ direction: SIMD3<Float>, _ limit: Float) -> Span? {
@@ -128,7 +137,7 @@ struct CPUVolumeTracer: Sendable {
         let inverse = 1 / step.replacing(with: SIMD3(repeating: 1e-12), where: simd_abs(step) .< 1e-12)
         let a = -start * inverse, b = (1 - start) * inverse
         let from = max(0, simd_reduce_max(simd_min(a, b))), to = min(limit, simd_reduce_min(simd_max(a, b)))
-        guard to > from else { return nil }
+        guard to > from, to.isFinite, (0..<3).allSatisfy({ start[$0].isFinite && step[$0].isFinite }) else { return nil }
         return Span(start: start, step: step, from: from, to: to, cells: simd_reduce_max(simd_abs(step) * medium.cells.xyz))
     }
 

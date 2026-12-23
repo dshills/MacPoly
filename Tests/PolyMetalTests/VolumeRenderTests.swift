@@ -136,6 +136,82 @@ final class VolumeRenderTests: XCTestCase {
         XCTAssertGreaterThan(binding.work(lights: 16), 60)
     }
 
+    /// No number may decide a loop count beyond its cap, in the shader or in Swift.
+    func testStepsStayBoundedForAnyInput() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), options = MTLCompileOptions()
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: VolumeShaderSource.common + """
+        kernel void counts(uint i [[thread_position_in_grid]], device const float* wanted [[buffer(0)]], device uint* out [[buffer(1)]]) {
+            out[i * 2u] = smokeCount(wanted[i], 48u);
+            out[i * 2u + 1u] = smokeCount(wanted[i], 0xffffffffu);
+        }
+        """, options: options)
+        let wanted: [Float] = [0, -0.0, -5, 1, 1.2, 47.5, 1e9, 1e30, .infinity, -.infinity, .nan, .signalingNaN, .leastNonzeroMagnitude, .greatestFiniteMagnitude]
+        let expected = [1, 1, 1, 1, 2, 48, 48, 48, 48, 1, 1, 1, 1, 48]
+        XCTAssertEqual(wanted.map { CPUVolumeTracer.count($0, 48) }, expected)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "counts")))
+        let input = try XCTUnwrap(device.makeBuffer(bytes: wanted, length: wanted.count * 4)), output = try XCTUnwrap(device.makeBuffer(length: wanted.count * 8))
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(input, offset: 0, index: 0)
+        encoder.setBuffer(output, offset: 0, index: 1)
+        encoder.dispatchThreads(MTLSize(width: wanted.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let found = output.contents().bindMemory(to: UInt32.self, capacity: wanted.count * 2)
+        for i in wanted.indices {
+            XCTAssertEqual(Int(found[i * 2]), expected[i], "\(wanted[i])")
+            XCTAssertLessThanOrEqual(found[i * 2 + 1], 256, "\(wanted[i])")
+        }
+    }
+
+    func testExtremeBakesAndSqueezedBoxesStillFinish() throws {
+        for bad in [Float16.infinity, .nan, -1] {
+            XCTAssertThrowsError(try {
+                var writer = try VolumeBake.Writer(dimensions: [8, 8, 8], fps: 24, startFrame: 0, frameCount: 1, inputs: String(repeating: "0", count: 64))
+                let cells = [UInt32](repeating: UInt32(bad.bitPattern).littleEndian, count: 512)
+                try cells.withUnsafeBytes { try writer.append($0) }
+                return try writer.finish()
+            }(), "\(bad)")
+        }
+        // The densest cells a bake can hold, next to empty ones.
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, q in q.x < 0.5 ? (65_504, 1, 1) : (0, 0, 0) }
+        for scale in [SIMD3<Double>(1, 1, 1), [1e-30, 1, 1], [1e-12, 1e12, 1], [0, 1, 1]] {
+            var stage = Stage()
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            for volume in [smoke(1_000, color: 0.9, glow: 10_000), fog(1_000, color: 0.9, shape: FogShape(falloff: .height, height: 0.001, edge: 1, noise: 1, noiseSize: 0.01))] {
+                stage.volume(volume, bake: volume.needsBake ? bake : nil)
+                stage.objects[stage.objects.count - 1].transform.scale = scale
+            }
+            stage.light(LightData(kind: .directional, intensity: 3), from: [0, 5, 0], to: .zero)
+            for engine in Engine.allCases {
+                let packet = stage.packet()
+                // The evaluator names a box that is squeezed flat, and the tracers refuse such a scene.
+                if packet.hasBlockingErrors, engine != .raster {
+                    XCTAssertThrowsError(try picture(engine, packet, side: 16, samples: 2, bounces: 4), "\(engine) \(scale)")
+                    continue
+                }
+                let pixels = try picture(engine, packet, side: 16, samples: 2, bounces: 4)
+                XCTAssertTrue(pixels.allSatisfy(\.isFinite), "\(engine) \(scale)")
+            }
+        }
+    }
+
+    func testSqueezedBoxesGiveFiniteNumbersOrNothing() throws {
+        for size in [1, 1e-12, 1e-30, 1e-300, 0, 1e30, 1e300, .infinity, .nan] {
+            var world = matrix_identity_double4x4
+            world.columns.0.x = size
+            let volume = EvaluatedVolume(objectID: ObjectID(), world: world, volume: fog(1, shape: FogShape(edge: 0.5, noise: 1)))
+            guard let medium = volume.medium(origin: .zero) else {
+                XCTAssertNotEqual(size, 1)
+                continue
+            }
+            for column in 0..<4 { XCTAssertTrue(simd_length(medium.toBox[column]).isFinite, "\(size)") }
+        }
+    }
+
     func testUniformBoxesLetExponentiallyLittleLightThrough() throws {
         let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0.5, 0, 0) }
         for density in [0.3, 1.0, 2.5] {
@@ -263,6 +339,55 @@ final class VolumeRenderTests: XCTestCase {
             let found = mean(try picture(engine, stage.packet(), side: 16, samples: 8))
             XCTAssertEqual(found.value, 3 * Double(color.x), accuracy: 0.03 * Double(color.x), "\(engine)")
         }
+    }
+
+    /// Smoke hides part of its own glow, and smoke that overlaps it hides more.
+    func testSmokeHidesPartOfTheGlowBehindIt() throws {
+        let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 1, 1) }
+        let red = Double(EvaluatedVolume.fireColor(kelvin: 1_900).x) * 3
+        for other in [0.0, 0.8] {
+            var stage = Stage()
+            stage.volume(smoke(1.2, glow: 3), bake: flame)
+            if other > 0 { stage.volume(fog(other)) }
+            let removed = 1.2 + other
+            for engine in Engine.allCases {
+                check(engine, try picture(engine, stage.packet(), side: 24, samples: 64), red * (1 - exp(-removed)) / removed, "other \(other)")
+            }
+        }
+    }
+
+    @MainActor
+    func testLiveViewsShowVolumes() throws {
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 0.8)
+        stage.volume(fog(1))
+        let packet = stage.packet(), side = 32
+        let viewport = MetalViewportRenderer(device: MTLCreateSystemDefaultDevice())
+        let preview = try viewport.renderCameraPreviewRGBA8(packet: packet, width: side, height: side)
+        let final = try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: side, height: side, samplesPerPixel: 1)
+        for (a, b) in zip(preview, final) { XCTAssertEqual(Double(a), Double(b), accuracy: 2) }
+
+        let tracer = try Self.shared.get(), queue = try XCTUnwrap(tracer.device.makeCommandQueue()), state = MetalPathTracer.ProgressiveViewportState()
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: side, height: side, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .private
+        let depth = try XCTUnwrap(tracer.device.makeTexture(descriptor: descriptor))
+        for _ in 0..<64 {
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            _ = try tracer.encodeProgressiveViewportStep(commandBuffer: command, state: state, packet: packet, width: side, height: side, depthTarget: depth)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+        }
+        let row = side * 16, shared = try XCTUnwrap(tracer.device.makeBuffer(length: row * side, options: .storageModeShared))
+        let command = try XCTUnwrap(queue.makeCommandBuffer()), blit = try XCTUnwrap(command.makeBlitCommandEncoder())
+        blit.copy(from: try XCTUnwrap(state.accumBeauty), sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: shared, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        blit.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        let pixels = shared.contents().bindMemory(to: SIMD4<Float>.self, capacity: side * side)
+        check(.metal, (0..<side * side).map { pixels[$0].x }, 0.8 * exp(-1), "live")
     }
 
     func testBakesFollowTheTimelineAndHoldTheirEnds() throws {
@@ -441,10 +566,10 @@ final class VolumeRenderTests: XCTestCase {
                 .pngData.write(to: url.appendingPathComponent("metal-\(name).png"))
             var tile: PathTraceTile?
             let start = Date()
-            try CPUPathTracer().renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 4, enableDenoiser: false),
-                                            plan: PathTraceTilePlan(width: 128, height: 128, tileSize: 128)) { tile = $0 }
-            print("TIME cpu 128x128 64 samples: \(Date().timeIntervalSince(start)) s")
-            try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: XCTUnwrap(tile).rgba8, width: 128, height: 128, transparentBackground: false)
+            try CPUPathTracer().renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 16, maxBounces: 4, enableDenoiser: false),
+                                            plan: PathTraceTilePlan(width: 64, height: 64, tileSize: 64)) { tile = $0 }
+            print("TIME cpu 64x64 16 samples: \(Date().timeIntervalSince(start)) s")
+            try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: XCTUnwrap(tile).rgba8, width: 64, height: 64, transparentBackground: false)
                 .write(to: url.appendingPathComponent("cpu-\(name).png"))
         }
     }

@@ -47,7 +47,17 @@ enum VolumeShaderSource {
         return mix(line.x, line.y, f.x);
     }
 
+    // A loop count from any number. Zero, negative and NaN give one step, and infinity gives `cap`, itself at most 256.
+    // Converting such a number to an integer is undefined, so the comparisons come first.
+    inline uint smokeCount(float wanted, uint cap) {
+        cap = clamp(cap, 1u, 256u);
+        if (!(wanted > 1.0f)) return 1u;
+        if (!(wanted < float(cap))) return cap;
+        return min(uint(ceil(wanted)), cap);
+    }
+
     inline float smokeFog(constant SmokeVolume& v, float3 q) {
+        q = saturate(q);
         float amount = 1.0f;
         if (v.fog.y > 0.0f) {
             float3 e = smoothstep(0.0f, v.fog.y, 1.0f - abs(2.0f * q - 1.0f));
@@ -67,7 +77,8 @@ enum VolumeShaderSource {
         if (v.cells.w > 0.5f) return v.color.w * smokeFog(v, q);
         float now = density[index * 2u].sample(smokeSampler, q, level(0)).r;
         if (v.cool.w > 0.0f) now = mix(now, density[index * 2u + 1u].sample(smokeSampler, q, level(0)).r, v.cool.w);
-        return v.color.w * now;
+        // A damaged bake can hold infinity or NaN.
+        return now > 0.0f ? v.color.w * min(now, 65504.0f) : 0.0f;
     }
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
@@ -92,18 +103,18 @@ enum VolumeShaderSource {
         span.to = min(limit, min(high.x, min(high.y, high.z)));
         float3 crossed = abs(span.step) * v.cells.xyz;
         span.cells = max(crossed.x, max(crossed.y, crossed.z));
-        return span.to > span.from;
+        return span.to > span.from && isfinite(span.to) && all(isfinite(span.start)) && all(isfinite(span.step));
     }
 
     // Every loop below runs at most `cap` times, whatever the scene holds.
     inline uint smokeSteps(thread const SmokeSpan& span, uint cap) {
-        return uint(clamp(ceil((span.to - span.from) * span.cells), 1.0f, float(cap)));
+        return smokeCount((span.to - span.from) * span.cells, cap);
     }
 
     // The share of light that gets through every volume that the light `mask` reaches.
     inline float smokeThrough(constant SmokeSet& set, SmokeMaps density, float3 origin, float3 direction, float limit, thread uint& random) {
         float depth = 0.0f;
-        for (uint i = 0u; i < set.info.x; ++i) {
+        for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
             SmokeSpan span;
             if (!smokeCross(set.volumes[i], origin, direction, limit, span)) continue;
             uint steps = smokeSteps(span, set.info.z);
@@ -128,7 +139,7 @@ enum VolumeShaderSource {
         hit.index = -1;
         hit.glow = float3(0.0f);
         float events[8];
-        for (uint i = 0u; i < set.info.x; ++i) {
+        for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
             events[i] = INFINITY;
             SmokeSpan span;
             if (!smokeCross(set.volumes[i], origin, direction, limit, span)) continue;
@@ -149,10 +160,10 @@ enum VolumeShaderSource {
                 hit.index = int(i);
             }
         }
-        for (uint i = 0u; i < set.info.x; ++i) {
+        for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
             if (!smokeGlows(set.volumes[i])) continue;
             float end = limit;
-            for (uint k = 0u; k < set.info.x; ++k) if (k != i) end = min(end, events[k]);
+            for (uint k = 0u; k < min(set.info.x, 8u); ++k) if (k != i) end = min(end, events[k]);
             SmokeSpan span;
             if (!smokeCross(set.volumes[i], origin, direction, end, span)) continue;
             uint steps = smokeSteps(span, set.info.y);
@@ -216,13 +227,13 @@ enum VolumeShaderSource {
         float metres = length(whole), slice = metres / float(size.z);
         SmokeSpan spans[8];
         bool crosses[8];
-        for (uint i = 0u; i < set.info.x; ++i) crosses[i] = smokeCross(set.volumes[i], start, whole / metres, metres, spans[i]);
+        for (uint i = 0u; i < min(set.info.x, 8u); ++i) crosses[i] = smokeCross(set.volumes[i], start, whole / metres, metres, spans[i]);
         // Two samples per slice. A texel holds what gets through up to its middle.
         float depth = 0.0f;
         for (uint z = 0u; z < size.z; ++z) {
             for (uint half_ = 0u; half_ < 2u; ++half_) {
                 float from = (float(z) + 0.5f * float(half_)) * slice, to = from + 0.5f * slice;
-                for (uint i = 0u; i < set.info.x; ++i) {
+                for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                     if (!crosses[i]) continue;
                     float a = max(from, spans[i].from), b = min(to, spans[i].to);
                     if (b > a) depth += smokeDensity(set.volumes[i], i, spans[i].start + spans[i].step * (0.5f * (a + b)), density) * (b - a);
@@ -302,7 +313,7 @@ enum VolumeShaderSource {
         float cuts[16];
         float rates[8];
         uint count = 0u;
-        for (uint i = 0u; i < set.info.x; ++i) {
+        for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
             crosses[i] = smokeCross(set.volumes[i], origin, direction, limit, spans[i]);
             if (!crosses[i]) continue;
             rates[i] = max(spans[i].cells, float(pass.info.z) / (spans[i].to - spans[i].from));
@@ -318,7 +329,7 @@ enum VolumeShaderSource {
         float paces[16];
         for (uint c = 0u; c + 1u < count; ++c) {
             float middle = 0.5f * (cuts[c] + cuts[c + 1u]), pace = 0.0f;
-            for (uint i = 0u; i < set.info.x; ++i)
+            for (uint i = 0u; i < min(set.info.x, 8u); ++i)
                 if (crosses[i] && spans[i].from <= middle && middle < spans[i].to) pace = max(pace, rates[i]);
             paces[c] = pace;
             wanted += pace * (cuts[c + 1u] - cuts[c]);
@@ -339,8 +350,8 @@ enum VolumeShaderSource {
         float through = 1.0f;
         for (uint c = 0u; c + 1u < count && through > 1e-3f; ++c) {
             float length_ = cuts[c + 1u] - cuts[c];
-            if (paces[c] <= 0.0f || length_ <= 0.0f) continue;
-            uint steps = uint(clamp(ceil(paces[c] * length_ * thrift), 1.0f, float(set.info.y)));
+            if (!(paces[c] > 0.0f) || !(length_ > 0.0f)) continue;
+            uint steps = smokeCount(paces[c] * length_ * thrift, set.info.y);
             float size = length_ / float(steps), middle = 0.5f * (cuts[c] + cuts[c + 1u]);
             for (uint s = 0u; s < steps && through > 1e-3f; ++s) {
                 float t = cuts[c] + (float(s) + offset) * size;
@@ -348,7 +359,7 @@ enum VolumeShaderSource {
                 float removed[8];
                 float total = 0.0f;
                 float3 source = 0.0f;
-                for (uint i = 0u; i < set.info.x; ++i) {
+                for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                     removed[i] = 0.0f;
                     if (!crosses[i] || spans[i].from > middle || middle >= spans[i].to) continue;
                     float3 q = spans[i].start + spans[i].step * t;
@@ -375,7 +386,7 @@ enum VolumeShaderSource {
                             }
                         }
                         float along = dot(direction, toLight);
-                        for (uint i = 0u; i < set.info.x; ++i) {
+                        for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                             if (removed[i] > 0.0f && (set.volumes[i].mask.x & (1u << l)) != 0u)
                                 source += set.volumes[i].color.rgb * arrives * (removed[i] * smokePhase(set.volumes[i].hot.w, along));
                         }

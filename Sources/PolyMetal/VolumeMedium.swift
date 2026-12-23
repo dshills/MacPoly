@@ -64,6 +64,8 @@ extension EvaluatedVolume {
         let c = inverse.columns
         var medium = VolumeMedium.empty
         medium.toBox = simd_float4x4(columns: (SIMD4<Float>(c.0), SIMD4<Float>(c.1), SIMD4<Float>(c.2), SIMD4<Float>(c.3)))
+        // Values can overflow on their way to 32 bits, for a box squeezed to nothing.
+        guard (0..<4).allSatisfy({ medium.toBox[$0].x.isFinite && medium.toBox[$0].y.isFinite && medium.toBox[$0].z.isFinite }) else { return nil }
         medium.color = SIMD4(SIMD3<Float>(look.color), Float(look.density))
         medium.hot.w = Float(look.anisotropy)
         medium.mask = [.max, 0, 0, 0]
