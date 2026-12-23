@@ -53,7 +53,7 @@ final class PaintTimingTests: XCTestCase {
                 wall.append((ContinuousClock.now - start) / .milliseconds(1))
                 cpu.append(Double(clock() - used) / Double(CLOCKS_PER_SEC) * 1000)
             }
-            XCTAssertGreaterThan(wall.count, 100, "The stroke paints.")
+            XCTAssertGreaterThan(wall.count, 30, "The stroke paints. Wide brushes put down fewer dabs.")
             guard !wall.isEmpty else { continue }
             wall.sort(); cpu.sort()
             print(String(format: "DAB radius %.0f %@ %@: wall p50 %.2f p95 %.2f max %.2f ms, all cores p50 %.2f p95 %.2f ms", radius, tip?.rawValue ?? "round", "\(tool)",
