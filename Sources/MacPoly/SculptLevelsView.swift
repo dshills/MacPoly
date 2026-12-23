@@ -169,7 +169,7 @@ extension DocumentEditorState {
             reportTransientError("Apply the source stack and remove rig or shape bindings on a separate copy first.")
             return
         }
-        let copy = (snapshot.sculpts[data.meshID]?.activeMesh ?? cage).clone(withNewID: MeshID())
+        let copy = (snapshot.sculpts[data.meshID]?.surface ?? cage).clone(withNewID: MeshID())
         var transform = source.transform
         transform.translation.x += max(0.1, copy.bounds.extents.x * abs(transform.scale.x) * 1.1)
         let object = SceneObject(name: source.name + " Dynamic", collectionID: source.collectionID,

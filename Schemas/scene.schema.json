@@ -359,6 +359,7 @@
       "properties": {
         "activeLevel": { "type": "integer", "minimum": 0, "maximum": 6 },
         "topology": { "type": "string", "contentEncoding": "base64", "minLength": 44, "maxLength": 44 },
+        "folded": { "type": "boolean", "description": "Faces of a level are folded over themselves. Requires the sculpt-tools.v1 package feature. Omitted otherwise." },
         "levels": {
           "type": "array", "minItems": 1, "maxItems": 6,
           "items": {

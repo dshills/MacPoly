@@ -1113,6 +1113,12 @@ PGStatus pg_multires_capture(PGMeshRef rest, PGMeshRef deformed, PGMultiresPatch
                              size_t capacity, size_t* written);
 PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, size_t count,
                              PGMeshRef* result, PGDiagnosticList* diagnostics);
+// One more level. Unlike the subdivide modifier it takes and gives levels with folded quads.
+PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Strokes can fold the quads of a level over themselves. Ordinary validation refuses that, so give everything
+// outside the sculpt the surface with those quads split in two. The points and all other faces stay.
+bool pg_mesh_has_folds(PGMeshRef mesh);
+PGStatus pg_mesh_split_folds(PGMeshRef mesh, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus pg_multires_reproject(PGMeshRef rest, PGMeshRef deformed, PGMeshRef target, double tolerance,
                                PGMeshRef* result, PGDiagnosticList* diagnostics);
 PGStatus pg_multires_session_begin(PGMeshRef mesh, const uint32_t* hiddenFaces, size_t hiddenCount,

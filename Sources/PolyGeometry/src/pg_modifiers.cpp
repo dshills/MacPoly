@@ -1,3 +1,4 @@
+#include "pg_folds.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
 #include <type_traits>
@@ -1372,9 +1373,9 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
 
 } // namespace
 
-PGStatus pg_modifier_subdivide_with_corners(
+static PGStatus subdivideMesh(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
-    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics, bool sculptLevel
 ) {
     PGTraceSpan operation("Subdivide");
     if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
@@ -1398,7 +1399,7 @@ PGStatus pg_modifier_subdivide_with_corners(
         return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
     }
     try {
-        if (!mesh->validated.load()) {
+        if (!mesh->validated.load() && !(sculptLevel && mesh->folded)) {
             PGTraceSpan trace("Subdivide.validate.input");
             const auto status = pg_mesh_validate(mesh, outDiagnostics);
             if (status != PG_OK) return status;
@@ -1410,7 +1411,7 @@ PGStatus pg_modifier_subdivide_with_corners(
             current = catmullClarkOnce(input, preserveBoundaries, pinBoundaryCorners);
             if (!current->validated.load()) {
                 PGTraceSpan trace("Subdivide.validate.full");
-                const auto status = pg_mesh_validate(current.get(), outDiagnostics);
+                const auto status = sculptLevel ? validateLevel(current.get(), outDiagnostics) : pg_mesh_validate(current.get(), outDiagnostics);
                 if (status != PG_OK) return status;
             }
         }
@@ -1423,6 +1424,17 @@ PGStatus pg_modifier_subdivide_with_corners(
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_modifier_subdivide_with_corners(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics, false);
+}
+
+PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
+    return subdivideMesh(mesh, 1, true, true, maxTriangles, outMesh, outDiagnostics, true);
 }
 
 PGStatus pg_modifier_subdivide(

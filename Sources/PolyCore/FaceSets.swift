@@ -379,7 +379,8 @@ public extension DocumentSnapshot {
     /// A new object made of the masked part. The sculpt itself stays as it is.
     func extractMask(objectID: ObjectID, thickness: Double) throws -> (command: DocumentCommand, object: ObjectID, mesh: MeshHandle) {
         guard let object = objects[objectID], let data = object.kind.meshData else { throw PolyCoreError.invalidOperation("Select a mesh object first.") }
-        let part = try sculptSurface(data.meshID).mesh.extractingMask(thickness: thickness)
+        let source = try sculptSurface(data.meshID)
+        let part = try (source.sculpt?.surface ?? source.base).extractingMask(thickness: thickness)
         let names = Set(objects.values.map(\.name)), base = object.name + " Extract"
         var name = base, serial = 1
         while names.contains(name) { name = base + String(format: ".%03d", serial); serial += 1 }

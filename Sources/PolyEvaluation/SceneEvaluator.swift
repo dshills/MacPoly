@@ -1076,7 +1076,7 @@ public final class SceneEvaluator: Sendable {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
         let sculpt = snapshot.sculpts[meshData.meshID]
-        let baseMesh = (quality == .full ? sculpt?.activeMesh : sculpt?.visibleMesh) ?? cage
+        let baseMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
 
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }

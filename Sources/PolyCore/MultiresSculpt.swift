@@ -28,6 +28,8 @@ public struct MultiresSculpt: Sendable, Equatable {
         public var activeLevel: Int
         public var levels: [Level]
         public var brushes: [String: MultiresBrush]
+        /// Set once a stroke folded faces of a level over themselves. Older versions cannot open that.
+        public var folded: Bool?
         /// Older versions cannot keep set numbers.
         public var numbersFaceSets: Bool { levels.contains { $0.faceSets.contains { $0.number != nil } } }
         public var memoryBytes: Int {
@@ -50,10 +52,15 @@ public struct MultiresSculpt: Sendable, Equatable {
     public var retainedMeshBytes: Int {
         activeMesh.estimatedMemoryBytes +
         (activeMesh === activeRest ? 0 : activeRest.estimatedMemoryBytes) +
-        (visibleMesh === activeMesh ? 0 : visibleMesh.estimatedMemoryBytes)
+        (visibleMesh === activeMesh ? 0 : visibleMesh.estimatedMemoryBytes) +
+        (surface === activeMesh ? 0 : surface.estimatedMemoryBytes) +
+        (visibleSurface === visibleMesh || visibleSurface === surface ? 0 : visibleSurface.estimatedMemoryBytes)
     }
     public let activeMesh: MeshHandle
     public let visibleMesh: MeshHandle
+    /// The two meshes above for rendering, exporting and copying: faces that a stroke folded are split in two.
+    public let surface: MeshHandle
+    public let visibleSurface: MeshHandle
     public var activeLevel: Int { record.activeLevel }
     public var levels: Int { record.levels.count }
     public var current: Level? { activeLevel == 0 ? nil : record.levels[activeLevel - 1] }
@@ -136,19 +143,31 @@ public struct MultiresSculpt: Sendable, Equatable {
                 }
             }
         }
-        self.record = record
         cageHash = cage.contentHashHex
-        var mesh = prefix?.activeMesh ?? cage
+        var mesh = prefix?.activeMesh ?? cage, folded = mesh.hasFolds
         var rest = mesh
         for level in record.levels.prefix(record.activeLevel).dropFirst(prefix?.activeLevel ?? 0) {
             rest = try Self.subdivide(mesh)
             mesh = try Self.restore(level, to: rest)
+            folded = folded || rest.hasFolds || mesh.hasFolds
         }
+        self.record = Self.marking(record, folded: folded)
         activeRest = rest
         activeMesh = record.activeLevel == 0 ? mesh : try mesh.settingFaceSetValues(
             Self.values(record.levels[record.activeLevel - 1], Self.numbers(record.levels), faces: mesh.faceCount))
         let hidden = record.activeLevel == 0 ? [] : record.levels[record.activeLevel - 1].hidden
         visibleMesh = try Self.visible(activeMesh, hiding: hidden)
+        (surface, visibleSurface) = try Self.split(activeMesh, visibleMesh)
+    }
+
+    private static func marking(_ record: Record, folded: Bool) -> Record {
+        var record = record
+        if folded { record.folded = true }
+        return record
+    }
+    private static func split(_ active: MeshHandle, _ visible: MeshHandle) throws -> (MeshHandle, MeshHandle) {
+        let surface = try active.splittingFolds()
+        return (surface, visible === active ? surface : try visible.splittingFolds())
     }
 
     /// For display and picking only. Where parts touch in one point it has a point for each, so take positions from it
@@ -160,7 +179,7 @@ public struct MultiresSculpt: Sendable, Equatable {
 
     private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
         try Task.checkCancellation()
-        return try mesh.applySubdivide(levels: 1, preserveBoundaries: true, pinBoundaryCorners: true).get().mesh
+        return try mesh.subdividingLevel()
     }
 
     private static func restore(_ level: Level, to rest: MeshHandle) throws -> MeshHandle {
@@ -230,13 +249,14 @@ public struct MultiresSculpt: Sendable, Equatable {
     // lower-level edits, face sets and brushes remain validated and unchanged.
     private init(reshaping original: Self, record: Record) throws {
         guard record.memoryBytes <= 32 * 1024 * 1024 else { throw Self.invalid("Excessive sculpt data.") }
-        self.record = record
         cageHash = original.cageHash
         activeRest = original.activeRest
         let level = record.levels[record.activeLevel - 1]
         activeMesh = try Self.restore(level, to: activeRest)
             .settingFaceSetValues(Self.values(level, Self.numbers(record.levels), faces: activeRest.faceCount))
+        self.record = Self.marking(record, folded: activeMesh.hasFolds)
         visibleMesh = try Self.visible(activeMesh, hiding: level.hidden)
+        (surface, visibleSurface) = try Self.split(activeMesh, visibleMesh)
     }
 
     /// Sample the displacement field rather than the displaced silhouette.
@@ -445,6 +465,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         let level = record.levels[record.activeLevel - 1]
         activeMesh = try original.activeMesh.settingFaceSetValues(Self.values(level, Self.numbers(record.levels), faces: original.activeMesh.faceCount))
         visibleMesh = try Self.visible(activeMesh, hiding: level.hidden)
+        (surface, visibleSurface) = try Self.split(activeMesh, visibleMesh)
     }
 
     public func savingBrush(_ brush: MultiresBrush, name: String, cage: MeshHandle) throws -> Self {
@@ -559,5 +580,25 @@ public extension DocumentSnapshot {
         return .batch(commands: [.setMultires(meshID: meshID, sculpt: nil),
                                  .replaceMesh(meshID: meshID, newMesh: target, label: "Replace quad cage"),
                                  .setMultires(meshID: meshID, sculpt: replacement)], label: "Reproject sculpt")
+    }
+}
+
+extension MeshHandle {
+    /// Whether this is a detail level with folded faces.
+    public var hasFolds: Bool { pg_mesh_has_folds(rawRef) }
+
+    fileprivate func splittingFolds() throws -> MeshHandle {
+        try hasFolds ? levelEdit("Cannot split the folded faces.") { pg_mesh_split_folds(rawRef, &$0, &$1) } : self
+    }
+    fileprivate func subdividingLevel() throws -> MeshHandle {
+        try levelEdit("Subdivide modifier failed") { pg_multires_subdivide(rawRef, UInt64(MeshBudget.triangles), &$0, &$1) }
+    }
+    private func levelEdit(_ fallback: String, _ body: (inout PGMeshRef?, inout PGDiagnosticList) -> PGStatus) throws -> MeshHandle {
+        var out: PGMeshRef?
+        var diagnostics = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagnostics) }
+        let status = body(&out, &diagnostics)
+        guard status == PG_OK, let out else { throw makeGeometryError(status, diagnostics: extractDiagnostics(diagnostics), fallback: fallback) }
+        return MeshHandle(takingOwnership: out)
     }
 }

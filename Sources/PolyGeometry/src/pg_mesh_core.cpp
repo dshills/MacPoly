@@ -957,6 +957,7 @@ PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
         c->layers = mesh->layers;
         c->cachedBounds = mesh->cachedBounds;
         c->tolerance = mesh->tolerance;
+        c->folded = mesh->folded;
         return c.release();
     } catch (...) {
         return nullptr;

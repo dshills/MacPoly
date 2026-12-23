@@ -72,7 +72,7 @@ A trim needs a closed surface of triangles without skin weights or shape keys, b
 
 On a detail copy, Layer, Pose and Face Set keep the points they find and add no detail.
 
-A long, strong stroke in one spot can fold the four-sided faces of a detail level. MacPoly then discards that stroke and says so. Smooth the area, or use a lower strength or a detail copy.
+A long, strong stroke in one spot can fold the four-sided faces of a detail level over themselves. The stroke is kept. Pictures, exports and detail copies show each folded face as two triangles. Such a project needs MacPoly 1.14.0 or later. Use Smooth to open the folds again.
 
 ## Speed
 
