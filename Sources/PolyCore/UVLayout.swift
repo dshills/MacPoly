@@ -23,6 +23,8 @@ public final class UVLayout: @unchecked Sendable {
     let cornerFaces: [UInt32]
     /// One entry per line on the canvas: the two points, and whether it lies on the outline of a piece.
     public let lines: [(a: UInt32, b: UInt32, border: Bool)]
+    /// The face corner that each line starts at.
+    let lineCorners: [UInt32]
 
     public init(_ mesh: MeshHandle) throws {
         var made: PGUVLayoutRef?
@@ -49,6 +51,8 @@ public final class UVLayout: @unchecked Sendable {
         starts.reserveCapacity(mesh.faceCount + 1)
         var lines = [(a: UInt32, b: UInt32, border: Bool)]()
         lines.reserveCapacity(corners)
+        var lineCorners = [UInt32]()
+        lineCorners.reserveCapacity(corners)
         for (index, face) in mesh.faces.enumerated() {
             let start = Int(face.cornerStart), count = Int(face.cornerCount)
             starts.append(start)
@@ -56,7 +60,10 @@ public final class UVLayout: @unchecked Sendable {
                 let c = start + k, n = start + (k + 1) % count
                 next[c] = UInt32(n)
                 owner[c] = UInt32(index)
-                if joined[c] == 0 || twins[c] > UInt32(c) { lines.append((cornerPoints[c], cornerPoints[n], joined[c] == 0)) }
+                if joined[c] == 0 || twins[c] > UInt32(c) {
+                    lines.append((cornerPoints[c], cornerPoints[n], joined[c] == 0))
+                    lineCorners.append(UInt32(c))
+                }
             }
         }
         starts.append(corners)
@@ -64,6 +71,7 @@ public final class UVLayout: @unchecked Sendable {
         faceStarts = starts
         cornerFaces = owner
         self.lines = lines
+        self.lineCorners = lineCorners
     }
 
     deinit { pg_uv_layout_free(ref) }
@@ -118,17 +126,17 @@ public final class UVLayout: @unchecked Sendable {
         return lo.x <= hi.x ? (lo, hi) : nil
     }
 
-    /// The line nearest to a place, as the points at its ends.
-    public func line(near place: SIMD2<Float>, radius: Float) -> (a: UInt32, b: UInt32)? {
-        var best = radius * radius, found: (a: UInt32, b: UInt32)?
-        for line in lines {
+    /// The line nearest to a place, by index.
+    public func line(near place: SIMD2<Float>, radius: Float) -> Int? {
+        var best = radius * radius, found: Int?
+        for (index, line) in lines.enumerated() {
             let a = points[Int(line.a)], b = points[Int(line.b)]
             if min(a.x, b.x) - radius > place.x || max(a.x, b.x) + radius < place.x ||
                 min(a.y, b.y) - radius > place.y || max(a.y, b.y) + radius < place.y { continue }
             let d = b - a, size = simd_length_squared(d)
             let t = size > 0 ? min(1, max(0, simd_dot(place - a, d) / size)) : 0
             let distance = simd_distance_squared(a + d * t, place)
-            if distance < best { best = distance; found = (line.a, line.b) }
+            if distance < best { best = distance; found = index }
         }
         return found
     }
@@ -153,7 +161,12 @@ public final class UVLayout: @unchecked Sendable {
             result.corners = cornerIDs(marks)
         case .edge:
             let inside = points.map(holds)
-            for line in lines where inside[Int(line.a)] && inside[Int(line.b)] { marks[Int(line.a)] = true; marks[Int(line.b)] = true }
+            let records = mesh.corners
+            for (index, line) in lines.enumerated() where inside[Int(line.a)] && inside[Int(line.b)] {
+                marks[Int(line.a)] = true
+                marks[Int(line.b)] = true
+                result.edges.insert(records[Int(lineCorners[index])].edgeID)
+            }
             result.corners = cornerIDs(marks)
         case .face, .island:
             let records = mesh.corners
@@ -178,10 +191,30 @@ public final class UVLayout: @unchecked Sendable {
         return result
     }
 
+    /// Corners at the ends of the given mesh edges, on every side where both ends are marked.
+    func cornerIDs(ofEdges edges: Set<UInt64>, within marks: [Bool]) -> Set<UInt64> {
+        let records = mesh.corners
+        var ends = [Bool](repeating: false, count: points.count)
+        for (index, line) in lines.enumerated() where marks[Int(line.a)] && marks[Int(line.b)] && edges.contains(records[Int(lineCorners[index])].edgeID) {
+            ends[Int(line.a)] = true
+            ends[Int(line.b)] = true
+        }
+        return cornerIDs(ends)
+    }
+
+    /// By line, whether it is one of the given mesh edges.
+    public func lineMarks(_ edges: Set<UInt64>) -> [Bool] {
+        let records = mesh.corners
+        return lineCorners.map { edges.contains(records[Int($0)].edgeID) }
+    }
+
     /// The other side of each selected outline edge, so that an artist sees what a stitch brings together.
-    public func matchingLines(_ marks: [Bool]) -> [(a: UInt32, b: UInt32)] {
+    /// With `edges`, only those count.
+    public func matchingLines(_ marks: [Bool], edges: Set<UInt64>? = nil) -> [(a: UInt32, b: UInt32)] {
+        let records = mesh.corners
         var result = [(a: UInt32, b: UInt32)]()
         for c in cornerPoints.indices where joined[c] == 0 && twins[c] != .max && marks[Int(cornerPoints[c])] && marks[Int(cornerPoints[Int(next[c])])] {
+            if let edges, !edges.contains(records[c].edgeID) { continue }
             let t = Int(twins[c])
             result.append((cornerPoints[t], cornerPoints[Int(next[t])]))
         }
@@ -215,6 +248,8 @@ public enum UVStretch: String, CaseIterable, Sendable { case area, angle }
 public final class UVSolver: @unchecked Sendable {
     public let layout: UVLayout
     private let ref: PGUVSolverRef
+    /// Says which collapsed pieces were left alone, if any.
+    public let note: String?
 
     /// `scales` lets a part grow or shrink to follow two or more anchors. Otherwise every part keeps its size.
     public init(_ layout: UVLayout, points: [SIMD2<Float>]? = nil, movable: [Bool], scales: Bool = false) throws {
@@ -231,6 +266,7 @@ public final class UVSolver: @unchecked Sendable {
         }
         self.layout = layout
         ref = made
+        note = extractDiagnostics(list).first?.message
     }
 
     deinit { pg_uv_solver_free(ref) }

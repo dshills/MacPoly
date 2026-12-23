@@ -3053,6 +3053,13 @@ public final class DocumentEditorState {
         if mesh != nil { refreshScene(deferred: true) }
     }
 
+    /// The same check away from the main thread. A newer change makes the result of an older one void.
+    func refreshUVAnalysisLater() async {
+        guard let mesh = activeMeshHandle else { uvAnalysis = nil; return }
+        let result = await Task.detached(priority: .userInitiated) { mesh.uvAnalyze() }.value
+        if !Task.isCancelled, activeMeshHandle === mesh, case .success(let report) = result { uvAnalysis = report }
+    }
+
     public func refreshUVAnalysis() {
         guard let mesh = activeMeshHandle else {
             uvAnalysis = nil

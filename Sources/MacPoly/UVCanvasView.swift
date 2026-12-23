@@ -16,6 +16,8 @@ public struct UVCanvasView: View {
 
     private var tool: UVTool { editorState.uv }
 
+    private struct AnalysisKey: Equatable { let revision: UInt64, object: ObjectID? }
+
     public var body: some View {
         @Bindable var tool = editorState.uv
         VStack(spacing: 0) {
@@ -48,9 +50,9 @@ public struct UVCanvasView: View {
             report
         }
         .background(colors.sidebar)
-        .onAppear { editorState.refreshUVAnalysis() }
-        .onChange(of: editorState.snapshot.revision) { _, _ in editorState.refreshUVAnalysis() }
-        .onChange(of: editorState.selection.activeObjectID) { _, _ in editorState.refreshUVAnalysis() }
+        .task(id: AnalysisKey(revision: editorState.committedSnapshot.revision, object: editorState.selection.activeObjectID)) {
+            await editorState.refreshUVAnalysisLater()
+        }
         .onDisappear { tool.cancel(editorState) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("2D UV Editor Canvas")
@@ -104,6 +106,12 @@ public struct UVCanvasView: View {
                     Button("Change Only This One") { _ = editorState.commit(.makeMeshUnique(objectID: object.id)) }
                         .disabled(tool.isWorking || tool.isEditing)
                         .accessibilityIdentifier("macpoly.uv.makeSeparate")
+                }
+            }
+            if let question = tool.pendingCopy {
+                notice("link", question) {
+                    Button("Copy to All") { tool.copyToSelected(editorState, includingShared: true) }.accessibilityIdentifier("macpoly.uv.copyShared")
+                    Button("Cancel") { tool.cancelCopy() }
                 }
             }
             if let busy = tool.busy {

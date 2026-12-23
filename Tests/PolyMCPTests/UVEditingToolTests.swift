@@ -59,6 +59,39 @@ final class UVEditingToolTests: XCTestCase {
         XCTAssertFalse(inspected.isError)
     }
 
+    func testPinsBrushAndPickedEdges() async throws {
+        let (scene, mesh) = scene()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ action: String, _ more: [String: JSONValue]) async -> MCPToolCallResult {
+            await registry.callTool(name: "uv_edit", arguments: more.merging(["object": .string("Sheet"), "action": .string(action)]) { a, _ in a })
+        }
+        func now() async -> MeshHandle { await host.readSnapshot().meshes[mesh.meshID]! }
+        let corner = Int64(mesh.corners[0].id), corners: [String: JSONValue] = ["corners": .array([.int(corner)])]
+        let target: [String: JSONValue] = ["positions": .array([.array([.int(corner), .double(-0.2), .double(-0.1)])])]
+        let place = JSONValue.array([.double(0.5), .double(0.5)])
+        for (action, more) in [("pin", [:]), ("movePins", target), ("relaxBrush", [:]), ("relaxBrush", ["path": .array([place]), "radius": .double(0)]),
+                               ("relaxBrush", ["path": .array([.double(1)])]), ("transform", corners.merging(["scale": .array([.double(0), .double(1)])]) { a, _ in a })] as [(String, [String: JSONValue])] {
+            let refused = await call(action, more)
+            XCTAssertTrue(refused.isError, action)
+        }
+        let pinned = await call("pin", corners)
+        XCTAssertFalse(pinned.isError, "\(pinned)")
+        let moved = await call("movePins", target)
+        XCTAssertFalse(moved.isError, "\(moved)")
+        let bent = await now()
+        XCTAssertEqual(bent.corners[0].uv.x, -0.2)
+        // The pin leads and the brush keeps it.
+        let brushed = await call("relaxBrush", ["path": .array([place, place]), "radius": .double(2), "strength": .double(1), "keepBorders": .bool(false)])
+        XCTAssertFalse(brushed.isError, "\(brushed)")
+        let after = await now()
+        XCTAssertEqual(after.corners[0].uv.x, -0.2)
+        let unpinned = await call("unpin", corners)
+        XCTAssertFalse(unpinned.isError)
+        let free = await now()
+        XCTAssertEqual(free.corners.map(\.flags), mesh.corners.map(\.flags))
+    }
+
     func testSharedMeshHasToBeAllowed() async throws {
         let (scene, _) = scene(sharedBy: 2)
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene)

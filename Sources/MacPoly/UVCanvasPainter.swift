@@ -15,6 +15,9 @@ struct UVCanvasPainter: Sendable {
     let layout: UVLayout
     var points: [SIMD2<Float>]
     var marks: [Bool]
+    /// When edges were picked as edges, which lines they are. Otherwise every line between two selected points counts.
+    var lineMarks: [Bool]?
+    var edges: Set<UInt64>?
     var faces = Marks()
     var stretch: UVStretch?
     var showsMatching = true
@@ -51,7 +54,7 @@ struct UVCanvasPainter: Sendable {
     func draws(sameAs other: UVCanvasPainter) -> Bool {
         layout === other.layout && origin == other.origin && unit == other.unit && size == other.size && tile == other.tile && mode == other.mode &&
             stretch == other.stretch && showsMatching == other.showsMatching && showsChecker == other.showsChecker && colors == other.colors &&
-            marks == other.marks && faces == other.faces && points == other.points
+            marks == other.marks && edges == other.edges && faces == other.faces && points == other.points
     }
 
     func paint(_ context: CGContext) {
@@ -156,11 +159,12 @@ struct UVCanvasPainter: Sendable {
         inner.reserveCapacity(layout.lines.count * 2)
         // Lines closer together than a pixel only make a gray surface.
         let crowded = layout.lines.count > 40_000
-        for line in layout.lines {
+        for (index, line) in layout.lines.enumerated() {
             let a = at[Int(line.a)], b = at[Int(line.b)]
             if max(a.x, b.x) < view.minX || min(a.x, b.x) > view.maxX || max(a.y, b.y) < view.minY || min(a.y, b.y) > view.maxY { continue }
-            if whole && !line.border && marks[Int(line.a)] && marks[Int(line.b)] { chosenInner.append(a); chosenInner.append(b) }
-            else if marks[Int(line.a)] && marks[Int(line.b)] { chosen.append(a); chosen.append(b) }
+            let isChosen = marks[Int(line.a)] && marks[Int(line.b)] && lineMarks?[index] != false
+            if whole && !line.border && isChosen { chosenInner.append(a); chosenInner.append(b) }
+            else if isChosen { chosen.append(a); chosen.append(b) }
             else if line.border { border.append(a); border.append(b) }
             else if !crowded || abs(a.x - b.x) + abs(a.y - b.y) > 1.5 { inner.append(a); inner.append(b) }
         }
@@ -181,7 +185,7 @@ struct UVCanvasPainter: Sendable {
         stroke(chosen, CGColor(srgbRed: 1, green: 0.84, blue: 0.16, alpha: 1), 1.8)
         if showsMatching, mode != .island {
             // The partner of every selected outline edge, on the other piece
-            let partners = layout.matchingLines(marks).filter { !(marks[Int($0.a)] && marks[Int($0.b)]) }
+            let partners = layout.matchingLines(marks, edges: edges).filter { !(marks[Int($0.a)] && marks[Int($0.b)]) }
             context.setLineDash(phase: 0, lengths: [5, 3])
             stroke(partners.flatMap { [at[Int($0.a)], at[Int($0.b)]] }, CGColor(srgbRed: 1, green: 0.36, blue: 0.78, alpha: 1), 2.6)
             context.setLineDash(phase: 0, lengths: [])

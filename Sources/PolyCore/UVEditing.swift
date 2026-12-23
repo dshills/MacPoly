@@ -2,8 +2,8 @@ import Foundation
 import PolyGeometry
 import simd
 
-/// What an edit works on. Corners decide. Edges are given when they were picked as edges on the 3D canvas,
-/// where two selected points do not always mean the edge between them.
+/// What an edit works on. Corners decide. Edges are given when they were picked as edges, because two selected points
+/// do not always mean the edge between them.
 public struct UVSelection: Sendable, Equatable {
     public var corners: Set<UInt64>
     public var edges: Set<UInt64>?
@@ -20,6 +20,7 @@ public struct UVSelection: Sendable, Equatable {
         self.init()
         if !selection.selectedCornerIDs.isEmpty {
             corners = selection.selectedCornerIDs
+            if selection.selectedFaceIDs.isEmpty, !selection.selectedEdgeIDs.isEmpty { edges = selection.selectedEdgeIDs }
         } else if !selection.selectedFaceIDs.isEmpty {
             corners = Self.corners(of: selection.selectedFaceIDs, on: mesh)
         } else if !selection.selectedEdgeIDs.isEmpty {
@@ -88,6 +89,8 @@ public enum UVEdit: Sendable {
     /// Join the selected outline edges halfway, without moving the rest of the pieces.
     case weld
     case relax(keepBorders: Bool)
+    /// The relax brush along a path in UV space, one dab for each place.
+    case relaxBrush(path: [SIMD2<Float>], radius: Float, strength: Float, keepBorders: Bool)
     /// Move pinned points and unfold their pieces around them.
     case movePins([UInt64: SIMD2<Float>])
     case straighten(follow: Bool)
@@ -115,7 +118,7 @@ public enum UVEdit: Sendable {
         case .rip: "Rip UVs"
         case .stitch: "Stitch UVs"
         case .weld: "Weld UVs"
-        case .relax: "Relax UVs"
+        case .relax, .relaxBrush: "Relax UVs"
         case .movePins: "Move UV Pins"
         case .straighten(let follow): follow ? "Straighten Connected UVs" : "Straighten UVs"
         case .align: "Align UV Pieces"
@@ -139,6 +142,9 @@ public enum UVEdit: Sendable {
         switch self {
         case .transform(let move, let radians, let scale, let pivot):
             try need("Select UV points, edges, faces or pieces first.")
+            guard Swift.min(abs(scale.x), abs(scale.y)) >= 1e-6 else {
+                throw PolyCoreError.invalidOperation("A scale of zero would collapse the selection for good. Use a larger scale.")
+            }
             guard let center = pivot ?? UVLayout.center(of: layout.points, marks: marks) else { return Output(mesh: mesh) }
             let moved = Self.transform(layout.points, marks: marks, move: move, radians: radians, scale: scale, pivot: center)
             return Output(mesh: try layout.mesh(withPoints: moved))
@@ -159,6 +165,17 @@ public enum UVEdit: Sendable {
             let sides = layout.outline(selection, marks: marks)
             guard !sides.isEmpty else { throw PolyCoreError.invalidOperation("The selected edges are already joined, or have nothing on their other side.") }
             return Output(mesh: try layout.joining(sides, at: layout.points) { _ in false })
+        case .relaxBrush(let path, let radius, let strength, let keepBorders):
+            guard !path.isEmpty, path.count <= 10_000, path.allSatisfy({ $0.x.isFinite && $0.y.isFinite }), radius > 0, radius.isFinite, (0...1).contains(strength) else {
+                throw PolyCoreError.invalidOperation("Give a brush path of up to 10,000 places, a radius above zero and a strength from 0 to 1.")
+            }
+            let kept = layout.points.indices.map { layout.isPinned($0) || (keepBorders && layout.isBorder($0)) }
+            var moved = layout.points
+            for place in path {
+                if let keepGoing, !keepGoing() { throw CancellationError() }
+                moved = layout.relaxing(moved, at: place, radius: radius, strength: strength, kept: kept)
+            }
+            return Output(mesh: try layout.mesh(withPoints: moved))
         case .relax(let keepBorders):
             return try layout.relax(marks.contains(true) ? marks : nil, keepBorders: keepBorders, keepGoing: keepGoing)
         case .movePins(let pins):
@@ -261,7 +278,7 @@ extension UVLayout {
         let records = mesh.corners
         return records.indices.filter { c in
             guard joined[c] == 0, twins[c] != .max else { return false }
-            if let edges = selection.edges { return edges.contains(records[c].edgeID) }
+            if let edges = selection.edges, !edges.contains(records[c].edgeID) { return false }
             return marks[Int(cornerPoints[c])] && marks[Int(cornerPoints[Int(next[c])])]
         }
     }
@@ -282,23 +299,30 @@ extension UVLayout {
         }
         guard cuts else { throw PolyCoreError.invalidOperation("The selected faces are already a piece of their own.") }
         let records = mesh.corners
-        return UVEdit.Output(mesh: try separate(open), corners: Set(faces.flatMap { corners(of: $0).map { records[$0].id } }))
+        return UVEdit.Output(mesh: try separate(open, movers: inside), corners: Set(faces.flatMap { corners(of: $0).map { records[$0].id } }))
     }
 
     func rip(_ selection: UVSelection, marks: [Bool]) throws -> UVEdit.Output {
         let records = mesh.corners
         var open = [Bool](repeating: false, count: cornerPoints.count)
+        // Whole faces are cut out along their outline. Loose points stand for the edges between them.
+        var inside = [Bool](repeating: false, count: facePieces.count), covered = [Bool](repeating: false, count: points.count)
+        if selection.edges == nil {
+            for f in wholeFaces(selection) { inside[f] = true; for c in corners(of: f) { covered[Int(cornerPoints[c])] = true } }
+        }
+        let onlyFaces = points.indices.allSatisfy { !marks[$0] || covered[$0] }
         for c in records.indices where joined[c] != 0 {
-            open[c] = selection.edges.map { $0.contains(records[c].edgeID) } ??
-                (marks[Int(cornerPoints[c])] && marks[Int(cornerPoints[Int(next[c])])])
+            if let edges = selection.edges { open[c] = edges.contains(records[c].edgeID); continue }
+            let here = inside[Int(cornerFaces[c])], there = inside[Int(cornerFaces[Int(twins[c])])]
+            open[c] = onlyFaces ? here != there : marks[Int(cornerPoints[c])] && marks[Int(cornerPoints[Int(next[c])])] && !(here && there)
         }
         guard open.contains(true) else { throw PolyCoreError.invalidOperation("The selected edges are already open. Select edges inside a piece.") }
         return UVEdit.Output(mesh: try separate(open))
     }
 
-    /// Moves both sides of the open edges apart by a hair. Coordinates alone keep pieces apart, so no cut mark is needed
-    /// and the other maps are not affected.
-    private func separate(_ open: [Bool]) throws -> MeshHandle {
+    /// Moves one side of the open edges away by a hair. Coordinates alone keep pieces apart, so no cut mark is needed
+    /// and the other maps are not affected. Pinned corners never move. `movers` are the faces to move, else the largest side stays.
+    private func separate(_ open: [Bool], movers: [Bool]? = nil) throws -> MeshHandle {
         // Corners of one point that still hang together across a joined, closed edge stay together.
         var parent = Array(0..<cornerPoints.count)
         func root(_ x: Int) -> Int { var x = x; while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
@@ -308,7 +332,9 @@ extension UVLayout {
         }
         var touched = [Bool](repeating: false, count: points.count)
         for c in open.indices where open[c] { touched[Int(cornerPoints[c])] = true; touched[Int(cornerPoints[Int(next[c])])] = true }
-        var groups = [Int: Set<Int>](), centers = [Int: (sum: SIMD2<Float>, count: Float)]()
+        struct Side { var center = SIMD2<Float>.zero, count = 0, pinned = false, moves = false }
+        var groups = [Int: Set<Int>](), sides = [Int: Side]()
+        let records = mesh.corners, pin = UInt32(PG_CORNER_UV_PINNED.rawValue)
         for f in facePieces.indices {
             let range = corners(of: f)
             guard range.contains(where: { touched[Int(cornerPoints[$0])] }) else { continue }
@@ -317,27 +343,38 @@ extension UVLayout {
             middle /= Float(range.count)
             for c in range where touched[Int(cornerPoints[c])] {
                 groups[Int(cornerPoints[c]), default: []].insert(root(c))
-                let old = centers[root(c)] ?? (.zero, 0)
-                centers[root(c)] = (old.sum + middle, old.count + 1)
+                sides[root(c), default: Side()].center += middle
+                sides[root(c)]!.count += 1
+                if records[c].flags & pin != 0 { sides[root(c)]!.pinned = true }
+                if movers?[f] == true { sides[root(c)]!.moves = true }
             }
         }
-        var uv = cornerUVs
-        var moved = false
-        // Well above the distance at which two corners count as one point.
-        let gap: Float = 0.0015
-        for c in uv.indices {
-            let p = Int(cornerPoints[c])
-            guard let sides = groups[p], sides.count > 1, let center = centers[root(c)] else { continue }
-            let toward = center.sum / center.count - points[p], size = simd_length(toward)
-            uv[c] = points[p] + (size > 1e-6 ? toward / size * Swift.min(gap, size * 0.5) : .zero)
-            moved = true
+        var offsets = [Int: SIMD2<Float>](), hasGroups = false
+        // Two places are one point within 0.0001 on both axes, so this is just enough on one of them.
+        let gap: Float = 0.00013
+        for (p, group) in groups where group.count > 1 {
+            hasGroups = true
+            var moving = group.filter { !sides[$0]!.pinned }
+            if moving.count == group.count {
+                let chosen = moving.filter { sides[$0]!.moves }
+                if !chosen.isEmpty, chosen.count < group.count { moving = chosen } else {
+                    moving.remove(group.max { (sides[$0]!.count, -$0) < (sides[$1]!.count, -$1) }!)
+                }
+            }
+            for side in moving {
+                let toward = sides[side]!.center / Float(sides[side]!.count) - points[p], size = Swift.max(abs(toward.x), abs(toward.y))
+                offsets[side] = size > 1e-9 ? toward / size * Swift.min(gap, size * 0.5) : .zero
+            }
         }
-        guard moved else { throw PolyCoreError.invalidOperation("One edge inside a piece cannot open alone. Select at least two edges in a row, or one that reaches the outline.") }
+        guard hasGroups else { throw PolyCoreError.invalidOperation("One edge inside a piece cannot open alone. Select at least two edges in a row, or one that reaches the outline.") }
+        var uv = cornerUVs
+        for c in uv.indices where touched[Int(cornerPoints[c])] { if let offset = offsets[root(c)] { uv[c] = points[Int(cornerPoints[c])] + offset } }
         let result = try mesh.replacingActiveUVs(uv)
-        // Tiny or folded faces can leave both sides in one place.
-        let check = try UVLayout(result)
-        guard open.indices.contains(where: { open[$0] && check.joined[$0] == 0 }) else {
-            throw PolyCoreError.invalidOperation("These faces are too small on the map to pull apart. Scale the piece up first.")
+        // Pins, and tiny or folded faces, can leave both sides in one place.
+        let check = try UVLayout(result), opened = open.indices.filter { open[$0] && check.joined[$0] == 0 }.count
+        guard opened > 0, movers == nil || opened == open.count(where: { $0 }) else {
+            throw PolyCoreError.invalidOperation(sides.values.contains(where: \.pinned) ? "Pins hold both sides of the cut in place. Unpin some of them first."
+                                                 : "These faces are too small on the map to pull apart. Scale the piece up first.")
         }
         return result
     }
@@ -399,7 +436,13 @@ extension UVLayout {
             pinned[still] = pinned[still] || pinned[mover]
             members[mover] = []
         }
-        let closed = edges.filter { piece($0) == piece(Int(twins[$0])) }
+        // Two pinned pieces that already lie together, as after a cut, need no move.
+        func meets(_ c: Int) -> Bool {
+            let t = Int(twins[c]), a = uv[c] - uv[Int(next[t])], b = uv[Int(next[c])] - uv[t]
+            return Swift.max(abs(a.x), abs(a.y), abs(b.x), abs(b.y)) < 0.0005
+        }
+        let closed = edges.filter { piece($0) == piece(Int(twins[$0])) || meets($0) }
+        if closed.count == edges.count { blocked = false }
         guard !closed.isEmpty else { throw PolyCoreError.invalidOperation("Both pieces are pinned, so neither can move. Unpin one, or use Weld.") }
         var places = points
         for c in uv.indices { places[Int(cornerPoints[c])] = uv[c] }
@@ -471,7 +514,7 @@ extension UVLayout {
         }
         let solver = try UVSolver(self, movable: movable)
         try solver.step(rounds: 60, inner: 60, keepGoing: keepGoing)
-        return UVEdit.Output(mesh: try mesh(withPoints: solver.points(guarded: true)))
+        return UVEdit.Output(mesh: try mesh(withPoints: solver.points(guarded: true)), note: solver.note)
     }
 
     /// Everything a live drag of pins needs: which points follow, and which hold still.

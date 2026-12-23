@@ -333,17 +333,39 @@ PGStatus pg_uv_solver_create(PGUVLayoutRef layout, const PGVec2f* points, const 
         }
         std::vector<size_t> sizes(s->parts.size(), 0);
         for (size_t i = 0; i < rows; ++i) { auto& part = s->parts[s->part[i]]; part.center = part.center + s->now[s->free[i]]; ++sizes[s->part[i]]; }
+        std::vector<uint8_t> collapsed(s->parts.size(), 0);
+        size_t collapsedParts = 0;
         for (size_t i = 0; i < s->parts.size(); ++i) {
             auto& part = s->parts[i];
             part.center = part.center / static_cast<double>(sizes[i]);
             part.scale = std::sqrt(uv[i] / rest[i]);
             part.fit = fitScale && part.anchors >= 2;
-            if (!(uv[i] > 1e-14) || !std::isfinite(part.scale)) {
-                DiagBuilder db;
+            if (!(uv[i] > 1e-14) || !std::isfinite(part.scale)) { collapsed[i] = 1; ++collapsedParts; }
+        }
+        if (collapsedParts) {
+            DiagBuilder db;
+            if (collapsedParts == s->parts.size()) {
                 db.add(PG_ERR_SINGULAR_SOLVE, PG_DOMAIN_CORNER, 0, "This part of the map is collapsed to a line or a point. Unfold it first.");
                 db.flush(outDiagnostics);
                 return PG_ERR_SINGULAR_SOLVE;
             }
+            // Hold those still, so that one bad piece does not keep the rest from moving.
+            std::vector<uint8_t> hold(movable, movable + n);
+            for (size_t i = 0; i < rows; ++i) if (collapsed[s->part[i]]) hold[s->free[i]] = 0;
+            std::vector<uint32_t> faces;
+            for (size_t i = 0; i < s->triangles.size(); ++i) if (collapsed[s->triPart[i]]) faces.push_back(layout->triangles[s->triangles[i]].face);
+            const uint32_t first = *std::min_element(faces.begin(), faces.end());
+            std::vector<uint32_t> pieces;
+            for (uint32_t f : faces) pieces.push_back(layout->facePieces[f]);
+            std::sort(pieces.begin(), pieces.end());
+            const size_t count = static_cast<size_t>(std::unique(pieces.begin(), pieces.end()) - pieces.begin());
+            const PGStatus status = pg_uv_solver_create(layout, points, hold.data(), fitScale, outSolver, outDiagnostics);
+            if (status != PG_OK) return status;
+            db.add(PG_ERR_SINGULAR_SOLVE, PG_DOMAIN_FACE, first, count == 1
+                ? "Left a collapsed piece as it is, at face " + std::to_string(first + 1) + " of the mesh. Unfold it first."
+                : "Left " + std::to_string(count) + " collapsed pieces as they are, the first at face " + std::to_string(first + 1) + " of the mesh. Unfold them first.");
+            db.flush(outDiagnostics);
+            return PG_OK;
         }
         for (auto* v : {&s->rhs, &s->r, &s->z, &s->p, &s->q}) v->resize(rows);
         *outSolver = s.release();
