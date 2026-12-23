@@ -159,6 +159,16 @@ public struct GeometryFieldResult: Sendable {
         }
     }
 
+    func numbers(_ name: String) -> [Double]? { columns[name]?.doubles(count: ids.count) }
+
+    func vectors(_ name: String) -> [SIMD3<Double>]? {
+        switch columns[name] {
+        case .vectors(let x): x
+        case .uniform(.vec3(let x)): Array(repeating: x, count: ids.count)
+        default: nil
+        }
+    }
+
     public var density: [Double]? { columns["density"]?.doubles(count: ids.count) }
     public var scale: [Double]? { columns["scale"]?.doubles(count: ids.count) }
 

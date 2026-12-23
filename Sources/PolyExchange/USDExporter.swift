@@ -699,13 +699,13 @@ public enum USDExporter {
         lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
 
         switch obj.kind {
-        case .mesh(let mData):
+        case .mesh:
             if let inst = instance, let evalMesh = restPacket.meshes[inst.contentKey] {
                 emitMeshGeometry(
                     displayMesh: evalMesh.displayMesh,
-                    materialSlots: mData.materialSlots,
+                    materialSlots: inst.materialSlots,
                     materialPrimNames: materialPrimNames,
-                    doubleSided: mData.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
+                    doubleSided: inst.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
                     indent: childIndent,
                     into: &lines
                 )

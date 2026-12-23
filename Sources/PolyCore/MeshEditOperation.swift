@@ -605,6 +605,9 @@ public extension MeshEditOperation {
             guard deleting.isDisjoint(with: targets), deleting.isDisjoint(with: modifiers) else {
                 throw PolyCoreError.invalidOperation("Reassign the constraint or modifier targeting a joined object first.")
             }
+            guard deleting.isDisjoint(with: object.kind.meshData?.geometryGraph?.referencedObjects ?? []) else {
+                throw PolyCoreError.invalidOperation("The geometry nodes of “\(object.name)” read a joined object. Choose another object there first.")
+            }
         }
         for rig in snapshot.skeletons.values where !deleting.isDisjoint(with: rig.ikConstraints.compactMap(\.targetObjectID)) {
             throw PolyCoreError.invalidOperation("Reassign inverse kinematics targets before joining these objects.")

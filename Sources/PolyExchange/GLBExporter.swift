@@ -531,6 +531,8 @@ public enum GLBExporter {
                         break
                     }
 
+                    // Geometry nodes can bring materials along with other objects.
+                    materialSlots = instance.materialSlots
                     if instance.hasInvalidModifier {
                         let failModName = instance.firstFailingModifierID
                             .flatMap { mid in meshData.modifiers.first(where: { $0.id == mid })?.name }
@@ -641,7 +643,7 @@ public enum GLBExporter {
                     }
 
                     // Validate materials & embedded images referenced by this object
-                    for slot in meshData.materialSlots {
+                    for slot in materialSlots {
                         guard let matID = slot else { continue }
                         guard let mat = snapshot.materials[matID] else {
                             errors.append(DiagnosticItem(

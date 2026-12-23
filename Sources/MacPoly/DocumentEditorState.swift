@@ -403,6 +403,7 @@ public final class DocumentEditorState {
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
+    @ObservationIgnored private var draggedGraphObject: ObjectID?
     public var hasActivePreview: Bool { modalSession != nil || activeGizmoDrag != nil || history.hasActivePreview }
     public var committedSnapshot: DocumentSnapshot { history.committedSnapshot }
 
@@ -3876,6 +3877,31 @@ public final class DocumentEditorState {
             return
         }
         _ = commit(.setGeometryGraph(objectID: objectID, graph: graph))
+    }
+
+    /// Shows each step of a slider at once and makes the whole drag one undo step.
+    func changeGeometryGraph(_ graph: GeometryNodeGraph, for objectID: ObjectID, moving: Bool) {
+        let command = DocumentCommand.setGeometryGraph(objectID: objectID, graph: graph)
+        if draggedGraphObject == nil {
+            guard moving else { return setGeometryGraph(graph, for: objectID) }
+            guard !hasActivePreview, case .success = history.beginPreview(label: "Change Geometry Nodes") else { return }
+            draggedGraphObject = objectID
+        }
+        let problem: String? = if case .failure(let error) = history.updatePreview(command: command) { error.localizedDescription } else { nil }
+        if !moving {
+            draggedGraphObject = nil
+            let result: HistoryCommitResult? = problem == nil ? history.commitPreview(policy: .warn) : nil
+            if let result, result.isCommitted { _ = handleHistoryCommitResult(result, retryCommand: nil); return }
+            history.cancelPreview()
+        }
+        if let problem { reportTransientError(problem) }
+        reevaluateScene()
+    }
+
+    func applyGeometryStarter(_ starter: GeometryStarter) {
+        guard let id = selection.activeObjectID else { return reportTransientError("Select an object with geometry first.") }
+        do { applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs))) }
+        catch { reportTransientError(error.localizedDescription) }
     }
 
     public func setShaderGraph(_ graph: ShaderNodeGraph?, for materialID: MaterialID) {

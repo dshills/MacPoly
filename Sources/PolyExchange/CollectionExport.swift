@@ -205,6 +205,7 @@ public struct CollectionExportPlan: Sendable {
             for modifier in mesh.modifiers where modifier.enabled {
                 if let target = modifier.kind.targetObjectID { stack.append(target) }
             }
+            if let graph = mesh.geometryGraph { stack += snapshot.geometryDependencies(of: graph).sorted() }
             if let binding = mesh.skinBinding {
                 guard let rig = snapshot.skeletons[binding.skeletonID] else {
                     throw ExchangeError.invalidInput("Repair the missing skeleton on ‘\(object.name)’.")

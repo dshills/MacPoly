@@ -3434,6 +3434,14 @@ public enum PackageCodec {
             "links": .array(graph.links.map { encodeNodeLink($0) })
         ]
         if graph.formatVersion != 1 { encoded["formatVersion"] = .int64(Int64(graph.formatVersion)) }
+        if !graph.inputs.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            encoded["inputs"] = .array(try graph.inputs.map {
+                .object(try CanonicalJSONParser.parseObject(data: try encoder.encode($0), memberName: "scene.json", limits: limits))
+            })
+        }
+        if !graph.inputValues.isEmpty { encoded["inputValues"] = .object(graph.inputValues.mapValues(encodeNodeValue)) }
         return .object(encoded)
     }
 
@@ -3493,7 +3501,31 @@ public enum PackageCodec {
         for item in linksArr {
             links.append(try decodeNodeLink(item, member: member))
         }
-        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version)
+        var inputs: [GeometryGraphInput] = []
+        if let raw = obj["inputs"] {
+            guard let items = raw.arrayValue, items.count <= GeometryNodeGraph.inputLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid inputs on '\(name)'.")
+            }
+            for item in items {
+                do {
+                    inputs.append(try JSONDecoder().decode(GeometryGraphInput.self,
+                                                           from: try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)))
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid input on '\(name)'.")
+                }
+            }
+        }
+        var inputValues: [String: NodeValue] = [:]
+        if let raw = obj["inputValues"] {
+            guard let items = raw.objectValue, items.count <= GeometryNodeGraph.inputLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid input values on '\(name)'.")
+            }
+            for (key, value) in items {
+                inputValues[key] = try decodeNodeValue(value, member: member, path: "geometryGraph.inputValues.\(key)")
+            }
+        }
+        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
+                                      inputs: inputs, inputValues: inputValues)
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
         // Protect nested additions by newer readers, including socket defaults
         // and group definitions that Codable would otherwise drop on resave.

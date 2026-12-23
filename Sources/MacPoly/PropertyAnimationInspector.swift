@@ -50,6 +50,13 @@ private struct PropertyChoice: Identifiable {
                     default: break
                     }
                 }
+                if let graph = data.geometryGraph {
+                    for input in graph.inputs {
+                        for key in GeometryNodeGraph.animationKeys(of: input) {
+                            add(owner, object.name + " · " + input.name, [.geometryInput], element: graph.id.rawValue, key: key)
+                        }
+                    }
+                }
                 for node in data.geometryGraph?.nodes ?? [] {
                     for key in node.parameters.keys.sorted() {
                         guard case .float = node.parameters[key] else { continue }

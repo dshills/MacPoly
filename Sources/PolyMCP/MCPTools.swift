@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4523,7 +4523,9 @@ internal struct MCPToolRegistry: Sendable {
                 let snapshot = await host.readSnapshot()
                 let (object, _, input) = try resolveMeshObject(requireString("object", in: arguments), in: snapshot)
                 return try await handleGeometryFields(name, arguments, object: object, input: input,
-                                                       revision: snapshot.revision)
+                                                       snapshot: snapshot)
+            case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share":
+                return try await handleGeometryGraph(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)

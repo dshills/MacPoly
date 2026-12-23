@@ -1057,7 +1057,34 @@
             "attribute",
             "group",
             "repeatZone",
-            "simulationZone"
+            "simulationZone",
+            "sine",
+            "cosine",
+            "power",
+            "modulo",
+            "floor",
+            "absolute",
+            "clamp",
+            "mapRange",
+            "dot",
+            "cross",
+            "normalize",
+            "scaleVector",
+            "addVectors",
+            "subtractVectors",
+            "combine",
+            "noise",
+            "voronoi",
+            "curveParameter",
+            "curveTangent",
+            "nearestPosition",
+            "nearestNormal",
+            "nearestDistance",
+            "raycastPosition",
+            "raycastNormal",
+            "raycastDistance",
+            "raycastHit",
+            "sampleNearest"
           ]
         },
         "inputs": {
@@ -1225,7 +1252,30 @@
             "joinGeometry",
             "booleanOp",
             "subdivide",
-            "setMaterial"
+            "setMaterial",
+            "curveLine",
+            "curveCircle",
+            "objectCurve",
+            "resampleCurve",
+            "trimCurve",
+            "setCurveRadius",
+            "curveToPoints",
+            "curveToMesh",
+            "meshEdgesToCurve",
+            "objectInfo",
+            "collectionInfo",
+            "setPosition",
+            "deleteGeometry",
+            "separateGeometry",
+            "switchGeometry",
+            "translateInstances",
+            "rotateInstances",
+            "scaleInstances",
+            "boundingBox",
+            "convexHull",
+            "triangulate",
+            "flipFaces",
+            "shadeSmooth"
           ]
         },
         "canvasPosition": {
@@ -1329,6 +1379,33 @@
             "$ref": "#/$defs/geometryLink"
           },
           "maxItems": 65536
+        },
+        "inputs": {
+          "description": "Settings the graph shows on every object that uses it. Requires the geometry-scene.v1 package feature. Omitted when there are none.",
+          "type": "array", "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "kind", "value", "targets"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "name": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["float", "int", "bool", "vec3", "color", "object", "collection"] },
+              "value": { "type": "object" },
+              "minimum": { "type": "number" },
+              "maximum": { "type": "number" },
+              "targets": {
+                "type": "array", "maxItems": 64,
+                "items": {
+                  "type": "object", "required": ["nodeID", "place", "key"],
+                  "properties": { "nodeID": { "$ref": "#/$defs/uuid" }, "place": { "enum": ["setting", "field", "lookup"] }, "key": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "inputValues": {
+          "description": "What this object chose, by input ID. A missing entry uses the default.",
+          "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
         }
       },
       "required": [

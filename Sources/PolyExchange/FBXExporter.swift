@@ -524,6 +524,9 @@ struct FBXExporter {
             let driven = source.propertyAnimation?.isEmpty == false ? ["Property drivers and curves"] : []
             lose(.animation, source.clips.isEmpty ? "Without an animation range only the rest rig and default shape weights are exported."
                 : "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted.", controlled + driven)
+            let paths = (source.propertyAnimation?.curves.map(\.target) ?? []) + (source.propertyAnimation?.drivers.map(\.target) ?? [])
+            let shaped = Set(paths.filter { $0.channel == .geometryInput }.map { ObjectID(rawValue: $0.owner) }).intersection(order)
+            lose(.animation, "Keyed geometry node properties keep one shape.", shaped.compactMap { source.objects[$0]?.name }.sorted())
         }
         let extras = ExchangeRegistry.authoringResources(source, carriesGameAssets: true)
         lose(.hierarchy, "These editing resources cannot be represented in this file.", extras)

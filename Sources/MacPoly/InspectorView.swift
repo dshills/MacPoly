@@ -879,6 +879,7 @@ public struct InspectorView: View {
                 } else {
                     EmptyView()
                 }
+                GeometryGraphInspector(editor: editorState, object: obj, graph: graph)
 
                 HStack(spacing: 6) {
                     Button {

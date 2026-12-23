@@ -17,7 +17,7 @@ extension MCPToolRegistry {
                     "distanceMin": S.number("Minimum spacing in local meters for Poisson disk sampling. Zero disables."),
                     "growth": S.boolean("Include vertex mask capture and repeat and simulation zones.")
                 ], required: ["object"])),
-            MCPToolSchema(name: "geo_nodes_edit_fields", description: "Update a socket, mute a geometry node, or install a typed field program as one undoable edit.",
+            MCPToolSchema(name: "geo_nodes_edit_fields", description: "Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit.",
                 inputSchema: S.object(properties: [
                     "object": object, "node": node, "muted": S.boolean("Bypass or enable the geometry node."),
                     "distanceMin": S.number("Minimum local spacing on a distribution. Zero clears the setting."),
@@ -48,7 +48,7 @@ extension MCPToolRegistry {
     }()
 
     func handleGeometryFields(_ name: String, _ args: [String: JSONValue], object: SceneObject,
-                              input: MeshHandle, revision: UInt64) async throws -> MCPToolCallResult {
+                              input: MeshHandle, snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_GEOMETRY_FIELDS", message: message) }
         func integer(_ key: String, _ fallback: Int) throws -> Int {
             guard let raw = args[key] else { return fallback }
@@ -117,9 +117,10 @@ extension MCPToolRegistry {
                 }
                 let id = args["stableID"]?.stringValue.flatMap(UInt64.init)
                 guard args["stableID"] == nil || id != nil else { throw invalid("Supply a decimal UInt64 as a string.") }
+                let scene = try renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: snapshot, frame: integer("frame", 0))
                 let page = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: node.id, domain: domain,
                     frame: integer("frame", 0), resume: decode(GeometryFieldCheckpoint.self, "checkpointJSON"),
-                    offset: integer("offset", 0), limit: integer("limit", 64), stableID: id)
+                    offset: integer("offset", 0), limit: integer("limit", 64), stableID: id, scene: scene)
                 var response: [String: JSONValue] = [
                     "domain": .string(domain.rawValue), "total": .int(Int64(page.total)), "offset": .int(Int64(page.offset)),
                     "nodeID": .string(node.id.uuidString), "columns": .array(page.columns.map(JSONValue.string)),
@@ -151,9 +152,10 @@ extension MCPToolRegistry {
         default: break
         }
         try graph.validateForEvaluation()
-        let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+        let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input,
+            scene: renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: snapshot)).get()
         let latest = await host.readSnapshot()
-        guard latest.revision == revision, latest.objects[object.id] == object else {
+        guard latest.revision == snapshot.revision, latest.objects[object.id] == object else {
             throw invalid("The scene changed during evaluation. Read the current graph and retry.")
         }
         _ = try await host.applyCommand(.setGeometryGraph(objectID: object.id, graph: graph), label: graph.name)
@@ -167,7 +169,7 @@ extension MCPToolRegistry {
     }
 }
 
-private extension NodeValue {
+extension NodeValue {
     var fieldJSON: JSONValue {
         switch self {
         case .int(let n): .int(Int64(n))
