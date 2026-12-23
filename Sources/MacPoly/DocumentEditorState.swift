@@ -264,6 +264,7 @@ public final class DocumentEditorState {
     let sculptTool = SculptTool()
     let rig = RigTool()
     let curve = CurveTool()
+    let curves = CurveDesk()
     let lattice = LatticeTool()
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
@@ -481,7 +482,8 @@ public final class DocumentEditorState {
             canUndo: history.canUndo,
             canRedo: history.canRedo,
             hasMetalDevice: isMetalAvailable,
-            isTextFieldFocused: isTextFieldFocused
+            isTextFieldFocused: isTextFieldFocused,
+            curve: curves.situation(self)
         )
     }
 
@@ -4349,6 +4351,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
+        case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
         default: break
         }

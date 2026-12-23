@@ -282,7 +282,7 @@ final class CurveTool: PointTool {
     }
 
     /// The mesh check speaks of faces, which an artist who edits a curve never made.
-    private static func explained(_ message: String) -> String {
+    static func explained(_ message: String) -> String {
         guard ["Self-crossing face", "zero area", "zero-area", "Face area below"].contains(where: message.contains) else { return message }
         return "The tube would fold over itself at a tight bend. Use a smaller radius there or a wider bend."
     }

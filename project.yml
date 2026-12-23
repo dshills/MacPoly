@@ -351,6 +351,7 @@ targets:
       - path: Tests/PolyCoreTests
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
+      - path: Sources/MacPoly/ProfileSketch.swift
     dependencies:
       - target: PolyCore
       - target: PolyGeometry

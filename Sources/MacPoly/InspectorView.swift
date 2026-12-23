@@ -241,6 +241,9 @@ public struct InspectorView: View {
                                 .help("Align bounds or space selected meshes on a world axis")
                                 .accessibilityIdentifier("macpoly.inspector.arrange")
                             }
+                            if let curve = editorState.curves.active(editorState), curve.id == obj.id {
+                                CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
+                            }
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
