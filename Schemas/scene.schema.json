@@ -1526,6 +1526,7 @@
         "first": { "$ref": "#/$defs/uuid" },
         "second": { "$ref": "#/$defs/uuid" },
         "position": { "$ref": "#/$defs/vec3" },
+        "secondPosition": { "description": "Spring and distance joints only. Where they hold the second object, in its local space, or in the world without a second object. Omitted for the default place.", "$ref": "#/$defs/vec3" },
         "rotation": { "type": "object", "required": ["x", "y", "z", "w"], "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "w": { "type": "number" } } },
         "lowerLimit": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
         "upperLimit": { "type": "number", "minimum": -1000000, "maximum": 1000000 },

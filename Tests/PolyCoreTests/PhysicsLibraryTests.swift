@@ -48,7 +48,11 @@ final class PhysicsLibraryTests: XCTestCase {
     }
 
     func testAppendedPhysicsPointsAtItsOwnCopies() throws {
-        let source = try library()
+        var source = try library(solved: false)
+        var rope = try XCTUnwrap(source.physics?.joints.first)
+        (rope.name, rope.kind, rope.position, rope.secondPosition) = ("Rope", .distance, [0, 0.5, 0], [0.1, -0.25, 2])
+        source = try run(source, .setScenePhysics(world: source.physics!.world, joints: [rope]))
+        source = try run(source, .setPhysicsResult(try bake(source, "Flag")))
         let (one, plan) = try add(.append, source, to: .makeEmpty())
         XCTAssertEqual(plan.notes, [])
         let flag = try id("Flag", in: one), pole = try id("Pole", in: one), door = try id("Door", in: one)
@@ -58,6 +62,8 @@ final class PhysicsLibraryTests: XCTestCase {
         XCTAssertEqual(one.physics?.world, source.physics?.world)
         let joint = try XCTUnwrap(one.physics?.joints.first)
         XCTAssertEqual([joint.first, joint.second], [door, pole])
+        // Attachment points are local to their objects, so they arrive unchanged.
+        XCTAssertEqual([joint.position, joint.secondPosition], [[0, 0.5, 0], [0.1, -0.25, 2]])
         XCTAssertNotEqual(joint.id, source.physics?.joints[0].id)
         // The solved motion plays with the copied action.
         let clip = try XCTUnwrap(one.physics?.result?.clipID)

@@ -30,7 +30,9 @@ final class PhysicsStorageTests: XCTestCase {
         ]))
         doc = try run(doc, .setScenePhysics(world: .init(wind: [1, 0, 0.1], groundHeight: nil, endFrame: 2), joints: [
             PhysicsJoint(name: "Hinge", kind: .hinge, first: ids[1], second: ids[2], rotation: Quatd(axis: [1, 2, 3], angleRadians: 0.7),
-                         lowerLimit: -1, breakForce: 90)]))
+                         lowerLimit: -1, breakForce: 90),
+            PhysicsJoint(name: "Rope", kind: .distance, first: ids[1], second: ids[2], position: [0, 0.5, 0], secondPosition: [0.1, -1.0 / 3, 2]),
+            PhysicsJoint(name: "Spring", kind: .spring, first: ids[1], secondPosition: [0, 4, 0])]))
         let mesh = doc.meshes[doc.objects[ids[0]]!.kind.meshData!.meshID]!
         let rest = mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
         let frames = (0..<3).map { frame in rest.enumerated().map { $1 + [0, Double(frame) * 0.1, Double($0 * frame) * 0.013] } }
@@ -55,6 +57,11 @@ final class PhysicsStorageTests: XCTestCase {
         XCTAssertFalse(opened.isReadOnly)
         XCTAssertEqual(opened.semanticHash(), doc.semanticHash())
         XCTAssertEqual(opened.physics, doc.physics)
+        XCTAssertEqual(opened.physics?.joints.map(\.secondPosition), [nil, [0.1, -1.0 / 3, 2], [0, 4, 0]])
+        // Joints without a second attachment point store no value for it.
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url.appendingPathComponent("scene.json"))) as? [String: Any])
+        let joints = try XCTUnwrap((stored["physics"] as? [String: Any])?["joints"] as? [[String: Any]])
+        XCTAssertEqual(joints.map { $0["secondPosition"] != nil }, [false, true, true])
         XCTAssertEqual(opened.meshMotions, doc.meshMotions)
         XCTAssertEqual(opened.objects[cloth]?.physics, doc.objects[cloth]?.physics)
         XCTAssertEqual(opened.objects[body]?.physics, doc.objects[body]?.physics)
