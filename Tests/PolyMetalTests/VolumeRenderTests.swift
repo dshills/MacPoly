@@ -79,6 +79,11 @@ final class VolumeRenderTests: XCTestCase {
 
     private static let shared = Result { try MetalPathTracer(device: XCTUnwrap(MTLCreateSystemDefaultDevice())) }
 
+    private func tracer() throws -> MetalPathTracer {
+        guard MTLCreateSystemDefaultDevice()?.supportsRaytracing == true else { throw XCTSkip("Hardware path tracing is unavailable.") }
+        return try Self.shared.get()
+    }
+
     private func fog(_ density: Double, color: Double = 0, size: SIMD3<Double> = [2, 2, 1], shape: FogShape = FogShape(edge: 0), anisotropy: Double = 0) -> SceneVolume {
         SceneVolume(kind: .fog, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: anisotropy), fog: shape)
     }
@@ -94,8 +99,7 @@ final class VolumeRenderTests: XCTestCase {
         if engine == .cpu {
             try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { made = $0 }
         } else {
-            guard MTLCreateSystemDefaultDevice()?.supportsRaytracing == true else { throw XCTSkip("Hardware path tracing is unavailable.") }
-            _ = try Self.shared.get().renderTiles(packet: packet, settings: settings, plan: plan) { made = $0 }
+            _ = try tracer().renderTiles(packet: packet, settings: settings, plan: plan) { made = $0 }
         }
         return try XCTUnwrap(made)
     }
@@ -371,7 +375,7 @@ final class VolumeRenderTests: XCTestCase {
         let final = try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: side, height: side, samplesPerPixel: 1)
         for (a, b) in zip(preview, final) { XCTAssertEqual(Double(a), Double(b), accuracy: 2) }
 
-        let tracer = try Self.shared.get(), queue = try XCTUnwrap(tracer.device.makeCommandQueue()), state = MetalPathTracer.ProgressiveViewportState()
+        let tracer = try self.tracer(), queue = try XCTUnwrap(tracer.device.makeCommandQueue()), state = MetalPathTracer.ProgressiveViewportState()
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: side, height: side, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .private
@@ -494,7 +498,7 @@ final class VolumeRenderTests: XCTestCase {
             let settings = PathTracerSettings(samplesPerPixel: 64, maxBounces: 1, enableDenoiser: false)
             let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, transparentBackground: true)
             if engine == .cpu { try CPUPathTracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { alpha = $0.beauty.map(\.w) } }
-            else { _ = try Self.shared.get().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { alpha = $0.beauty.map(\.w) } }
+            else { _ = try tracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { alpha = $0.beauty.map(\.w) } }
             check(engine, alpha, 1 - exp(-1), "alpha")
         }
     }
@@ -508,7 +512,7 @@ final class VolumeRenderTests: XCTestCase {
             let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false)
             var tiles: [PathTraceTile] = []
             try CPUPathTracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { tiles.append($0) }
-            _ = try Self.shared.get().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { tiles.append($0) }
+            _ = try tracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { tiles.append($0) }
             XCTAssertEqual(tiles.count, 2)
             for tile in tiles { XCTAssertEqual(tile.beauty.contains { $0.x > 0 }, reaches) }
         }
@@ -536,7 +540,7 @@ final class VolumeRenderTests: XCTestCase {
     func testDenoiserOnAndOffInSmoke() throws {
         let packet = try plume(fire: true).packet(), side = 128
         func render(_ samples: Int, denoise: Bool, seedFrom: Int = 0) throws -> PathTraceOutput {
-            try Self.shared.get().renderFrame(packet: packet, width: side, height: side,
+            try tracer().renderFrame(packet: packet, width: side, height: side,
                 settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: denoise))
         }
         let truth = try render(1_024, denoise: false).rgba8SRGBBytes, off = try render(16, denoise: false), on = try render(16, denoise: true)
@@ -566,7 +570,7 @@ final class VolumeRenderTests: XCTestCase {
             let raster = try OffscreenRenderer().renderFrame(packet: packet, settings: settings)
             print("TIME raster 256x256 4 samples: \(raster.renderTimeMilliseconds) ms")
             try raster.pngData.write(to: url.appendingPathComponent("raster-\(name).png"))
-            try Self.shared.get().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 128, maxBounces: 4, enableDenoiser: false))
+            try tracer().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 128, maxBounces: 4, enableDenoiser: false))
                 .pngData.write(to: url.appendingPathComponent("metal-\(name).png"))
             var tile: PathTraceTile?
             let start = Date()
@@ -653,7 +657,7 @@ final class VolumeRenderTests: XCTestCase {
             try OffscreenRenderer().renderFrame(packet: packet, settings: RenderSettings(width: 256, height: 256, samplesPerPixel: 4)).pngData
                 .write(to: url.appendingPathComponent("real-raster-\(kind).png"))
             for denoise in [false, true] {
-                try Self.shared.get().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: denoise))
+                try tracer().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: denoise))
                     .pngData.write(to: url.appendingPathComponent("real-metal-\(kind)\(denoise ? "-denoised" : "").png"))
             }
         }
