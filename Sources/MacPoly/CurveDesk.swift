@@ -10,12 +10,16 @@ final class CurveDesk {
     private(set) var dragged: ObjectID?
     @ObservationIgnored private var worked = false
     @ObservationIgnored private var problem: String?
+    @ObservationIgnored private var detail = CurvePreviewDetail()
+    /// The last step that worked, in full detail, when the canvas shows fewer samples.
+    @ObservationIgnored private var full: (id: ObjectID, curve: CurveSource, label: String)?
 
     // MARK: What there is
 
     /// In full detail, also while a drag in the canvas shows fewer samples.
     func active(_ editor: DocumentEditorState) -> (id: ObjectID, curve: CurveSource)? {
         guard let id = editor.curve.objectID(in: editor), let curve = editor.curve.source(in: editor) else { return nil }
+        if dragged == id, let full { return (id, full.curve) }
         return (id, curve)
     }
 
@@ -68,11 +72,22 @@ final class CurveDesk {
             if case .failure(let error) = editor.history.beginPreview(label: label) { return error.localizedDescription }
             dragged = id
             worked = false
+            detail = CurvePreviewDetail()
         }
         problem = nil
-        switch editor.history.updatePreview(command: .batch(commands: [.reviseGeometry(objectID: id, source: source)], label: label)) {
-        case .success: worked = true
-        case .failure(let error): problem = CurveTool.explained(error.localizedDescription)
+        var shown = source, whole: CurveSource?
+        if case .curve(let curve) = source {
+            let simpler = detail.shown(curve)
+            if simpler != curve { (shown, whole) = (.curve(simpler), curve) }
+        }
+        let command = DocumentCommand.batch(commands: [.reviseGeometry(objectID: id, source: shown)], label: label)
+        let result = if case .curve(let curve) = shown { detail.measuring(curve) { editor.history.updatePreview(command: command) } }
+            else { editor.history.updatePreview(command: command) }
+        switch result {
+        case .success:
+            worked = true
+            full = whole.map { (id, $0, label) }
+        case .failure(let error): problem = error.localizedDescription
         }
         editor.reevaluateScene()
         return problem
@@ -80,9 +95,7 @@ final class CurveDesk {
 
     @discardableResult
     private func store(_ source: GeometrySource, for id: ObjectID, label: String, _ editor: DocumentEditorState) -> Bool {
-        if editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: source)], label: label)) { return true }
-        if let message = editor.statusBannerMessage { editor.statusBannerMessage = CurveTool.explained(message) }
-        return false
+        editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: source)], label: label))
     }
 
     /// `moving` is true while a slider or point is held. Letting go stores the last step that worked.
@@ -99,6 +112,15 @@ final class CurveDesk {
     func endDrag(_ editor: DocumentEditorState, reports: Bool = true) {
         guard dragged != nil else { return }
         dragged = nil
+        if worked, let full {
+            // A curve that builds with fewer samples can still be refused in full detail.
+            let command = DocumentCommand.batch(commands: [.reviseGeometry(objectID: full.id, source: .curve(full.curve))], label: full.label)
+            if case .failure(let error) = editor.history.updatePreview(command: command) {
+                problem = error.localizedDescription
+                worked = false
+            }
+        }
+        full = nil
         let result: HistoryCommitResult? = worked ? editor.history.commitPreview(policy: .warn) : nil
         if result.map({ editor.handleHistoryCommitResult($0, retryCommand: nil) }) != true { editor.history.cancelPreview() }
         if reports, let problem { editor.reportTransientError(problem) }

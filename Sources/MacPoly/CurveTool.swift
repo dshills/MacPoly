@@ -34,12 +34,10 @@ final class CurveTool: PointTool {
     private(set) var readout: String?
     private var chosen: Chosen?
     private var live: Live?
+    @ObservationIgnored private var detail = CurvePreviewDetail()
     private var adjust: Adjust?
     @ObservationIgnored private var isExtruding = false
     @ObservationIgnored private var pressed: CurveSelection.Item?
-
-    /// Tubes with more vertices are shown with fewer samples during a drag.
-    static let previewVertices = 40_000
 
     let pointsName = "Curve Points"
 
@@ -157,10 +155,7 @@ final class CurveTool: PointTool {
             // Outside Edit mode no points are chosen, and a change is for all of them.
             let (next, items) = try change(curve, owns(editor) ? selection(in: editor) : .all(of: curve))
             guard next != curve else { return false }
-            guard editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: .curve(next))], label: label)) else {
-                editor.statusBannerMessage = editor.statusBannerMessage.map(Self.explained)
-                return false
-            }
+            guard editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: .curve(next))], label: label)) else { return false }
             chosen = Chosen(object: id, count: next.points.count, items: items)
             editor.onRequestViewportRedraw?()
             return true
@@ -281,12 +276,6 @@ final class CurveTool: PointTool {
         return (id, curve)
     }
 
-    /// The mesh check speaks of faces, which an artist who edits a curve never made.
-    static func explained(_ message: String) -> String {
-        guard ["Self-crossing face", "zero area", "zero-area", "Face area below"].contains(where: message.contains) else { return message }
-        return "The tube would fold over itself at a tight bend. Use a smaller radius there or a wider bend."
-    }
-
     private func show(_ next: CurveSource, _ items: CurveSelection, label: String, editor: DocumentEditorState) throws -> String? {
         let (id, start) = try base(editor)
         if next == start {
@@ -296,11 +285,12 @@ final class CurveTool: PointTool {
             live = Live(source: next, selection: items, isReduced: false, label: label)
             return nil
         }
-        let shown = next.simplified(maxVertices: Self.previewVertices)
+        let shown = detail.shown(next)
         live = Live(source: next, selection: items, isReduced: shown != next, label: label)
-        switch editor.history.updatePreview(command: .batch(commands: [.reviseGeometry(objectID: id, source: .curve(shown))], label: label)) {
+        let command = DocumentCommand.batch(commands: [.reviseGeometry(objectID: id, source: .curve(shown))], label: label)
+        switch detail.measuring(shown, { editor.history.updatePreview(command: command) }) {
         case .success(let outcome): return outcome.diagnostics.first?.message
-        case .failure(let error): throw PolyCoreError.invalidOperation(Self.explained(error.localizedDescription))
+        case .failure(let error): throw error
         }
     }
 
@@ -329,6 +319,7 @@ final class CurveTool: PointTool {
 
     func previewEnded() {
         if live != nil { live = nil }
+        detail = CurvePreviewDetail()
         if adjust != nil { adjust = nil }
         if readout != nil { readout = nil }
         isExtruding = false

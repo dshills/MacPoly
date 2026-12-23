@@ -143,10 +143,8 @@ private struct ToolRail: View {
     @ViewBuilder private var curveTools: some View {
         let now = editor.curves.situation(editor)
         curve("Draw", "scribble.variable", .draw, now, filled: now.isDrawing)
-        // In a small canvas a long rail would cover the bar above it, which has these commands too.
+        // Commands that act at once are in the bar above the canvas, which also has these two when the rail is short.
         if labels, editor.curve.owns(editor) {
-            curve("Extend", "arrow.up.right", .extend, now)
-            curve("Insert", "plus.circle", .insert, now)
             curve("Thick", "circle.and.line.horizontal", .radius, now)
             curve("Tilt", "rotate.right", .tilt, now)
         }

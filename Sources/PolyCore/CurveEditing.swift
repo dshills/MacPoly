@@ -219,7 +219,7 @@ public extension CurveSource {
     func simplified(maxVertices: Int) -> CurveSource {
         let sides = profile?.sideCount ?? profileSides, steps = basis == .poly ? 1 : resolution
         let segments = max(1, segmentCount)
-        guard !fill, segments * steps * sides > maxVertices else { return self }
+        guard !fill, sweepVertices > maxVertices else { return self }
         var result = self
         if basis != .poly { result.resolution = min(steps, max(2, maxVertices / (segments * sides))) }
         let rings = segments * (basis == .poly ? 1 : result.resolution)

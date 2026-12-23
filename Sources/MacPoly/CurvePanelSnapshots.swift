@@ -114,10 +114,11 @@ extension InterfacePicture {
         select([part, id], state)
         state.executeCommand(id: "curve.join")
         try expect(curve().points.count == count + 1 && state.snapshot.objects[part] == nil, "join brings the parts together: \(state.statusBannerMessage ?? "")")
-        // The wide leaf would fold at the sharp turn, and the message says what to do.
+        // The split left ends without handles, so the closed curve has sharp corners.
         state.executeCommand(id: "curve.toggleClosed")
-        try expect(!curve().cyclic && state.statusBannerMessage?.contains("fold over itself") == true, "a fold is explained: \(state.statusBannerMessage ?? "")")
-        // The split left ends without handles, a hairpin when they meet. Smooth ends give the tube room to turn.
+        try expect(curve().cyclic, "a curve with sharp corners closes: \(state.statusBannerMessage ?? "")")
+        state.performUndo()
+        try expect(!curve().cyclic, "one undo opens the curve again")
         desk.revise("Change Profile", state) { $0.profile = nil; $0.bevelRadius = 0.03 }
         state.setInteractionMode(.edit)
         state.curve.selectAll(state)

@@ -322,8 +322,19 @@ extension InterfacePicture {
             $0.bevelRadius = 0.01
         }, "a thin tube without taper")
         let thin = try c.stored(id)
-        try expect(!tool.revise("Thick Tube", editor: state) { $0.bevelRadius = 0.6 } && (try c.stored(id)) == thin, "a folded tube is refused")
-        try expect(state.statusBannerMessage?.contains("smaller radius") == true, "the refusal names a remedy: \(state.statusBannerMessage ?? "")")
+        try expect(!tool.revise("Bad Trim", editor: state) { $0.trimEnd = -1 } && (try c.stored(id)) == thin, "an impossible trim is refused")
+        try expect(state.statusBannerMessage?.contains("trim range") == true, "the refusal names the cause: \(state.statusBannerMessage ?? "")")
+        try isOneStep(c, id, "a tube wider than its bends") { tool.revise("Thick Tube", editor: state) { $0.bevelRadius = 0.6 } }
+        state.performUndo()
+
+        // Straight handles leave sharp corners, the sharpest where a closed curve comes back to its start.
+        tool.revise("Tube", editor: state) { $0.bevelRadius = 0.05 }
+        state.selectAll()
+        state.curve.run("curve.handles.straight", editor: state)
+        try isOneStep(c, id, "closing with straight handles") { state.curve.run("curve.toggleClosed", editor: state) }
+        try expect(try c.stored(id).cyclic, "a curve with straight handles closes: \(state.statusBannerMessage ?? "")")
+        for _ in 0..<3 { state.performUndo() }
+        try expect(try c.stored(id) == thin, "back to the thin tube")
         func middle(_ segment: Int) throws -> NSPoint {
             let curve = try c.stored(id), path = CurveSource(points: curve.points, basis: curve.basis, cyclic: curve.cyclic, resolution: 8).path()
             return try c.screen(state.snapshot.worldMatrix(objectID: id).transformPoint(path[segment * 8 + 4]))
@@ -500,10 +511,11 @@ extension InterfacePicture {
         try c.send(.leftMouseUp, p)
         try expect(all.map(shape) == before, "Escape brings every user back")
 
-        // Ten times as wide, the outline no longer fits around the pipe's corner. The pipe keeps its last good shape and is named.
+        // A locked pipe cannot follow. It keeps its last good shape and is named.
         guard let key = state.snapshot.objects[rail.id]?.kind.meshData?.meshID, let old = state.snapshot.meshes[key]?.contentHashHex else { throw CheckFailure(description: "No rail") }
+        try expect(state.commit(.setLocked(objectIDs: [rail.id], locked: true)), "locking the pipe")
         state.selectAll()
-        try c.key("s"); try c.type("10")
+        try c.key("s"); try c.type("2")
         try expect(state.hasActivePreview && state.snapshot.meshes[key]?.contentHashHex == old, "a user that cannot follow keeps its shape")
         try expect(state.statusBannerMessage?.contains("Rail") == true, "the user that cannot follow is named: \(state.statusBannerMessage ?? "nothing")")
         try c.escape()
@@ -554,41 +566,75 @@ extension InterfacePicture {
     /// Whole drag steps through the canvas: event, gizmo, curve, document, scene and overlay.
     private static func speed(_ controller: StudioWindowController) async throws {
         let c = try await Canvas(controller), state = c.state
-        for (count, resolution, sides) in [(200, 12, 12), (400, 12, 12), (800, 12, 12), (200, 48, 32)] {
-            var curve = wave(count, width: 10)
-            curve.resolution = resolution
-            curve.profileSides = sides
-            let id = try c.place(curve)
-            if state.selection.mode != .edit { try c.tab() }
-            for (name, soft) in [("point", false), ("soft", true)] {
-                if state.proportionalEditingEnabled != soft { state.toggleProportionalEditing() }
-                state.proportionalRadius = 3
-                state.curve.select(.init(points: [count / 2]), editor: state)
-                state.setActiveGizmoTool(.translate)
-                let x = try c.grip(.yAxis)
-                try c.gesture([x], stop: false)
-                var times = [Double]()
-                for i in 1...220 {
-                    let place = offset(x, 0, sin(Double(i) / 12) * 40 + 41), start = CACurrentMediaTime()
-                    try c.send(.leftMouseDragged, place)
-                    c.view.syncRendererFromState()
-                    times.append((CACurrentMediaTime() - start) * 1000)
-                    if i % 20 == 0 { try await Task.sleep(for: .milliseconds(5)) }
-                }
-                // Very large tubes ask before they give up undo, and nobody is here to answer.
-                let asks = count * resolution * sides > 120_000
-                if asks { try c.escape() }
-                let last = CACurrentMediaTime()
-                try c.send(.leftMouseUp, offset(x, 0, 41))
-                let release = (CACurrentMediaTime() - last) * 1000, sorted = times.dropFirst(20).sorted()
-                let vertices = state.snapshot.objects[id].flatMap { $0.kind.meshData }.flatMap { state.committedSnapshot.meshes[$0.meshID]?.vertexCount } ?? 0
-                func ms(_ v: Double) -> String { String(format: "%.2f", v) }
-                print("CURVE-SPEED \(count) points x\(resolution) \(sides) sides \(name): \(vertices) vertices, median \(ms(sorted[sorted.count / 2])) ms, p95 \(ms(sorted[sorted.count * 95 / 100])) ms, max \(ms(sorted[sorted.count - 1])) ms, release \(asks ? "not measured" : ms(release)) ms")
-                fflush(stdout)
+        func ms(_ v: Double) -> String { String(format: "%.2f", v) }
+        func sorted(_ v: [Double]) -> String { let s = v.sorted(); return "median \(ms(s[s.count / 2])), p95 \(ms(s[s.count * 95 / 100])), max \(ms(s[s.count - 1]))" }
+        func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
+        /// Times whole steps: the pointer event, the curve, its followers, the scene and the overlay.
+        func time(_ name: String, _ heavy: ObjectID, step: (Int) throws -> Void, release: () throws -> Void) async throws {
+            var wall = [Double](), work = [Double]()
+            for i in 1...220 {
+                let start = CACurrentMediaTime(), busy = cpu()
+                try step(i)
+                c.view.syncRendererFromState()
+                work.append(cpu() - busy)
+                wall.append((CACurrentMediaTime() - start) * 1000)
+                if i % 20 == 0 { try await Task.sleep(for: .milliseconds(5)) }
             }
+            func vertices(_ scene: DocumentSnapshot) -> Int { scene.objects[heavy]?.kind.meshData.flatMap { scene.meshes[$0.meshID]?.vertexCount } ?? 0 }
+            let shown = vertices(state.snapshot), start = CACurrentMediaTime()
+            try release()
+            let end = (CACurrentMediaTime() - start) * 1000
+            print("CURVE-SPEED \(name): \(vertices(state.committedSnapshot)) vertices, \(shown) shown at the end, CPU ms \(sorted(Array(work.dropFirst(20)))), first \(work.prefix(4).map(ms)), wall ms \(sorted(Array(wall.dropFirst(20)))), release \(ms(end)) ms")
+            fflush(stdout)
+        }
+        func dragPoint(_ name: String, _ index: Int, _ heavy: ObjectID, soft: Bool = false) async throws {
+            if state.selection.mode != .edit { try c.tab() }
+            if state.proportionalEditingEnabled != soft { state.toggleProportionalEditing() }
+            state.proportionalRadius = 3
+            state.curve.select(.init(points: [index]), editor: state)
+            state.setActiveGizmoTool(.translate)
+            let x = try c.grip(.yAxis)
+            try c.gesture([x], stop: false)
+            try await time(name, heavy, step: { try c.send(.leftMouseDragged, offset(x, 0, sin(Double($0) / 12) * 40 + 41)) },
+                           release: { try c.send(.leftMouseUp, offset(x, 0, 41)) })
+            try expect(!state.hasActivePreview, "the drag is stored: \(state.statusBannerMessage ?? "")")
             if state.proportionalEditingEnabled { state.toggleProportionalEditing() }
+        }
+        for count in [200, 400, 800] {
+            var curve = wave(count, width: 10)
+            curve.profileSides = 12
+            curve.resolution = 12
+            let id = try c.place(curve)
+            try await dragPoint("\(count) points x12, 12 sides, one point", count / 2, id)
+            try await dragPoint("\(count) points x12, 12 sides, soft select", count / 2, id, soft: true)
             try c.tab()
         }
+
+        // Wider than every bend.
+        var folded = CurveSource(points: (0..<200).map { CurvePoint([Double($0) * 0.05 - 5, $0 % 2 == 0 ? 0.1 : -0.1, 0]) }, basis: .bezier, bevelRadius: 0.1)
+        folded.profileSides = 12
+        folded.resolution = 12
+        let zigzag = try c.place(try folded.applying(.handles(.smooth), to: .all(of: folded)).0)
+        try await dragPoint("folding at 200 bends", 100, zigzag)
+        try c.tab()
+
+        // The slider of the inspector, on the same tube.
+        try await time("folding at 200 bends, thickness slider", zigzag, step: { i in
+            state.curves.revise("Change Thickness", moving: true, state) { $0.bevelRadius = 0.1 + Double(i % 50) * 0.001 }
+        }, release: { state.curves.endDrag(state) })
+        try expect(try c.stored(zigzag).resolution == 12, "the slider stores full detail")
+
+        // A long tube follows the profile that is edited.
+        var outline = CurveSource(points: (0..<8).map { CurvePoint([cos(Double($0) * .pi / 4) * 0.5, sin(Double($0) * .pi / 4) * 0.5, 0]) },
+                                  basis: .bezier, cyclic: true, resolution: 12, bevelRadius: 0.02)
+        outline = try outline.applying(.handles(.smooth), to: .all(of: outline)).0
+        let shape = try c.place(outline)
+        var pipe = wave(200, width: 10)
+        pipe.resolution = 4
+        pipe.profile = try state.snapshot.linkedProfile(from: shape, tubeRadius: 0.05)
+        let long = SceneObject(name: "Long", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, 0, -4]), kind: .mesh(MeshObjectData(meshID: MeshID())))
+        try expect(state.commit(.batch(commands: [.addGeometry(object: long, source: .curve(pipe)), .selectObjects(ids: [shape])], label: "Set Up")), "a long tube: \(state.statusBannerMessage ?? "")")
+        try await dragPoint("a tube that follows the edited profile", 2, long.id)
     }
 
     /// Where a press on the canvas really goes, in each way of working.

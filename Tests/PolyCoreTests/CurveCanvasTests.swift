@@ -335,4 +335,46 @@ final class CurveCanvasTests: XCTestCase {
         scene.objects[object.id]?.locked = true
         XCTAssertThrowsError(try selection.beginCurveEditing(in: scene))
     }
+
+    // MARK: - Preview detail
+
+    private func heavy(resolution: Int = 12) -> CurveSource {
+        CurveSource(points: (0..<20).map { CurvePoint([Double($0), sin(Double($0)), 0]) }, basis: .bezier, resolution: resolution, bevelRadius: 0.05)
+    }
+
+    func testSlowStepsUseFewerSamplesAndQuickStepsDoNot() {
+        var detail = CurvePreviewDetail()
+        let curve = heavy()
+        for _ in 0..<10 { detail.record(CurvePreviewDetail.budget, showing: detail.shown(curve)) }
+        XCTAssertEqual(detail.shown(curve), curve)
+        detail.record(60, showing: curve)
+        detail.record(2, showing: curve)
+        detail.record(60, showing: curve)
+        XCTAssertEqual(detail.shown(curve), curve, "Single slow steps are accidents.")
+        detail.record(54, showing: curve)
+        let shown = detail.shown(curve)
+        XCTAssertLessThan(shown.sweepVertices * 5, curve.sweepVertices)
+        XCTAssertGreaterThanOrEqual(shown.resolution, 2)
+        XCTAssertEqual(shown.points, curve.points)
+        detail.record(8, showing: shown)
+        XCTAssertEqual(detail.shown(curve), shown, "The detail does not go back and forth during a drag.")
+    }
+
+    func testFullDetailReturnsWhenFewerSamplesDoNotHelp() {
+        var detail = CurvePreviewDetail()
+        let curve = heavy()
+        for _ in 0..<2 { detail.record(54, showing: curve) }
+        XCTAssertNotEqual(detail.shown(curve), curve)
+        for _ in 0..<2 { detail.record(52, showing: detail.shown(curve)) }
+        XCTAssertEqual(detail.shown(curve), curve)
+        for _ in 0..<9 { detail.record(52, showing: curve) }
+        XCTAssertEqual(detail.shown(curve), curve)
+    }
+
+    func testMeasuringRunsTheStepOnceAndPassesErrorsOn() {
+        var detail = CurvePreviewDetail(), runs = 0
+        XCTAssertEqual(detail.measuring(heavy()) { runs += 1; return 7 }, 7)
+        XCTAssertEqual(runs, 1)
+        XCTAssertThrowsError(try detail.measuring(heavy()) { throw PolyCoreError.invalidOperation("No") })
+    }
 }
