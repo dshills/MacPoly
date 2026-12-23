@@ -1773,7 +1773,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovAlbedo: any MTLTexture,
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
-        stepSizes: [Int32]
+        stepSizes: [Int32],
+        only: Int? = nil
     ) -> any MTLTexture {
         let width = inputBeauty.width
         let height = inputBeauty.height
@@ -1792,6 +1793,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 currentOutput = pingTexture
             }
 
+            if let only, only != passIdx { continue }
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
             encoder.label = "MacPoly.PT.AtrousDenoise.Step\(step)"
             encoder.setComputePipelineState(denoisePipeline)

@@ -163,7 +163,7 @@ public struct CompositeEffect: Codable, Hashable, Sendable {
     // MARK: Checks
 
     /// `stored` holds values to the catalogue's ranges. Scaling to a larger picture may go beyond them.
-    func validate(stored: Bool) throws {
+    public func validate(stored: Bool) throws {
         let settings = kind.settings, title = kind.title
         if stored, open != nil { throw CompositeError("\(title) has values that only a finished render uses.") }
         guard values.count <= 160 else { throw CompositeError("\(title) has too many settings.") }
@@ -212,6 +212,7 @@ public struct CompositeEffect: Codable, Hashable, Sendable {
         case .defocus: return 2 * up(number("limit")) + up(number("limit") / 4) + 4
         case .refineMask: return Int(abs(number("grow")).rounded()) + 1 + Self.blurReach(number("soften"))
         case .lens: return 16384
+        case .depthMask: return 1
         default: return 0
         }
     }

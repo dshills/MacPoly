@@ -63,11 +63,15 @@ extension MetalPathTracer {
         let depth = try upload(planes.depth, width, height, .r32Float, "MacPoly.PT.Film.Depth")
         let first = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.PT.Film.DenoiseA")
         let second = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.PT.Film.DenoiseB")
-        var result: any MTLTexture = first
-        try finish("denoiser") { commands in
-            result = encodeAtrousDenoiser(commandBuffer: commands, inputBeauty: input, pingTexture: first, pongTexture: second,
-                                          aovAlbedo: albedo, aovNormal: normal, aovDepth: depth, stepSizes: [1, 2, 4, 8, 16])
+        let steps: [Int32] = [1, 2, 4, 8, 16]
+        // One pass at a time, so that a large picture never holds the graphics processor for long.
+        for pass in steps.indices {
+            try finish("denoiser") { commands in
+                _ = encodeAtrousDenoiser(commandBuffer: commands, inputBeauty: input, pingTexture: first, pongTexture: second,
+                                         aovAlbedo: albedo, aovNormal: normal, aovDepth: depth, stepSizes: steps, only: pass)
+            }
         }
+        let result = steps.count.isMultiple(of: 2) ? second : first
         planes.beauty.withUnsafeMutableBytes { bytes in
             result.getBytes(bytes.baseAddress!, bytesPerRow: width * 16, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }

@@ -380,6 +380,43 @@ final class CompositedJobTests: XCTestCase {
         XCTAssertNotEqual(on[0], on[1])
     }
 
+    /// Every look works in a still of both engines. One of them goes through an image, a movie and a delivery.
+    func testLooksInImagesMoviesAndDelivery() throws {
+        let root = try folder(), quick = try Fixture.quick.get(), canvas = CompositeCanvas(width: 64, height: 48)
+        let made = try Fixture.panel(emission: [2, 0.4, 0.1], moves: true)
+        var scene = made.scene
+        let engines: [any FrameRenderBackend] = MetalPathTracer.isSupported() ? [quick, try PathTracedFrameRenderBackend(settings: .init(samplesPerPixel: 4, maxBounces: 2))] : [quick]
+        for engine in engines {
+            let composited = CompositedFrameBackend(wrapping: engine)
+            scene.compositeGraph = nil
+            let plain = try Fixture.render(scene, engine)
+            for look in CompositeLook.allCases {
+                scene.compositeGraph = try look.graph(canvas: canvas, options: .init(distance: 4, objects: [made.panel]))
+                scene.compositeGraph?.isActive = true
+                if look == .objectInColor, !MetalPathTracer.isSupported() { continue }
+                do {
+                    let picture = try Fixture.render(scene, composited)
+                    if look != .objectInColor { XCTAssertNotEqual(picture, plain, "\(engine.engineKind) \(look)") }
+                    XCTAssertEqual(picture, try Fixture.render(scene, composited), "\(look) repeats")
+                } catch { XCTFail("\(engine.engineKind) \(look): \(error.localizedDescription)") }
+            }
+        }
+        scene.compositeGraph = try CompositeLook.cinema.graph(canvas: canvas, options: .init())
+        scene.compositeGraph?.isActive = true
+        let still = RenderJobRequest(snapshot: scene, settings: .init(width: 64, height: 48, samplesPerPixel: 1), target: .singleFrame(frame: 1, outputURL: root.appendingPathComponent("still.png")))
+        let done = try run(still, quick)
+        XCTAssertEqual(done.state, .completed, done.errorMessage ?? "")
+        let picture = try Data(contentsOf: root.appendingPathComponent("still.png"))
+        XCTAssertEqual(picture, try Fixture.render(scene, CompositedFrameBackend(wrapping: quick), tick: TimeClock.frameToTicks(frame: 1, fps: 24), samples: 1))
+
+        _ = try PackageWriter().write(snapshot: scene, to: root.appendingPathComponent("S.macpoly"))
+        let plan = DeliveryPlan(package: "S.macpoly", generation: "G", width: 64, height: 48, shots: [.init(name: "A", start: 0, end: 3, movie: .proRes422)], rate: try .init(24))
+        _ = try DeliveryRunner.run(plan, root: root, backend: DeliveryRunner.backend(for: plan))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("G/A-0001.png")), picture)
+        let movie = root.appendingPathComponent("G/A.\(MovieOutputFormat.proRes422.fileExtension)")
+        XCTAssertGreaterThan(try Data(contentsOf: movie).count, 500)
+    }
+
     func testRegionsAreForStills() throws {
         let root = try folder(), engine = try Fixture.quick.get()
         let scene = DocumentSnapshot.makeDefault()
