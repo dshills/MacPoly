@@ -362,7 +362,7 @@ extension DocumentSnapshot {
         }
     }
 
-    var usesPhysics: Bool { physics != nil || !meshMotions.isEmpty || objects.values.contains { $0.physics != nil } }
+    public var usesPhysics: Bool { physics != nil || !meshMotions.isEmpty || objects.values.contains { $0.physics != nil } }
 
     mutating func setPhysicsResult(_ bake: PhysicsBake?) throws {
         let old = physics?.result
