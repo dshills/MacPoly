@@ -59,7 +59,7 @@ final class AssetStorageTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: url).snapshot.assets.count, 2)
         let listed = try AssetCatalog.assets(in: url)
         XCTAssertEqual(listed.count, 2)
-        XCTAssertNil(listed[0].picture)
+        XCTAssertNil(listed[0].picture?.read())
     }
 
     /// The whole promise: an asset of one project is used in another, which still opens when the first is gone.
@@ -109,6 +109,45 @@ final class AssetStorageTests: XCTestCase {
         XCTAssertEqual(unpacked.objects.count, scene.objects.count)
     }
 
+    /// A thousand assets have to be there at once. The limits are wide, because other work may share the Mac.
+    func testAThousandAssetsAreFoundAndSearchedQuickly() async throws {
+        let root = try temp()
+        for project in 0..<40 {
+            var scene = DocumentSnapshot.makeEmpty(name: "Shelf \(project)")
+            var targets = [ObjectID]()
+            for number in 0..<25 {
+                let object = SceneObject(name: "Chair \(project)-\(number)", collectionID: scene.rootCollectionID, kind: .empty)
+                scene.objects[object.id] = object
+                scene.objectOrder.append(object.id)
+                scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+                targets.append(object.id)
+            }
+            for (number, id) in targets.enumerated() {
+                let mark = AssetMark(target: .object(id), catalog: "Room \(project % 8)/Chairs", tags: ["wood"])
+                scene = try applied(AssetMark.set(mark, preview: picture(UInt8(number)), in: scene), to: scene)
+            }
+            _ = try PackageWriter().write(snapshot: scene, to: root.appending(path: "Shelf \(project).macpoly"))
+        }
+        var libraries = AssetLibraries()
+        libraries.add(root)
+        let index = AssetIndex(), clock = ContinuousClock()
+        var start = clock.now
+        let first = await index.entries(in: libraries.allProjects()), firstTime = clock.now - start
+        XCTAssertEqual(first.entries.count, 1000)
+        XCTAssertEqual(first.unreadable, [])
+        start = clock.now
+        let again = await index.entries(in: libraries.allProjects()), againTime = clock.now - start
+        XCTAssertEqual(again.entries, first.entries)
+        start = clock.now
+        XCTAssertEqual(first.entries.filter { $0.matches("wood 7-24") }.count, 4)
+        XCTAssertEqual(AssetCatalog.catalogs(of: first.entries).count, 16)
+        let searchTime = clock.now - start
+        print("ASSETS first \(firstTime), again \(againTime), search \(searchTime)")
+        XCTAssertLessThan(firstTime, .seconds(5))
+        XCTAssertLessThan(againTime, .seconds(1))
+        XCTAssertLessThan(searchTime, .milliseconds(250))
+    }
+
     func testLibrariesListSearchAndForget() async throws {
         let root = try temp(), folder = root.appending(path: "Assets"), deep = folder.appending(path: "2026/Boxes")
         try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
@@ -127,7 +166,7 @@ final class AssetStorageTests: XCTestCase {
         XCTAssertEqual(found.unreadable.map(\.lastPathComponent), ["Broken.macpoly"])
         let crate = try XCTUnwrap(found.entries.first)
         XCTAssertEqual(crate.projectName, "Shop")
-        XCTAssertNotNil(crate.picture)
+        XCTAssertNotNil(crate.picture?.read())
         XCTAssertTrue(["cube", "wood davin", "boxes", "CRATE", "shop"].allSatisfy(crate.matches))
         XCTAssertFalse(crate.matches("cube metal"))
         XCTAssertTrue(crate.isIn(catalog: "Props") && crate.isIn(catalog: "Props/Boxes") && !crate.isIn(catalog: "Prop"))

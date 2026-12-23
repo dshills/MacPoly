@@ -1,6 +1,21 @@
 import Foundation
 import PolyCore
 
+/// The picture of an asset. Pictures of saved projects are read when they are shown, so that large libraries stay light.
+public struct AssetPicture: Equatable, Sendable {
+    public let sha256: String
+    private let open: Data?
+    private let package: URL?, member: String
+
+    init(_ image: ImageResource) { sha256 = image.sha256; open = image.encodedBytes; package = nil; member = "" }
+    init(sha256: String, package: URL, member: String) { self.sha256 = sha256; open = nil; self.package = package; self.member = member }
+
+    /// PNG or JPEG bytes. Nil if the file is gone.
+    public func read() -> Data? { open ?? package.flatMap { try? AssetCatalog.bytes(member, in: $0, limit: 8 << 20) } }
+
+    public static func == (a: Self, b: Self) -> Bool { a.sha256 == b.sha256 }
+}
+
 /// One asset in some project on disk, or in the open one.
 public struct AssetEntry: Identifiable, Equatable, Sendable {
     public struct ID: Hashable, Sendable {
@@ -18,12 +33,13 @@ public struct AssetEntry: Identifiable, Equatable, Sendable {
     public let tags: [String]
     public let author: String
     public let summary: String
-    /// PNG or JPEG bytes.
-    public let picture: Data?
+    public let picture: AssetPicture?
+    /// Everything a search looks at.
+    private let words: String
 
     public var id: ID { ID(project: projectID, target: target) }
 
-    init(url: URL?, projectID: DocumentID, projectName: String, mark: AssetMark, name: String, picture: Data?) {
+    init(url: URL?, projectID: DocumentID, projectName: String, mark: AssetMark, name: String, picture: AssetPicture?) {
         self.url = url
         self.projectID = projectID
         self.projectName = projectName
@@ -34,12 +50,12 @@ public struct AssetEntry: Identifiable, Equatable, Sendable {
         author = mark.author
         summary = mark.summary
         self.picture = picture
+        words = ([name, mark.catalog, mark.author, mark.summary, projectName] + mark.tags).joined(separator: "\n")
     }
 
     /// Every word has to appear somewhere: in the name, catalog, tags, author, description or project.
     public func matches(_ query: String) -> Bool {
-        let text = ([name, catalog, author, summary, projectName] + tags).joined(separator: "\n")
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains($0) }
+        query.split(whereSeparator: \.isWhitespace).allSatisfy { words.localizedStandardContains($0) }
     }
 
     /// Whether the asset is in a catalog or in one of those inside it.
@@ -58,17 +74,16 @@ public enum AssetCatalog {
         let scene = try object("scene.json", in: package, limits: limits)
         // A project can hold linked assets without offering any.
         guard let list = scene["assets"] else { return [] }
-        var files = [ImageID: String]()
+        var files = [ImageID: AssetPicture]()
+        let url = package.standardizedFileURL
         for item in scene["resources"]?.objectValue?["imageResources"]?.arrayValue ?? [] {
             guard let record = item.objectValue, let id = record["id"]?.stringValue.flatMap(ImageID.init(uuidString:)),
                   let hash = record["sha256"]?.stringValue, let type = record["extension"]?.stringValue else { continue }
-            files[id] = "images/\(hash).\(type)"
+            files[id] = AssetPicture(sha256: hash, package: url, member: "images/\(hash).\(type)")
         }
-        let url = package.standardizedFileURL
         return try PackageCodec.decodeAssets(list, member: "scene.json").map { mark, name in
-            let picture = mark.previewID.flatMap { files[$0] }.flatMap { try? bytes($0, in: package, limit: 8 << 20) }
-            return AssetEntry(url: url, projectID: project, projectName: url.deletingPathExtension().lastPathComponent,
-                              mark: mark, name: name, picture: picture)
+            AssetEntry(url: url, projectID: project, projectName: url.deletingPathExtension().lastPathComponent,
+                              mark: mark, name: name, picture: mark.previewID.flatMap { files[$0] })
         }
     }
 
@@ -77,7 +92,7 @@ public enum AssetCatalog {
         document.assets.map { mark in
             AssetEntry(url: url?.standardizedFileURL, projectID: document.documentID,
                        projectName: url?.deletingPathExtension().lastPathComponent ?? document.name, mark: mark,
-                       name: document.assetName(mark.target) ?? "", picture: mark.previewID.flatMap { document.images[$0]?.encodedBytes })
+                       name: document.assetName(mark.target) ?? "", picture: mark.previewID.flatMap { document.images[$0].map(AssetPicture.init) })
         }
     }
 
@@ -112,7 +127,7 @@ public enum AssetCatalog {
         try CanonicalJSONParser.parseObject(data: bytes(member, in: package, limit: Int(clamping: limits.maxJSONMemberBytes)), memberName: member, limits: limits)
     }
 
-    private static func bytes(_ member: String, in package: URL, limit: Int) throws -> Data {
+    fileprivate static func bytes(_ member: String, in package: URL, limit: Int) throws -> Data {
         try PackagePathValidator.validateRelativeMemberPath(member)
         let url = package.appending(path: member)
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])

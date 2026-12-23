@@ -129,7 +129,7 @@ struct AssetsPage: View {
         }
         return AssetTile(entry: entry, isHere: isHere, action: { use(item) })
             .overlay {
-                AssetDragSource(item: item, picture: { entry.picture.flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu) { use(item) }
+                AssetDragSource(item: item, picture: { entry.picture?.read().flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu) { use(item) }
             }
     }
 
@@ -174,6 +174,12 @@ struct AssetsPage: View {
 
 /// An asset's picture with its name and project.
 private struct AssetTile: View {
+    /// Pictures seen lately, so that scrolling back does not blink.
+    private static let pictures = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 300
+        return cache
+    }()
     let entry: AssetEntry
     let isHere: Bool
     let action: () -> Void
@@ -202,16 +208,18 @@ private struct AssetTile: View {
         .help(help)
         .accessibilityLabel("\(entry.name), \(kind)")
         .accessibilityHint(entry.summary)
-        .task(id: entry.picture) {
-            // Decoded away from the main thread, so that long libraries scroll smoothly.
-            let data = entry.picture
+        .task(id: entry.picture?.sha256) {
+            guard let picture = entry.picture else { return image = nil }
+            if let ready = Self.pictures.object(forKey: picture.sha256 as NSString) { return image = ready }
+            // Read and decoded away from the main thread, so that long libraries scroll smoothly.
             let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                guard let data = picture.read(), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
                 return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 384] as CFDictionary)
             }.value
             guard !Task.isCancelled else { return }
             image = decoded.map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) }
+            if let image { Self.pictures.setObject(image, forKey: picture.sha256 as NSString) }
         }
     }
 
