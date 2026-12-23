@@ -67,6 +67,16 @@ Messages are JSON-RPC 2.0, one JSON object per line, UTF-8. Any language with a 
 
 If the script ends without `session.finish`, exits with an error after it, or is stopped, nothing is applied.
 
+## Agents and live sessions
+
+Davin wants any AI agent to be able to drive MacPoly while a person watches or joins in. The thread on `claude/agent-control` owns the MCP server, the live view and who is in control. It uses this command set and description, not a second one:
+
+- Each command in the description has a JSON Schema (`input`) and says whether it `changes` the project, which is what an MCP tool needs.
+- `LiveSession` is the counterpart of `ScriptSession`. Each batch is planned against the project as it is now and becomes its own undo step, so changes show as they happen.
+- Permissions, limits and error codes are the same for both.
+- A script that finishes while an agent is building counts as the person's edit, so the agent is told what changed.
+- While a window is Watching or Paused, scripts are refused until the person takes over.
+
 ## Undo and changes made meanwhile
 
 A finished session is one undo step, named after the script unless it gives a label. A selection-only script makes no undo step, as today.
@@ -115,7 +125,7 @@ A refused batch changes nothing, and the session stays open so the script can ha
 
 Both are small, use only their standard library and offer the same shape: open a session, call typed commands, finish on success and discard on error. `Examples/Scripting` holds the same script in both languages. A test runs each and requires equal scenes.
 
-- **Python** 3.10 or later, whichever is on the Mac. macOS's own `/usr/bin/python3` may be 3.9 and is refused with a clear message.
+- **Python** 3.9 or later, whichever is on the Mac. That includes the 3.9 that comes with Apple's command line tools.
 - **Go**, run with `go run` or built first.
 
 ## In the app

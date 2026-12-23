@@ -1,0 +1,292 @@
+"""Scripts that change a MacPoly project. Python 3.9 or later, standard library only.
+
+    import macpoly
+
+    with macpoly.script("Add a post", needs=["document.edit", "mesh.edit"]) as scene:
+        post = scene.add("Post", "cube", scale=(0.1, 1, 0.1))
+        post.mesh.bevel(0.02)
+
+Everything happens on a copy. It becomes one undo step when the script ends
+without an error. Run it in MacPoly or with `macpoly script run`.
+"""
+from __future__ import annotations
+from array import array
+from base64 import b64decode, b64encode
+from contextlib import contextmanager
+from typing import Any, Iterator, Mapping, Sequence
+from uuid import uuid4
+import json
+import os
+import socket
+import sys
+
+from ._commands import BATCH, BUFFERS, MATERIAL_SETTINGS, PERMISSIONS, PROTOCOL, Commands, MeshOperations, ModifierKinds, Vector
+
+
+class ScriptError(RuntimeError):
+    """A refused command. `code` is a stable name, such as "invalid_command"."""
+
+    def __init__(self, code: str, message: str, command: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.command = command
+
+
+def _pack(kind: str, values: Sequence[Any]) -> str:
+    raw = array({"f64": "d", "f32": "f", "u32": "I"}[kind[:3]], values)
+    if sys.byteorder != "little":
+        raw.byteswap()
+    return b64encode(raw.tobytes()).decode("ascii")
+
+
+def _unpack(kind: str, text: str) -> array:
+    raw = array({"f64": "d", "f32": "f", "u32": "I"}[kind[:3]])
+    raw.frombytes(b64decode(text))
+    if sys.byteorder != "little":
+        raw.byteswap()
+    return raw
+
+
+class _Connection:
+    def __init__(self, path: str):
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.connect(path)
+        self.reader = self.socket.makefile("rb")
+        self.count = 0
+
+    def call(self, method: str, params: Mapping[str, Any]) -> dict:
+        self.count += 1
+        message = {"jsonrpc": "2.0", "id": self.count, "method": method, "params": params}
+        try:
+            text = json.dumps(message, allow_nan=False, separators=(",", ":"))
+        except ValueError as error:
+            raise ScriptError("invalid_command", "Numbers must be finite.") from error
+        self.socket.sendall(text.encode() + b"\n")
+        line = self.reader.readline()
+        if not line:
+            raise ScriptError("cancelled", "MacPoly closed the connection.")
+        reply = json.loads(line)
+        if "error" in reply:
+            data = reply["error"].get("data", {})
+            raise ScriptError(data.get("code", ""), reply["error"]["message"], data.get("command"))
+        return reply["result"]
+
+
+class Material:
+    def __init__(self, scene: Scene, id: str):
+        self.scene, self.id = scene, id
+
+    def set(self, name: str | None = None, **settings: Any) -> Material:
+        """Changes settings such as base_color, metallic and roughness."""
+        self.scene.material_set(material_id=self.id, name=name, settings=_material(settings) or None)
+        return self
+
+
+def _material(settings: Mapping[str, Any]) -> dict:
+    unknown = set(settings) - set(MATERIAL_SETTINGS)
+    if unknown:
+        raise TypeError(f"Unknown material setting: {min(unknown)}")
+    return {MATERIAL_SETTINGS[key]: value for key, value in settings.items()}
+
+
+class Modifier:
+    def __init__(self, object: Object, id: str):
+        self.object, self.id = object, id
+
+    def set(self, *, name: str | None = None, enabled: bool | None = None, **settings: Any) -> Modifier:
+        """Changes settings by the names in the command reference, such as angleDegrees."""
+        self.object.scene.modifier_set(id=self.object.id, modifier_id=self.id, name=name, enabled=enabled, settings=settings or None)
+        return self
+
+    def apply(self) -> None:
+        """Makes this modifier, and those above it, part of the mesh."""
+        self.object.scene.modifier_apply(id=self.object.id, modifier_id=self.id)
+
+    def remove(self) -> None:
+        self.object.scene.modifier_remove(id=self.object.id, modifier_id=self.id)
+
+
+class Modifiers(ModifierKinds):
+    def __init__(self, object: Object):
+        self.object = object
+
+    def add(self, kind: str, settings: Mapping[str, Any], name: str | None = None) -> Modifier:
+        id = str(uuid4())
+        chosen = {key: value.id if isinstance(value, Object) else value for key, value in settings.items() if value is not None}
+        self.object.scene.modifier_add(id=self.object.id, modifier_id=id, kind=kind, name=name, settings=chosen or None)
+        return Modifier(self.object, id)
+
+    def list(self) -> list:
+        return self.object.scene.modifiers_list(id=self.object.id)["modifiers"]
+
+
+class Mesh(MeshOperations):
+    def __init__(self, object: Object):
+        self.object = object
+
+    def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None = None, edges: Sequence[int] | None = None,
+             vertices: Sequence[int] | None = None, target: str | None = None) -> dict:
+        if faces is None and edges is None and vertices is None and target is None:
+            target = "all"
+        chosen = {key: value for key, value in settings.items() if value is not None}
+        return self.object.scene.mesh_edit(id=self.object.id, operation=operation, faces=faces, edges=edges, vertices=vertices,
+                                           target=target, settings=chosen or None)
+
+    def read(self) -> tuple:
+        """The points as (x, y, z) and the faces as lists of point numbers."""
+        data = self.object.scene.mesh_read(id=self.object.id)
+        numbers, indices = data["positions"], data["indices"]
+        points = [tuple(numbers[i:i + 3]) for i in range(0, len(numbers), 3)]
+        faces, start = [], 0
+        for count in data["counts"]:
+            faces.append(list(indices[start:start + count]))
+            start += count
+        return points, faces
+
+    def replace(self, points: Sequence[Vector], faces: Sequence[Sequence[int]]) -> None:
+        self.object.scene.mesh_replace(id=self.object.id, **_geometry(points, faces))
+
+
+def _geometry(points: Sequence[Vector], faces: Sequence[Sequence[int]]) -> dict:
+    if any(len(point) != 3 for point in points):
+        raise ValueError("Each point needs x, y and z")
+    return {"positions": [value for point in points for value in point], "counts": [len(face) for face in faces],
+            "indices": [index for face in faces for index in face]}
+
+
+class Object:
+    """An object in the scene. Two of them are equal when they mean the same object."""
+
+    def __init__(self, scene: Scene, id: str):
+        self.scene, self.id = scene, id
+        self.mesh = Mesh(self)
+        self.modifiers = Modifiers(self)
+
+    def __eq__(self, other: Any) -> bool:
+        return isinstance(other, Object) and other.id == self.id
+
+    def __hash__(self) -> int:
+        return hash(self.id)
+
+    def _get(self, key: str) -> Any:
+        return self.scene.object_get(id=self.id).get(key)
+
+    def _transform(self, **values: Any) -> None:
+        self.scene.object_transform(id=self.id, **values)
+
+    name = property(lambda self: self._get("name"), lambda self, value: self.scene.object_rename(id=self.id, name=value) and None)
+    position = property(lambda self: tuple(self._get("translation")), lambda self, value: self._transform(translation=value),
+                        doc="x, y, z in meters. Y is up.")
+    rotation = property(lambda self: tuple(self._get("rotation")), lambda self, value: self._transform(rotation=value),
+                        doc="A quaternion: x, y, z, w.")
+    scale = property(lambda self: tuple(self._get("scale")), lambda self, value: self._transform(scale=value))
+
+    def set_material(self, material: Material, slot: int = 0) -> None:
+        self.scene.material_assign(id=self.id, slot=slot, material_id=material.id)
+
+    def set_parent(self, parent: Object | None, keep_place: bool = True) -> None:
+        self.scene.object_parent(id=self.id, parent_id=parent.id if parent else None, preserve_world=keep_place)
+
+    def show(self, visible: bool = True) -> None:
+        self.scene.object_visibility(ids=[self.id], visible=visible)
+
+    def remove(self) -> None:
+        self.scene.object_remove(ids=[self.id])
+
+
+class Scene(Commands):
+    """The project's scene, on a copy that belongs to this script."""
+
+    def __init__(self, connection: _Connection, project: Mapping[str, Any]):
+        self._connection = connection
+        self.project = project
+        self.label: str | None = None
+
+    def command(self, op: str, **fields: Any) -> dict:
+        return self.run([{"op": op, **fields}])[0]
+
+    def run(self, commands: Sequence[Mapping[str, Any]]) -> list:
+        """Runs up to 512 commands that succeed or fail together."""
+        batch = []
+        for command in commands:
+            kinds = BUFFERS.get((command.get("op"), "fields"), {})
+            batch.append({key: _pack(kinds[key], value) if key in kinds else value for key, value in command.items() if value is not None})
+        if len(batch) > BATCH:
+            raise ScriptError("limit_exceeded", f"A batch holds at most {BATCH} commands.")
+        results = self._connection.call("session.run", {"commands": batch})["results"]
+        for command, result in zip(batch, results):
+            for key, kind in BUFFERS.get((command["op"], "result"), {}).items():
+                if key in result:
+                    result[key] = _unpack(kind, result[key])
+        return results
+
+    def add(self, name: str, shape: str = "cube", *, position: Vector | None = None, rotation: Any = None, scale: Vector | None = None) -> Object:
+        """Adds a cube, plane, sphere, cylinder, cone or torus."""
+        id = str(uuid4())
+        commands = [{"op": "object.add", "id": id, "meshID": str(uuid4()), "name": name, "primitive": shape}]
+        if position is not None or rotation is not None or scale is not None:
+            commands.append({"op": "object.transform", "id": id, "translation": position, "rotation": rotation, "scale": scale})
+        self.run(commands)
+        return Object(self, id)
+
+    def add_mesh(self, name: str, points: Sequence[Vector], faces: Sequence[Sequence[int]]) -> Object:
+        id = str(uuid4())
+        self.mesh_add(id=id, mesh_id=str(uuid4()), name=name, **_geometry(points, faces))
+        return Object(self, id)
+
+    def add_material(self, name: str, **settings: Any) -> Material:
+        """Settings use names such as base_color, metallic and roughness."""
+        id = str(uuid4())
+        self.material_add(material_id=id, name=name, settings=_material(settings) or None)
+        return Material(self, id)
+
+    def objects(self) -> list:
+        found, total = [], None
+        while total is None or len(found) < total:
+            page = self.objects_list(offset=len(found), count=1024)
+            total = page["total"]
+            found += page["objects"]
+        return [Object(self, item["id"]) for item in found]
+
+    def find(self, name: str) -> Object:
+        """The one object with this name."""
+        matches, offset, total = [], 0, None
+        while total is None or offset < total:
+            page = self.objects_list(offset=offset, count=1024)
+            total = page["total"]
+            offset += len(page["objects"])
+            matches += [item["id"] for item in page["objects"] if item["name"] == name]
+        if len(matches) != 1:
+            raise LookupError(f"{len(matches) or 'No'} objects are named {name!r}")
+        return Object(self, matches[0])
+
+    @property
+    def selection(self) -> list:
+        return [Object(self, id) for id in self.selection_get()["ids"]]
+
+    @selection.setter
+    def selection(self, objects: Sequence[Object]) -> None:
+        self.selection_set(ids=[item.id for item in objects])
+
+
+@contextmanager
+def script(label: str, needs: Sequence[str]) -> Iterator[Scene]:
+    """Opens the project MacPoly started this script for.
+
+    `label` names the undo step. `needs` lists permissions, such as "mesh.edit".
+    """
+    unknown = set(needs) - set(PERMISSIONS)
+    if unknown:
+        raise ValueError(f"Unknown permission {min(unknown)!r}. Use some of: {', '.join(PERMISSIONS)}")
+    path, token = os.environ.get("MACPOLY_SOCKET"), os.environ.get("MACPOLY_TOKEN")
+    if not path or not token:
+        raise SystemExit("Run this script in MacPoly, or with: macpoly script run <script> --project <project> --preview")
+    connection = _Connection(path)
+    try:
+        opened = connection.call("session.open", {"token": token, "protocol": PROTOCOL, "client": "python", "permissions": list(needs)})
+        yield Scene(connection, opened["project"])
+        connection.call("session.finish", {"label": label})
+    finally:
+        # Without session.finish, MacPoly drops the copy.
+        connection.reader.close()
+        connection.socket.close()
