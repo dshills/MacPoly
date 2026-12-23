@@ -60,7 +60,7 @@ struct RigHUD: View {
                 Text(name).font(.caption.weight(.bold))
                 Text(detail.count > 34 ? String(detail.prefix(33)) + "…" : detail).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("macpoly.rig.summary")
             }
-            .fixedSize().frame(minWidth: 96, alignment: .leading)
+            .frame(minWidth: 96, alignment: .leading).fixedSize()
         }
     }
 
