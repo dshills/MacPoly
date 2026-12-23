@@ -1,0 +1,22 @@
+from kit import *
+def build(s):
+    s.tool("scene_new", template="empty", name="KitSheet")
+    s.material("Stone",(.55,.5,.44),.8); s.material("Stone2",(.46,.42,.37),.85); s.material("Mortar",(.3,.28,.25),.95)
+    s.material("Bark",(.16,.1,.06),.9); s.material("LeafA",(.16,.36,.06),.55,doubleSided=True); s.material("LeafB",(.07,.22,.04),.6,doubleSided=True)
+    s.material("Rock",(.33,.31,.3),.85); s.material("Snow",(.9,.93,.98),.6); s.material("Brass",(.9,.65,.28),.22,1.0); s.material("Water",(.02,.07,.09),.04)
+    s.material("Tile",(.5,.18,.09),.6); s.material("Tile2",(.4,.13,.07),.65); s.material("Glass",(.7,.85,.95),.03,transmission=.9)
+    G=lambda x,z:.05*fbm(x*.5,z*.5)
+    s.mesh("Ground",heightfield(40,30,G,120,90),"LeafB")
+    s.mesh("Tree",tree(),["Bark","LeafA","LeafB"],(-8,0,-3)); s.instance("Tree","Tree2",(-12,0,-6),(0,90,0),1.2)
+    s.mesh("Pine",pine(snow=True),["Bark","LeafB","Snow"],(-4.5,0,-4)); s.mesh("Palm",palm(),["Bark","LeafA"],(8.5,0,-3))
+    s.mesh("Bush",bush(),["Bark","LeafA","LeafB"],(-5.8,0,2)); s.mesh("Rock",rock(.8),"Rock",(-3.6,.4,1.6))
+    s.mesh("Grass",grass(8,3,9000,ground=lambda x,z:G(x-3,z+4)),["LeafA","LeafB"],(-3,0,4))
+    s.mesh("Column",column(3.2,.3),"Stone",(-1.5,0,0)); s.mesh("Arch",arch(1.6,2.8,.3,.5,pointed=.5),"Stone",(.4,0,0))
+    s.mesh("Wall",stone_wall(3,2.2,.4),["Stone","Stone2","Mortar"],(3.3,0,-.5)); s.mesh("Roof",tiled_roof(3.2,1.6),["Tile","Tile2"],(3.3,3.0,-1),(30,0,0))
+    s.mesh("Onion",dome(.9,1.6,onion=.3),"Brass",(6,0,.5)); s.mesh("Sphere",sphere(.45),"Brass",(1.4,.45,2)); s.mesh("Box",box(.8,.8,.8,.06,4),"Tile",(2.6,0,2),(0,30,0))
+    s.mesh("Mount",mountain(60,30,14,3),["LeafB","Rock","Snow"],(0,-.3,-32)); s.mesh("Win",window(1,1.6),["Brass","Glass"],(4.4,0,1.6)); s.mesh("Rail",railing(3),"Brass",(6.6,0,3))
+    s.mesh("Water",water(8,3),"Water",(6,.12,5.5)); s.mesh("Pave",paving(5,2),["Stone","Stone2","Mortar"],(0,.16,3.6)); s.mesh("Rope",rope((0,0,0),(2,0,0),.3,.04),"Tile2",(4,1.4,2.6))
+    s.tool("environment_set",preset="alpineDawn",ambientIntensity=.6,hdriVisibleInBackground=True)
+    s.tool("object_add_light",name="Sun",kind="directional",position=[-14,16,14],target=[0,0,0],color=[1,.9,.75],intensity=4.5,castsShadows=True)
+    s.tool("configure_post_process",preset="cinema",toneMapper="agx")
+    s.tool("object_add_camera",name="Cam",position=[0,3.4,14.5],target=[0,1.9,-2],focalLengthMM=26,setActive=True); s.camera="Cam"

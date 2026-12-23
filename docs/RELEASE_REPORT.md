@@ -82,6 +82,8 @@ The native driver at `ab760e8` measured a p95 of 3.70 ms on the 250k-triangle so
 
 ## 4. Reference Artifacts & Digests
 
+The entries below describe each scene as first released. On 2026-12-22 every scene except `Windmill` and `StarterProp` was rebuilt with more detailed geometry and a picture 2560 pixels wide, so sample counts and object details below can differ from the current files. `Scripts/examples/README.md` explains how to build them.
+
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
 - `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
 - `Examples/MechanicalShowcase.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Parametric Rounded Titanium Chassis, 18-Tooth Machined Gold Spur Gear, Clearcoat Crimson Helical Coil Spring, Twisted Sapphire Crystal (`Subdivide` + `SimpleDeform` Twist), `Auto Studio Stage (darkDramatic)`, and 360° Gear Drive Turntable clip.
