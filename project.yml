@@ -251,7 +251,8 @@ targets:
             LSTypeIsPackage: true
             LSItemContentTypes:
               - com.macpoly.scene
-            NSDocumentClass: $(PRODUCT_MODULE_NAME).MacPolyDocument
+            # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
+            NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
