@@ -382,7 +382,8 @@
                   "properties": {
                     "name": { "type": "string", "minLength": 1 },
                     "faces": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 } },
-                    "hidden": { "type": "boolean" }
+                    "hidden": { "type": "boolean" },
+                    "number": { "type": "integer", "minimum": 1, "maximum": 65535 }
                   }
                 }
               }

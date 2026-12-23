@@ -192,7 +192,8 @@ public final class SculptStroke {
         case .levels(let sculpt, _): (mesh, limit) = (sculpt.activeMesh, MultiresSculpt.maximumFaceSets)
         }
         if kind == .faceSet {
-            self.faceSet = faceSet ?? mesh.nextFaceSet
+            let free = if case .levels(let sculpt, _) = surface { sculpt.nextFaceSet } else { mesh.nextFaceSet }
+            self.faceSet = faceSet ?? free
             guard self.faceSet >= 1, self.faceSet <= limit else {
                 throw PolyCoreError.invalidOperation("This sculpt already has \(limit) face sets. Remove some first.")
             }

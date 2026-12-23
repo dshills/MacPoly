@@ -31,6 +31,21 @@ final class SculptToolsStorageTests: XCTestCase {
         XCTAssertFalse(try PackageWriter().write(snapshot: scene, to: file).manifest.requiredFeatures.contains("sculpt-tools.v1"))
     }
 
+    func testSetNumbersOnDetailLevels() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cage = try XCTUnwrap(scene.meshes.values.first), file = url()
+        // Named parts from before the face set tools still open in older versions.
+        let parts = try MultiresSculpt(cage: cage, levels: 1).settingFaceSet("Nose", indices: [1], hidden: true, cage: cage)
+        scene.sculpts[cage.meshID] = parts
+        XCTAssertEqual(try PackageWriter().write(snapshot: scene, to: file).manifest.requiredFeatures, ["multires-sculpt.v1"])
+        scene.sculpts[cage.meshID] = try parts.settingFaceSetValues(parts.faceSetValues.enumerated().map { $0 == 5 ? 9 << 8 : $1 })
+        XCTAssertEqual(try PackageWriter().write(snapshot: scene, to: file).manifest.requiredFeatures, ["multires-sculpt.v1", "sculpt-tools.v1"])
+        let reopened = try PackageReader().read(at: file).snapshot
+        XCTAssertFalse(reopened.isReadOnly)
+        XCTAssertEqual(reopened.sculpts[cage.meshID]?.record, scene.sculpts[cage.meshID]?.record)
+        XCTAssertEqual(reopened.sculpts[cage.meshID]?.faceSetNames, [1: "Nose", 9: "Set 9"])
+    }
+
     func testSavedBrushOptions() throws {
         var scene = DocumentSnapshot.makeDefault()
         let cage = try XCTUnwrap(scene.meshes.values.first), file = url()
