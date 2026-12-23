@@ -10,6 +10,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case childOf = "child-of.v1"
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
+    case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
     case referencePictures = "reference-pictures.v1"
@@ -46,7 +47,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
-        case .geometryScene, .paintLayers: return "1.14.0"
+        case .geometryScene, .paintLayers, .sculptTools: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -76,6 +77,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     public var reason: String {
         switch self {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
+        case .sculptTools: return "Keep face sets on meshes, and saved brushes with stamps or automatic protection."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -215,6 +217,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt has no cage.")
             }
             features.append(.multires)
+        }
+        if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
+            snapshot.sculpts.values.contains(where: { $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
+            features.append(.sculptTools)
         }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.program?.containsPortal == true }) {

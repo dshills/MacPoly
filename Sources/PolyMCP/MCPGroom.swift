@@ -200,7 +200,7 @@ extension MCPToolRegistry {
         }
     }
 
-    private func brushSamples(_ local: [SIMD3<Double>], pressures: JSONValue?, mesh: MeshHandle) throws -> [SculptSample] {
+    func brushSamples(_ local: [SIMD3<Double>], pressures: JSONValue?, mesh: MeshHandle) throws -> [SculptSample] {
         let index = try mesh.makeSurfaceIndex().get()
         let weights = try strokePressures(pressures, count: local.count)
         return try local.enumerated().map { i, point in

@@ -210,6 +210,14 @@ public struct SculptPanelView: View {
         case .elasticGrab: "Pulls the surface as if it were rubber."
         case .scrape: "Shaves off high spots."
         case .clothFold: "Pushes the surface into folds like cloth."
+        case .layer: "Raises the surface by one even height, however often you cross it."
+        case .blob: "Swells the surface into a round ball."
+        case .fill: "Raises hollows and leaves high spots alone."
+        case .nudge: "Pushes the surface along itself."
+        case .slideRelax: "Moves crowded points along the surface without changing the shape."
+        case .multiplaneScrape: "Shaves two planes that meet in a sharp ridge along the stroke."
+        case .pose: "Bends a limb around its joint. The brush size reaches from the pointer to the joint."
+        case .faceSet: "Paints a face set: a colored part that you can hide or keep brushes inside."
         }
     }
 
@@ -229,6 +237,14 @@ public struct SculptPanelView: View {
         case .elasticGrab: return "hand.raised.fingers.spread"
         case .scrape: return "hammer.fill"
         case .clothFold: return "wind"
+        case .layer: return "square.3.layers.3d"
+        case .blob: return "circle.fill"
+        case .fill: return "drop.halffull"
+        case .nudge: return "hand.point.right"
+        case .slideRelax: return "circle.grid.3x3"
+        case .multiplaneScrape: return "triangle"
+        case .pose: return "figure.arms.open"
+        case .faceSet: return "paintpalette"
         }
     }
 }

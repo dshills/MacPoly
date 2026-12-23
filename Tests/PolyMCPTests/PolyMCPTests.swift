@@ -4592,7 +4592,7 @@ final class PolyMCPTests: XCTestCase {
         let server = MacPolyMCPServer(host: host)
         _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V94SculptParity")])
 
-        XCTAssertEqual(SculptBrushKind.allCases.count, 14, "Expected 14 Pro Sculpt Brushes in MacPoly V9.4!")
+        XCTAssertEqual(SculptBrushKind.allCases.count, 22)
 
         _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
             "kind": .string("uvSphere"),

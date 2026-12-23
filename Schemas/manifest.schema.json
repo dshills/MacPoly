@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "const": "paint-layers.v1" } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["paint-layers.v1", "sculpt-tools.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0"] } } }
     },
     {
@@ -260,7 +260,9 @@
               "1.12",
               "1.12.0",
               "1.13",
-              "1.13.0"
+              "1.13.0",
+              "1.14",
+              "1.14.0"
             ]
           }
         }

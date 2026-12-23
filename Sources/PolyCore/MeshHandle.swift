@@ -438,6 +438,15 @@ public final class SculptSessionHandle: @unchecked Sendable {
 
     public var isActive: Bool { session != nil }
 
+    private func check(_ status: PGStatus, _ message: String) throws {
+        guard status == PG_OK else { throw makeGeometryError(status, diagnostics: [], fallback: message) }
+    }
+    func set(options: inout PGSculptOptions) throws { try check(pg_sculpt_session_set_options(session, &options), "Invalid brush options") }
+    func select(pass: Int) throws { try check(pg_sculpt_session_set_pass(session, UInt32(pass)), "Too many radial copies") }
+    func reset() throws { try check(pg_sculpt_session_reset(session), "Cannot take the stroke back") }
+    var strokeState: PGSculptStrokeState { pg_sculpt_session_stroke_state(session) }
+    func restore(_ state: PGSculptStrokeState) throws { try check(pg_sculpt_session_set_stroke_state(session, state), "Invalid stroke") }
+
     public func dab(
         brush: SculptBrushKind,
         worldPos: SIMD3<Double>,
@@ -2178,7 +2187,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Voxel remesh failed"))
         }
-        return .success(MeshHandle(takingOwnership: ref))
+        let result = MeshHandle(takingOwnership: ref)
+        return hasFaceSets ? Result { try result.takingFaceSets(from: self) }.mapError { $0 as? PolyCoreError ?? .invalidOperation($0.localizedDescription) }
+            : .success(result)
     }
 
     public func decimateQEM(

@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + knifeSchemas + referencePictureSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + sculptSchemas + knifeSchemas + referencePictureSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -317,7 +317,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_sculpt_stroke",
-            description: "Apply a sculpt brush stroke (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten) across 3D points on a mesh (auto-triangulates if needed).",
+            description: "Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
@@ -330,7 +330,7 @@ internal struct MCPToolRegistry: Sendable {
                     "symmetryX": MCPSchemaBuilder.boolean("Enable X-axis mirror symmetry (default false)."),
                     "invert": MCPSchemaBuilder.boolean("Invert brush effect (default false)."),
                     "autoTriangulate": MCPSchemaBuilder.boolean("Automatically commit triangulation before sculpting if mesh has quads/ngons (default true).")
-                ],
+                ].merging(sculptOptionSchemas) { a, _ in a },
                 required: ["object", "brush", "points"]
             )
         ),
@@ -4296,7 +4296,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "sculpt_radial_mandala",
-            description: "Apply an N-fold Radial Symmetry sculpted stroke pattern using any of MacPoly's 14 Pro Sculpt Brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).",
+            description: "Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
@@ -4465,6 +4465,9 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "object_wear": return try await handleWear(arguments)
             case "object_paint": return try await handlePaint(arguments)
+            case "mesh_face_sets": return try await handleFaceSets(arguments)
+            case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }
+            case "mesh_sculpt_trim": return try await handleSculptTrim(arguments) { try commandWorlds($1)[$0.id]! }
             case "mesh_groom": return try await handleGroom(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
@@ -5947,7 +5950,11 @@ internal struct MCPToolRegistry: Sendable {
             case "scrape", "chisel": brush = .scrape
             case "clothfold", "cloth": brush = .clothFold
             default:
-                throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.", suggestedAction: "Use draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, or clothFold.")
+                guard let kind = Self.sculptKind(named: rawBrush) else {
+                    throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.",
+                                       suggestedAction: "Use \(SculptBrushKind.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                brush = kind
             }
         }
         guard let rawPoints = args["points"]?.arrayValue, !rawPoints.isEmpty else {
@@ -5966,6 +5973,12 @@ internal struct MCPToolRegistry: Sendable {
         let invert = args["invert"]?.boolValue ?? false
         let autoTriangulate = args["autoTriangulate"]?.boolValue ?? true
         let remesh = rawBrush.lowercased() == "remesh"
+        if !remesh, usesSculptOptions(args, brush: brush) {
+            let world = commandMatrices[obj.id]!, local = world.inverse
+            return try await handleSculptOptionsStroke(args, snapshot: snapshot, object: obj, id: meshID, mesh: baseMesh,
+                brush: MultiresBrush(kind: brush, radius: radius, strength: strength, symmetryX: symmetryX, invert: invert),
+                points: worldPoints.map { local.transformPoint($0) }, world: world)
+        }
         if snapshot.sculpts[meshID] != nil || args["detailSize"] != nil || remesh {
             let local = commandMatrices[obj.id]!.inverse
             let tool = MultiresBrush(kind: brush, radius: radius, strength: strength, symmetryX: symmetryX, invert: invert)

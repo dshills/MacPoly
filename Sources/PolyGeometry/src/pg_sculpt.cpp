@@ -1,56 +1,22 @@
-#include "pg_sculpt_validation.hpp"
-#include <cmath>
-
-struct PGSculptSessionOpaque {
-    PGMeshOpaque* original{nullptr};
-    PGMeshOpaque* working{nullptr};
-    pg::TriangleBVH bvh;
-    std::vector<uint8_t> locked;
-    std::vector<uint32_t> parent;
-    PGAdjacency vertexLeaves;
-    std::vector<std::vector<uint32_t>> vertNeighbors;
-    std::vector<std::vector<uint32_t>> vertFaces;
-    std::vector<PGVec3d> vertNormals;
-
-    // Cached patch for Grab brush within a stroke
-    struct GrabItem {
-        uint32_t vi;
-        double weight;
-        bool mirrorSide; // true if controlled by mirrored cursor
-        bool onSymPlane;
-    };
-    bool grabActive{false};
-    std::vector<GrabItem> grabPatch;
-
-    ~PGSculptSessionOpaque() {
-        if (original) pg_mesh_release(original);
-        if (working) pg_mesh_release(working);
-    }
-};
+#include "pg_sculpt_session.hpp"
 
 using namespace pg;
 
 namespace {
 
-constexpr double kSymPlaneEps = 1e-5;
-
-// Soft smooth cubic falloff in [0, 1]
-double brushFalloff(double dist, double radius) {
-    if (radius <= 1e-12 || dist >= radius) return 0.0;
-    double t = 1.0 - (dist / radius);
-    return t * t * (3.0 - 2.0 * t);
-}
-
 void recomputeVertNormalsFor(PGSculptSessionOpaque& sess, const std::vector<uint32_t>& dirtyVerts) {
     // Collect faces adjacent to dirty vertices, then recompute normals of all vertices on those faces
-    std::unordered_set<uint32_t> affectedVerts;
+    std::vector<uint32_t> affectedVerts;
+    const uint32_t mark = sess.nextMark();
     for (uint32_t vi : dirtyVerts) {
-        affectedVerts.insert(vi);
+        if (sess.vertexMark[vi] != mark) { sess.vertexMark[vi] = mark; affectedVerts.push_back(vi); }
         for (uint32_t fi : sess.vertFaces[vi]) {
+            if (sess.faceMark[fi] == mark) continue;
+            sess.faceMark[fi] = mark;
             const auto& f = sess.working->faces[fi];
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t v = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + k].vertexID);
-                affectedVerts.insert(v);
+                uint32_t v = sess.working->cornerVert[f.cornerStart + k];
+                if (sess.vertexMark[v] != mark) { sess.vertexMark[v] = mark; affectedVerts.push_back(v); }
             }
         }
     }
@@ -59,9 +25,9 @@ void recomputeVertNormalsFor(PGSculptSessionOpaque& sess, const std::vector<uint
         PGVec3d accum{0, 0, 0};
         for (uint32_t fi : sess.vertFaces[vi]) {
             const auto& f = sess.working->faces[fi];
-            uint32_t v0 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 0].vertexID);
-            uint32_t v1 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 1].vertexID);
-            uint32_t v2 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 2].vertexID);
+            uint32_t v0 = sess.working->cornerVert[f.cornerStart + 0];
+            uint32_t v1 = sess.working->cornerVert[f.cornerStart + 1];
+            uint32_t v2 = sess.working->cornerVert[f.cornerStart + 2];
             const auto& p0 = sess.working->vertices[v0].position;
             const auto& p1 = sess.working->vertices[v1].position;
             const auto& p2 = sess.working->vertices[v2].position;
@@ -76,20 +42,21 @@ void recomputeVertNormalsFor(PGSculptSessionOpaque& sess, const std::vector<uint
     }
 }
 
-PGStatus validateDirtyFaces(const PGSculptSessionOpaque& sess, const std::vector<uint32_t>& dirtyVerts, DiagBuilder& db) {
+PGStatus validateDirtyFaces(PGSculptSessionOpaque& sess, const std::vector<uint32_t>& dirtyVerts, DiagBuilder& db) {
     double areaTol = sess.working->tolerance * sess.working->tolerance;
-    std::unordered_set<uint32_t> checkedFaces;
+    const uint32_t mark = sess.nextMark();
     for (uint32_t vi : dirtyVerts) {
         if (!isFinite(sess.working->vertices[vi].position) || !isFinite(sess.working->vertices[vi].mask)) {
             db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, sess.working->vertices[vi].id, "Sculpt produced non-finite vertex");
             return PG_ERR_NONFINITE;
         }
         for (uint32_t fi : sess.vertFaces[vi]) {
-            if (!checkedFaces.insert(fi).second) continue;
+            if (sess.faceMark[fi] == mark) continue;
+            sess.faceMark[fi] = mark;
             const auto& f = sess.working->faces[fi];
-            uint32_t v0 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 0].vertexID);
-            uint32_t v1 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 1].vertexID);
-            uint32_t v2 = sess.working->vertIndex.at(sess.working->corners[f.cornerStart + 2].vertexID);
+            uint32_t v0 = sess.working->cornerVert[f.cornerStart + 0];
+            uint32_t v1 = sess.working->cornerVert[f.cornerStart + 1];
+            uint32_t v2 = sess.working->cornerVert[f.cornerStart + 2];
             const auto& p0 = sess.working->vertices[v0].position;
             const auto& p1 = sess.working->vertices[v1].position;
             const auto& p2 = sess.working->vertices[v2].position;
@@ -105,7 +72,7 @@ PGStatus validateDirtyFaces(const PGSculptSessionOpaque& sess, const std::vector
 
 // Collect unique candidate vertices within radius of center (and mirrored center if symmetryX)
 void gatherCandidates(
-    const PGSculptSessionOpaque& sess,
+    PGSculptSessionOpaque& sess,
     const PGVec3d& center,
     double radius,
     bool symmetryX,
@@ -115,12 +82,16 @@ void gatherCandidates(
     std::vector<uint32_t> triIdx;
     sess.bvh.querySphere(center, radius, triIdx);
 
-    std::unordered_set<uint32_t> seen;
+    const uint32_t mark = sess.nextMark();
+    auto take = [&](uint32_t vi) {
+        if ((!sess.locked.empty() && sess.locked[vi]) || sess.vertexMark[vi] == mark) return;
+        sess.vertexMark[vi] = mark;
+        outVerts.push_back(vi);
+    };
     const auto& tris = sess.bvh.triangles();
     for (uint32_t ti : triIdx) {
         for (int k = 0; k < 3; ++k) {
-            uint32_t vi = tris[ti].v[k];
-            if ((sess.locked.empty() || !sess.locked[vi]) && seen.insert(vi).second) outVerts.push_back(vi);
+            take(tris[ti].v[k]);
         }
     }
 
@@ -130,29 +101,35 @@ void gatherCandidates(
         sess.bvh.querySphere(mCenter, radius, triIdx);
         for (uint32_t ti : triIdx) {
             for (int k = 0; k < 3; ++k) {
-                uint32_t vi = tris[ti].v[k];
-                if ((sess.locked.empty() || !sess.locked[vi]) && seen.insert(vi).second) outVerts.push_back(vi);
+                take(tris[ti].v[k]);
             }
         }
     }
 }
 
 // Apply a single dab internally (no rollback — caller handles atomic transaction)
-void applyDabInternal(
-    PGSculptSessionOpaque& sess,
-    PGSculptBrush brush,
-    const PGVec3d& worldPos,
-    const PGVec3d& prevWorldPos,
-    const PGVec3d& surfaceNormal,
-    double radius,
-    double strength,
-    double pressure,
-    bool symmetryX,
-    bool frontFaceOnly,
-    const PGVec3d& viewDirection,
-    bool invert,
-    std::vector<uint32_t>& outDirtyVerts
-) {
+void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::vector<uint32_t>& outDirtyVerts) {
+    const auto& [brush, worldPos, prevWorldPos, surfaceNormal, radius, strength, pressure, symmetryX, frontFaceOnly,
+                 viewDirection, invert] = dab;
+    auto& pass = sess.now();
+    if (const double length = dist(worldPos, prevWorldPos); length > 1e-9) {
+        // Ease the direction so that one uneven step of the hand does not turn a stamp around.
+        const auto direction = mul(sub(worldPos, prevWorldPos), 1 / length);
+        pass.stroke.direction = pass.stroke.hasDirection ? normalize(lerp(pass.stroke.direction, direction, 0.6)) : direction;
+        if (lengthSq(pass.stroke.direction) < 0.5) pass.stroke.direction = direction;
+        pass.stroke.hasDirection = true;
+        pass.stroke.travelled += length;
+    }
+    if (sess.options.autoMask) startStroke(sess, dab);
+    struct Count { uint32_t& dabs; ~Count() { ++dabs; } } count{pass.stroke.dabs};
+
+    if (brush == PG_BRUSH_FACE_SET) { faceSetDab(sess, dab); return; }
+    if (brush == PG_BRUSH_POSE) {
+        if (!pass.pose) findPose(sess, dab);
+        poseDab(sess, dab, outDirtyVerts);
+        return;
+    }
+
     PGVec3d brushN = normalize(surfaceNormal);
     if (lengthSq(brushN) < 0.5) brushN = {0, 1, 0};
     PGVec3d mirrorN{-brushN.x, brushN.y, brushN.z};
@@ -162,8 +139,19 @@ void applyDabInternal(
     double effPress = std::clamp(pressure, 0.0, 2.0);
     bool brushOnSymPlane = symmetryX && (std::abs(worldPos.x) <= kSymPlaneEps);
 
+    const bool whole = sess.options.stamp && sess.options.stampWhole;
+    auto falloff = [&](double distance) { return whole ? 1 - smoothRamp(0.9, 1, distance / radius) : brushFalloff(distance, radius); };
+    // Automatic masks and the stamp. Exactly 1 without them.
+    StampFrame frame;
+    auto share = [&](uint32_t vi, const PGVec3d& p, bool mirrorSide, bool onSymPlane, bool centered) {
+        double w = sess.options.autoMask ? autoMaskAt(sess, vi, mirrorSide, onSymPlane) : 1.0;
+        if (frame.stamp && w > 0) w *= frame.at(p, mirrorSide || (symmetryX && centered && p.x < 0));
+        return w;
+    };
+    double shared = 1.0; // of the vertex evaluated last
+
     // Helper: pick whether a vertex uses primary or mirrored brush (guarantees ZERO double displacement across X=0!)
-    auto evaluateVertexWeight = [&](uint32_t vi, bool& outMirrorSide, bool& outOnSymPlane) -> double {
+    auto plainWeight = [&](uint32_t vi, bool& outMirrorSide, bool& outOnSymPlane) -> double {
         const PGVec3d& p = sess.working->vertices[vi].position;
         outOnSymPlane = symmetryX && (std::abs(p.x) <= kSymPlaneEps);
 
@@ -180,31 +168,39 @@ void applyDabInternal(
 
         if (!symmetryX || brushOnSymPlane) {
             outMirrorSide = false;
-            return brushFalloff(dist(p, worldPos), radius);
+            return falloff(dist(p, worldPos));
         }
 
         // With symmetryX and |worldPos.x| > eps:
         // Pick the side matching p.x sign (strictly closer center, continuous at X=0, zero double displacement!)
         if (outOnSymPlane) {
             outMirrorSide = false;
-            return std::max(brushFalloff(dist(p, worldPos), radius),
-                            brushFalloff(dist(p, mirrorPos), radius));
+            return std::max(falloff(dist(p, worldPos)),
+                            falloff(dist(p, mirrorPos)));
         }
         bool sameSide = (p.x * worldPos.x > 0.0);
         if (sameSide) {
             outMirrorSide = false;
-            return brushFalloff(dist(p, worldPos), radius);
+            return falloff(dist(p, worldPos));
         } else {
             outMirrorSide = true;
-            return brushFalloff(dist(p, mirrorPos), radius);
+            return falloff(dist(p, mirrorPos));
         }
     };
 
+    auto evaluateVertexWeight = [&](uint32_t vi, bool& mirrorSide, bool& onSymPlane) {
+        const double w = plainWeight(vi, mirrorSide, onSymPlane);
+        if (w <= 1e-9 || !sess.hasOptions) return w;
+        shared = share(vi, sess.working->vertices[vi].position, mirrorSide, onSymPlane, brushOnSymPlane);
+        return w * shared;
+    };
+
     if (brush == PG_BRUSH_GRAB) {
-        if (!sess.grabActive) {
-            sess.grabPatch.clear();
+        if (!pass.grabActive) {
+            pass.grabPatch.clear();
             std::vector<uint32_t> cands;
             gatherCandidates(sess, prevWorldPos, radius, symmetryX, cands);
+            frame = stampFrame(sess, dab, prevWorldPos, cands);
             // Temporarily evaluate against prevWorldPos as start of grab
             PGVec3d mPrev{-prevWorldPos.x, prevWorldPos.y, prevWorldPos.z};
             bool startOnSym = symmetryX && (std::abs(prevWorldPos.x) <= kSymPlaneEps);
@@ -214,22 +210,23 @@ void applyDabInternal(
                 bool mir = false;
                 double w = 0.0;
                 if (!symmetryX || startOnSym) {
-                    w = brushFalloff(dist(p, prevWorldPos), radius);
+                    w = falloff(dist(p, prevWorldPos));
                 } else if (onSym) {
-                    w = std::max(brushFalloff(dist(p, prevWorldPos), radius),
-                                 brushFalloff(dist(p, mPrev), radius));
+                    w = std::max(falloff(dist(p, prevWorldPos)),
+                                 falloff(dist(p, mPrev)));
                 } else if (p.x * prevWorldPos.x > 0.0) {
                     mir = false;
-                    w = brushFalloff(dist(p, prevWorldPos), radius);
+                    w = falloff(dist(p, prevWorldPos));
                 } else {
                     mir = true;
-                    w = brushFalloff(dist(p, mPrev), radius);
+                    w = falloff(dist(p, mPrev));
                 }
+                if (w > 1e-9 && sess.hasOptions) w *= share(vi, p, mir, onSym, startOnSym);
                 if (w > 1e-9) {
-                    sess.grabPatch.push_back({vi, w, mir, onSym});
+                    pass.grabPatch.push_back({vi, w, mir, onSym});
                 }
             }
-            sess.grabActive = true;
+            pass.grabActive = true;
         }
 
         PGVec3d delta = sub(worldPos, prevWorldPos);
@@ -237,7 +234,7 @@ void applyDabInternal(
         PGVec3d mDelta{-delta.x, delta.y, delta.z};
         double gain = std::clamp(strength * effPress, 0.0, 2.0) * sign;
 
-        for (const auto& item : sess.grabPatch) {
+        for (const auto& item : pass.grabPatch) {
             auto& v = sess.working->vertices[item.vi];
             double mFactor = 1.0 - static_cast<double>(std::clamp(v.mask, 0.0f, 1.0f));
             if (mFactor <= 1e-9) continue;
@@ -253,7 +250,23 @@ void applyDabInternal(
     std::vector<uint32_t> cands;
     gatherCandidates(sess, worldPos, radius, symmetryX, cands);
     if (cands.empty()) return;
+    frame = stampFrame(sess, dab, worldPos, cands);
 
+    if (brush == PG_BRUSH_LAYER || brush == PG_BRUSH_SLIDE_RELAX) {
+        std::vector<std::tuple<uint32_t, double, double>> layer;
+        std::vector<std::tuple<uint32_t, double, bool, bool>> slide;
+        for (uint32_t vi : cands) {
+            bool mir = false, onSym = false;
+            const double w = evaluateVertexWeight(vi, mir, onSym);
+            const double free = 1.0 - static_cast<double>(std::clamp(sess.working->vertices[vi].mask, 0.0f, 1.0f));
+            if (w <= 1e-9 || free <= 1e-9) continue;
+            if (brush == PG_BRUSH_LAYER) layer.emplace_back(vi, w, free * shared);
+            else slide.emplace_back(vi, w * free, mir, onSym);
+        }
+        if (brush == PG_BRUSH_LAYER) layerDab(sess, dab, layer, outDirtyVerts);
+        else slideRelaxDab(sess, dab, slide, outDirtyVerts);
+        return;
+    }
     if (brush == PG_BRUSH_SMOOTH) {
         // Snapshot positions before Laplacian smooth step so updates are simultaneous
         std::vector<std::pair<uint32_t, PGVec3d>> updates;
@@ -286,7 +299,8 @@ void applyDabInternal(
     PGVec3d planeNormal = brushN;
     PGVec3d mirrorPlaneOrigin = mirrorPos;
     PGVec3d mirrorPlaneNormal = mirrorN;
-    if (brush == PG_BRUSH_FLATTEN || brush == PG_BRUSH_CLAY_STRIPS || brush == PG_BRUSH_SCRAPE) {
+    if (brush == PG_BRUSH_FLATTEN || brush == PG_BRUSH_CLAY_STRIPS || brush == PG_BRUSH_SCRAPE ||
+        brush == PG_BRUSH_FILL || brush == PG_BRUSH_MULTIPLANE_SCRAPE) {
         PGVec3d sumP{0, 0, 0}, sumN{0, 0, 0};
         double sumW = 0.0;
         PGVec3d mSumP{0, 0, 0}, mSumN{0, 0, 0};
@@ -317,6 +331,17 @@ void applyDabInternal(
             PGVec3d mnAvg = normalize(mSumN);
             if (lengthSq(mnAvg) > 0.5) mirrorPlaneNormal = mnAvg;
         }
+    }
+
+    // The two planes of the multi-plane scrape meet in a line along the stroke.
+    PGVec3d sideways{0, 0, 0};
+    double tiltCosine = 1, tiltSine = 0;
+    if (brush == PG_BRUSH_MULTIPLANE_SCRAPE) {
+        sideways = normalize(cross(planeNormal, pass.stroke.direction));
+        if (!pass.stroke.hasDirection || lengthSq(sideways) < 0.5) return;
+        const double tilt = 0.5 * (sess.options.planeAngle > 0 ? sess.options.planeAngle : 1.0471975512) * sign;
+        tiltCosine = std::cos(tilt);
+        tiltSine = std::sin(tilt);
     }
 
     double dispScale = strength * effPress * radius * 0.15 * sign;
@@ -431,7 +456,7 @@ void applyDabInternal(
             PGVec3d d = mir ? PGVec3d{-delta.x, delta.y, delta.z} : delta;
             double dNorm = dist(v.position, cPos) / std::max(radius, 1e-6);
             double elasticW = std::exp(-2.2 * dNorm * dNorm);
-            double gain = std::clamp(strength * effPress * 0.85, 0.0, 1.5) * elasticW * mFactor;
+            double gain = std::clamp(strength * effPress * 0.85, 0.0, 1.5) * elasticW * mFactor * shared;
             if (onSym) d.x = 0.0;
             v.position = add(v.position, mul(d, gain));
         } else if (brush == PG_BRUSH_SCRAPE) {
@@ -459,6 +484,36 @@ void applyDabInternal(
             PGVec3d nDir = cNorm;
             if (onSym) { nDir.x = 0.0; nDir = normalize(nDir); }
             v.position = add(v.position, mul(nDir, dispScale * 1.1 * wave * w * mFactor));
+        } else if (brush == PG_BRUSH_BLOB) {
+            // Swell like a ball: up along the brush and outward from its center
+            PGVec3d out = sub(v.position, cPos);
+            out = sub(out, mul(cNorm, dot(out, cNorm)));
+            const double spread = std::clamp(strength * effPress * 0.2 * w * mFactor, 0.0, 0.4) * sign;
+            v.position = add(v.position, add(mul(cNorm, dispScale * 1.2 * w * mFactor), mul(out, spread)));
+        } else if (brush == PG_BRUSH_FILL) {
+            // The opposite of Scrape: raises hollows to the local plane and leaves peaks
+            const PGVec3d pNorm = mir ? mirrorX(planeNormal) : planeNormal;
+            const double height = dot(sub(v.position, mir ? mirrorX(planeOrigin) : planeOrigin), pNorm);
+            if (sign >= 0.0 ? height < 0.0 : height > 0.0) {
+                const double alpha = std::clamp(strength * effPress * 0.72 * w * mFactor, 0.0, 0.90);
+                v.position = add(v.position, mul(pNorm, -height * alpha));
+            }
+        } else if (brush == PG_BRUSH_NUDGE) {
+            // Shift the surface along itself with the stroke
+            PGVec3d d = sub(worldPos, prevWorldPos);
+            if (mir) d.x = -d.x;
+            const PGVec3d& n = sess.vertNormals[vi];
+            d = sub(d, mul(n, dot(d, n)));
+            v.position = add(v.position, mul(d, std::clamp(strength * effPress, 0.0, 1.0) * w * mFactor * sign));
+        } else if (brush == PG_BRUSH_MULTIPLANE_SCRAPE) {
+            const PGVec3d n = mir ? mirrorX(planeNormal) : planeNormal, side = mir ? mirrorX(sideways) : sideways;
+            const PGVec3d q = sub(v.position, mir ? mirrorX(planeOrigin) : planeOrigin);
+            const PGVec3d tilted = add(mul(n, tiltCosine), mul(side, dot(q, side) >= 0 ? tiltSine : -tiltSine));
+            const double height = dot(q, tilted);
+            if (height > 0.0) {
+                const double alpha = std::clamp(strength * effPress * 0.72 * w * mFactor, 0.0, 0.90);
+                v.position = add(v.position, mul(tilted, -height * alpha));
+            }
         }
         if (onSym) v.position.x = 0.0;
         outDirtyVerts.push_back(vi);
@@ -534,6 +589,12 @@ static PGStatus beginSculpt(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDi
         sess->vertNormals = computeVertexNormals(*sess->working);
         sess->bvh.build(*sess->working);
 
+        // The hidden part of a triangle sculpt is stored in its faces.
+        for (const auto& f : mesh->faces) if (f.flags & PG_FACE_SCULPT_HIDDEN) {
+            sess->locked.resize(nv, 0);
+            for (uint32_t k = 0; k < f.cornerCount; ++k) sess->locked[mesh->cornerVert[f.cornerStart + k]] = 1;
+        }
+
         if (multires) {
             sess->locked.resize(nv,0);
             if (hiddenCount > mesh->faces.size() || (hiddenCount && !hidden)) return PG_ERR_INVALID_ARGUMENT;
@@ -603,27 +664,37 @@ PGStatus pg_sculpt_session_dab(
     try {
         // Limit the rollback journal to the brush footprint, including the
         // original grab patch when the cursor has moved away from it.
+        const SculptDab dab{brush, worldPos, prevWorldPos, surfaceNormal, radius, strength, pressure,
+                            symmetryX, frontFaceOnly, viewDirection, invert};
         std::vector<uint32_t> candidates;
-        if (brush == PG_BRUSH_GRAB && session->grabActive) {
-            for (const auto& item : session->grabPatch) candidates.push_back(item.vi);
-        } else {
+        const auto stroke = session->now().stroke;
+        if (brush == PG_BRUSH_GRAB && session->now().grabActive) {
+            for (const auto& item : session->now().grabPatch) candidates.push_back(item.vi);
+        } else if (brush == PG_BRUSH_POSE) {
+            if (!session->now().pose) findPose(*session, dab);
+            if (session->now().pose) for (const auto& item : session->now().pose->items) candidates.push_back(item.vi);
+        } else if (brush != PG_BRUSH_FACE_SET) {
             gatherCandidates(*session, brush == PG_BRUSH_GRAB ? prevWorldPos : worldPos, radius, symmetryX, candidates);
         }
         std::vector<PGVertexRecord> backup;
         backup.reserve(candidates.size());
         for (uint32_t vi : candidates) backup.push_back(session->working->vertices[vi]);
+        std::vector<float> layer(brush == PG_BRUSH_LAYER ? candidates.size() : 0);
+        if (!session->layer.empty()) for (size_t i = 0; i < layer.size(); ++i) layer[i] = session->layer[candidates[i]];
         std::vector<uint32_t> dirty;
-        applyDabInternal(*session, brush, worldPos, prevWorldPos, surfaceNormal,
-                         radius, strength, pressure, symmetryX, frontFaceOnly, viewDirection, invert, dirty);
+        applyDabInternal(*session, dab, dirty);
 
         if (!dirty.empty()) {
             DiagBuilder db;
             PGStatus st = validateDirtyFaces(*session, dirty, db);
             if (st != PG_OK) {
                 for (size_t i = 0; i < candidates.size(); ++i) session->working->vertices[candidates[i]] = backup[i];
+                for (size_t i = 0; i < layer.size(); ++i) session->layer[candidates[i]] = layer[i];
+                session->now().stroke = stroke;
                 db.flush(outDiagnostics);
                 return st;
             }
+            session->touched = true;
             recomputeVertNormalsFor(*session, dirty);
             if (session->parent.empty()) {
                 updateWorkingBounds(*session->working);
@@ -687,9 +758,9 @@ PGStatus pg_sculpt_session_stroke(
         std::vector<PGVertexRecord> backupVerts = session->working->vertices;
         std::vector<PGVec3d> backupNormals = session->vertNormals;
         PGBounds3d backupBounds = session->working->cachedBounds;
+        std::vector<float> backupLayer = session->layer;
 
-        session->grabActive = false;
-        session->grabPatch.clear();
+        session->restart();
 
         double maxSpacing = std::max(1e-6, 0.25 * radius);
         std::vector<uint32_t> allDirty;
@@ -698,8 +769,8 @@ PGStatus pg_sculpt_session_stroke(
         auto getP = [&](size_t i) -> double  { return pressures ? pressures[i] : 1.0; };
 
         if (sampleCount == 1) {
-            applyDabInternal(*session, brush, points[0], points[0], getN(0),
-                             radius, strength, getP(0), symmetryX, frontFaceOnly, viewDirection, invert, allDirty);
+            applyDabInternal(*session, {brush, points[0], points[0], getN(0), radius, strength, getP(0),
+                                        symmetryX, frontFaceOnly, viewDirection, invert}, allDirty);
         } else {
             for (size_t i = 1; i < sampleCount; ++i) {
                 PGVec3d p0 = points[i - 1], p1 = points[i];
@@ -716,8 +787,8 @@ PGStatus pg_sculpt_session_stroke(
                     double curPr = pr0 + (pr1 - pr0) * t;
 
                     std::vector<uint32_t> stepDirty;
-                    applyDabInternal(*session, brush, curPos, prevStepPos, curN,
-                                     radius, strength, curPr, symmetryX, frontFaceOnly, viewDirection, invert, stepDirty);
+                    applyDabInternal(*session, {brush, curPos, prevStepPos, curN, radius, strength, curPr,
+                                                symmetryX, frontFaceOnly, viewDirection, invert}, stepDirty);
                     if (!stepDirty.empty()) {
                         recomputeVertNormalsFor(*session, stepDirty);
                         allDirty.insert(allDirty.end(), stepDirty.begin(), stepDirty.end());
@@ -727,8 +798,7 @@ PGStatus pg_sculpt_session_stroke(
             }
         }
 
-        session->grabActive = false;
-        session->grabPatch.clear();
+        session->restart();
 
         if (!allDirty.empty()) {
             std::sort(allDirty.begin(), allDirty.end());
@@ -740,11 +810,13 @@ PGStatus pg_sculpt_session_stroke(
                 // Atomic rollback!
                 session->working->vertices = std::move(backupVerts);
                 session->vertNormals = std::move(backupNormals);
+                session->layer = std::move(backupLayer);
                 session->working->cachedBounds = backupBounds;
                 session->bvh.refit(session->working->vertices);
                 db.flush(outDiagnostics);
                 return st;
             }
+            session->touched = true;
             updateWorkingBounds(*session->working);
             session->bvh.refit(session->working->vertices);
         }
