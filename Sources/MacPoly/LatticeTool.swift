@@ -76,13 +76,20 @@ final class LatticeTool: PointTool {
         settings(editor).map { size($0.source) } == chosen.size ? chosen.points : []
     }
 
+    /// The point that exact values are for.
+    func activePoint(in editor: DocumentEditorState) -> Int? {
+        chosen.active.flatMap { points(in: editor).contains($0) ? $0 : nil }
+    }
+
+    func choose(_ point: Int, editor: DocumentEditorState) { select([point], active: point, editor) }
+
     func hasSelection(_ editor: DocumentEditorState) -> Bool { !points(in: editor).isEmpty }
 
     func chosenPlaces(_ editor: DocumentEditorState) -> (all: [SIMD3<Double>], active: SIMD3<Double>?) {
         guard let settings = settings(editor) else { return ([], nil) }
         let world = world(settings, editor), points = points(in: editor)
         func place(_ i: Int) -> SIMD3<Double>? { settings.source.place(at: i).map(world.transformPoint) }
-        return (points.sorted().compactMap(place), chosen.active.flatMap { points.contains($0) ? place($0) : nil })
+        return (points.sorted().compactMap(place), activePoint(in: editor).flatMap(place))
     }
 
     private func select(_ points: Set<Int>, active: Int?, _ editor: DocumentEditorState) {
@@ -181,8 +188,7 @@ final class LatticeTool: PointTool {
 
     func overlay(editor: DocumentEditorState) -> SketchOverlayState? {
         guard owns(editor), let settings = settings(editor) else { return nil }
-        let points = points(in: editor)
-        return SketchOverlayState(lattice: settings.source, chosen: points, active: chosen.active.flatMap { points.contains($0) ? $0 : nil },
+        return SketchOverlayState(lattice: settings.source, chosen: points(in: editor), active: activePoint(in: editor),
                                   world: world(settings, editor))
     }
 }

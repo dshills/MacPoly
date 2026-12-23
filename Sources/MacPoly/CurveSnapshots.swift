@@ -542,13 +542,31 @@ extension InterfacePicture {
         let world = state.snapshot.worldMatrix(objectID: id), corner = 6 // The front layer, lower left.
         func at(_ i: Int) throws -> NSPoint { try c.screen(world.transformPoint(fit.transform.matrix.transformPoint(stored()?.place(at: i) ?? .zero))) }
         let p = try at(corner), start = stored(), steps = state.history.undoCount
+        /// The deformed cube that the canvas draws, not the control points.
+        func drawn() -> [SIMD3<Double>] {
+            state.currentPacket.flatMap { packet in packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey]?.meshHandle.vertices.map(\.position) } }?
+                .map { SIMD3($0.x, $0.y, $0.z) } ?? []
+        }
+        let rest = drawn()
+        func farthest() -> Double { zip(drawn(), rest).map { simd_distance($0, $1) }.max() ?? 0 }
+        func reach() -> Double { state.snapshot.objects[id]?.kind.meshData?.modifiers.first.flatMap { modifier in
+            guard case .surface(.lattice(let settings)) = modifier.kind else { return nil }
+            return simd_length(settings.transform.matrix.transformDirection(settings.source.offsets[corner]))
+        } ?? 0 }
         try c.gesture([p, offset(p, -20, 0), offset(p, -40, 0)], stop: false)
         try expect(state.hasActivePreview && stored() == start, "a lattice drag is shown first")
+        try expect(rest.count == 8 && reach() > 0.01 && abs(farthest() / reach() - 125.0 / 216.0) < 1e-6,
+                   "the drawn cube follows during the drag: \(farthest()) of \(reach())")
+        try expect(tool.activePoint(in: state) == corner, "the inspector shows the point under the pointer")
         try c.escape()
         try c.send(.leftMouseUp, p)
         try expect(stored() == start && tool.owns(state) && state.history.undoCount == steps, "Escape restores the lattice and stays in it")
+        try expect(farthest() < 1e-12, "Escape restores the drawn cube")
         try c.gesture([p, offset(p, -20, 0), offset(p, -40, 0)])
         try expect(state.history.undoCount == steps + 1 && stored()?.offsets.filter { $0 != .zero }.count == 1, "one point, one step")
+        try expect(reach() > 0.01 && abs(farthest() / reach() - 125.0 / 216.0) < 1e-6, "the drawn cube stays deformed")
+        tool.choose(2, editor: state)
+        try expect(tool.points(in: state) == [2] && tool.chosenPlaces(state).active != nil, "the inspector chooses the point on the canvas")
         state.selectAll()
         try expect(tool.points(in: state).count == 12, "Select All takes every lattice point")
         try c.key("s"); try c.type("2"); try c.enter()
@@ -732,15 +750,15 @@ extension InterfacePicture {
                 let c = try await Canvas(controller), state = c.state
                 guard let id = state.snapshot.objectOrder.first(where: { state.snapshot.objects[$0]?.kind.meshData != nil }),
                       let mesh = state.snapshot.objects[id]?.kind.meshData.flatMap({ state.snapshot.meshes[$0.meshID] }) else { throw CheckFailure(description: "No mesh") }
-                var fit = try LatticeSource.fitting(mesh, resolutionU: 3, resolutionV: 3, resolutionW: 3)
-                fit.lattice.offsets[8] = [0.4, 0.5, 0]
+                let fit = try LatticeSource.fitting(mesh, resolutionU: 3, resolutionV: 3, resolutionW: 3)
                 let spec = ModifierSpec(kind: .surface(.lattice(.init(source: fit.lattice, transform: fit.transform))))
                 guard state.commit(.addModifier(objectID: id, modifier: spec)) else { throw CheckFailure(description: "No lattice") }
                 state.lattice.start(spec.id, of: id, editor: state)
                 state.setActiveGizmoTool(.translate)
                 state.frameSelection()
-                let p = try c.screen(state.snapshot.worldMatrix(objectID: id).transformPoint(fit.transform.matrix.transformPoint(fit.lattice.place(at: 8) ?? .zero)))
-                try c.gesture([p])
+                let p = try c.screen(state.snapshot.worldMatrix(objectID: id).transformPoint(fit.transform.matrix.transformPoint(fit.lattice.place(at: 26) ?? .zero)))
+                // The upper right corner in front. A corner behind would stay hidden.
+                try c.gesture([p, offset(p, 30, -30), offset(p, 60, -90)])
             }
         ]
     }
