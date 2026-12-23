@@ -64,6 +64,9 @@ def main():
     # A socket path has to stay short.
     folder = pathlib.Path(tempfile.mkdtemp(prefix="mpa", dir="/tmp"))
     path = str(folder / "s")
+    # From an external drive macOS may ask the person for access, so a copy on this one runs.
+    subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
+    app = folder / "MacPoly.app"
     environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
                    "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path}
     failed = 0
