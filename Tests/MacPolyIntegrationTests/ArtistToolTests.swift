@@ -361,14 +361,16 @@ final class ArtistToolTests: XCTestCase {
     }
 
     /// Another object whose nodes bring in the posed body.
-    private func reader(_ made: Project) throws -> (DocumentSnapshot, ObjectID) {
-        let cube = MeshHandle.cube(size: .one), host = SceneObject(name: "Copy", collectionID: made.scene.rootCollectionID, kind: .mesh(.init(meshID: cube.meshID)))
+    private func reader(_ made: Project) throws -> (DocumentSnapshot, ObjectID) { try reader(made.scene, made.body) }
+
+    private func reader(_ scene: DocumentSnapshot, _ body: ObjectID) throws -> (DocumentSnapshot, ObjectID) {
+        let cube = MeshHandle.cube(size: .one), host = SceneObject(name: "Copy", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: cube.meshID)))
         var info = GeometryNode.fresh(.objectInfo)
-        info.parameters["object"] = .string(made.body.uuidString)
+        info.parameters["object"] = .string(body.uuidString)
         info.parameters["asInstance"] = .bool(false)
         let out = GeometryNode(name: "Out", kind: .groupOutput)
         let graph = GeometryNodeGraph(nodes: [info, out], links: [NodeLink(fromNodeID: info.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")], formatVersion: 2)
-        return (try apply([.addObject(object: host, mesh: cube), .setGeometryGraph(objectID: host.id, graph: graph)], made.scene), host.id)
+        return (try apply([.addObject(object: host, mesh: cube), .setGeometryGraph(objectID: host.id, graph: graph)], scene), host.id)
     }
 
     func testNodesReadThePosedAndPaintedMesh() throws {
@@ -486,6 +488,96 @@ final class ArtistToolTests: XCTestCase {
                 XCTAssertLessThan(try gap(scene, made.body, copy, frame: frame, fileFrame: frame), 2e-3, "\(format) at \(frame)")
             }
         }
+    }
+
+    /// A box sculpted at four levels, with faces that a stroke folded over themselves.
+    private func folded() throws -> (scene: DocumentSnapshot, box: ObjectID, cage: MeshHandle, sculpt: MultiresSculpt) {
+        let start = DocumentSnapshot.makeDefault(), box = try XCTUnwrap(start.objectOrder.first { start.objects[$0]?.kind.meshData != nil })
+        let cage = try XCTUnwrap(start.objects[box]?.kind.meshData.flatMap { start.meshes[$0.meshID] }), flat = try MultiresSculpt(cage: cage, levels: 4)
+        let points = flat.activeMesh.vertices.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        let top = points.max { $0.z + 0.2 * $0.x < $1.z + 0.2 * $1.x }!, size = simd_length(top)
+        let sculpt = try flat.applying(MultiresBrush(kind: .twist, radius: 0.4 * size, strength: 1),
+                                       samples: .init(repeating: SculptSample(position: top, normal: top / size, pressure: 1), count: 30), cage: cage)
+        XCTAssertTrue(sculpt.activeMesh.hasFolds)
+        return (try apply([.setMultires(meshID: cage.meshID, sculpt: sculpt)], start), box, cage, sculpt)
+    }
+
+    func testPaintUVsWeightsAndNodesWorkOnAFoldedLevel() throws {
+        let made = try folded(), level = made.sculpt, id = made.cage.meshID
+        let shown = try positions(made.box, made.scene, frame: 0)
+        // Paint covers the split faces too.
+        let painted = try paint(made.box, in: made.scene)
+        XCTAssertEqual(painted.sculpts[id], level)
+        let more = try paintAgain(made.box, painted)
+        XCTAssertNotEqual(more.paintStacks, painted.paintStacks)
+        XCTAssertEqual(try reopen(more).0.semanticHash(), more.semanticHash())
+        // New UVs go on the cage. The levels either follow or the edit says why not.
+        let box = made.cage, all = UVSelection(corners: Set(box.corners.map(\.id)))
+        let turned = try UVEdit.transform(move: [0.02, 0], radians: 0.4, scale: [0.7, 0.7], pivot: nil).apply(to: box, selection: all).mesh
+        do {
+            let scene = try apply([.replaceMesh(meshID: id, newMesh: turned, label: "Rotate UVs")], painted)
+            XCTAssertEqual(try positions(made.box, scene, frame: 0).count, shown.count)
+            XCTAssertEqual(scene.sculpts[id]?.activeMesh.hasFolds, true)
+        } catch { XCTAssertTrue(error.localizedDescription.contains("sculpt"), "\(error)") }
+        // Weights and nodes never go on live levels, folded or not. The reason says what to do instead.
+        let rig = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0])
+        let binding = MeshSkinBinding.computeAutomaticWeights(mesh: level.surface, meshWorldMatrix: made.scene.worldMatrix(objectID: made.box), skeleton: rig)
+        let row = [GeometryNode(name: "In", kind: .groupInput), moving(), GeometryNode(name: "Out", kind: .groupOutput)]
+        let links = zip(row, row.dropFirst()).map { NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry") }
+        for commands: [DocumentCommand] in [[.createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: made.box, binding: binding)],
+                                            [.setGeometryGraph(objectID: made.box, graph: GeometryNodeGraph(nodes: row, links: links, formatVersion: 2))]] {
+            XCTAssertThrowsError(try apply(commands, painted)) { XCTAssertTrue($0.localizedDescription.contains("Use a separate mesh copy"), "\($0)") }
+        }
+        // Nodes on another object read the split surface.
+        let (scene, host) = try reader(painted, made.box)
+        XCTAssertEqual(try positions(host, scene, frame: 0).count, shown.count)
+        XCTAssertEqual(try reopen(scene).0.semanticHash(), scene.semanticHash())
+    }
+
+    /// What a detail copy adds is the split surface. It has to stand on its own, without the levels.
+    func testADetailCopyOfAFoldedLevelIsAnOrdinaryMesh() throws {
+        let made = try folded(), copy = made.sculpt.surface.clone(withNewID: MeshID())
+        XCTAssertTrue(copy.validate().isValid && !copy.hasFolds)
+        let object = SceneObject(name: "Copy", collectionID: made.scene.rootCollectionID, kind: .mesh(.init(meshID: copy.meshID)))
+        let scene = try apply([.addObject(object: object, mesh: copy)], made.scene)
+        let some = copy.faces.prefix(4).map(\.id)
+        let edits: [(String, () throws -> MeshHandle)] = [
+            ("triangulate", { try copy.commitTriangulate().get().mesh }),
+            ("extrude", { try copy.extrudeRegion(faceIDs: some, distance: 0.05).get().mesh }),
+            ("delete", { try copy.deleteElements(domain: .face, elementIDs: some).get().mesh }),
+            ("move", { try copy.rebuildingWithPositions(copy.vertices.map { SIMD3($0.position.x, $0.position.y * 1.1, $0.position.z) }).get() }),
+            ("unwrap", { try copy.uvSmartUnwrap().get().mesh })
+        ]
+        for (name, edit) in edits {
+            do {
+                let mesh = try edit()
+                XCTAssertTrue(mesh.validate().isValid, name)
+                _ = try apply([.replaceMesh(meshID: copy.meshID, newMesh: mesh.clone(withNewID: copy.meshID), label: name)], scene)
+            } catch { XCTFail("\(name): \(error)") }
+        }
+        // Subdividing rounds the creases of strong folds into crossing faces. It may refuse, never return a broken mesh.
+        switch copy.applySubdivide(levels: 1, preserveBoundaries: true) {
+        case .success(let result): XCTAssertTrue(result.mesh.validate().isValid)
+        case .failure(let error): XCTAssertTrue(error.localizedDescription.contains("Self-crossing"), "\(error)")
+        }
+        // Applying modifiers, painting and saving treat it like any mesh.
+        let bend = ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 20, factor: 0.2))
+        let shaped = try apply([.addModifier(objectID: object.id, modifier: bend)], scene)
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: bend.id, on: object.id, snapshot: shaped, clipID: nil, frame: 0)
+        XCTAssertNoThrow(try apply([.applyModifiersThrough(objectID: object.id, modifierID: bend.id, evaluatedMesh: applied.mesh)], shaped))
+        let painted = try paint(object.id, in: scene)
+        XCTAssertEqual(try reopen(painted).0.semanticHash(), painted.semanticHash())
+    }
+
+    /// Folds alone ask for the newer reader. Levels without them are stored as before.
+    func testOnlyFoldedLevelsAskForTheNewReader() throws {
+        let made = try folded()
+        let manifest = try reopen(made.scene).1
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.14.0")
+        XCTAssertTrue(manifest.requiredFeatures.contains(PackageFeature.sculptTools.rawValue))
+        let flat = try MultiresSculpt(cage: made.cage, levels: 4), plain = try reopen(apply([.setMultires(meshID: made.cage.meshID, sculpt: flat)], made.scene)).1
+        XCTAssertEqual(plain.minimumReaderVersion, "1.6.0")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(flat.record), as: UTF8.self).contains("folded"))
     }
 
     /// The corners of the box around an object, in the space of the scene.
