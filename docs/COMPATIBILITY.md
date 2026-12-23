@@ -76,6 +76,14 @@ A project that uses one of these asks for reader 1.13.0, and earlier versions of
 
 Bevel now accepts corners of any number of edges and edges that end on an open border. A project whose Bevel modifier relies on this has no feature mark, so earlier versions open it but cannot make that bevel.
 
+### 2.4 Features that need reader 1.14.0
+
+A project that uses one of these asks for reader 1.14.0, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
+
+| Required feature | Holds |
+| --- | --- |
+| `material-nodes.v1` | Live [material nodes](MATERIAL_NODES.md), their pictures and the images made from them. Exports carry the images |
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

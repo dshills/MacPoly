@@ -278,6 +278,8 @@ public final class MacPolyDocument: NSDocument {
 
     // MARK: - Close & Pending Preview Resolution (UI-01 / DOC-04)
 
+    private var hasWaitedForNodes = false
+
     public override func canClose(
         withDelegate delegate: Any,
         shouldClose shouldCloseSelector: Selector?,
@@ -308,6 +310,16 @@ public final class MacPolyDocument: NSDocument {
                 }
                 return
             }
+        }
+        if editorState.materialNodes.isBusy, !hasWaitedForNodes {
+            // The last edit of a material is a moment away from being in the document.
+            Task {
+                await editorState.materialNodes.settled(within: .seconds(20))
+                hasWaitedForNodes = true
+                canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
+                hasWaitedForNodes = false
+            }
+            return
         }
         super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
     }

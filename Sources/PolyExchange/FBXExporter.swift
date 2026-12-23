@@ -38,11 +38,14 @@ struct FBXExporter {
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
+        let original = source, source = source.withoutVisualNodes(averaging: true)
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
+        report.informationalNotes += original.visualNodeNotes(materialIndex.keys,
+            carried: "The color, bump and glow images made from them transfer. Metal and roughness become their average.")
         report.requiredLossCodes = Set(report.losses.map(\.code))
         report.isBlocked = report.errors.contains { $0.severity == .error }
     }

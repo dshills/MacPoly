@@ -218,6 +218,8 @@ public enum DocumentCommand: Sendable {
     // Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
     case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
     case setShaderGraph(materialID: MaterialID, graph: ShaderNodeGraph?)
+    /// The material with its nodes and the images made from them. Images of the previous result go when nothing shows them.
+    case setMaterialNodes(material: MaterialResource, images: [ImageResource], label: String = "Edit Material Nodes")
 
     // Atomic multi-command transaction (V2.2)
     /// Preserve an explicit final selection in the same undo step as its edits.
@@ -317,6 +319,7 @@ public enum DocumentCommand: Sendable {
         case .removeShapeKey: return "Remove Shape Key"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
+        case .setMaterialNodes(_, _, let label): return label
         case .selectObjects: return "Select Objects"
         case .requireRevision: return "Verify Document Revision"
         case .batch(_, let label): return label
@@ -2026,6 +2029,10 @@ public enum DocumentReducer {
                 mat.shaderGraph = graph
                 try validateMaterial(mat, in: next)
                 next.materials[materialID] = mat
+
+            case .setMaterialNodes(let material, let images, _):
+                try next.replaceMaterialNodes(with: material, images: images)
+                try validateMaterial(material, in: next)
 
             case .requireRevision(let document, let revision):
                 guard next.documentID == document, next.revision == revision else {

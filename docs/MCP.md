@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**106 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**302 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -104,6 +104,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 ### Procedural Geometry & Shader Node Graphs (V1.6)
 - **Geometry nodes:** Create procedural node graphs (`create_geometry_node_graph`), add/connect typed generator, transform, noise displace, and deterministic scatter nodes (`add_geometry_node`, `connect_geometry_nodes`), and attach graphs to scene objects (`attach_geometry_node_graph`).
 - **Shader nodes:** Create procedural shader graphs (`create_shader_node_graph`), author noise/voronoi/gradient/ramp/PBR nodes with live Metal MSL compilation, and bake procedural PBR textures (`bake_shader_graph`).
+- **[Material nodes](MATERIAL_NODES.md):** List every node (`material_nodes_catalog`), read, build and edit graphs that keep a material up to date (`material_nodes_get`, `material_nodes_set`, `material_nodes_edit`), apply a ready material (`material_nodes_apply_ready`), make outdated images again (`material_nodes_update`) and remove the nodes while keeping the look (`material_nodes_remove`).
 
 ### Materials, UVs, Cameras, Lighting & Animation
 - **PBR 2.0 materials & Smart UVs (V2.4):** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, run UV projection/unwrap/packing, or run one-click **Smart UV Auto-Seam, LSCM Unwrap & Texel Density Equalizer (`uv_smart_unwrap`)**.
