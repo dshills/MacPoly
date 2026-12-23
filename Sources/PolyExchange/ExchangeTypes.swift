@@ -273,17 +273,21 @@ public struct ExchangeImportResult: Sendable {
     public let bounds: BoundingBox3d
     public let report: ExchangeConversionReport
     public let isPartialPreview: Bool
+    /// Parts of a USD scene that come in several versions.
+    public let variants: [SceneVariant]
 
     public init(
         snapshot: DocumentSnapshot,
         bounds: BoundingBox3d,
         report: ExchangeConversionReport,
-        isPartialPreview: Bool = false
+        isPartialPreview: Bool = false,
+        variants: [SceneVariant] = []
     ) {
         self.snapshot = snapshot
         self.bounds = bounds
         self.report = report
         self.isPartialPreview = isPartialPreview
+        self.variants = variants
     }
 }
 

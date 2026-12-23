@@ -108,6 +108,16 @@ extension USDSceneBuilder {
         let content: Node
     }
 
+    /// A mesh or curve whose points move on their own.
+    struct Mover {
+        let object: ObjectID
+        let mesh: MeshID
+        let content: Node
+        /// The point of the file behind each vertex.
+        let points: [Int]?
+        let strand: CurveSet.Strand?
+    }
+
     struct ShapeWeight {
         let object: ObjectID
         let key: ShapeKeyID
@@ -158,11 +168,17 @@ extension USDSceneBuilder {
         if let parent = places[index].parent {
             if let exact = own.exact { return (exact, false, own.moves) }
             let parts = FBXImporter.parts(own.resets ? world(parent, at: time, worlds: &worlds).inverse * up * own.matrix : own.matrix)
-            return (parts.transform, parts.sheared, own.moves)
+            return (parts.transform, parts.sheared && Self.slant(own.matrix) > 1e-3, own.moves)
         }
         if up == matrix_identity_double4x4, let exact = own.exact { return (exact, false, own.moves) }
         let parts = FBXImporter.parts(up * own.matrix)
-        return (parts.transform, parts.sheared, own.moves)
+        return (parts.transform, parts.sheared && Self.slant(own.matrix) > 1e-3, own.moves)
+    }
+
+    /// How far the axes are from right angles. Blending two matrices slants them a little, which nobody can see.
+    static func slant(_ matrix: simd_double4x4) -> Double {
+        let m = matrix.upperLeft3x3, axes = [m.columns.0, m.columns.1, m.columns.2].map { simd_length($0) > 1e-12 ? simd_normalize($0) : .zero }
+        return max(abs(simd_dot(axes[0], axes[1])), abs(simd_dot(axes[1], axes[2])), abs(simd_dot(axes[0], axes[2])))
     }
 
     /// Whether anything above a prim, or the prim itself, moves.
@@ -428,7 +444,7 @@ extension USDSceneBuilder {
         let moving = rigs.filter { !$0.isStandIn && ($0.moves || carrier($0.place) != nil) }
         let lenses = settings.filter { item in item.content.prims.contains { $0.properties.contains { !$0.key.hasPrefix("xformOp") && samples.varies($0.value) } } }
         let weights = shapeWeights.filter { $0.animation.property("blendShapeWeights").map(samples.varies) ?? false }
-        guard !objects.isEmpty || !moving.isEmpty || !lenses.isEmpty || !weights.isEmpty else { return }
+        guard !objects.isEmpty || !moving.isEmpty || !lenses.isEmpty || !weights.isEmpty || !movers.isEmpty else { return }
 
         // Every time at which something is written down.
         var keys = Set<Double>()
@@ -439,6 +455,7 @@ extension USDSceneBuilder {
         for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
         for item in lenses { collect(item.content) { !$0.hasPrefix("xformOp") } }
         for item in weights { collect(item.animation) { $0 == "blendShapeWeights" } }
+        for item in movers { collect(item.content) { $0 == "points" } }
         guard let first = keys.min(), let last = keys.max() else { return }
 
         func setting(_ key: String) -> Double? { layer.root.metadata[key].flatMap { layer.numbers($0, limit: 1).first }.flatMap { $0.isFinite ? $0 : nil } }
@@ -503,7 +520,18 @@ extension USDSceneBuilder {
         if outside { warn("Shape keys work from 0 to 100 percent. Values beyond that were limited.") }
         if !stretched.isEmpty { warn("Bones cannot change size over time. Scaling of \(FBXImporter.list(stretched)) was left out.") }
         if !slanted.isEmpty { warn("Slanted scale cannot be kept while \(FBXImporter.list(slanted)) moves.") }
-        guard !made.clip.tracks.isEmpty else { return }
+        for item in movers {
+            guard let mesh = snapshot.meshes[item.mesh], let object = snapshot.objects[item.object], let property = item.content.property("points") else { continue }
+            let list = samples.list(property), layer = layer, unit = unit
+            do {
+                snapshot.meshCaches[item.object] = try PointMotionReader.cache(mesh, name: snapshot.name, behind: item.points, seconds: list.map { $0.time / perSecond }) { index in
+                    let points = layer.triples(list[index].value).map { $0 * unit }
+                    return try item.strand.map { try CurveSet.surface($0, points) } ?? points
+                }
+            } catch { warn(try PointMotionReader.explain(error, object.name)) }
+        }
+        // A clip without keys still gives moving points their place on the timeline.
+        guard !made.clip.tracks.isEmpty || !snapshot.meshCaches.isEmpty else { return }
         snapshot.clips[made.clip.id] = made.clip
         snapshot.renderSettings.activeClipID = made.clip.id
     }

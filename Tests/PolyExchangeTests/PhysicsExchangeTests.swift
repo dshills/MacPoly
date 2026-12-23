@@ -161,9 +161,9 @@ final class PhysicsExchangeTests: XCTestCase {
         let plan = BlendSavePlan(doc)
         XCTAssertNotNil(plan.motion, "Solved keys transfer.")
         XCTAssertTrue(plan.report.losses.contains { $0.contains("Physics settings, joints and world stay in MacPoly") })
-        XCTAssertTrue(plan.report.losses.contains { $0.contains("soft-body motion") && $0.contains("Flag") })
+        XCTAssertTrue(plan.report.losses.contains { $0.contains("motion of cloth, soft bodies") && $0.contains("Flag") })
         let plain = BlendSavePlan(try run(run(run(doc, .setPhysicsResult(nil)), .setScenePhysics(world: .init(), joints: [])),
                                           .setObjectPhysics(settings: Dictionary(uniqueKeysWithValues: doc.objectOrder.map { ($0, nil) }))))
-        XCTAssertFalse(plain.report.losses.contains { $0.contains("soft-body motion") })
+        XCTAssertFalse(plain.report.losses.contains { $0.contains("motion of cloth, soft bodies") })
     }
 }

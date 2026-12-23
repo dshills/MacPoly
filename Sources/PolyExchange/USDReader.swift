@@ -44,6 +44,8 @@ struct USDReader {
     private(set) var assets = [Range<Int>]()
     /// The layer needs opinions from other layers, or chooses between several.
     private(set) var isComposed = false
+    /// Parts that come in several versions.
+    private(set) var variantSets = [(path: String, name: String, options: [String])]()
 
     static let maximumPrims = 1_000_000
 
@@ -60,6 +62,7 @@ struct USDReader {
         }
         prims = parser.prims
         isComposed = parser.isComposed
+        variantSets = parser.variantSets
         assets = parser.assets
     }
 
@@ -221,6 +224,7 @@ private struct Parser {
     var prims = [String: USDPrim]()
     var assets = [Range<Int>]()
     var isComposed = false
+    var variantSets = [(path: String, name: String, options: [String])]()
 
     init(bytes: UnsafeBufferPointer<UInt8>) { self.bytes = bytes }
 
@@ -392,12 +396,14 @@ private struct Parser {
             case "variantSet":
                 isComposed = true
                 space()
+                let start = at + 1
                 try quoted()
+                let name = string(start..<max(start, at - 1))
                 space()
                 guard next == 61 else { throw fail("A USD variant set is malformed.") }
                 at += 1
                 space()
-                _ = try value()
+                variantSets.append((prim.path, name, try options()))
             case "reorder":
                 while at < bytes.count, bytes[at] != 61 { at += 1 }
                 at += 1
@@ -405,6 +411,26 @@ private struct Parser {
                 _ = try value()
             default: try property(first, of: prim)
             }
+        }
+    }
+
+    /// The names of the versions in a variant set. Their contents are left to the converter.
+    private mutating func options() throws -> [String] {
+        guard next == 123 else { throw fail("A USD variant set is malformed.") }
+        at += 1
+        var names = [String]()
+        while true {
+            space()
+            if next == 125 { at += 1; return names }
+            guard next == 34 || next == 39 else { throw fail("A USD variant set is malformed.") }
+            let start = at + 1
+            try quoted()
+            let name = string(start..<max(start, at - 1))
+            if name.wholeMatch(of: /[\w|.\-]+/) != nil { names.append(name) }
+            space()
+            if next == 40 { _ = try value(); space() }
+            guard next == 123 else { throw fail("A USD variant is malformed.") }
+            _ = try value()
         }
     }
 

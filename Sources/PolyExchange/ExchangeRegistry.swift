@@ -185,7 +185,7 @@ public enum ExchangeRegistry {
     }
 
     public static func read(_ format: ExchangeFormat, from url: URL,
-                            authorizedRoot: URL? = nil, fbx: FBXImportOptions = .init()) throws -> ExchangeImportResult {
+                            authorizedRoot: URL? = nil, options: SceneReadOptions = .init()) throws -> ExchangeImportResult {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
         case .spz: return try SplatImport.read(url)
@@ -195,8 +195,8 @@ public enum ExchangeRegistry {
             if let authorizedRoot { return try OBJMaterials.read(from: url, authorizedRoot: authorizedRoot) }
             return try OBJExchange.importOBJ(data: ExchangeFiles.read(url), name: title)
         case .usd, .usda, .usdc, .usdz:
-            let value = try USDLayerExchange.read(from: url, authorizedRoot: authorizedRoot)
-            let snapshot = value.snapshot
+            let value = try USDLayerExchange.read(from: url, authorizedRoot: authorizedRoot, variants: options.variants)
+            let snapshot = options.staticOnly ? value.snapshot.withoutMotion() : value.snapshot
             guard !snapshot.objects.isEmpty else { throw ExchangeError.unsupportedFeature("USD contains no importable objects.") }
             var bounds = BoundingBox3d.empty
             for obj in snapshot.objects.values {
@@ -205,8 +205,8 @@ public enum ExchangeRegistry {
             }
             return .init(snapshot: snapshot, bounds: bounds,
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
-                              warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
-        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, fbx: fbx)
+                              warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }), variants: value.variants)
+        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, options: options)
         }
     }
 }

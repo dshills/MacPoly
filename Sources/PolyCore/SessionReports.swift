@@ -323,6 +323,7 @@ private extension DocumentCommand {
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches: return "Set Motion Cache"
         case .setPhysicsResult: return "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"

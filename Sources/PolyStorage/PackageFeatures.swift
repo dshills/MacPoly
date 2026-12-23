@@ -42,10 +42,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
     case physics = "physics.v1"
+    case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
 
     public var minimumReader: String {
         switch self {
+        case .meshCaches: return "1.17.0"
         case .physics: return "1.15.0"
         case .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -76,6 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -149,6 +152,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        try snapshot.validateMeshCaches()
+        if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

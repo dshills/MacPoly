@@ -32,7 +32,7 @@ struct USDSceneBuilder {
     let samples: USDSamples
     /// Turns the file's up axis to Y.
     var up = matrix_identity_double4x4
-    var places = [Place](), rigs = [Rig](), skinned = [Skinned](), settings = [Setting](), shapeWeights = [ShapeWeight]()
+    var places = [Place](), rigs = [Rig](), skinned = [Skinned](), settings = [Setting](), shapeWeights = [ShapeWeight](), movers = [Mover]()
     var restWorlds = [Int: simd_double4x4]()
     private let images: [String: USDImage]
     /// The images go by the name of a copy instead of the path in the file.
@@ -150,7 +150,8 @@ struct USDSceneBuilder {
     private static let lights: Set = ["DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight"]
     private static let resources: Set = ["Material", "Shader", "NodeGraph", "GeomSubset", "Skeleton", "SkelAnimation", "BlendShape"]
 
-    private static func isContent(_ type: String) -> Bool { type == "Mesh" || type == "Camera" || lights.contains(type) }
+    private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
+    private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
     private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int) throws {
         visits += 1
@@ -164,7 +165,7 @@ struct USDSceneBuilder {
             rigs.append(Rig(place: places.count - 1, source: inheritedSkin.below(node, layer)))
             return
         case _ where Self.resources.contains(type): return
-        case "", "Xform", "Scope", "SkelRoot", "Mesh", "Camera", _ where Self.lights.contains(type): break
+        case "", "Xform", "Scope", "SkelRoot", _ where Self.isContent(type): break
         case "RenderSettings", "RenderProduct", "RenderVar", "PhysicsScene": return omit("Render and physics settings were left out", node.prim.name)
         default: return omit("\(type) items cannot be opened here and were left out", node.prim.name)
         }
@@ -181,7 +182,9 @@ struct USDSceneBuilder {
         var rest = kids, contentBinding = binding
         if content == nil {
             let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
-            if inside.count == 1, !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
+            // A light beside other things does not give the whole group its name.
+            let isAlone = kids.allSatisfy { $0.prim === inside.first?.prim || Self.resources.contains($0.type) }
+            if inside.count == 1, isAlone || Self.isSurface(inside[0].type), !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
                 content = inside[0]
                 contentBinding = self.binding(inside[0]) ?? binding
                 skin = skin.below(inside[0], layer)
@@ -206,12 +209,14 @@ struct USDSceneBuilder {
         if let content, content.prim !== node.prim { reportChanges(content, title: title) }
 
         let kind: ObjectKind
-        var waits = false
+        var waits = false, points = [Int]()
         switch content?.type {
         case "Mesh"?:
             // Skeletons may come later in the file, and the shape of a skinned mesh depends on them.
             waits = skin.skeleton != nil && ["skel:blendShapes", "primvars:skel:jointIndices"].contains { content!.property($0) != nil }
-            kind = waits ? .empty : try mesh(content!, title: title, binding: contentBinding).map(ObjectKind.mesh) ?? .empty
+            kind = waits ? .empty : try mesh(content!, title: title, binding: contentBinding, points: &points).map(ObjectKind.mesh) ?? .empty
+        case let type? where USDShapes.types.contains(type): kind = try mesh(content!, title: title, binding: contentBinding).map(ObjectKind.mesh) ?? .empty
+        case "BasisCurves"?: kind = .empty
         case "Camera"?: kind = .camera(camera(content!, title: title))
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
@@ -223,6 +228,12 @@ struct USDSceneBuilder {
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
         if case .camera = kind, snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = object.id }
         places[index].object = object.id
+        if content?.type == "BasisCurves" { try addCurves(content!, to: object.id, title: title, binding: contentBinding) }
+        if let mesh = kind.meshData, let content, content.property("points").map(samples.varies) == true {
+            if ["faceVertexCounts", "faceVertexIndices"].contains(where: { content.property($0).map(samples.varies) == true }) {
+                omit("The faces change over time, which a mesh cannot do here. The first shape was kept", title)
+            } else { movers.append(Mover(object: object.id, mesh: mesh.meshID, content: content, points: points, strand: nil)) }
+        }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
         for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1) }
@@ -378,7 +389,8 @@ struct USDSceneBuilder {
             if slot == slots.count { slots.append(material) }
             parts.append((UInt32(slot), faces))
         }
-        guard let source = node.prims.first(where: { $0.properties["points"] != nil }) else {
+        let isShape = USDShapes.types.contains(node.type)
+        guard let source = isShape ? node.prim : node.prims.first(where: { $0.properties["points"] != nil }) else {
             warn("‘\(title)’ has no points. It came in empty.")
             return nil
         }
@@ -388,7 +400,7 @@ struct USDSceneBuilder {
             + (matrix == matrix_identity_double4x4 ? "" : "|\(matrix)")
         let shape: Shape?
         if let known = shapes[key] { shape = known } else {
-            shape = try read(node, title: title, parts: parts, slotCount: slots.count, map: map, matrix: matrix)
+            shape = try isShape ? describe(node, title: title, slotCount: slots.count, matrix: matrix) : read(node, title: title, parts: parts, slotCount: slots.count, map: map, matrix: matrix)
             shapes[key] = .some(shape)
         }
         guard let shape else { return nil }
@@ -405,7 +417,53 @@ struct USDSceneBuilder {
             slots = [material]
         }
         drawnMeshes += 1
-        return MeshObjectData(meshID: shape.mesh, materialSlots: slots)
+        var data = MeshObjectData(meshID: shape.mesh, materialSlots: slots)
+        // USD smooths every mesh that does not say otherwise. Most programs do not mean that, so only a written wish counts.
+        if !isShape, word(node, "subdivisionScheme") == "catmullClark", node.property("normals") == nil, node.property("primvars:normals") == nil {
+            let corners = word(node, "interpolateBoundary") ?? "edgeAndCorner"
+            data.modifiers = [ModifierSpec(name: "Subdivision", kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true, pinBoundaryCorners: corners == "edgeAndCorner"))]
+        }
+        return data
+    }
+
+    /// A shape that the file describes with a few numbers.
+    private mutating func describe(_ node: Node, title: String, slotCount: Int, matrix: simd_double4x4) throws -> Shape? {
+        let unit = unit
+        guard var geometry = USDShapes.geometry(node.type, name: title, axis: word(node, "axis"), value: { number(node, $0) }) else {
+            warn("‘\(title)’ has no size. It came in empty.")
+            return nil
+        }
+        geometry.points = geometry.points.map { $0 * unit }
+        if USDShapes.sizes.contains(where: { node.property($0).map(samples.varies) == true }) { omit("Shapes whose size changes over time keep their first size", title) }
+        return try finish(geometry, slotCount: slotCount, matrix: matrix, tint: vector(node, "primvars:displayColor").map { SIMD4(simd_clamp($0, .zero, .one), min(1, max(0, number(node, "primvars:displayOpacity") ?? 1))) }, title: title)
+    }
+
+    private mutating func finish(_ geometry: FBXGeometry, slotCount: Int, matrix: simd_double4x4, tint: SIMD4<Double>?, title: String) throws -> Shape? {
+        do {
+            guard let built = try geometry.mesh(matrix: matrix, slotCount: slotCount) else {
+                warn("‘\(title)’ has only faces without any area. It came in empty.")
+                return nil
+            }
+            for text in built.notes { warn(text) }
+            snapshot.meshes[built.mesh.meshID] = built.mesh
+            snapshot.meshNames[built.mesh.meshID] = title
+            return Shape(mesh: built.mesh.meshID, points: built.points, tint: tint)
+        } catch let error as ExchangeError {
+            warn(error.localizedDescription + " It came in empty.")
+            return nil
+        }
+    }
+
+    private mutating func addCurves(_ node: Node, to id: ObjectID, title: String, binding: String?) throws {
+        guard let points = node.property("points").flatMap(current), let counts = node.property("curveVertexCounts").flatMap(current) else { return warn("‘\(title)’ has no points. It came in empty.") }
+        let wrap = word(node, "wrap"), unit = unit
+        let kind: CurveSet.Kind = switch word(node, "type") == "linear" ? "linear" : word(node, "basis") { case "linear": .linear; case "bspline": .bSpline; case "catmullRom": .catmullRom; default: .bezier }
+        let widths = node.property("widths").flatMap(current).map { layer.numbers($0, limit: .max).map { $0 * unit } } ?? []
+        let set = CurveSet(points: layer.triples(points).map { $0 * unit }, counts: layer.integers(counts), widths: widths, kind: kind, isClosed: wrap == "periodic", isPinned: wrap == "pinned")
+        guard set.isValid else { return warn("‘\(title)’ has curves that are damaged. It came in empty.") }
+        guard set.counts.count <= CurveSet.maximum else { return omit("Hair and other large groups of curves were left out", title) }
+        guard let made = try snapshot.add(set, to: id, title: title, materialSlots: binding.flatMap { material($0) }.map { [$0] } ?? []) else { return omit("Curves of an unusual kind were left out", title) }
+        if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 
     private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], slotCount: Int, map: String?, matrix: simd_double4x4) throws -> Shape? {
@@ -414,7 +472,6 @@ struct USDSceneBuilder {
             warn("‘\(title)’ has no faces. It came in empty.")
             return nil
         }
-        if let moving = node.property("points"), samples.varies(moving) { omit("Meshes whose points move on their own keep their first shape", title) }
         let points = layer.triples(pointRange).map { $0 * unit }
         var counts = layer.integers(countRange), corners = layer.integers(indexRange)
         var total = 0
@@ -461,7 +518,7 @@ struct USDSceneBuilder {
         }
         if range("holeIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Hidden faces show here", title) }
         if range("creaseIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Creases were left out", title) }
-        if word(node, "subdivisionScheme") == "catmullClark", normals == nil { omit("Subdivision was left out, so the plain cage shows", title) }
+        if word(node, "subdivisionScheme") == "loop" { omit("Loop subdivision was left out, so the plain cage shows", title) }
 
         var slotOf = [UInt32](repeating: 0, count: counts.count)
         for part in parts { for face in layer.integers(part.faces) where slotOf.indices.contains(face) { slotOf[face] = part.slot } }
@@ -495,19 +552,7 @@ struct USDSceneBuilder {
         geometry.maps = uvs
         geometry.colors = colors.map { [(name: "displayColor", values: $0)] } ?? []
         geometry.slots = parts.isEmpty ? nil : slotOf.map(Int.init)
-        do {
-            guard let built = try geometry.mesh(matrix: matrix, slotCount: slotCount) else {
-                warn("‘\(title)’ has only faces without any area. It came in empty.")
-                return nil
-            }
-            for text in built.notes { warn(text) }
-            snapshot.meshes[built.mesh.meshID] = built.mesh
-            snapshot.meshNames[built.mesh.meshID] = title
-            return Shape(mesh: built.mesh.meshID, points: built.points, tint: tint)
-        } catch let error as ExchangeError {
-            warn(error.localizedDescription + " It came in empty.")
-            return nil
-        }
+        return try finish(geometry, slotCount: slotCount, matrix: matrix, tint: tint, title: title)
     }
 
     // MARK: - Materials

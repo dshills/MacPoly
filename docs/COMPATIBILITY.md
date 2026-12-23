@@ -95,6 +95,15 @@ A project with physics settings, joints or a solved motion has the required feat
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
+### 2.6 Motion caches need reader 1.17.0
+
+A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- While a cache plays, it stands in for the object's bones and shape keys. Modifiers still run on top. Solved physics comes before a cache.
+- A cache takes 6 bytes per point and frame: 10,000 points over 250 frames take about 15 MB. One mesh can have up to 1 GB and 10,000 frames.
+- Changing the points or faces of the mesh stops its cache, and MacPoly says so.
+- PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

@@ -235,7 +235,7 @@ struct SceneImportView: View {
     nonisolated static func load(_ request: Request) throws -> ExchangeImportResult? {
         guard let file = request.file else { return nil }
         guard let format = ExchangeFormat(rawValue: file.pathExtension.lowercased()) else { throw ExchangeError.invalidInput("This kind of file cannot be imported.") }
-        let result = try ExchangeRegistry.read(format, from: file, authorizedRoot: request.folder, fbx: .init(staticOnly: request.staticOnly))
+        let result = try ExchangeRegistry.read(format, from: file, authorizedRoot: request.folder, options: .init(staticOnly: request.staticOnly))
         try Task.checkCancellation()
         return result
     }

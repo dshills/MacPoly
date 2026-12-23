@@ -200,7 +200,7 @@ enum ExchangeCommand {
                 if options.svgCurves { profiles = [SVGCurveImport.profile] }
                 let imported = try options.svgCurves
                     ? SVGCurveImport.read(input)
-                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, fbx: .init(staticOnly: options.staticOnly))
+                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, options: .init(staticOnly: options.staticOnly))
                 report = imported.report
                 guard !imported.report.isBlocked, !imported.isPartialPreview else { throw ExchangeError.blocked(imported.report) }
                 guard !FileManager.default.fileExists(atPath: dest.path) else { throw POSIXError(.EEXIST) }
