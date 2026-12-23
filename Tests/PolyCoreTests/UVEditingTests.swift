@@ -580,6 +580,16 @@ final class UVEditingTests: XCTestCase {
         state.selectUV(left, on: mesh, additive: true)
         XCTAssertEqual(state.selectedEdgeIDs.count, 1)
         XCTAssertEqual(try UVLayout(mesh).marks(state.selectedCornerIDs).count { $0 }, 2)
+        // Both sides of an open edge are picked one by one, and let go one by one.
+        let split = try UVEdit.split.apply(to: grid(2, 1), selection: faces(grid(2, 1), [1])).mesh
+        let away = try UVEdit.transform(move: SIMD2(1, 0), radians: 0, scale: .one, pivot: nil).apply(to: split, selection: faces(split, [1])).mesh
+        var sides = SelectionState()
+        for x in [Float(0.5), 1.5] { sides.selectUV(try XCTUnwrap(try away.uvPick(at: SIMD2(x, 0.5), mode: .edge, radius: 0.02)), on: away, additive: true) }
+        XCTAssertEqual(sides.selectedEdgeIDs.count, 1)
+        XCTAssertEqual(sides.selectedCornerIDs.count, 4)
+        sides.selectUV(try XCTUnwrap(try away.uvPick(at: SIMD2(1.5, 0.5), mode: .edge, radius: 0.02)), on: away, additive: true)
+        XCTAssertEqual(sides.selectedEdgeIDs.count, 1)
+        XCTAssertEqual(sides.selectedCornerIDs.count, 2, "The other side stays selected")
         let point = try XCTUnwrap(try mesh.uvPick(at: SIMD2(0, 0), mode: .point, radius: 0.02))
         state.selectUV(point, on: mesh, additive: true)
         XCTAssertTrue(state.selectedEdgeIDs.isEmpty, "Points replace edges")
