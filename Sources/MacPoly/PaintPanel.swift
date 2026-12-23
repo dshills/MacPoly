@@ -62,6 +62,15 @@ struct PaintPanel: View {
         if let problem = paint.problem ?? paint.inspection?.obstacle {
             card("Cannot paint here", "exclamationmark.triangle.fill", problem, warns: true) {}
         } else if let look = paint.inspection {
+            if !look.sharing.isEmpty {
+                let count = look.sharing.count
+                card("Shared material", "link", (count == 1 ? "1 other object shows this material, so paint appears there too." : "\(count) other objects show this material, so paint appears on them too.")
+                     + (isHeldBySharing ? " Make a copy for this object first." : "")) {
+                    Button("Make Its Own") { paint.makeOwnMaterial() }
+                        .help("Gives this object a copy of the material")
+                        .accessibilityIdentifier("macpoly.paint.makeOwn")
+                }
+            }
             switch look.layout {
             case .needsUnwrap(let reason):
                 card("Unwrap needed", "square.grid.3x3.square", "\(reason) Paint is stored in images, so each part needs its own place.") { unwrapButton(prominent: true) }
@@ -72,7 +81,8 @@ struct PaintPanel: View {
                     if paint.stack == nil {
                         if look.tiles.count > 1 {
                             Button("Use Separate Images") { paint.setUp(unwrap: false, separateTiles: true) }
-                                .help("Gives each UV square an image of its own (UDIM)")
+                                .disabled(setupIsShared)
+                                .help(setupIsShared ? "Choose Make Its Own first. Other objects show this material." : "Gives each UV square an image of its own (UDIM)")
                                 .accessibilityIdentifier("macpoly.paint.separateTiles")
                         } else { unwrapButton(prominent: false) }
                     }
@@ -83,16 +93,9 @@ struct PaintPanel: View {
                 card("Made with nodes or several UV maps", "point.3.connected.trianglepath.dotted", "\(reason) Removing all layers brings it back exactly.") {
                     Button("Turn into Images") { paint.setUp(unwrap: false) }
                         .buttonStyle(.studioPrimary).controlSize(.small)
-                        .help("Bakes the look of the material at \(paint.newSize) pixels, then adds a paint layer")
+                        .disabled(setupIsShared)
+                        .help(setupIsShared ? "Choose Make Its Own first. Other objects show this material." : "Bakes the look of the material at \(paint.newSize) pixels, then adds a paint layer")
                         .accessibilityIdentifier("macpoly.paint.bake")
-                }
-            }
-            if !look.sharing.isEmpty {
-                let count = look.sharing.count
-                card("Shared material", "link", count == 1 ? "1 other object shows this material, so paint appears there too." : "\(count) other objects show this material, so paint appears on them too.") {
-                    Button("Make Its Own") { paint.makeOwnMaterial() }
-                        .help("Gives this object a copy of the material")
-                        .accessibilityIdentifier("macpoly.paint.makeOwn")
                 }
             }
             if object?.surfaceWear?.isShown == true {
@@ -101,12 +104,21 @@ struct PaintPanel: View {
         }
     }
 
+    /// Setup that changes images or the UV map would not fit the other objects.
+    private var isHeldBySharing: Bool {
+        guard let look = paint.inspection, !look.sharing.isEmpty, paint.stack == nil else { return false }
+        if case .needsUnwrap = look.layout { return true }
+        return look.needsImages != nil
+    }
+    private var setupIsShared: Bool { paint.inspection?.sharing.isEmpty == false }
+
     private func unwrapButton(prominent: Bool) -> some View {
         Group {
             if prominent { Button("Unwrap") { paint.setUp(unwrap: true) }.buttonStyle(.studioPrimary) } else { Button("Unwrap") { paint.setUp(unwrap: true) } }
         }
         .controlSize(.small)
-        .help("Gives every face its own place. Images already on the object stay where they are.")
+        .disabled(setupIsShared)
+        .help(setupIsShared ? "Choose Make Its Own first. Other objects show this material." : "Gives every face its own place. Images already on the object stay where they are.")
         .accessibilityIdentifier("macpoly.paint.unwrap")
     }
 
@@ -211,7 +223,7 @@ struct PaintPanel: View {
                     .accessibilityIdentifier("macpoly.paint.tip.\(tip.rawValue)")
                 }
                 tipTile("Picture", isPicture ? tipPicture : nil, chosen: isPicture) {
-                    if let (picture, _) = PaintTool.loadPicture() { paint.tip = .picture(picture) }
+                    if let (picture, _) = PaintTool.loadPicture(for: editor) { paint.tip = .picture(picture) }
                 }
                 .help("Use a PNG or JPEG as the tip. Bright places paint, dark places do not.")
                 .accessibilityIdentifier("macpoly.paint.tip.picture")
@@ -301,7 +313,7 @@ struct PaintPanel: View {
                     }
                     if paint.usesColor, paint.tool == .brush {
                         HStack {
-                            Button(paint.texture == nil ? "Paint with a Picture…" : "Change Picture…") { if let (picture, _) = PaintTool.loadPicture() { paint.texture = picture } }
+                            Button(paint.texture == nil ? "Paint with a Picture…" : "Change Picture…") { if let (picture, _) = PaintTool.loadPicture(for: editor) { paint.texture = picture } }
                                 .help("Each dab shows the picture in place of the color")
                                 .accessibilityIdentifier("macpoly.paint.texture")
                             if let texture = paint.texture {
@@ -396,14 +408,12 @@ struct PaintPanel: View {
                 .controlSize(.small)
                 .disabled(isLocked || isBusy)
             } else {
-                StudioHint(stack == nil ? "Your first stroke makes a layer. The original material stays below and can come back at any time." : "All layers were deleted. Add one, or paint.")
+                StudioHint("Your first stroke makes a layer. The original material stays below and can come back at any time.")
                 Picker("Image size", selection: Binding(get: { paint.newSize }, set: { paint.newSize = $0; paint.sizeChanged() })) {
                     ForEach(PaintStack.sizes, id: \.self) { Text("\(String($0)) px").tag($0) }
                 }
-                .disabled(stack != nil)
                 .help("Size of new images. A material that has images keeps their size.")
                 .accessibilityIdentifier("macpoly.paint.newSize")
-                if stack != nil { Button("Remove Paint") { paint.removeAll(keepingMaps: false) }.controlSize(.small) }
             }
         }
     }
@@ -517,7 +527,7 @@ struct PaintPanel: View {
                     .help("Only changes how the picture looks over the canvas")
             } else {
                 StudioHint("Place a picture over the canvas, line it up with the object, then brush it onto the surface.")
-                Button("Choose Picture…") { if let (picture, image) = PaintTool.loadPicture() { paint.placeOverlay(picture, image) } }
+                Button("Choose Picture…") { if let (picture, image) = PaintTool.loadPicture(for: editor) { paint.placeOverlay(picture, image) } }
                     .disabled(!paint.isOn)
                     .help(paint.isOn ? "Choose a PNG or JPEG file" : "Turn the brush on first")
                     .accessibilityIdentifier("macpoly.paint.stencil.choose")

@@ -42,7 +42,7 @@ public extension PaintStack {
     /// A stack without layers over the maps of a material. `baked` holds images made from a material that computes its look.
     /// `renderUVLayer` is the UV map that bindings without one follow. `uvLayer` is another one for a material without maps of its own. A given size is used when no map sets it.
     static func start(for material: MaterialResource, images: [ImageID: ImageResource], renderUVLayer: UInt32, tiles: [Int], isTiled: Bool? = nil,
-                      size: Int? = nil, baked: (color: ImageID, finish: ImageID)? = nil, uvLayer: UInt32? = nil) throws -> PaintStack {
+                      size: Int? = nil, baked: (color: ImageID, finish: ImageID)? = nil, look: PaintedLook? = nil, uvLayer: UInt32? = nil) throws -> PaintStack {
         let old = PaintedFields(material)
         let known = old.bindings.contains { $0.udimTiles != nil }
         let tiled = baked == nil && (isTiled ?? known || known)
@@ -50,7 +50,9 @@ public extension PaintStack {
         if let first = old.bindings.first, baked == nil { layer = first.uvLayerID } else { layer = uvLayer }
         func uv(_ binding: TextureBinding?) -> UInt32? { binding.map { $0.uvLayerID ?? renderUVLayer } }
         if baked == nil, let reason = material.paintNeedsImages(renderUVLayer: renderUVLayer) { throw PolyCoreError.invalidOperation(reason) }
-        let wanted = tiled ? Set(tiles).union([1001]).sorted() : [1001]
+        // Other objects can show squares that this one does not reach.
+        let knownTiles = old.bindings.flatMap { $0.udimTiles.map { Array($0.keys) } ?? [] }
+        let wanted = tiled ? Set(tiles).union([1001]).union(knownTiles).sorted() : [1001]
         func spread(_ binding: TextureBinding?) -> [Int: ImageID] {
             guard let binding else { return [:] }
             guard let map = binding.udimTiles else { return Dictionary(uniqueKeysWithValues: wanted.map { ($0, binding.imageID) }) }
@@ -74,7 +76,7 @@ public extension PaintStack {
             height = min(4096, max(16, sizes.map(\.height).max() ?? 2048))
         }
         let made = PaintStack(width: width, height: height, uvLayerID: layer, tiles: wanted, isTiled: tiled, original: old, base: base,
-                              isBaseMade: baked != nil, heightProblem: problem, bump: defaultBump, maps: [:], layers: [])
+                              isBaseMade: baked != nil, originalLook: look == nil ? nil : PaintedLook(material), madeLook: look, heightProblem: problem, bump: defaultBump, maps: [:], layers: [])
         try made.validate()
         return made
     }
@@ -229,6 +231,8 @@ public struct PaintLayersChange: Sendable {
     public var objectID: ObjectID?
     /// A material that does not exist yet, for an empty slot of `objectID`.
     public var newMaterial: (material: MaterialResource, slot: Int)?
+    /// Differences for the undo history, made beside the interface along with the maps.
+    var patches: [ImageID: PaintPNG.Patch] = [:]
 
     public static func remove(_ stack: PaintStack, from id: MaterialID, keepingMaps: Bool, objectID: ObjectID? = nil) -> PaintLayersChange {
         PaintLayersChange(label: keepingMaps ? "Flatten Paint Layers" : "Remove Paint Layers", materialID: id, before: stack, after: nil,
@@ -240,8 +244,13 @@ public extension PaintCompositor {
     /// Flattens what differs between two versions. Heavy for whole maps, so call it away from the main thread.
     func change(_ label: String, materialID: MaterialID, name: String, from before: PaintStack?, to wanted: PaintStack,
                 images: [ImageID: ImageResource], isCancelled: @Sendable () -> Bool = { false }) throws -> PaintLayersChange {
+        // Without layers the original material is back, also one that had become images.
+        if before != nil, wanted.layers.isEmpty { return PaintLayersChange(label: label, materialID: materialID, before: before, after: nil, images: []) }
         var after = wanted
         var made: [ImageResource] = []
+        var patches: [ImageID: PaintPNG.Patch] = [:]
+        try Self.checkRoom(adding: PaintMap.allCases.filter { map in before?.maps[map] == nil && (after.isBaseMade && map != .normal || after.layers.contains { $0.holds(map.plane) }) }.count,
+                           of: after, to: images)
         for map in PaintMap.allCases {
             let hasPaint = after.layers.contains { $0.holds(map.plane) }
             // A material that computed its look loses the computation, so its maps are needed from the start.
@@ -259,11 +268,14 @@ public extension PaintCompositor {
                 let image = try image(after, map: map, tile: tile, id: id, name: old.flatMap { images[$0[tile]!]?.name } ?? title,
                                       old: old == nil ? nil : images[id], changed: changed, isCancelled: isCancelled)
                 after.maps[map, default: [:]][tile] = id
+                if old != nil, let previous = images[id] { patches[id] = PaintPNG.Patch(old: previous, new: image) }
                 made.append(image)
             }
         }
         try after.validate()
-        return PaintLayersChange(label: label, materialID: materialID, before: before, after: after, images: made)
+        var change = PaintLayersChange(label: label, materialID: materialID, before: before, after: after, images: made)
+        change.patches = patches
+        return change
     }
 }
 
@@ -282,10 +294,36 @@ public struct PaintRehearsal: Sendable {
     }
 }
 
+extension PaintCompositor {
+    /// Says so before anybody paints what could not be saved.
+    static func checkRoom(adding maps: Int, of stack: PaintStack, to images: [ImageID: ImageResource]) throws {
+        guard maps > 0, PaintStack.decodedBytes(images.values) + maps * stack.texels * 4 > PaintStack.maximumDocumentBytes else { return }
+        throw PaintStack.noRoom
+    }
+}
+
+extension PaintStack {
+    static let noRoom = PolyCoreError.invalidOperation("The painted maps would take the images of this project past 1 GB, and it could not be saved. Use smaller maps or fewer UV squares, or remove images that nothing uses.")
+
+    /// Equal images are stored once.
+    static func decodedBytes(_ images: some Sequence<ImageResource>) -> Int {
+        var seen = Set<String>(), bytes = 0
+        for image in images where seen.insert(image.sha256).inserted { bytes += image.width * image.height * 4 }
+        return bytes
+    }
+}
+
 public extension PaintCompositor {
+    /// True while the pictures below the layers are the ones this compositor has read.
+    func reads(_ images: [ImageID: ImageResource], below stack: PaintStack) -> Bool {
+        stack.base.values.allSatisfy { $0.values.allSatisfy { self.images[$0]?.sha256 == images[$0]?.sha256 } }
+    }
+
     /// Makes the maps that painting these values needs and that do not exist yet. Nil when all are there. Heavy.
     func rehearse(_ stack: PaintStack, values: PaintValues, isCancelled: @Sendable () -> Bool = { false }) throws -> PaintRehearsal? {
         var after = stack, images: [ImageResource] = []
+        try Self.checkRoom(adding: PaintMap.allCases.filter { values.planes.contains($0.plane) && stack.maps[$0] == nil && ($0 != .normal || stack.heightProblem == nil) }.count,
+                           of: stack, to: self.images)
         for map in PaintMap.allCases where values.planes.contains(map.plane) {
             if map == .normal, stack.heightProblem != nil { continue }
             try prepare(stack, map: map, isCancelled: isCancelled)
@@ -350,6 +388,7 @@ extension DocumentSnapshot {
             objects[object] = target
             materials[id] = material
         }
+        let held = PaintStack.decodedBytes(images.values)
         guard var material = materials[id] else { throw PolyCoreError.materialNotFound(id) }
         guard !objects.values.contains(where: { $0.surfaceWear?.slots.contains { $0.worn == id } == true }) else {
             throw PolyCoreError.invalidOperation("‘\(material.name)’ is made by wear and dirt. Paint on the material below it.")
@@ -369,12 +408,41 @@ extension DocumentSnapshot {
             material = after.painted(material, before: change.before)
         } else {
             guard let before = change.before else { throw PolyCoreError.invalidOperation("‘\(material.name)’ has no paint layers.") }
-            if !change.keepsMaps { before.original.put(back: &material) }
+            if !change.keepsMaps {
+                before.original.put(back: &material)
+                before.originalLook?.put(on: &material)
+            }
         }
         materials[id] = material
         paintStacks[id] = change.after
         let kept = referencedImages().union(paintImageIDs).union(referencePictureImageIDs)
         for image in mine where !kept.contains(image) { images[image] = nil }
+        let now = PaintStack.decodedBytes(images.values)
+        if now > PaintStack.maximumDocumentBytes, now > held { throw PaintStack.noRoom }
+    }
+
+    /// A new picture below the layers shows through them at once.
+    private mutating func flattenReplacedImages(from old: DocumentSnapshot) throws {
+        func isReplaced(_ id: ImageID) -> Bool { old.images[id].map { $0.sha256 != images[id]?.sha256 } ?? false }
+        for (id, stack) in paintStacks.sorted(by: { $0.key < $1.key }) {
+            let name = materials[id]?.name ?? ""
+            if stack.isBaseMade {
+                guard !stack.original.imageIDs.contains(where: { isReplaced($0) && old.images[$0]?.isMissingOrCorrupt == false }) else {
+                    throw PolyCoreError.invalidOperation("‘\(name)’ was turned into images from this picture before it was painted. Remove its paint layers first, then replace the picture.")
+                }
+                continue
+            }
+            var compositor: PaintCompositor?
+            for (map, ids) in stack.maps {
+                for (tile, made) in ids {
+                    guard let below = stack.base[map]?[tile], isReplaced(below), let known = images[made] else { continue }
+                    let tools = compositor ?? PaintCompositor(images: images)
+                    compositor = tools
+                    try tools.prepare(stack, map: map)
+                    images[made] = try tools.image(stack, map: map, tile: tile, id: made, name: known.name)
+                }
+            }
+        }
     }
 
     /// Materials and images change through many commands. None of them may leave layers that no longer match.
@@ -383,11 +451,13 @@ extension DocumentSnapshot {
         guard !paintStacks.isEmpty else { return }
         if case .setPaintLayers = command {} else if images != old.images {
             for (id, stack) in paintStacks where old.paintStacks[id] == stack {
-                for image in stack.generatedImageIDs where images[image]?.sha256 != old.images[image]?.sha256 && old.images[image]?.isMissingOrCorrupt == false {
+                let made = stack.generatedImageIDs.union(stack.isBaseMade ? stack.base.values.flatMap(\.values) : [])
+                for image in made where images[image]?.sha256 != old.images[image]?.sha256 && old.images[image]?.isMissingOrCorrupt == false {
                     throw PolyCoreError.invalidOperation("This image is made from the paint layers of ‘\(materials[id]?.name ?? "")’. Paint on the layers, or flatten them first.")
                 }
             }
         }
+        if images != old.images { try flattenReplacedImages(from: old) }
         try validatePaintLayers()
     }
 
@@ -443,7 +513,7 @@ struct PaintLayersDelta: Sendable {
             case (nil, let a?): list[image] = .added(a); bytes += a.encodedBytes.count
             case (let b?, nil): list[image] = .removed(b); bytes += b.encodedBytes.count
             case (let b?, let a?) where a != b:
-                let patch = PaintPNG.Patch(old: b, new: a)
+                let known = change.patches[image], patch = known.flatMap { $0.oldHash == b.sha256 && $0.newHash == a.sha256 ? $0 : nil } ?? PaintPNG.Patch(old: b, new: a)
                 list[image] = .changed(patch)
                 bytes += patch.estimatedBytes
             default: break

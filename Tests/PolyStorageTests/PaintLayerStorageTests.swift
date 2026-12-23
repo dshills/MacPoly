@@ -74,4 +74,8 @@ final class PaintLayerStorageTests: XCTestCase {
         XCTAssertEqual(opened.paintStacks[id], scene.paintStacks[id])
         XCTAssertEqual(opened.materials[id], scene.materials[id])
     }
+
+    func testPaintAndPackagesAgreeOnTheSizeOfAProject() {
+        XCTAssertEqual(UInt64(PaintStack.maximumDocumentBytes), StorageLimits().maxDecodedTextureBytes)
+    }
 }

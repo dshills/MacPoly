@@ -257,7 +257,7 @@ final class PaintTool {
 
     private nonisolated static func reuse(_ old: Ready, in document: DocumentSnapshot) throws -> Ready? {
         guard let id = document.unwornMaterialID(objectID: old.target.objectID, slot: old.target.slot), let stack = document.paintStacks[id], !stack.layers.isEmpty,
-              id == old.target.materialID, stack.hasSameBase(as: old.stack) else { return nil }
+              id == old.target.materialID, stack.hasSameBase(as: old.stack), old.compositor.reads(document.images, below: stack) else { return nil }
         let target = try PaintTarget(objectID: old.target.objectID, slot: old.target.slot, in: document)
         return Ready(mesh: old.mesh, matrix: old.matrix, target: target, stack: stack, surface: old.surface, compositor: old.compositor, rehearsal: nil)
     }
@@ -282,7 +282,7 @@ final class PaintTool {
         let surface = try reused ?? PaintSurface(mesh: shape, transform: matrix, width: stack.width, height: stack.height, isTiled: stack.isTiled)
         try surface.prepare(slot: slot, isCancelled: stop)
         try Task.checkCancellation()
-        let compositor = kept.flatMap { $0.stack.hasSameBase(as: stack) ? $0.compositor : nil } ?? PaintCompositor(images: target.images)
+        let compositor = kept.flatMap { $0.stack.hasSameBase(as: stack) && $0.compositor.reads(target.images, below: stack) ? $0.compositor : nil } ?? PaintCompositor(images: target.images)
         let rehearsal = try compositor.rehearse(stack, values: values, isCancelled: stop)
         return (found, Ready(mesh: mesh, matrix: matrix, target: target, stack: stack, surface: surface, compositor: compositor, rehearsal: rehearsal))
     }
@@ -518,7 +518,7 @@ final class PaintTool {
             let known = document.unwornMaterialID(objectID: id, slot: slot).flatMap { document.materials[$0] }
             let target = try PaintTarget(objectID: id, slot: slot, in: document, size: known.map { !PaintedFields($0).bindings.isEmpty } == true ? nil : size)
             let made = try target.stack.applying(edit)
-            let tools = compositor.flatMap { base?.hasSameBase(as: target.stack) == true ? $0 : nil } ?? PaintCompositor(images: target.images)
+            let tools = compositor.flatMap { base?.hasSameBase(as: target.stack) == true && $0.reads(document.images, below: target.stack) ? $0 : nil } ?? PaintCompositor(images: target.images)
             return try target.command(edit.label, to: made, compositor: tools, isCancelled: stop)
         }
     }
@@ -563,7 +563,7 @@ final class PaintTool {
         guard let editor, let id = editor.selection.activeObjectID, prepareForEdit() else { return }
         let document = editor.committedSnapshot, slot = activeSlot, size = newSize, layer = PaintLayer(name: "Layer 1")
         activeLayerIDQuietly(layer.id)
-        run(token: editor.history.request) { stop in
+        run { stop in
             let target = try PaintTarget(objectID: id, slot: slot, in: document, size: size, unwrap: unwrap, separateTiles: separateTiles ? true : nil)
             return try target.command(unwrap ? "Unwrap to Paint" : "Set Up Paint", to: target.stack.applying(.add(layer)),
                                       compositor: PaintCompositor(images: target.images), isCancelled: stop)
@@ -585,13 +585,16 @@ final class PaintTool {
 
     // MARK: - Pictures
 
-    static func loadPicture() -> (PaintPicture, NSImage)? {
+    static func loadPicture(for editor: DocumentEditorState) -> (PaintPicture, NSImage)? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.allowsMultipleSelection = false
         panel.message = "Choose a PNG or JPEG picture."
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return try? picture(at: url)
+        do { return try picture(at: url) } catch {
+            editor.reportTransientError("This picture could not be read. \(error.localizedDescription)")
+            return nil
+        }
     }
 
     static func picture(at url: URL) throws -> (PaintPicture, NSImage) {
@@ -605,8 +608,9 @@ final class PaintTool {
 
     // MARK: - Work beside the interface
 
-    private func run(isStroke: Bool = false, token: HistoryRequest? = nil, _ make: @escaping @Sendable (@escaping @Sendable () -> Bool) throws -> DocumentCommand) {
-        let job = Job(isStroke: isStroke, token: token)
+    private func run(isStroke: Bool = false, _ make: @escaping @Sendable (@escaping @Sendable () -> Bool) throws -> DocumentCommand) {
+        // Other commands wait for a stroke. Everything else is dropped when the document moved on.
+        let job = Job(isStroke: isStroke, token: isStroke ? nil : editor?.history.request)
         self.job = job
         isWorking = !isStroke
         DispatchQueue.global(qos: .userInitiated).async(group: job.group) {

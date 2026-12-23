@@ -232,6 +232,23 @@ public struct PaintedFields: Codable, Hashable, Sendable {
     }
 }
 
+/// What nodes can decide besides color and finish. One value holds for the whole surface.
+public struct PaintedLook: Codable, Hashable, Sendable {
+    var emissiveFactor: SIMD3<Double>
+    var transmissionFactor, ior, anisotropy, volumeDensity, hairRoughness, subsurfaceFactor: Double
+
+    public init(_ m: MaterialResource) {
+        emissiveFactor = m.emissiveFactor
+        (transmissionFactor, ior, anisotropy) = (m.transmissionFactor, m.ior, m.anisotropy)
+        (volumeDensity, hairRoughness, subsurfaceFactor) = (m.volumeDensity, m.hairRoughness, m.subsurfaceFactor)
+    }
+    func put(on m: inout MaterialResource) {
+        m.emissiveFactor = emissiveFactor
+        (m.transmissionFactor, m.ior, m.anisotropy) = (transmissionFactor, ior, anisotropy)
+        (m.volumeDensity, m.hairRoughness, m.subsurfaceFactor) = (volumeDensity, hairRoughness, subsurfaceFactor)
+    }
+}
+
 /// Which map a painted plane ends up in.
 public enum PaintMap: String, CaseIterable, Codable, Hashable, Sendable {
     case color, finish, normal
@@ -257,6 +274,8 @@ public struct PaintStack: Hashable, Sendable {
     public internal(set) var base: [PaintMap: [Int: ImageID]]
     /// True when `base` holds images made for this stack.
     public internal(set) var isBaseMade: Bool
+    /// Look before and after nodes became images. Nil for a material without nodes.
+    public internal(set) var originalLook, madeLook: PaintedLook?
     /// Set when the original bumps cannot carry painted height.
     public internal(set) var heightProblem: String?
     /// How far full height rises, as a share of the width of the map.
@@ -269,6 +288,8 @@ public struct PaintStack: Hashable, Sendable {
     public static let sizes = [256, 512, 1024, 2048, 4096]
     public static let maximumLayers = 64
     public static let maximumTexels = 8 * 4096 * 4096
+    /// Decoded size of all images that one project can hold.
+    public static let maximumDocumentBytes = 1 << 30
     public static let bumps = 0.0...0.2
     public static let defaultBump = 0.01
 
@@ -331,11 +352,15 @@ public struct PaintStack: Hashable, Sendable {
     /// Puts new maps on the material and original values back where a map went. Everything else keeps the artist's changes.
     func painted(_ material: MaterialResource, before: PaintStack?) -> MaterialResource {
         var made = material
-        if before == nil, isBaseMade { made.shaderGraph = nil }
+        if before == nil, isBaseMade {
+            made.shaderGraph = nil
+            madeLook?.put(on: &made)
+        }
         func isNew(_ map: PaintMap) -> Bool { before?.maps[map] == nil }
         if let color = binding(.color, like: original.baseColorTexture) {
             made.baseColorTexture = color
-            if isNew(.color) { made.baseColorFactor = SIMD4(1, 1, 1, original.baseColorFactor.w) }
+            // Images made for the base hold the opacity too.
+            if isNew(.color) { made.baseColorFactor = SIMD4(1, 1, 1, isBaseMade ? 1 : original.baseColorFactor.w) }
         } else if !isNew(.color) {
             made.baseColorTexture = original.baseColorTexture
             made.baseColorFactor = original.baseColorFactor
@@ -416,6 +441,7 @@ struct PaintStackHeader: Codable {
     var original: PaintedFields
     var base, maps: [String: [String: ImageID]]
     var isBaseMade: Bool
+    var originalLook, madeLook: PaintedLook?
     var heightProblem: String?
     var bump: Double
     var layers: [Layer]
@@ -426,7 +452,7 @@ struct PaintStackHeader: Codable {
         }
         width = s.width; height = s.height; uvLayerID = s.uvLayerID; tiles = s.tiles; isTiled = s.isTiled
         original = s.original; base = names(s.base); maps = names(s.maps); isBaseMade = s.isBaseMade
-        heightProblem = s.heightProblem; bump = s.bump
+        originalLook = s.originalLook; madeLook = s.madeLook; heightProblem = s.heightProblem; bump = s.bump
         layers = s.layers.map { l in
             Layer(id: l.id, name: l.name, isVisible: l.isVisible, opacity: l.opacity, blend: l.blend, hasMask: l.hasMask,
                   blocks: PaintPlane.allCases.map { l.planes[$0]?.count ?? 0 })
@@ -448,7 +474,7 @@ struct PaintStackHeader: Codable {
             return made
         }
         return PaintStack(width: width, height: height, uvLayerID: uvLayerID, tiles: tiles, isTiled: isTiled, original: original,
-                          base: try ids(base), isBaseMade: isBaseMade, heightProblem: heightProblem, bump: bump, maps: try ids(maps),
+                          base: try ids(base), isBaseMade: isBaseMade, originalLook: originalLook, madeLook: madeLook, heightProblem: heightProblem, bump: bump, maps: try ids(maps),
                           layers: layers.map { PaintLayer(id: $0.id, name: $0.name, isVisible: $0.isVisible, opacity: $0.opacity,
                                                           blend: $0.blend, hasMask: $0.hasMask) })
     }

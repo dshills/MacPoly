@@ -58,13 +58,25 @@ public struct PaintTarget: Sendable {
         if stack == nil, let material {
             do { _ = try SurfaceSource.check(material, images: snapshot.images, purpose: "paint") } catch { obstacle = error.localizedDescription }
         }
-        let sharing = id.map { mine in
-            snapshot.objectOrder.filter { other in
-                other != objectID && snapshot.objects[other]?.kind.meshData?.materialSlots.indices.contains { snapshot.unwornMaterialID(objectID: other, slot: $0) == mine } == true
-            }
-        } ?? []
-        return Inspection(layout: layout, needsImages: stack == nil ? material?.paintNeedsImages(renderUVLayer: mesh.renderUVLayerID) : nil,
+        let sharing = id.map { Self.sharing($0, besides: objectID, in: snapshot) } ?? []
+        var needsImages = stack == nil ? material?.paintNeedsImages(renderUVLayer: mesh.renderUVLayerID) : nil
+        if needsImages != nil, obstacle == nil, let material, let look = try Self.look(of: material), look != PaintedLook(material) {
+            needsImages! += " Glow, glass, sheen and depth that nodes make keep one value over the whole surface."
+        }
+        return Inspection(layout: layout, needsImages: needsImages,
                           obstacle: obstacle, sharing: sharing, tiles: tiles)
+    }
+
+    private static func sharing(_ material: MaterialID, besides object: ObjectID, in snapshot: DocumentSnapshot) -> [ObjectID] {
+        snapshot.objectOrder.filter { other in
+            other != object && snapshot.objects[other]?.kind.meshData?.materialSlots.indices.contains { snapshot.unwornMaterialID(objectID: other, slot: $0) == material } == true
+        }
+    }
+
+    /// Glow, glass and the like that nodes decide. Nil without nodes.
+    private static func look(of material: MaterialResource) throws -> PaintedLook? {
+        guard material.shaderGraph?.program != nil else { return nil }
+        return PaintedLook(try MaterialIR.compile(material: material).resolvedMaterial(from: material))
     }
 
     private static func layout(of mesh: MeshHandle, layer: UInt32, slot: Int, object: ObjectID, in snapshot: DocumentSnapshot, isTiled: Bool) throws -> (Layout, [Int]) {
@@ -147,10 +159,25 @@ public struct PaintTarget: Sendable {
         case .blocked(let reason): throw PolyCoreError.invalidOperation(reason)
         case .good, .shared: break
         }
+        let bakes = material.paintNeedsImages(renderUVLayer: mesh.renderUVLayerID) != nil
+        // The other users of the material have shapes of their own. Images made for this one would not fit them.
+        if let known {
+            let others = Self.sharing(known, besides: objectID, in: document)
+            let changesAll = unwrap || bakes || separateTiles == true
+            let misses = others.contains { other in
+                document.objects[other]?.kind.meshData.flatMap { document.meshes[$0.meshID] }.map { $0.uvCoordinates(layerID: layer == mesh.renderUVLayerID ? nil : layer) == nil } ?? false
+            }
+            if !others.isEmpty, changesAll || misses {
+                throw PolyCoreError.invalidOperation("‘\(material.name)’ is also on ‘\(document.objects[others[0]]?.name ?? "")’\(others.count > 1 ? " and \(others.count - 1) more" : ""), which this step would change. Choose Make Its Own, or give this object a copy of the material, first.")
+            }
+            if bakes, data.materialSlots.indices.contains(where: { $0 != slot && document.unwornMaterialID(objectID: objectID, slot: $0) == known }) {
+                throw PolyCoreError.invalidOperation("‘\(material.name)’ is on another material slot of this object too. Choose Make Its Own, or give this slot a copy of the material, first.")
+            }
+        }
         // Unwrapping in place moves what the maps of this material show, so they are made again for the new layout.
         let moved = unwrap && !fields.bindings.isEmpty
         var pictures: [ImageResource] = [], ids: (color: ImageID, finish: ImageID)?
-        if moved || material.paintNeedsImages(renderUVLayer: mesh.renderUVLayerID) != nil {
+        if moved || bakes {
             guard separateTiles != true else { throw PolyCoreError.invalidOperation("Nodes become one image. Paint without separate images per UV square.") }
             let side = size ?? min(4096, max(1024, PaintStack.sizes.first { $0 >= fields.bindings.compactMap { working.images[$0.imageID]?.width }.max() ?? 0 } ?? 4096))
             pictures = try Self.bake(material, mesh: mesh, layer: layer, slot: slot, size: side, images: working.images)
@@ -159,7 +186,7 @@ public struct PaintTarget: Sendable {
         let all = working.images.merging(pictures.map { ($0.id, $0) }) { $1 }
         stack = try PaintStack.start(for: material, images: all, renderUVLayer: mesh.renderUVLayerID, tiles: tiles, isTiled: separateTiles,
                                      size: ids == nil && !fields.bindings.isEmpty && size == nil ? nil : pictures.first?.width ?? size,
-                                     baked: ids, uvLayer: layer == mesh.renderUVLayerID ? nil : layer)
+                                     baked: ids, look: ids == nil ? nil : Self.look(of: material), uvLayer: layer == mesh.renderUVLayerID ? nil : layer)
         (materialID, self.material, before, images) = (material.id, material, nil, all)
         (unwrapping, baked, newMaterial, shape) = (command, pictures, known == nil ? material : nil, mesh)
     }
