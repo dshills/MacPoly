@@ -14,16 +14,23 @@ final class ExampleTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
-        for source in examples {
-            let destination = folder.appendingPathComponent(source.lastPathComponent)
-            do {
-                let original = try PackageReader().read(at: source)
-                _ = try PackageMigration.migrateCopy(from: source, to: destination)
-                let copy = try PackageReader().read(at: destination)
-                XCTAssertEqual(copy.snapshot.semanticHash(), original.snapshot.semanticHash(), source.lastPathComponent)
-                XCTAssertNotEqual(copy.snapshot.documentID, original.snapshot.documentID)
-                try FileManager.default.removeItem(at: destination)
-            } catch { XCTFail("\(source.lastPathComponent) failed copy. \(error)") }
+        // Four independent lanes. Each package is still read, copied and compared in full.
+        let lanes = 4
+        DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+            for index in stride(from: lane, to: examples.count, by: lanes) {
+                let source = examples[index]
+                autoreleasepool {
+                    let destination = folder.appendingPathComponent(source.lastPathComponent)
+                    do {
+                        let original = try PackageReader().read(at: source)
+                        _ = try PackageMigration.migrateCopy(from: source, to: destination)
+                        let copy = try PackageReader().read(at: destination)
+                        XCTAssertEqual(copy.snapshot.semanticHash(), original.snapshot.semanticHash(), source.lastPathComponent)
+                        XCTAssertNotEqual(copy.snapshot.documentID, original.snapshot.documentID)
+                        try FileManager.default.removeItem(at: destination)
+                    } catch { XCTFail("\(source.lastPathComponent) failed copy. \(error)") }
+                }
+            }
         }
     }
 }
