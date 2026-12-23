@@ -243,6 +243,49 @@ final class PhysicsToolTests: XCTestCase {
         XCTAssertEqual(left.parsedText?.objectValue?["joints"]?.arrayValue?.count, 2)
     }
 
+    func testSpringsAndRopesHaveTwoPoints() async throws {
+        let lifted = Transform(translation: [2, 6, 0], rotation: Quatd(axis: [0, 0, 1], angleDegrees: 90), scale: [2, 1, 1])
+        let stage = stage(Self.fake, [("Weight", Transform(translation: [0, 1, 0]), .cube()), ("Beam", lifted, .cube())])
+        func joint() async -> PhysicsJoint? { await stage.scene().physics?.joints.first }
+        func seen(_ reply: MCPToolCallResult, _ key: String) -> JSONValue? { reply.parsedText?.objectValue?["joints"]?.arrayValue?.first?.objectValue?[key] }
+        let added = await stage.call("physics_joint", "add", ["kind": .string("distance"), "first": .string("Weight"), "second": .string("Beam")])
+        XCTAssertFalse(added.isError)
+        XCTAssertEqual(seen(added, "position")?.vec3Value, [0, 1, 0], "The center of the first object, not the gap.")
+        XCTAssertEqual(seen(added, "secondPosition"), .null)
+
+        let tied = await stage.call("physics_joint", "update", ["joint": .string("Distance"), "secondPosition": vec([2, 4, 0])])
+        XCTAssertFalse(tied.isError)
+        let stored = await joint()?.secondPosition
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(stored), [-1, 0, 0]), 1e-9, "Local, before the beam's scale.")
+        let listed = await stage.call("physics_joint", "list")
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(seen(listed, "secondPosition")?.vec3Value), [2, 4, 0]), 1e-9)
+        let renamed = await stage.call("physics_joint", "update", ["joint": .string("Distance"), "name": .string("Rope")])
+        XCTAssertFalse(renamed.isError)
+        let kept = await joint()?.secondPosition
+        XCTAssertEqual(kept, stored)
+
+        // Another object at an end starts from its default again, and the world takes a point as it is.
+        let hung = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "second": .null])
+        XCTAssertEqual(seen(hung, "secondPosition"), .null)
+        let hook = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "secondPosition": vec([0, 9, 0])])
+        XCTAssertEqual(seen(hook, "secondPosition")?.vec3Value, [0, 9, 0])
+        let world = await joint()?.secondPosition
+        XCTAssertEqual(world, [0, 9, 0])
+        let moved = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "first": .string("Beam")])
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(seen(moved, "position")?.vec3Value), [2, 6, 0]), 1e-9)
+        XCTAssertEqual(seen(moved, "secondPosition")?.vec3Value, [0, 9, 0])
+
+        await assertRefused(stage, "physics_joint", "add", ["kind": .string("hinge"), "first": .string("Weight"), "secondPosition": vec(.zero)], containing: "secondPosition")
+        await assertRefused(stage, "physics_joint", "update", ["joint": .string("Rope"), "secondPosition": .string("up")], containing: "secondPosition")
+        let cleared = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "secondPosition": .null])
+        XCTAssertEqual(seen(cleared, "secondPosition"), .null)
+        _ = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "secondPosition": vec([0, 9, 0])])
+        let hinge = await stage.call("physics_joint", "update", ["joint": .string("Rope"), "kind": .string("hinge")])
+        XCTAssertFalse(hinge.isError, "Another kind drops the second point.")
+        let last = await joint()
+        XCTAssertNil(last?.secondPosition)
+    }
+
     func testSceneSettings() async throws {
         let stage = stage()
         let set = await stage.call("physics_scene", "set", ["gravity": vec([0, -1.62, 0]), "floorHeight": .null, "endFrame": .int(48), "quality": .string("high"), "iterations": .int(20)])

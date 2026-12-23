@@ -59,7 +59,9 @@ extension MCPToolRegistry {
                     "first": S.string("Mesh object name or UUID. Required for add."),
                     "second": .object(["type": .array([.string("string"), .string("null")]),
                                        "description": .string("The other mesh object. Leave it out of add, or pass null, to attach the first object to the world.")]),
-                    "position": S.vec3("World position. By default the place where the two objects touch or the middle of the gap between them, or the origin of a single object."),
+                    "position": S.vec3("World position. By default the place where the two objects touch or the middle of the gap between them, or the origin of a single object. Spring and distance joints start at the center of the first object."),
+                    "secondPosition": .object(["type": .array([.string("array"), .string("null")]), "items": .object(["type": .string("number")]), "minItems": .int(3), "maxItems": .int(3),
+                                               "description": .string("Spring and distance joints: world position where they hold the second object, or the fixed point in the world without one. null, the default, is the second object's center of mass, or in the world the place where position starts. Giving first or second another object puts that end back to its default unless you pass its point.")]),
                     "axis": S.vec3("World direction of the joint axis. By default a hinge stands upright, or lies along X between objects above each other. Others run from the first object to the second."),
                     "lowerLimit": clearable("Hinge: degrees, -180 to 180. Slider and distance: meters. null is free."),
                     "upperLimit": clearable("Hinge: degrees, -180 to 180. Ball: how far it swings from the axis, 0 to 180 degrees. Slider and distance: meters. null is free, and keeps the starting length of a distance joint."),
@@ -202,8 +204,9 @@ extension MCPToolRegistry {
             guard first.id != second?.id else { throw PhysicsArguments.fail("Choose two different objects.") }
             var joint = PhysicsJoint(name: Self.freeName(kind.rawValue.capitalized, in: joints), kind: kind, first: first.id, second: second?.id)
             let places = try PhysicsPlaces(snapshot)
-            try places.place(&joint, position: try input.vector("position") ?? places.meeting(first.id, second?.id, evaluator: renderEngine.evaluator),
+            try places.place(&joint, position: try input.vector("position") ?? places.start(of: joint, evaluator: renderEngine.evaluator),
                              axis: try input.vector("axis") ?? places.axis(for: joint, evaluator: renderEngine.evaluator))
+            try places.placeSecond(&joint, input)
             try input.apply(to: &joint)
             joints.append(joint)
             focus = joint.id
@@ -215,14 +218,22 @@ extension MCPToolRegistry {
                 // Limits and speeds of another kind have other units.
                 joint.kind = kind
                 (joint.lowerLimit, joint.upperLimit, joint.motorSpeed) = (nil, nil, nil)
+                if !kind.hasTwoPoints { joint.secondPosition = nil }
             }
-            let owner = joint.first
+            let owner = joint.first, partner = joint.second
             if let name = try input.text("first") { joint.first = try resolveMeshObject(name, in: snapshot).0.id }
             if input.isNull("second") { joint.second = nil } else if let name = try input.text("second") { joint.second = try resolveMeshObject(name, in: snapshot).0.id }
-            let position = try input.vector("position"), axis = try input.vector("axis")
+            var position = try input.vector("position")
+            let axis = try input.vector("axis")
+            if joint.kind.hasTwoPoints {
+                // A place on the old object means nothing on the new one.
+                if position == nil, joint.first != owner { position = try places.start(of: joint, evaluator: renderEngine.evaluator) }
+                if joint.second != partner { joint.secondPosition = nil }
+            }
             if position != nil || axis != nil || joint.first != owner {
                 try places.place(&joint, position: position ?? frame.position, axis: axis, rotation: frame.rotation)
             }
+            try places.placeSecond(&joint, input)
             try input.apply(to: &joint)
             joints[at] = joint
             focus = joint.id
@@ -262,6 +273,7 @@ extension MCPToolRegistry {
                 entry["position"] = .from(frame.position)
                 entry["axis"] = .from(frame.rotation.rotate([1, 0, 0]))
             }
+            if joint.kind.hasTwoPoints { entry["secondPosition"] = (try? places?.secondPoint(of: joint)).map { .from($0) } ?? .null }
             if joint.kind.hasLowerLimit { entry["lowerLimit"] = value(joint.lowerLimit, angle: joint.kind.turns) }
             if joint.kind.hasUpperLimit { entry["upperLimit"] = value(joint.upperLimit, angle: joint.kind.turns) }
             if joint.kind.hasMotor {
@@ -399,6 +411,7 @@ private extension PhysicsJoint.Kind {
     var hasLowerLimit: Bool { [.hinge, .slider, .distance].contains(self) }
     var hasUpperLimit: Bool { hasLowerLimit || self == .ball }
     var hasMotor: Bool { self == .hinge || self == .slider }
+    var hasTwoPoints: Bool { self == .spring || self == .distance }
 }
 
 /// Checked access to the arguments of one physics tool. A misspelled or badly typed field is an error, never ignored.
@@ -499,7 +512,8 @@ private struct PhysicsArguments {
     func apply(to joint: inout PhysicsJoint) throws {
         let kind = joint.kind
         for (key, fits) in [("lowerLimit", kind.hasLowerLimit), ("upperLimit", kind.hasUpperLimit), ("motorSpeed", kind.hasMotor),
-                            ("motorStrength", kind.hasMotor), ("springStiffness", kind == .spring), ("springDamping", kind == .spring)]
+                            ("motorStrength", kind.hasMotor), ("springStiffness", kind == .spring), ("springDamping", kind == .spring),
+                            ("secondPosition", kind.hasTwoPoints)]
         where has(key) && !isNull(key) && !fits { throw Self.fail("A \(kind.rawValue) joint has no \(key).") }
         func measure(_ key: String, _ now: Double?) throws -> Double? {
             guard has(key) else { return now }
@@ -568,6 +582,28 @@ private struct PhysicsPlaces {
         }
         joint.position = try matrix(joint.first).inverse.transformPoint(position)
         joint.rotation = (own.inverse * world).normalized() ?? .identity
+    }
+
+    func secondPoint(of joint: PhysicsJoint) throws -> SIMD3<Double>? {
+        guard let point = joint.secondPosition, let second = joint.second else { return joint.secondPosition }
+        return try matrix(second).transformPoint(point)
+    }
+
+    /// Reads the second attachment from the world into the second object's space. It stays as it is when not passed.
+    func placeSecond(_ joint: inout PhysicsJoint, _ input: PhysicsArguments) throws {
+        guard input.has("secondPosition") else { return }
+        joint.secondPosition = nil
+        if input.isNull("secondPosition") { return }
+        guard let point = try input.vector("secondPosition") else { return }
+        joint.secondPosition = try joint.second.map { try matrix($0).inverse.transformPoint(point) } ?? point
+    }
+
+    /// Where a joint goes without a given position. One that spans a distance starts at the first object's center.
+    func start(of joint: PhysicsJoint, evaluator: SceneEvaluator) throws -> SIMD3<Double> {
+        guard joint.kind.hasTwoPoints else { return try meeting(joint.first, joint.second, evaluator: evaluator) }
+        let box = try bounds(joint.first, evaluator)
+        guard box.isValid else { throw PhysicsArguments.fail("An object without any surface cannot place the joint. Give a position.") }
+        return box.center
     }
 
     private func bounds(_ id: ObjectID, _ evaluator: SceneEvaluator) throws -> BoundingBox3d {
