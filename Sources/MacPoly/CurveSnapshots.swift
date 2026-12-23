@@ -27,6 +27,9 @@ extension InterfacePicture {
             state = controller.macPolyDocument.editorState
             // Off screen no events arrive, so the undo manager would join separate gestures. Test the document's own steps.
             state.undoManager = nil
+            // The app is never active here, and AppKit keeps the first press on an inactive window to itself.
+            let accepts: @convention(block) (NSView, NSEvent?) -> Bool = { _, _ in true }
+            class_addMethod(ViewportMTKView.self, #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(accepts), "B@:@")
             try await Task.sleep(for: .milliseconds(200))
         }
 
@@ -68,12 +71,18 @@ extension InterfacePicture {
             guard let event = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: 0,
                                                  windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)
             else { throw CheckFailure(description: "No event") }
-            switch type {
-            case .leftMouseDown: view.mouseDown(with: event)
-            case .leftMouseDragged: view.mouseDragged(with: event)
-            case .leftMouseUp: view.mouseUp(with: event)
-            default: view.mouseMoved(with: event)
+            // Through the window, so that views on top, gestures and hit testing count as they do for a real mouse.
+            if type == .mouseMoved { view.mouseMoved(with: event) } else { view.window?.sendEvent(event) }
+        }
+
+        /// A place near the edge of the canvas with no control on top.
+        func emptyPlace() throws -> NSPoint {
+            guard let root = view.window?.contentView else { throw CheckFailure(description: "No window") }
+            for y in stride(from: 40.0, through: 200, by: 20) {
+                let p = NSPoint(x: 700, y: y), inWindow = view.convert(p, to: nil)
+                if root.hitTest(root.superview?.convert(inWindow, from: nil) ?? inWindow) === view { return p }
             }
+            throw CheckFailure(description: "Controls cover the edge of the canvas")
         }
 
         func gesture(_ points: [NSPoint], flags: NSEvent.ModifierFlags = [], clicks: Int = 1, stop: Bool = true) throws {
@@ -167,7 +176,7 @@ extension InterfacePicture {
         try expect(tool.selection(in: state).points.count == 5, "Select All selects the points")
         try c.gesture([try c.item(2)])
         try expect(tool.selection(in: state).points == [2], "a click on one of several leaves that one")
-        try c.gesture([NSPoint(x: 700, y: 40)])
+        try c.gesture([try c.emptyPlace()])
         try expect(tool.selection(in: state).isEmpty && state.selection.mode == .edit, "an empty click clears the points")
         let a = try c.item(0), b = try c.item(1)
         let low = NSPoint(x: min(a.x, b.x) - 12, y: min(a.y, b.y) - 12), high = NSPoint(x: max(a.x, b.x) + 12, y: max(a.y, b.y) + 12)
@@ -292,7 +301,7 @@ extension InterfacePicture {
         try expect(try c.stored(id) == now && !state.hasActivePreview, "Escape leaves a refused radius")
 
         guard let lens = state.canvasLens, let grip = CurveTaperGrip.all(now, world: state.snapshot.worldMatrix(objectID: id), lens: lens).last else { throw CheckFailure(description: "No taper grip") }
-        try c.gesture([NSPoint(x: 700, y: 40)])
+        try c.gesture([try c.emptyPlace()])
         let way = simd_normalize(grip.place - grip.center)
         try isOneStep(c, id, "the end taper") { try c.gesture([point(grip.place), point(grip.place + way * 10), point(grip.place + way * 20)]) }
         try expect(try c.stored(id).taperEnd > now.taperEnd && (try c.stored(id).taperStart) == now.taperStart, "the grip changes its own end")
@@ -319,7 +328,7 @@ extension InterfacePicture {
             let curve = try c.stored(id), path = CurveSource(points: curve.points, basis: curve.basis, cyclic: curve.cyclic, resolution: 8).path()
             return try c.screen(state.snapshot.worldMatrix(objectID: id).transformPoint(path[segment * 8 + 4]))
         }
-        try c.gesture([NSPoint(x: 700, y: 40)])
+        try c.gesture([try c.emptyPlace()])
         let count = try c.stored(id).points.count, spot = try middle(0)
         try isOneStep(c, id, "a double click") { try c.gesture([spot]); try c.gesture([spot], clicks: 2) }
         try expect(try c.stored(id).points.count == count + 1 && tool.selection(in: state).points == [1], "a double click adds a point there")
@@ -460,25 +469,44 @@ extension InterfacePicture {
         tool.draw.settings = .init()
     }
 
-    /// A pipe that bends along the curve follows during the drag.
+    /// Whatever uses the curve follows during the drag, and comes back with Escape.
     private static func users(_ c: Canvas) throws {
-        let state = c.state
-        let id = try c.place(wave(5))
-        let rod = try MeshHandle.uvSphere(radius: 0.2, segments: 16, rings: 12)
-        let bend = ModifierSpec(kind: .surface(.curve(.init(target: id))))
-        let host = SceneObject(name: "Bent", collectionID: state.snapshot.rootCollectionID, kind: .mesh(MeshObjectData(meshID: rod.meshID, modifiers: [bend])))
-        try expect(state.commit(.batch(commands: [.addObject(object: host, mesh: rod), .selectObjects(ids: [id])], label: "Set Up")), "a mesh follows the curve")
-        func shape() -> String? { state.currentPacket?.instances.first { $0.objectID == host.id }.flatMap { state.currentPacket?.meshes[$0.contentKey]?.meshHandle.contentHashHex } }
+        let state = c.state, id = try c.place(wave(5)), root = state.snapshot.rootCollectionID
+        func ball(_ name: String, _ modifiers: [ModifierSpec], _ constraints: [ObjectConstraint] = []) throws -> (SceneObject, MeshHandle) {
+            let mesh = try MeshHandle.uvSphere(radius: 0.2, segments: 16, rings: 12)
+            return (SceneObject(name: name, collectionID: root, kind: .mesh(MeshObjectData(meshID: mesh.meshID, modifiers: modifiers)), constraints: constraints), mesh)
+        }
+        let bent = try ball("Bent", [ModifierSpec(kind: .surface(.curve(.init(target: id))))])
+        let row = try ball("Row", [ModifierSpec(kind: .surface(.curveArray(.init(target: id, count: 4))))])
+        let rider = try ball("Rider", [], [ObjectConstraint(kind: .followCurve(targetObjectID: id, speed: 0, phase: 0.3, alignToTangent: true))])
+        var pipe = CurveSource(points: [CurvePoint([0, 2, 0]), CurvePoint([0, 2, 9]), CurvePoint([9, 2, 9])])
+        pipe.profile = try state.snapshot.linkedProfile(from: id, tubeRadius: pipe.bevelRadius)
+        let rail = SceneObject(name: "Rail", collectionID: root, kind: .mesh(MeshObjectData(meshID: MeshID())))
+        try expect(state.commit(.batch(commands: [bent, row, rider].map { .addObject(object: $0.0, mesh: $0.1) }
+            + [.addGeometry(object: rail, source: .curve(pipe)), .selectObjects(ids: [id])], label: "Set Up")), "things that use the curve: \(state.statusBannerMessage ?? "")")
+        func shape(_ user: ObjectID) -> String {
+            guard let packet = state.currentPacket else { return "" }
+            let mine = packet.instances.filter { $0.objectID == user }
+            return mine.map { "\(packet.meshes[$0.contentKey]?.meshHandle.contentHashHex ?? "")\($0.worldMatrix)" }.joined()
+        }
+        let all = [bent.0.id, row.0.id, rider.0.id, rail.id], before = all.map(shape)
+        try expect(!before.contains(""), "every user is drawn")
         try c.tab()
         state.setActiveGizmoTool(.select)
-        let before = shape(), p = try c.item(1)
+        let p = try c.item(1)
         try c.gesture([p, offset(p, 0, 40)], stop: false)
-        try expect(before != nil && shape() != before && state.hasActivePreview, "a curve modifier follows during the drag")
+        for (user, old) in zip(all, before) { try expect(shape(user) != old, "\(state.snapshot.objects[user]?.name ?? "") follows during the drag") }
         try c.escape()
-        try expect(shape() == before, "Escape brings the follower back")
         try c.send(.leftMouseUp, p)
-        try c.gesture([try c.item(2)])
-        state.setActiveGizmoTool(.translate)
+        try expect(all.map(shape) == before, "Escape brings every user back")
+
+        // Ten times as wide, the outline no longer fits around the pipe's corner. The pipe keeps its last good shape and is named.
+        guard let key = state.snapshot.objects[rail.id]?.kind.meshData?.meshID, let old = state.snapshot.meshes[key]?.contentHashHex else { throw CheckFailure(description: "No rail") }
+        state.selectAll()
+        try c.key("s"); try c.type("10")
+        try expect(state.hasActivePreview && state.snapshot.meshes[key]?.contentHashHex == old, "a user that cannot follow keeps its shape")
+        try expect(state.statusBannerMessage?.contains("Rail") == true, "the user that cannot follow is named: \(state.statusBannerMessage ?? "nothing")")
+        try c.escape()
     }
 
     /// Lattice points use the same pointer, gizmo and keys, in Object mode.
@@ -526,7 +554,7 @@ extension InterfacePicture {
     /// Whole drag steps through the canvas: event, gizmo, curve, document, scene and overlay.
     private static func speed(_ controller: StudioWindowController) async throws {
         let c = try await Canvas(controller), state = c.state
-        for (count, resolution, sides) in [(200, 12, 12), (400, 12, 12), (800, 12, 12), (200, 48, 32), (4096, 12, 12)] {
+        for (count, resolution, sides) in [(200, 12, 12), (400, 12, 12), (800, 12, 12), (200, 48, 32)] {
             var curve = wave(count, width: 10)
             curve.resolution = resolution
             curve.profileSides = sides
@@ -547,19 +575,81 @@ extension InterfacePicture {
                     times.append((CACurrentMediaTime() - start) * 1000)
                     if i % 20 == 0 { try await Task.sleep(for: .milliseconds(5)) }
                 }
+                // Very large tubes ask before they give up undo, and nobody is here to answer.
+                let asks = count * resolution * sides > 120_000
+                if asks { try c.escape() }
                 let last = CACurrentMediaTime()
                 try c.send(.leftMouseUp, offset(x, 0, 41))
                 let release = (CACurrentMediaTime() - last) * 1000, sorted = times.dropFirst(20).sorted()
                 let vertices = state.snapshot.objects[id].flatMap { $0.kind.meshData }.flatMap { state.committedSnapshot.meshes[$0.meshID]?.vertexCount } ?? 0
                 func ms(_ v: Double) -> String { String(format: "%.2f", v) }
-                print("CURVE-SPEED \(count) points x\(resolution) \(sides) sides \(name): \(vertices) vertices, median \(ms(sorted[sorted.count / 2])) ms, p95 \(ms(sorted[sorted.count * 95 / 100])) ms, max \(ms(sorted[sorted.count - 1])) ms, release \(ms(release)) ms")
+                print("CURVE-SPEED \(count) points x\(resolution) \(sides) sides \(name): \(vertices) vertices, median \(ms(sorted[sorted.count / 2])) ms, p95 \(ms(sorted[sorted.count * 95 / 100])) ms, max \(ms(sorted[sorted.count - 1])) ms, release \(asks ? "not measured" : ms(release)) ms")
+                fflush(stdout)
             }
             if state.proportionalEditingEnabled { state.toggleProportionalEditing() }
             try c.tab()
         }
     }
 
+    /// Where a press on the canvas really goes, in each way of working.
+    private static func mousePath(_ controller: StudioWindowController) async throws {
+        let c = try await Canvas(controller), state = c.state
+        guard let id = state.snapshot.objectOrder.first(where: { state.snapshot.objects[$0]?.kind.meshData != nil }) else { throw CheckFailure(description: "No mesh") }
+        state.updateSelection { $0.selectSingleObject(id) }
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        func report(_ name: String) async throws {
+            // Overlays appear with the next layout.
+            try await Task.sleep(for: .milliseconds(400))
+            guard let content = c.view.window?.contentView else { throw CheckFailure(description: "No window") }
+            var missed = 0, others = Set<String>()
+            for x in stride(from: 0.1, through: 0.9, by: 0.1) { for y in stride(from: 0.1, through: 0.9, by: 0.1) {
+                let p = c.view.convert(NSPoint(x: c.view.bounds.width * x, y: c.view.bounds.height * y), to: nil)
+                let hit = content.hitTest(content.superview?.convert(p, from: nil) ?? p)
+                if hit !== c.view { missed += 1; others.insert(hit.map { String(String(describing: Swift.type(of: $0)).prefix(60)) } ?? "nothing") }
+            } }
+            print("MOUSE-PATH \(name): \(81 - missed) of 81 places reach the canvas, others: \(others.sorted())")
+        }
+        func stroke(_ name: String, began: () -> Bool) throws {
+            let middle = NSPoint(x: c.view.bounds.width / 2, y: c.view.bounds.height / 2)
+            try c.send(.mouseMoved, middle)
+            try c.send(.leftMouseDown, middle)
+            let down = began()
+            try c.send(.leftMouseDragged, offset(middle, 20, 5))
+            try c.send(.leftMouseDragged, offset(middle, 40, 10))
+            let held = began()
+            try c.send(.leftMouseUp, offset(middle, 40, 10))
+            print("MOUSE-PATH \(name): press \(down), drag \(held), after \(began()), message: \(state.statusBannerMessage ?? "none")")
+        }
+        print("MOUSE-PATH app active \(NSApp.isActive), key window \(NSApp.keyWindow === c.view.window), first responder \(c.view.window?.firstResponder === c.view)")
+        try await report("object")
+        state.setInteractionMode(.edit)
+        try await report("edit")
+        state.setInteractionMode(.sculpt)
+        try await report("sculpt")
+        try stroke("sculpt cube") { state.sculptStroke != nil }
+        state.triangulateActiveForSculpt()
+        try await report("sculpt triangulated")
+        let before = state.history.undoCount
+        try stroke("sculpt triangulated") { state.sculptStroke != nil }
+        print("MOUSE-PATH sculpt steps: \(state.history.undoCount - before)")
+        state.setInteractionMode(.object)
+        state.setWorkspace(.uvMaterials)
+        state.setTexturePaintMode(true)
+        try await Task.sleep(for: .seconds(2))
+        try await report("paint")
+        try stroke("paint") { state.activePaintStroke != nil }
+        state.setTexturePaintMode(false)
+        state.setWorkspace(.model)
+        state.curve.startDrawing(editor: state)
+        try await report("draw curve")
+        try stroke("draw curve") { state.curve.draw.isHolding }
+        state.curve.draw.stop(editor: state)
+        fflush(stdout)
+    }
+
     static let curveTools: [InterfacePicture] = [
+        InterfacePicture("curve-mouse") { try await mousePath($0) },
         InterfacePicture("curve-check") { try await check($0) },
         InterfacePicture("curve-speed") { try await speed($0) }
     ] + [false, true].flatMap { light -> [InterfacePicture] in

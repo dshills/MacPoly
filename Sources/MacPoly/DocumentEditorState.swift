@@ -244,7 +244,7 @@ public final class DocumentEditorState {
     @ObservationIgnored private var editPreviewError: String?
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
-    private var sculptStroke: SculptStroke?
+    private(set) var sculptStroke: SculptStroke?
     private var sculptAnchor: (point: SIMD3<Double>, normal: SIMD3<Double>)?
     private var hasPlacedStamp = false
     private var sculptSourceRevision: UInt64?
