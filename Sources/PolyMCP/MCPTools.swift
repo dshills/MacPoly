@@ -17,6 +17,7 @@ import PolyStorage
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
+    var physics = PhysicsService.live
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
@@ -25,7 +26,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4540,6 +4541,10 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "object_physics": return try await handleObjectPhysics(arguments)
+            case "physics_joint": return try await handlePhysicsJoint(arguments)
+            case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
@@ -8865,7 +8870,7 @@ internal struct MCPToolRegistry: Sendable {
         return URL(fileURLWithPath: expanded)
     }
 
-    private func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
+    func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
         if let oid = ObjectID(uuidString: identifier), let obj = snapshot.objects[oid] {
             return obj
         }
