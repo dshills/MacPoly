@@ -251,7 +251,8 @@ targets:
             LSTypeIsPackage: true
             LSItemContentTypes:
               - com.macpoly.scene
-            NSDocumentClass: $(PRODUCT_MODULE_NAME).MacPolyDocument
+            # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
+            NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
@@ -376,6 +377,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/MaterialNodeEdits.swift
+      - path: Sources/MacPoly/MaterialNodeLayout.swift
+      - path: Sources/MacPoly/MaterialNodeSession.swift
     dependencies:
       - target: PolyEvaluation
       - target: PolyCore

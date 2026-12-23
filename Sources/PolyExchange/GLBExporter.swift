@@ -183,7 +183,8 @@ public enum GLBExporter {
         var errors: [DiagnosticItem] = []
 
         // 0. Replace detail levels and collision with ordinary objects on a copy.
-        var snapshot = snapshot, options = options
+        let source = snapshot
+        var snapshot = snapshot.withoutVisualNodes(), options = options
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
@@ -775,6 +776,7 @@ public enum GLBExporter {
         if !shadowlessLights.isEmpty {
             informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
         }
+        informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",

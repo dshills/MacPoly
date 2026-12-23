@@ -86,6 +86,7 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 | `paint-layers.v1` | Paint layers. Exports contain the flattened maps, not the layers. USD leaves out painted bumps |
 | `sculpt-tools.v1` | Face sets, folded detail levels, and saved brushes that use the new brushes, stamps or protection. Exports leave out face sets and include hidden faces |
 | `bone-relations.v1` | The bone constraints added in 1.14, scale keys on bones, and saved poses with IK goals. GLB and FBX receive baked motion. `.blend` export names each constraint it cannot store |
+| `material-nodes.v1` | Live [material nodes](MATERIAL_NODES.md), their pictures and the images made from them. Exports carry the images |
 
 UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
 

@@ -103,7 +103,8 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override var isDocumentEdited: Bool {
-        editorState.isDirty || super.isDocumentEdited
+        // Counts edits that are still being worked out, so that quitting waits for them as well.
+        editorState.isDirty || editorState.materialNodes.hasUnfinished || super.isDocumentEdited
     }
 
     public override func makeWindowControllers() {
@@ -279,6 +280,40 @@ public final class MacPolyDocument: NSDocument {
 
     // MARK: - Close & Pending Preview Resolution (UI-01 / DOC-04)
 
+    private var hasWaitedForNodes = false
+
+    private func refuseToClose(_ delegate: Any, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+        guard let obj = delegate as? NSObject, let sel = selector else { return }
+        typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(obj.method(for: sel), to: CloseCallback.self)(obj, sel, self, false, contextInfo)
+    }
+
+    // MARK: - Saving with a material edit on its way
+
+    /// Waits for the last material edits before a save or an export. Inside AppKit's save it would be too late:
+    /// a second Save would then wait on the main thread, which these edits need to finish.
+    func afterMaterialEdits(_ save: @escaping @MainActor () -> Void) {
+        let nodes = editorState.materialNodes
+        guard nodes.hasUnfinished else { return save() }
+        Task {
+            // An open preview holds edits back until it is applied, and saving leaves previews out anyway.
+            await nodes.settled(within: .seconds(editorState.hasActivePreview ? 1 : 60))
+            save()
+            let left = nodes.unfinishedNames
+            if !left.isEmpty {
+                editorState.statusBannerMessage = "The last change to the nodes of \(left.map { "‘\($0)’" }.formatted(.list(type: .and))) is not in the project yet, so it was left out."
+            }
+        }
+    }
+
+    public override func save(withDelegate delegate: Any?, didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        afterMaterialEdits { super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo) }
+    }
+
+    public override func saveAs(_ sender: Any?) {
+        afterMaterialEdits { super.saveAs(sender) }
+    }
+
     public override func canClose(
         withDelegate delegate: Any,
         shouldClose shouldCloseSelector: Selector?,
@@ -301,14 +336,30 @@ public final class MacPolyDocument: NSDocument {
                 editorState.cancelModalSession()
             default:
                 // User cancelled close — do not invoke delegate with true
-                if let obj = delegate as? NSObject, let sel = shouldCloseSelector {
-                    let imp = obj.method(for: sel)
-                    typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
-                    let fn = unsafeBitCast(imp, to: CloseCallback.self)
-                    fn(obj, sel, self, false, contextInfo)
-                }
+                refuseToClose(delegate, shouldCloseSelector, contextInfo)
                 return
             }
+        }
+        if editorState.materialNodes.isBusy, !hasWaitedForNodes {
+            // The last edit of a material is a moment away from being in the document.
+            Task {
+                await editorState.materialNodes.settled(within: .seconds(20))
+                hasWaitedForNodes = true
+                canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
+                hasWaitedForNodes = false
+            }
+            return
+        }
+        let lost = editorState.materialNodes.unfinishedNames
+        if !lost.isEmpty {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "A material change is not in the project yet"
+            alert.informativeText = "The last change to the nodes of \(lost.map { "‘\($0)’" }.formatted(.list(type: .and))) could not be applied. Closing now loses it."
+            alert.addButton(withTitle: "Keep Open")
+            alert.addButton(withTitle: "Close Without It")
+            guard alert.runModal() == .alertSecondButtonReturn else { return refuseToClose(delegate, shouldCloseSelector, contextInfo) }
+            editorState.materialNodes.discardAll()
         }
         super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
     }

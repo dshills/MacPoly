@@ -271,6 +271,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         UserPreferences.shared.appearance.apply()
         NSApp.mainMenu = MainMenuBuilder.buildMainMenu(appDelegate: self)
         #if DEBUG
+        precondition(MacPolyDocument.writableTypes.contains(MacPolyDocument.sceneTypeIdentifier), "Save is off: NSDocumentClass in Info.plist does not name MacPolyDocument.")
         if InterfaceSnapshots.isRunning { return InterfaceSnapshots.start() }
         #endif
         NSApp.activate(ignoringOtherApps: true)
