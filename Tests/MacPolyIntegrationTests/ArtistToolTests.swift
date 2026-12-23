@@ -1,5 +1,5 @@
 import Metal
-import PolyCore
+@testable import PolyCore
 @testable import PolyEvaluation
 @testable import PolyExchange
 import PolyMetal
@@ -135,7 +135,8 @@ final class ArtistToolTests: XCTestCase {
     }
 
     private func far(_ a: [SIMD3<Float>], _ b: [SIMD3<Float>]) -> Float {
-        a.count == b.count ? zip(a, b).map { simd_distance($0, $1) }.max() ?? 0 : .infinity
+        XCTAssertEqual(a.count, b.count, "The shapes have different points.")
+        return a.count == b.count ? zip(a, b).map { simd_distance($0, $1) }.max() ?? 0 : .infinity
     }
 
     /// Where each bone starts and points. Files do not keep the length of the last bone.
@@ -483,6 +484,24 @@ final class ArtistToolTests: XCTestCase {
         XCTAssertGreaterThan(try span(host.id, edited, 0).high.y, try span(host.id, plain, 0).high.y + 0.01, "The stroke stays.")
         XCTAssertEqual(edited.paintStacks, scene.paintStacks)
         XCTAssertEqual(try reopen(edited).0.semanticHash(), edited.semanticHash())
+    }
+
+    func testShowingAFaceSetShowsItOnEveryLevel() throws {
+        var scene = DocumentSnapshot.makeEmpty(name: "Levels")
+        let cage = MeshHandle.cube(size: .one)
+        let host = SceneObject(name: "Host", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: cage.meshID)))
+        let plain = try MultiresSculpt(cage: cage, levels: 3), half = plain.activeMesh.faceCount / 2
+        let split = try plain.settingFaceSetValues((0..<2 * half).map { UInt32($0 < half ? 1 : 2) << MeshHandle.faceSetShift })
+        scene = try apply([.addObject(object: host, mesh: cage), .setMultires(meshID: cage.meshID, sculpt: split)], scene)
+        func hidden(_ scene: DocumentSnapshot) throws -> [Bool] {
+            try XCTUnwrap(scene.sculpts[cage.meshID]).record.levels.map { $0.faceSets.contains(where: \.hidden) }
+        }
+        XCTAssertEqual(try hidden(scene), [false, false, false])
+        scene = try apply([scene.sculptSurface(cage.meshID).editing(.hide(2))], scene)
+        XCTAssertEqual(try hidden(scene), [true, true, true])
+        scene = try apply([scene.sculptSurface(cage.meshID).editing(.show(2))], scene)
+        XCTAssertEqual(try hidden(scene), [false, false, false])
+        XCTAssertEqual(scene.sculpts[cage.meshID]?.faceSetValues, split.faceSetValues)
     }
 
     func testUndoAndRedoCrossEveryFeature() throws {

@@ -383,6 +383,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         var divided = false, only: UInt32?
         switch action {
         case .hide(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? $0 | hidden : $0 }
+        case .show(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 }
         case .isolate(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 | hidden }
         case .remove(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? 0 : $0 }
         case .showAll: whole = { $0 & bits }
