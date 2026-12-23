@@ -58,9 +58,11 @@ Align and even out the gaps between pieces, level them on their longest edge, st
 
 When several objects share one mesh, the map says so before you change it, and **Change Only This One** separates the active object.
 
+Paint keeps its place on the image, so it moves on the surface when the map changes. Before the first change of a painted map, MacPoly names the painted materials and asks. **Move the Paint** goes ahead, and later changes of that map do not ask again. Pins move nothing and do not ask.
+
 ## MCP
 
-`uv_edit` runs all of this on faces, edges or corners by ID, and sets and clears pins. It refuses a mesh that several objects share unless `allowShared` is true. `uv_layout_image` writes the PNG.
+`uv_edit` runs all of this on faces, edges or corners by ID, and sets and clears pins. It refuses a mesh that several objects share unless `allowShared` is true. When a change moves paint, the result of `uv_edit`, `uv_project`, `uv_unwrap_and_pack` and `uv_smart_unwrap` has a `PAINT_MOVED` warning. `uv_layout_image` writes the PNG.
 
 ## Limits
 

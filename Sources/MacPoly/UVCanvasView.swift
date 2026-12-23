@@ -114,6 +114,9 @@ public struct UVCanvasView: View {
                     Button("Cancel") { tool.cancelCopy() }
                 }
             }
+            if let question = editorState.openPaintMoveQuestion {
+                notice("paintbrush", question.text) { PaintMoveButtons(editor: editorState) }
+            }
             if let busy = tool.busy {
                 notice("hourglass", "\(busy)…") { Button("Stop") { tool.stopWork() }.accessibilityIdentifier("macpoly.uv.stop") }
             } else if tool.isDrawingBox {
@@ -417,5 +420,15 @@ struct UVPiecePanel: View {
             .disabled(tool.obstacle(to: edit, editor: editor) != nil)
             .help(tool.obstacle(to: edit, editor: editor) ?? title)
             .accessibilityIdentifier("macpoly.uv.\(name)")
+    }
+}
+
+/// Answers for a change that moves paint.
+struct PaintMoveButtons: View {
+    let editor: DocumentEditorState
+
+    var body: some View {
+        Button("Move the Paint") { editor.answerPaintMove(true) }.accessibilityIdentifier("macpoly.uv.movePaint")
+        Button("Cancel") { editor.answerPaintMove(false) }
     }
 }

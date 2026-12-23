@@ -642,6 +642,7 @@ internal struct MCPToolRegistry: Sendable {
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
+                    "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -6308,7 +6309,7 @@ internal struct MCPToolRegistry: Sendable {
             "axis": .string(axis.rawValue),
             "scale": .double(scale),
             "diagnostics": .array(projected.diagnostics.map(JSONValue.from))
-        ]))
+        ].merging(paintWarnings(projected.mesh, in: snapshot)) { a, _ in a }))
     }
 
     private func handleUVUnwrapAndPack(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -6370,7 +6371,7 @@ internal struct MCPToolRegistry: Sendable {
             "islandCount": .int(Int64(analysis?.islandCount ?? 0)),
             "coverage": .double(analysis?.coverage ?? 0.0),
             "overlappingFaceCount": .int(Int64(analysis?.overlappingFaces.count ?? 0))
-        ]))
+        ].merging(paintWarnings(packed.mesh, in: snapshot)) { a, _ in a }))
     }
 
     private func handleMaterialCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -7047,6 +7048,10 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
         }
+        let poseFrame = args["poseFrame"]?.intValue
+        if args["poseFrame"] != nil, poseFrame.map({ $0 >= 0 && $0 <= Int(Int64.max / TimeClock.ticksPerSecond) }) != true {
+            throw MCPToolError(code: "INVALID_PARAM", message: "poseFrame must be a frame number from 0.")
+        }
         let overwrite = args["overwrite"]?.boolValue ?? true
         if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
             throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
@@ -7055,6 +7060,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
         let options = GLBExportOptions(
+            currentPoseFrame: poseFrame,
             approvedLosses: approvedLosses,
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
@@ -9992,7 +9998,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetTexelsPerMeter": .double(result.report.targetTexelsPerMeter),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
-        ]))
+        ].merging(paintWarnings(result.mesh, in: snapshot)) { a, _ in a }))
     }
 
     // MARK: - V2.5 Architectural & Organic Procedural Generators

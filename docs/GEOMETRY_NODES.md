@@ -65,7 +65,7 @@ Select more objects and choose **Use on Other Selected Objects** to give them th
 ## Files
 
 - A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before.
-- GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Keyed node settings keep one shape in the file, and the export check says so.
+- GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
 - Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.
 - Joining an object that a graph reads into the object with that graph is refused, because the graph would lose its source.
 

@@ -550,3 +550,44 @@ struct PaintLayersDelta: Sendable {
         return result
     }
 }
+
+/// Paint on one UV map of one mesh. Changing the map moves the paint on the surface.
+public struct PaintedMap: Hashable, Sendable {
+    public let meshID: MeshID
+    public let uvLayerID: UInt32
+    public let materialID: MaterialID
+}
+
+public extension DocumentSnapshot {
+    /// The paint that lies on a UV map of a mesh, for every object that uses the mesh. Nil means the map that UV edits change.
+    func paintedMaps(on meshID: MeshID, uvLayer: UInt32? = nil) -> Set<PaintedMap> {
+        guard !paintStacks.isEmpty, let mesh = meshes[meshID] else { return [] }
+        let changed = uvLayer ?? mesh.activeUVLayerID
+        var result = Set<PaintedMap>()
+        for objectID in objectsUsingMesh(meshID) {
+            for slot in (objects[objectID]?.kind.meshData?.materialSlots ?? []).indices {
+                guard let id = unwornMaterialID(objectID: objectID, slot: slot), let stack = paintStacks[id], !stack.layers.isEmpty else { continue }
+                let layer = stack.uvLayerID ?? materials[id].flatMap { PaintedFields($0).bindings.first?.uvLayerID } ?? mesh.renderUVLayerID
+                if layer == changed { result.insert(PaintedMap(meshID: meshID, uvLayerID: layer, materialID: id)) }
+            }
+        }
+        return result
+    }
+
+    /// Says which paint moves when `edited` takes the place of the mesh with the same ID, or nil when none does.
+    func paintMoveWarning(for edited: MeshHandle) -> DiagnosticItem? {
+        guard !paintStacks.isEmpty, let mesh = meshes[edited.meshID] else { return nil }
+        let moved = mesh.uvLayers.filter { mesh.uvCoordinates(layerID: $0.id) != edited.uvCoordinates(layerID: $0.id) }
+            .reduce(into: Set<PaintedMap>()) { $0.formUnion(paintedMaps(on: mesh.meshID, uvLayer: $1.id)) }
+        guard !moved.isEmpty else { return nil }
+        let names = paintedNames(moved)
+        return DiagnosticItem(code: "PAINT_MOVED", severity: .warning, message: "The UV map changed, so the paint of \(names) moved on the surface.",
+                              targetEntity: moved.map(\.materialID).min()?.uuidString,
+                              suggestedAction: "Undo to put the paint back. Change the UV map before painting.")
+    }
+
+    func paintedNames(_ maps: Set<PaintedMap>) -> String {
+        let names = Set(maps.map(\.materialID)).compactMap { materials[$0]?.name }.sorted().map { "‘\($0)’" }
+        return names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+    }
+}

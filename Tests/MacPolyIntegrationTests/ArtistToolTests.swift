@@ -267,13 +267,6 @@ final class ArtistToolTests: XCTestCase {
 
     // MARK: Pairs of features
 
-    /// A known fault. The test fails when the fault is gone, or when anything else goes wrong.
-    private func expectFailure(_ reason: String, only text: String) {
-        let known = XCTExpectedFailure.Options()
-        known.issueMatcher = { $0.type == .assertionFailure && $0.compactDescription.contains(text) }
-        XCTExpectFailure(reason, options: known)
-    }
-
     private func cut(_ scene: DocumentSnapshot, _ id: ObjectID, fill: Bool = false) throws -> DocumentCommand {
         let mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData?.meshID)
         let outline = try ScreenOutline(around: [[-1, 1.7, 0], [1, 1.7, 0], [1, 3, 0], [-1, 3, 0]], towards: [0, 0, -1], world: scene.worldMatrix(objectID: id))
@@ -414,34 +407,92 @@ final class ArtistToolTests: XCTestCase {
         XCTAssertFalse(still.isBlocked, "\(still.errors)")
     }
 
-    func testNodesOnThePosedAndPaintedMeshItself() throws {
-        let made = try project()
+    /// Runs the body's own mesh through these nodes, one after the other.
+    private func running(_ nodes: [GeometryNode], _ made: Project) throws -> DocumentSnapshot {
+        let row = [GeometryNode(name: "In", kind: .groupInput)] + nodes + [GeometryNode(name: "Out", kind: .groupOutput)]
+        let links = zip(row, row.dropFirst()).map { NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry") }
+        return try apply([.setGeometryGraph(objectID: made.body, graph: GeometryNodeGraph(nodes: row, links: links, formatVersion: 2))], made.scene)
+    }
+
+    private func moving() -> GeometryNode {
         var move = GeometryNode.fresh(.setPosition)
         move.parameters["offset"] = .vec3([0, 0.5, 0])
-        let into = GeometryNode(name: "In", kind: .groupInput), out = GeometryNode(name: "Out", kind: .groupOutput)
-        let graph = GeometryNodeGraph(nodes: [into, move, out], links: [
-            NodeLink(fromNodeID: into.id, fromSocket: "Geometry", toNodeID: move.id, toSocket: "Geometry"),
-            NodeLink(fromNodeID: move.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")], formatVersion: 2)
-        let scene = try apply([.setGeometryGraph(objectID: made.body, graph: graph)], made.scene)
+        return move
+    }
+
+    /// The body alone, written and read again. A frame makes a single pose.
+    private func file(_ format: String, _ scene: DocumentSnapshot, _ id: ObjectID, frame: Int?) throws -> DocumentSnapshot {
+        let all = Set(ExchangeLossCode.allCases)
+        switch format {
+        case "GLB":
+            return try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: scene, options: .init(selectedObjectIDs: [id], currentPoseFrame: frame, approvedLosses: all)).data).snapshot
+        case "FBX":
+            let export = FBXExporter(scene, options: .init(selection: [id], frame: frame, convention: .unreal))
+            if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
+            return try FBXImporter.importFBX(data: export.scene.encoded(), name: "Body").snapshot
+        default:
+            return try USDImporter.importUSD(data: USDExporter.exportUSDZ(snapshot: scene, options: .init(selectedObjectIDs: [id], currentPoseFrame: frame, approvedLosses: all)).0).snapshot
+        }
+    }
+
+    /// How far the box around the body in the file is from the one in the scene.
+    private func gap(_ scene: DocumentSnapshot, _ id: ObjectID, _ file: DocumentSnapshot, frame: Int, fileFrame: Int) throws -> Float {
+        let copy = try XCTUnwrap(file.objects.values.first { $0.kind.meshData != nil }).id
+        let a = try span(id, scene, frame), b = try span(copy, file, fileFrame)
+        return max(simd_distance(a.low, b.low), simd_distance(a.high, b.high))
+    }
+
+    func testNodesOnThePosedAndPaintedMeshItself() throws {
+        let made = try project(), scene = try running([moving()], made)
         XCTAssertGreaterThan(far(try positions(made.body, scene, frame: 0), try positions(made.body, scene, frame: 12)), 0.05)
         let more = try paintAgain(made.body, scene)
         XCTAssertNotEqual(more.paintStacks, scene.paintStacks)
         XCTAssertEqual(try reopen(more).0.semanticHash(), more.semanticHash())
-        // Files hold the shape the nodes make, bound to the bones.
-        let report = GLBExporter.preflightGLBExport(snapshot: scene)
-        XCTAssertFalse(report.isBlocked, "\(report.errors)")
-        let file = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: report.requiredLossCodes)).data).snapshot
-        let copy = try XCTUnwrap(file.objects.values.first { $0.kind.meshData?.skinBinding != nil }).id
-        // Known: the scene runs nodes on the posed shape, and the exporters bind the result of nodes on the shape at rest.
-        expectFailure("Nodes that move a posed mesh give another shape in the file, and no report says so.", only: "nodes on pose")
-        for frame in [0, 12] {
-            let a = try span(made.body, scene, frame), b = try span(copy, file, frame)
-            XCTAssertLessThan(max(simd_distance(a.low, b.low), simd_distance(a.high, b.high)), 1e-3, "nodes on pose at \(frame)")
+        // The scene runs the nodes on the bent shape. A skin in a file would bend their result instead.
+        for (name, report) in [("GLB", GLBExporter.preflightGLBExport(snapshot: scene)), ("FBX", FBXExporter(scene, options: .init()).report)] {
+            let found = report.errors.filter { $0.targetEntity == made.body.uuidString }
+            XCTAssertEqual(found.map(\.message), ["Cannot export geometry nodes that change the posed shape on 'Body' as animated TRS."], name)
+            XCTAssertEqual(found.first?.suggestedAction, "Export a single evaluated pose.")
+        }
+        for format in ["GLB", "FBX", "USD"] {
+            for frame in [0, 12] {
+                XCTAssertLessThan(try gap(scene, made.body, file(format, scene, made.body, frame: frame), frame: frame, fileFrame: 0), 1e-3, "\(format) at \(frame)")
+            }
+        }
+        // USD never writes a skin. With keyed bones it holds the shape of the first frame and says so.
+        var rig = try XCTUnwrap(scene.skeletons[made.rig])
+        try rig.setRelations([])
+        let clip = try XCTUnwrap(scene.clips[made.clip]), joint = rig.joints[2].id
+        let keyed = try apply([.updateSkeleton(skeleton: rig)] + [(0, 40.0), (12, -70)].map { frame, angle in
+            .insertKeyframe(clipID: clip.id, target: .jointRotation(rig.id, joint), keyframe: .init(tick: clip.tick(atFrame: frame), value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: angle))))
+        }, scene)
+        XCTAssertGreaterThan(far(try positions(made.body, keyed, frame: 0), try positions(made.body, keyed, frame: 12)), 0.05)
+        XCTAssertLessThan(try gap(keyed, made.body, file("USD", keyed, made.body, frame: nil), frame: 0, fileFrame: 0), 1e-3)
+        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: keyed).losses.contains { $0.code == .animation && $0.affectedEntities.contains("Body") })
+        XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: keyed).errors.contains { $0.message.contains("change the posed shape on 'Body'") })
+    }
+
+    /// Nodes that leave the points in place give the same shape before and after the bones, so the file keeps its skin.
+    func testNodesThatKeepThePosedPointsStillExportWithASkin() throws {
+        let made = try project()
+        var smooth = GeometryNode.fresh(.shadeSmooth), muted = moving()
+        smooth.parameters["smooth"] = .bool(true)
+        muted.muted = true
+        let scene = try running([smooth, muted], made)
+        for format in ["GLB", "FBX"] {
+            let copy = try file(format, scene, made.body, frame: nil)
+            XCTAssertTrue(copy.objects.values.contains { $0.kind.meshData?.skinBinding != nil }, format)
+            for frame in [0, 12] {
+                XCTAssertLessThan(try gap(scene, made.body, copy, frame: frame, fileFrame: frame), 2e-3, "\(format) at \(frame)")
+            }
         }
     }
 
+    /// The corners of the box around an object, in the space of the scene.
     private func span(_ id: ObjectID, _ scene: DocumentSnapshot, _ frame: Int) throws -> (low: SIMD3<Float>, high: SIMD3<Float>) {
-        let all = try positions(id, scene, frame: frame)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: frame)
+        let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+        let all = points(try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh).map { SIMD3<Float>(instance.worldMatrix.transformPoint(SIMD3<Double>($0))) }
         return (all.reduce(all[0]) { simd_min($0, $1) }, all.reduce(all[0]) { simd_max($0, $1) })
     }
 

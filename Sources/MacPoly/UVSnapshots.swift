@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyEvaluation
 import PolyMetal
 import simd
 
@@ -34,6 +35,7 @@ extension InterfacePicture {
         },
         uv("uv-panel") { showUVPanels($0, $1) },
         uv("uv-panel-light", appearance: .light) { showUVPanels($0, $1) },
+        InterfacePicture("uv-paint-question", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkPaintQuestion($0) },
         InterfacePicture("uv-check", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkUVs($0) },
         InterfacePicture("uv-time", size: NSSize(width: 1440, height: 960), settle: 800, stage: .uvMaterials, surface: .unwrap) { try await checkUVs($0, timesOnly: true) }
     ]
@@ -94,6 +96,62 @@ extension InterfacePicture {
 
     private static func check(_ condition: Bool, _ what: String) throws {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
+    }
+
+    /// The first change of a painted map asks, whatever makes it. After a yes nothing asks again.
+    private static func checkPaintQuestion(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState, tool = state.uv
+        guard let object = state.activeObject, let id = object.kind.meshData?.meshID else { throw CheckFailure(description: "No object") }
+        let coat = MaterialResource(name: "Coat")
+        try check(state.commit(.createMaterial(material: coat)) && state.commit(.assignMaterial(objectID: object.id, slotIndex: 0, materialID: coat.id)), "the object has a material")
+        func mesh() -> MeshHandle { state.committedSnapshot.meshes[id]! }
+        func done() async throws { for _ in 0..<200 where tool.isWorking || tool.isEditing { try await Task.sleep(for: .milliseconds(20)) } }
+        func drag() -> Bool {
+            guard tool.begin(.move, at: .zero, editor: state) else { return false }
+            tool.update(to: SIMD2(0.1, 0.05), pointsPerUnit: 400, editor: state)
+            tool.finish(state)
+            return true
+        }
+        state.updateSelection { picked in
+            var faces = MeshComponentSelection()
+            faces.corners = Set(mesh().corners.map(\.id))
+            picked.selectUV(faces, on: mesh(), additive: false)
+        }
+        try check(drag() && state.openPaintMoveQuestion == nil, "a map without paint does not ask")
+        try await done()
+
+        let target = try PaintTarget(objectID: object.id, slot: 0, in: state.committedSnapshot, size: 256), compositor = PaintCompositor(images: target.images)
+        let layer = PaintLayer(name: "Base")
+        let stack = try target.stack.applying(.add(layer)).filling(.object, layer: layer.id, values: .init(color: [1, 0, 0]),
+                                                                   surface: target.surface(in: state.committedSnapshot), slot: 0, compositor: compositor)
+        try check(state.commit(target.command("Paint", to: stack, compositor: compositor)), "the material is painted")
+        tool.sync(state)
+        let before = mesh()
+        try check(!drag() && state.openPaintMoveQuestion != nil && mesh() === before, "a drag asks first")
+        state.answerPaintMove(false)
+        try check(state.openPaintMoveQuestion == nil && mesh() === before, "Cancel changes nothing")
+        state.projectUVBox()
+        try check(state.openPaintMoveQuestion != nil && mesh() === before, "a projection asks too")
+        state.answerPaintMove(false)
+        tool.run(.turnToLongestEdge, editor: state)
+        try check(state.openPaintMoveQuestion != nil && !tool.isWorking, "and so does a command")
+        state.setUVPins(pinned: true)
+        try check(mesh() !== before, "pins move no paint and need no answer")
+        tool.run(.transform(move: [0.2, 0], radians: 0, scale: .one, pivot: nil), editor: state)
+        let pinned = mesh()
+        state.answerPaintMove(true)
+        try await done()
+        try check(mesh() !== pinned, "a yes does what was asked")
+        for _ in 0..<3 {
+            let last = mesh()
+            try check(drag() && state.openPaintMoveQuestion == nil, "later drags do not ask")
+            try await done()
+            try check(mesh() !== last, "and change the map")
+        }
+        // Shown in the picture, for a second painted object.
+        try check(state.commit(.duplicateObjects(objectIDs: [object.id], linked: false, offset: SIMD3(3, 0, 0))), "a copy")
+        state.projectUVBox()
+        try check(state.openPaintMoveQuestion != nil, "another painted map asks for itself")
     }
 
     private static func checkUVs(_ controller: StudioWindowController, timesOnly: Bool = false) async throws {

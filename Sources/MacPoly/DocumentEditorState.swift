@@ -442,6 +442,10 @@ public final class DocumentEditorState {
         return snapshot.meshes[mData.meshID]
     }
 
+    private(set) var paintMoveQuestion: PaintMoveQuestion?
+    /// Paint that the artist agreed to move, so that nothing asks twice.
+    @ObservationIgnored private var movablePaint = Set<PaintedMap>()
+
     public var activeMeshSharedCount: Int {
         guard let mData = activeMeshObjectData else { return 0 }
         return snapshot.meshInstanceCount(meshID: mData.meshID)
@@ -3041,6 +3045,42 @@ public final class DocumentEditorState {
 
     // MARK: - UV Authoring Helpers (SURF-01)
 
+    /// Asks before the first change of a UV map that holds paint.
+    struct PaintMoveQuestion {
+        let text: String
+        let maps: Set<PaintedMap>
+        let objectID: ObjectID?
+        /// Does what the artist asked for. Nil for a drag, which the artist starts again.
+        let change: (@MainActor () -> Void)?
+    }
+
+    /// The question for the selected object, if one is open.
+    var openPaintMoveQuestion: PaintMoveQuestion? {
+        paintMoveQuestion.flatMap { $0.objectID == selection.activeObjectID ? $0 : nil }
+    }
+
+    /// True when the UV maps of these meshes hold no paint, or the artist already agreed to move it. Otherwise asks.
+    func mayMovePaint(on meshIDs: [MeshID], change: (@MainActor () -> Void)? = nil) -> Bool {
+        let maps = meshIDs.reduce(into: Set<PaintedMap>()) { $0.formUnion(committedSnapshot.paintedMaps(on: $1)) }.subtracting(movablePaint)
+        guard !maps.isEmpty else { paintMoveQuestion = nil; return true }
+        paintMoveQuestion = .init(text: "The paint of \(committedSnapshot.paintedNames(maps)) lies on this map and moves with it.",
+                                  maps: maps, objectID: selection.activeObjectID, change: change)
+        return false
+    }
+
+    func answerPaintMove(_ agrees: Bool) {
+        guard let question = paintMoveQuestion else { return }
+        paintMoveQuestion = nil
+        guard agrees else { return }
+        movablePaint.formUnion(question.maps)
+        question.change?()
+    }
+
+    private func mayMoveActivePaint(_ change: @escaping @MainActor () -> Void) -> Bool {
+        guard !hasActivePreview, let id = activeMeshObjectData?.meshID else { return true }
+        return mayMovePaint(on: [id], change: change)
+    }
+
     /// Shows UVs on the 3D canvas while they are dragged. The document does not change. Nil ends the preview, and the caller
     /// then commits or evaluates the scene again.
     func previewUVs(_ mesh: MeshHandle?) {
@@ -3078,6 +3118,7 @@ public final class DocumentEditorState {
     }
 
     public func unwrapUVLSCM() {
+        guard mayMoveActivePaint({ [weak self] in self?.unwrapUVLSCM() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "UV Unwrap (LSCM)") { mesh in
             mesh.uvUnwrapLSCM(faceIDs: faces)
@@ -3086,24 +3127,28 @@ public final class DocumentEditorState {
     }
 
     public func projectUVBox() {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVBox() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Box UV Projection") { $0.uvProjectBox(faceIDs: faces, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func projectUVPlanar(axis: Axis3D) {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVPlanar(axis: axis) }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Planar UV Projection (\(axis.rawValue.uppercased()))") { $0.uvProjectPlanar(faceIDs: faces, axis: axis, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func projectUVCylindrical(axis: Axis3D) {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVCylindrical(axis: axis) }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Cylindrical UV Projection") { $0.uvProjectCylindrical(faceIDs: faces, axis: axis, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func packUVIslands() {
+        guard mayMoveActivePaint({ [weak self] in self?.packUVIslands() }) else { return }
         runDirectMeshOp(label: "Pack UV Islands") {
             $0.uvPackIslands(textureSize: uvOptions.packTextureSize, paddingPixels: uvOptions.packPaddingPixels)
         }
@@ -3111,6 +3156,7 @@ public final class DocumentEditorState {
     }
 
     public func equalizeUVTexelDensity() {
+        guard mayMoveActivePaint({ [weak self] in self?.equalizeUVTexelDensity() }) else { return }
         runDirectMeshOp(label: "Equalize Texel Density") {
             $0.uvEqualizeTexelDensity(targetTexelsPerMeter: uvOptions.targetTexelsPerMeter, textureSize: uvOptions.packTextureSize)
         }
@@ -4541,6 +4587,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a mesh object to run Smart UV Auto-Seam & Unwrap.")
             return
         }
+        guard mayMoveActivePaint({ [weak self] in self?.smartUnwrapActiveMesh(angleThresholdDegrees: angleThresholdDegrees, textureSize: textureSize) }) else { return }
         switch baseMesh.uvSmartUnwrap(
             angleThresholdDegrees: angleThresholdDegrees,
             textureSize: textureSize,

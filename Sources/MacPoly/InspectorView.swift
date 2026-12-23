@@ -1919,6 +1919,10 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                        if let question = editorState.openPaintMoveQuestion {
+                            Text(question.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            HStack { PaintMoveButtons(editor: editorState) }.controlSize(.small)
+                        }
                     }
 
                     Divider()

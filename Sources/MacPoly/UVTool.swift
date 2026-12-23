@@ -128,6 +128,7 @@ final class UVTool {
             editor.reportTransientError("Select points, edges, faces or pieces on the map first.")
             return false
         }
+        guard editor.mayMovePaint(on: [layout.mesh.meshID]) else { live = nil; return false }
         drag = made
         isModal = modal
         pointer = start
@@ -211,7 +212,7 @@ final class UVTool {
 
     func beginBrush(at place: SIMD2<Float>, pointsPerUnit: CGFloat, editor: DocumentEditorState) {
         sync(editor)
-        guard let layout, !isEditing, !isWorking, !editor.hasActivePreview else { return }
+        guard let layout, !isEditing, !isWorking, !editor.hasActivePreview, editor.mayMovePaint(on: [layout.mesh.meshID]) else { return }
         kept = points.indices.map { layout.isPinned($0) || (keepsBorders && layout.isBorder($0)) }
         isBrushing = true
         pointer = place
@@ -305,7 +306,9 @@ final class UVTool {
     func run(_ edit: UVEdit, editor: DocumentEditorState) {
         sync(editor)
         if let reason = obstacle(to: edit, editor: editor) { editor.reportTransientError(reason); return }
-        guard let layout else { return }
+        guard let layout, editor.mayMovePaint(on: [layout.mesh.meshID], change: { [weak self, weak editor] in
+            if let self, let editor { run(edit, editor: editor) }
+        }) else { return }
         var selection = UVSelection(editor.selection, on: layout.mesh)
         if case .pack = edit, !packsSelection { selection = UVSelection() }
         let faces = !editor.selection.selectedFaceIDs.isEmpty
@@ -406,6 +409,9 @@ final class UVTool {
             pendingCopy = "\(names) \(others.count == 1 ? "shares" : "share") a map with the selected objects and would change too."
             return
         }
+        guard editor.mayMovePaint(on: targets, change: { [weak self, weak editor] in
+            if let self, let editor { copyToSelected(editor, includingShared: includingShared) }
+        }) else { return }
         let snapshot = editor.committedSnapshot
         let meshes = targets.compactMap { snapshot.meshes[$0] }, objects = Set(targets.flatMap { snapshot.objectsUsingMesh($0) }).count
         busy = "Copy UVs"

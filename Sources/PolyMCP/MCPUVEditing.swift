@@ -90,7 +90,7 @@ extension MCPToolRegistry {
         _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: edited, label: label), label: label)
         var next = selection
         if let corners { next.corners = corners }
-        return try uvReport(edited, users: users, selection: next, note: note)
+        return try uvReport(edited, users: users, selection: next, note: note, warnings: paintWarnings(edited, in: snapshot))
     }
 
     private func uvPair(_ key: String, _ args: [String: JSONValue]) throws -> SIMD2<Double>? {
@@ -196,7 +196,8 @@ extension MCPToolRegistry {
         }
     }
 
-    private func uvReport(_ mesh: MeshHandle, users: [String], selection: UVSelection, note: String? = nil) throws -> MCPToolCallResult {
+    private func uvReport(_ mesh: MeshHandle, users: [String], selection: UVSelection, note: String? = nil,
+                          warnings: [String: JSONValue] = [:]) throws -> MCPToolCallResult {
         let layout = try UVLayout(mesh), islands = try mesh.uvGetIslands().get()
         let angle = layout.stretch(.angle), area = layout.stretch(.area)
         func pair(_ p: SIMD2<Float>) -> JSONValue { .array([.double(Double(p.x)), .double(Double(p.y))]) }
@@ -218,7 +219,12 @@ extension MCPToolRegistry {
             result["selectionMax"] = pair(box.max)
         }
         if let note { result["note"] = .string(note) }
-        return .json(.object(result))
+        return .json(.object(result.merging(warnings) { a, _ in a }))
+    }
+
+    /// Warns when a new UV map moved paint. Empty otherwise.
+    func paintWarnings(_ edited: MeshHandle, in snapshot: DocumentSnapshot) -> [String: JSONValue] {
+        snapshot.paintMoveWarning(for: edited).map { ["warnings": .array([.from($0)])] } ?? [:]
     }
 
     func handleUVLayoutImage(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

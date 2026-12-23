@@ -1,4 +1,5 @@
 import PolyCore
+import PolyEvaluation
 @testable import PolyMCP
 import XCTest
 
@@ -17,6 +18,42 @@ final class UVEditingToolTests: XCTestCase {
         scene.collections[root]?.objectIDs = scene.objectOrder
         scene.meshes = [mesh.meshID: mesh, other.meshID: other]
         return (scene, mesh)
+    }
+
+    /// Paint stays where it is on the image, so a new map moves it on the surface. Each tool that makes one says so.
+    func testChangingAPaintedMapWarns() async throws {
+        var (scene, mesh) = scene()
+        let coat = MaterialResource(name: "Coat"), sheet = scene.objectOrder[0]
+        scene.materials[coat.id] = coat
+        scene.objects[sheet]?.kind = .mesh(.init(meshID: mesh.meshID, materialSlots: [coat.id]))
+        func run(_ scene: DocumentSnapshot, _ name: String, _ args: [String: JSONValue]) async -> MCPToolCallResult {
+            let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: scene), renderEngine: MCPRenderEngine())
+            return await registry.callTool(name: name, arguments: args.merging(["object": .string("Sheet")]) { a, _ in a })
+        }
+        let moves: [(String, [String: JSONValue])] = [
+            ("uv_edit", ["action": .string("transform"), "faces": .array([.int(Int64(mesh.faces[0].id))]), "move": .array([.double(0.3), .double(0)])]),
+            ("uv_edit", ["action": .string("pack"), "tile": .int(1002)]), ("uv_project", ["method": .string("box"), "scale": .double(2)]),
+            ("uv_unwrap_and_pack", [:]), ("uv_smart_unwrap", [:])
+        ]
+        for (name, args) in moves {
+            let result = await run(scene, name, args)
+            XCTAssertFalse(result.isError, "\(name) \(result)")
+            XCTAssertFalse("\(result)".contains("PAINT_MOVED"), "\(name) without paint")
+        }
+        let target = try PaintTarget(objectID: sheet, slot: 0, in: scene, size: 256), compositor = PaintCompositor(images: target.images)
+        let layer = PaintLayer(name: "Base")
+        let stack = try target.stack.applying(.add(layer)).filling(.object, layer: layer.id, values: .init(color: [1, 0, 0]),
+                                                                   surface: target.surface(in: scene), slot: 0, compositor: compositor)
+        let painted = try DocumentReducer.apply(command: target.command("Paint", to: stack, compositor: compositor), to: scene, selection: .init()).get().snapshot
+        for (name, args) in moves {
+            let result = await run(painted, name, args)
+            XCTAssertFalse(result.isError, "\(name) \(result)")
+            XCTAssertTrue("\(result)".contains("PAINT_MOVED") && "\(result)".contains("Coat"), "\(name) \(result)")
+        }
+        for action in ["pin", "inspect"] {
+            let result = await run(painted, "uv_edit", ["action": .string(action), "faces": .array([.int(Int64(mesh.faces[0].id))])])
+            XCTAssertFalse(result.isError || "\(result)".contains("PAINT_MOVED"), action)
+        }
     }
 
     func testEditInspectUndoAndRefusals() async throws {
