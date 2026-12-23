@@ -82,7 +82,7 @@ public struct ShatterResult: Sendable {
 }
 
 extension DocumentSnapshot {
-    /// Adds the pieces and hides the original. Materials are checked by the caller.
+    /// Adds the pieces, and hides the original and stops its physics. Materials are checked by the caller.
     mutating func applyShatter(_ result: ShatterResult) throws {
         func fail(_ message: String) -> PolyCoreError { .invalidOperation("Shatter: " + message) }
         guard let original = objects[result.original] else { throw PolyCoreError.objectNotFound(result.original) }
@@ -117,6 +117,8 @@ extension DocumentSnapshot {
         }
         objects[result.original]?.viewportVisible = false
         objects[result.original]?.renderVisible = false
+        // It would push its own pieces out of the way.
+        objects[result.original]?.physics?.isEnabled = false
     }
 
     mutating func setShatterStrength(_ strength: Double, of id: UUID) throws -> [ObjectID] {

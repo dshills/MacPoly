@@ -39,6 +39,9 @@ struct RigidContactRow {
     var isAgainstHeld: Bool
     /// The corners of a face share a hard blow only after several rounds, and an uneven share would make it spin.
     var isImpact = false
+    var pair: Int32 = 0
+    /// The first of its points in the pair.
+    var point: Int32 = 0
 }
 
 struct RigidPointRow {
@@ -72,22 +75,39 @@ extension RigidWorld {
         // Long steps at the lowest quality still get enough small ones for a stack to stand.
         let passes = max(iterations, Int((dt * 190).rounded(.up)))
         let h = dt / Double(passes)
-        let count = bodies.count
+        let count = bodies.count, lumps = lumps()
+        // Lumps come after the bodies. Their pieces stand still in here, and `slots` tells what moves them.
+        var properties = properties, slots = [Int]()
         var movers = [RigidMover]()
         movers.reserveCapacity(count)
         var poses = current.map(\.pose)
-        let starts = poses
+        var starts = poses
         for index in 0..<count {
             let isFree = properties[index].inverseMass > 0 && !current[index].isAsleep
             movers.append(RigidMover(velocity: current[index].velocity, spin: current[index].angularVelocity,
-                                     inverseInertia: isFree ? inverseInertia(index, poses[index].rotation) : simd_double3x3(),
+                                     inverseInertia: isFree ? Self.inverseInertia(properties[index], poses[index].rotation) : simd_double3x3(),
                                      inverseMass: isFree ? properties[index].inverseMass : 0))
         }
 
+        if !lumps.isEmpty {
+            slots = Array(0..<count)
+            for (n, lump) in lumps.enumerated() {
+                for i in lump.members {
+                    slots[i] = count + n
+                    movers[i] = RigidMover(velocity: .zero, spin: .zero, inverseInertia: simd_double3x3(), inverseMass: 0)
+                }
+                properties.append(lump.properties)
+                poses.append(PhysicsPose(position: lump.center, rotation: RigidMath.identity))
+                movers.append(RigidMover(velocity: lump.velocity, spin: lump.spin,
+                                         inverseInertia: Self.inverseInertia(lump.properties, RigidMath.identity), inverseMass: 1 / lump.mass))
+            }
+            starts = poses
+        }
         var rows = [RigidContactRow](), points = [RigidPointRow]()
-        var isTied = [Bool](repeating: false, count: count)
+        var isTied = [Bool](repeating: false, count: movers.count)
         let carried = lastSmallStep > 0 ? h / lastSmallStep : 0
-        gatherContacts(movers, starts, carried, &rows, &points)
+        gatherContacts(movers, starts, slots, carried, &rows, &points)
+        var loads = RigidLumpLoads(push: slots.map { _ in .zero }, turn: slots.map { _ in .zero }, points: slots.isEmpty ? [] : points.map { _ in .zero })
         for row in rows { isTied[Int(row.a)] = true; isTied[Int(row.b)] = true }
         // The arms and masses of contacts count for the whole step, so the inertia they were made with has to as well.
         // Joints are set up anew in every small step and can follow a body that turns.
@@ -95,7 +115,7 @@ extension RigidWorld {
         let active = joints.indices.filter { index in
             movers[joints[index].first].inverseMass > 0 || joints[index].second.map { movers[$0].inverseMass > 0 } ?? false
         }
-        for index in joints.indices { joints[index].begin(isActive: false, carried: carried) }
+        for index in joints.indices where slots.isEmpty || slots[joints[index].first] < count { joints[index].begin(isActive: false, carried: carried) }
         for index in active {
             joints[index].begin(isActive: true, carried: carried)
             isTied[joints[index].first] = true
@@ -107,7 +127,7 @@ extension RigidWorld {
         let firm = RigidSoftness(hertz: min(2 * Self.contactHertz, limit), damping: Self.contactDamping, h: h)
         let joint = RigidSoftness(hertz: limit, damping: 2, h: h)
         let free = movers.indices.filter { movers[$0].inverseMass > 0 }
-        let held = movers.indices.filter { properties[$0].inverseMass == 0 && targets[$0] != nil }
+        let held = (0..<count).filter { properties[$0].inverseMass == 0 && targets[$0] != nil }
         let decay = properties.map { SIMD2(exp($0.linearDecay * h), exp($0.angularDecay * h)) }
 
         movers.withUnsafeMutableBufferPointer { movers in
@@ -117,6 +137,13 @@ extension RigidWorld {
                         for i in free {
                             let old = movers[i].velocity
                             movers[i].velocity = wind + (old + gravity * h - wind) * decay[i].x
+                            if !forces.isEmpty, i >= count {
+                                force(on: lumps[i - count], &movers[i], starts: starts, h: h, &loads)
+                            } else if !forces.isEmpty {
+                                let force = forces[i], grip = force.drag * h
+                                movers[i].velocity += force.push * h
+                                movers[i].velocity += (force.air - movers[i].velocity) * (grip / (1 + grip))
+                            }
                             var spin = movers[i].spin * decay[i].y
                             var middle = spin
                             if !properties[i].isRound, spin != .zero {
@@ -130,7 +157,7 @@ extension RigidWorld {
                             poses[i].rotation = (turn * before).normalized
                             movers[i].spin = poses[i].rotation.act(before.inverse.act(spin))
                         }
-                        for i in turning where isTied[i] { movers[i].inverseInertia = inverseInertia(i, poses[i].rotation) }
+                        for i in turning where isTied[i] { movers[i].inverseInertia = Self.inverseInertia(properties[i], poses[i].rotation) }
                         for index in active {
                             joints[index].prepare(movers, poses, h: h, softness: joint)
                             joints[index].warmStart(movers)
@@ -148,23 +175,40 @@ extension RigidWorld {
                         for index in active.reversed() { joints[index].solve(movers, poses, h: h, softness: joint, isRelaxing: true) }
                         Self.solve(rows, points, movers, h: h, soft: soft, firm: firm, isRelaxing: true)
                         for index in active { joints[index].endSmallStep() }
+                        if !lumps.isEmpty { Self.add(rows, points, to: &loads, 1) }
                     }
+                    if !lumps.isEmpty { Self.add(rows, points, to: &loads, -1) }
                     Self.bounce(rows, points, movers)
+                    if !lumps.isEmpty { Self.add(rows, points, to: &loads, 1) }
                     storeImpulses(points, rows)
                 }
             }
         }
+        if !lumps.isEmpty {
+            share(&loads, rows, starts: starts)
+            settle(lumps, movers, poses, loads, dt: dt)
+        }
         lastSmallStep = h
-        for i in free {
+        for i in free where i < count {
             current[i].velocity = movers[i].velocity
             current[i].angularVelocity = movers[i].spin
             current[i].pose = poses[i]
         }
     }
 
-    private func inverseInertia(_ index: Int, _ rotation: simd_quatd) -> simd_double3x3 {
-        let frame = simd_double3x3(rotation * properties[index].axes)
-        return frame * simd_double3x3(diagonal: properties[index].inverseMass / properties[index].inertia) * frame.transpose
+    private static func inverseInertia(_ properties: RigidProperties, _ rotation: simd_quatd) -> simd_double3x3 {
+        let frame = simd_double3x3(rotation * properties.axes)
+        return frame * simd_double3x3(diagonal: properties.inverseMass / properties.inertia) * frame.transpose
+    }
+
+    private static func add(_ rows: UnsafeBufferPointer<RigidContactRow>, _ points: UnsafeMutableBufferPointer<RigidPointRow>, to loads: inout RigidLumpLoads,
+                            _ share: Double) {
+        for row in rows {
+            let u = simd_cross(row.normal, row.tangent)
+            for k in Int(row.first)..<Int(row.first + row.count) {
+                loads.points[k] += (row.normal * points[k].normalImpulse + row.tangent * points[k].tangentImpulse.x + u * points[k].tangentImpulse.y) * share
+            }
+        }
     }
 
     @inline(__always)
@@ -197,30 +241,39 @@ extension RigidWorld {
 
     // MARK: Contacts
 
-    private func gatherContacts(_ movers: [RigidMover], _ poses: [PhysicsPose], _ carried: Double, _ rows: inout [RigidContactRow],
+    private func gatherContacts(_ movers: [RigidMover], _ poses: [PhysicsPose], _ slots: [Int], _ carried: Double, _ rows: inout [RigidContactRow],
                                 _ points: inout [RigidPointRow]) {
         rows.reserveCapacity(pairs.count)
         points.reserveCapacity(pairs.count * 4)
         for (index, pair) in pairs.enumerated() where !pair.manifolds.isEmpty {
             let a = Int(pair.a), b = Int(pair.b)
-            let ma = movers[a], mb = movers[b]
+            // What moves them, which is the lump for a piece of one.
+            let sa = slots.isEmpty ? a : slots[a], sb = slots.isEmpty ? b : slots[b]
+            guard sa != sb else { continue }
+            let ma = movers[sa], mb = movers[sb]
             guard ma.inverseMass > 0 || mb.inverseMass > 0 else { continue }
             let friction = (bodies[a].friction * bodies[b].friction).squareRoot(), bounce = max(bodies[a].bounce, bodies[b].bounce)
+            func arms(_ point: RigidContactPoint) -> (SIMD3<Double>, SIMD3<Double>) {
+                var armA = poses[a].rotation.act(point.localA), armB = poses[b].rotation.act(point.localB)
+                if sa != a { armA += poses[a].position - poses[sa].position }
+                if sb != b { armB += poses[b].position - poses[sb].position }
+                return (armA, armB)
+            }
             for manifold in pair.manifolds {
                 let n = pair.worldNormal(manifold, poses)
                 // Along the sliding direction, where friction matters most.
-                let p = pair.points[manifold.first]
-                let slip = mb.velocity + simd_cross(mb.spin, poses[b].rotation.act(p.localB)) - ma.velocity
-                    - simd_cross(ma.spin, poses[a].rotation.act(p.localA))
+                let (firstA, firstB) = arms(pair.points[manifold.first])
+                let slip = mb.velocity + simd_cross(mb.spin, firstB) - ma.velocity - simd_cross(ma.spin, firstA)
                 let flat = slip - n * simd_dot(slip, n), speed = simd_length(flat)
                 let t = speed > 0.01 ? flat / speed : RigidMath.basis(n).0
                 let u = simd_cross(n, t)
-                rows.append(RigidContactRow(a: pair.a, b: pair.b, first: Int32(points.count), count: Int32(manifold.count), normal: n, tangent: t,
-                                            friction: friction, bounce: bounce, isAgainstHeld: ma.inverseMass == 0 || mb.inverseMass == 0))
+                rows.append(RigidContactRow(a: Int32(sa), b: Int32(sb), first: Int32(points.count), count: Int32(manifold.count), normal: n, tangent: t,
+                                            friction: friction, bounce: bounce, isAgainstHeld: ma.inverseMass == 0 || mb.inverseMass == 0,
+                                            pair: Int32(index), point: Int32(manifold.first)))
                 var approach = 0.0
                 for k in manifold.first..<manifold.first + manifold.count {
                     let point = pair.points[k]
-                    let armA = poses[a].rotation.act(point.localA), armB = poses[b].rotation.act(point.localB)
+                    let (armA, armB) = arms(point)
                     func mass(_ d: SIMD3<Double>) -> Double {
                         let x = simd_cross(armA, d), y = simd_cross(armB, d)
                         let k = ma.inverseMass + mb.inverseMass + simd_dot(x, ma.inverseInertia * x) + simd_dot(y, mb.inverseInertia * y)
@@ -228,7 +281,7 @@ extension RigidWorld {
                     }
                     let relative = mb.velocity + simd_cross(mb.spin, armB) - ma.velocity - simd_cross(ma.spin, armA)
                     points.append(RigidPointRow(armA: armA, armB: armB,
-                        gap: simd_dot(poses[b].position - poses[a].position, n),
+                        gap: simd_dot(poses[sb].position - poses[sa].position, n),
                         normalMass: mass(n), tangentMass: SIMD2(mass(t), mass(u)), normalImpulse: point.normalImpulse * carried,
                         tangentImpulse: SIMD2(simd_dot(point.tangentImpulse, t), simd_dot(point.tangentImpulse, u)) * carried,
                         isLoaded: point.isLoaded, approach: simd_dot(relative, n), pair: Int32(index), point: Int32(k)))

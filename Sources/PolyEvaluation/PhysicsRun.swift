@@ -198,7 +198,23 @@ struct PhysicsRunner {
             guard let first = indices[joint.first], joint.second == nil || indices[joint.second!] != nil else { continue }
             joints.append(ends(of: joint, first: first, second: joint.second.flatMap { indices[$0] }))
         }
+        for group in setup.bonds {
+            for bond in group.bonds {
+                guard let a = indices[bond.a], let b = indices[bond.b] else { continue }
+                joints.append(hold(a, b, area: bond.area, strength: group.strength))
+            }
+        }
         for id in setup.deformables { deformables.append(try deformable(id, frameCount: frames)) }
+    }
+
+    /// Two pieces of a shattered object.
+    private func hold(_ a: Int, _ b: Int, area: Double, strength: Double) -> RigidJoint {
+        let middle = (states[a].pose.position + states[b].pose.position) / 2
+        func frame(_ index: Int) -> PhysicsPose {
+            PhysicsPose(position: states[index].pose.local(middle), rotation: states[index].pose.rotation.inverse)
+        }
+        return RigidJoint(settings: PhysicsJoint(name: "Bond", kind: .fixed, first: solids[a].id, second: solids[b].id, breakForce: strength * area),
+                          first: a, second: b, frameA: frame(a), frameB: frame(b), bond: area)
     }
 
     /// A body released at the very first frame keeps the speed its keys gave it on the way there.
@@ -310,7 +326,8 @@ struct PhysicsRunner {
     }
 
     /// Moves one cloth by a substep. The solver takes at most about two thirds of a second at once.
-    private mutating func drape(_ index: Int, _ dt: Double, from start: PhysicsSampler.Sample, to end: PhysicsSampler.Sample, _ old: [PhysicsPose], _ new: [PhysicsPose]) throws {
+    private mutating func drape(_ index: Int, _ dt: Double, from start: PhysicsSampler.Sample, to end: PhysicsSampler.Sample, _ old: [PhysicsPose], _ new: [PhysicsPose],
+                                forces: ClothBody.Forces?) throws {
         let holder = deformables[index].holder, world = setup.world
         guard let a = start.worlds[holder], let b = end.worlds[holder] else { return }
         let pieces = max(1, Int((dt / 0.5).rounded(.up)))
@@ -326,7 +343,7 @@ struct PhysicsRunner {
             }
             try deformables[index].body.step(dt / Double(pieces), obstacles: obstacles,
                                              pinTargets: pins.map { piece == pieces - 1 ? $0.1 : simd_mix($0.0, $0.1, .init(repeating: to)) },
-                                             gravity: world.gravity, wind: world.wind)
+                                             gravity: world.gravity, wind: world.wind, forces: forces)
         }
     }
 
@@ -345,11 +362,14 @@ struct PhysicsRunner {
         // Without a body that falls there is nothing to solve: obstacles are simply where their keys put them.
         var engine = motions.isEmpty ? nil : try RigidWorld(bodies: bodies, states: states, joints: joints, gravity: world.gravity, wind: world.wind, iterations: world.iterations)
         var last = start, poses = states.map(\.pose), wasMoving = [Bool](repeating: false, count: solids.count), solved = [ObjectID: Transform]()
-        let isTimed = isAnimated || !carried.isEmpty
+        let isTimed = isAnimated || !carried.isEmpty, hasFields = !setup.fields.isEmpty
+        let scene = hasFields ? setup.trimmed(to: setup.placing) : setup.snapshot
+        var fields = hasFields ? ForceSampler(scene, worlds: start.worlds) : nil
+        let blowsBodies = fields?.affects(.rigid) ?? false
         for frame in world.startFrame + 1...world.endFrame {
             let from = setup.tick(frame - 1), length = setup.tick(frame) - from
             let dt = TimeClock.ticksToSeconds(length) * world.timeScale / Double(world.substeps)
-            var path = [poses], places = [last], now = start
+            var path = [poses], places = [last], now = start, airs = [ForceSampler?]()
             for (index, solid) in solids.enumerated() where solid.isRigid && solid.heldUntil == frame - 1 && bodies[index].inverseMass == 0 {
                 engine?.release(index, inverseMass: 1 / solid.settings.mass)
             }
@@ -371,7 +391,12 @@ struct PhysicsRunner {
                     wasMoving[index] = isMoving
                     if engine == nil { poses[index] = target }
                 }
+                if hasFields, isTimed { fields = ForceSampler(scene, worlds: now.worlds) }
                 if engine != nil {
+                    if blowsBodies, let fields {
+                        let time = TimeClock.ticksToSeconds(tick)
+                        engine!.feel { fields.at($0, time: time, for: .rigid) }
+                    }
                     do { try engine!.step(dt) } catch let error as SimulationCacheError {
                         throw naming(engine!.failedBody, error)
                     }
@@ -383,7 +408,7 @@ struct PhysicsRunner {
                         now = try sampler.sample(tick, solved: solved)
                     }
                 }
-                if !deformables.isEmpty { path.append(poses); places.append(now) }
+                if !deformables.isEmpty { path.append(poses); places.append(now); airs.append(fields) }
             }
             for i in motions.indices {
                 let index = motions[i].index, solid = solids[index]
@@ -393,7 +418,13 @@ struct PhysicsRunner {
             }
             for i in deformables.indices {
                 if frame > deformables[i].heldUntil {
-                    for step in 0..<world.substeps { try drape(i, dt, from: places[step], to: places[step + 1], path[step], path[step + 1]) }
+                    let target: ForceField.Target = setup.physics(deformables[i].id).kind == .soft ? .soft : .cloth
+                    for step in 0..<world.substeps {
+                        let time = TimeClock.ticksToSeconds(from + (length * Int64(step + 1)) / Int64(world.substeps))
+                        let air = airs[step].flatMap { $0.affects(target) ? $0 : nil }
+                        try drape(i, dt, from: places[step], to: places[step + 1], path[step], path[step + 1],
+                                  forces: air.map { air in { air.at($0, time: time, for: target) } })
+                    }
                 } else if frame == deformables[i].heldUntil {
                     let item = deformables[i]
                     (deformables[i].body, deformables[i].pins) = try cloth(item.id, item.mesh, item.rest, pinned: item.pinned, holder: item.holder,

@@ -41,6 +41,26 @@ struct PhysicsSetup {
         return physics.isEnabled && physics.kind == .rigid && snapshot.belongsToSelectedScene(id)
     }
     var rigid: [ObjectID] { solids.filter { physics($0).kind == .rigid } }
+    /// Force fields that act on something in this run.
+    var fields: [ObjectID] {
+        let kinds = Set((rigid + deformables).map { id -> ForceField.Target in
+            switch physics(id).kind {
+            case .cloth: .cloth
+            case .soft: .soft
+            case .rigid, .obstacle: .rigid
+            }
+        })
+        return ForceSampler.sources(in: snapshot).filter { !object($0).forceField!.affects.isDisjoint(with: kinds) }
+    }
+    /// What holds the pieces of shattered objects together, as far as both take part and one of them can move.
+    var bonds: [(strength: Double, bonds: [ShatterGroup.Bond])] {
+        guard !snapshot.shatterGroups.isEmpty else { return [] }
+        let taking = Set(solids), moving = Set(rigid)
+        return snapshot.shatterGroups.compactMap { group in
+            let bonds = group.bonds.filter { taking.contains($0.a) && taking.contains($0.b) && (moving.contains($0.a) || moving.contains($0.b)) }
+            return bonds.isEmpty ? nil : (group.strength, bonds)
+        }
+    }
     var isEmpty: Bool { deformables.isEmpty && rigid.isEmpty }
     var joints: [PhysicsJoint] {
         (snapshot.physics?.joints ?? []).filter { $0.isEnabled && snapshot.belongsToSelectedScene($0.first) }
@@ -73,7 +93,7 @@ struct PhysicsSetup {
 
     /// Everything that places the objects of the run.
     var placing: Set<ObjectID> {
-        closure(solids + deformables + deformables.compactMap { physics($0).fabric.pinTarget }, following: holders)
+        closure(solids + deformables + deformables.compactMap { physics($0).fabric.pinTarget } + fields, following: holders)
     }
 
     /// The same, with what shapes the meshes that solids collide with.
@@ -293,6 +313,18 @@ struct PhysicsSetup {
             try feedShape(object, isSolid: !physics.isDeformable, feed: { feed($0) }, encode: { try feed($0) })
             if physics.shape == .gameAsset { try feed(object.gameAsset?.collisions ?? []) }
         }
+        for id in fields {
+            feed("force " + id.uuidString)
+            try feed(object(id).forceField!)
+        }
+        for group in bonds {
+            feed("bonds")
+            feed([group.strength])
+            for bond in group.bonds {
+                feed(bond.a.uuidString + bond.b.uuidString)
+                feed([bond.area])
+            }
+        }
         for id in borrowed {
             feed("shape " + id.uuidString)
             try feedShape(object(id), isSolid: true, feed: { feed($0) }, encode: { try feed($0) })
@@ -304,7 +336,11 @@ struct PhysicsSetup {
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
-                if let action = clip.action { try feed(action) }
+                // Markers are notes. An action that was only made to hold some counts as none.
+                if var action = clip.action {
+                    action.markers = []
+                    if action != ActionSettings() { try feed(action) }
+                }
                 for track in clip.tracks {
                     try feed(track.target)
                     feed(track.id.uuidString + track.extrapolation.rawValue)
@@ -427,6 +463,17 @@ struct PhysicsShapeReader {
             meshes[id] = snapshot.objects[id]?.kind.meshData.flatMap { snapshot.meshes[$0.meshID] }
         }
         guard !built.isEmpty else { return }
+        let results = Self.evaluated(built, in: snapshot, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame))
+        for id in built {
+            guard let mesh = results[id] else {
+                throw SimulationCacheError("‘\(setup.object(id).name)’ has no mesh to collide with after its modifiers. Repair them, or realize its copies.")
+            }
+            meshes[id] = mesh
+        }
+    }
+
+    /// Meshes after their modifiers, sculpting, shape keys and skins, in local space. Those that fail are missing.
+    static func evaluated(_ built: [ObjectID], in snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64) -> [ObjectID: MeshHandle] {
         var scene = snapshot
         scene.meshMotions = [:]
         if snapshot.propertyAnimation?.isEmpty != false {
@@ -437,14 +484,14 @@ struct PhysicsShapeReader {
                 scene.objects[id]?.kind = .empty
             }
         }
-        let packet = SceneEvaluator(particles: .hidden).evaluate(snapshot: scene, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame), quality: .full)
+        let packet = SceneEvaluator(particles: .hidden).evaluate(snapshot: scene, clipID: clipID, tick: tick, quality: .full)
+        var result = [ObjectID: MeshHandle]()
         for id in built {
             guard let instance = packet.instances.first(where: { $0.objectID == id }), !instance.hasInvalidModifier,
-                  let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else {
-                throw SimulationCacheError("‘\(setup.object(id).name)’ has no mesh to collide with after its modifiers. Repair them, or realize its copies.")
-            }
-            meshes[id] = mesh
+                  let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else { continue }
+            result[id] = mesh
         }
+        return result
     }
 
     /// Points in the object's rotated frame with its scale applied. The triangles stay wound as in the mesh, because the
