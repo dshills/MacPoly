@@ -570,7 +570,9 @@ public enum OBJExchange {
         guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
         let plan = prepareOBJExportPlan(snapshot: snapshot, options: options)
         let output = try ExchangeFiles(file)
-        let ids = Set(plan.exportedMeshIDs.flatMap { snapshot.objects[$0]?.kind.meshData?.materialSlots.compactMap { $0 } ?? [] })
+        // Particles bring the materials of the objects they look like.
+        let shown = Set(plan.exportedMeshIDs), placed = plan.packet.instanceBatches.map(\.prototype).filter { shown.contains($0.objectID) }.flatMap { $0.materialSlots.compactMap { $0 } }
+        let ids = Set(plan.exportedMeshIDs.flatMap { snapshot.objects[$0]?.kind.meshData?.materialSlots.compactMap { $0 } ?? [] } + placed)
         let resources = try OBJMaterials.assets(ids, snapshot: snapshot)
         let data = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile,
                              library: output.prefix + "Scene.mtl")
@@ -588,7 +590,8 @@ public enum OBJExchange {
         var errors: [DiagnosticItem] = []
 
         let evaluator = options.evaluator ?? SceneEvaluator()
-        let packet = evaluator.evaluate(snapshot: snapshot, clipID: options.clipID, frame: options.currentPoseFrame ?? 0, quality: .full)
+        let snapshot = ParticleExport.source(snapshot, clipID: options.clipID ?? snapshot.renderSettings.activeClipID, frame: options.currentPoseFrame ?? 0)
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: options.clipID, frame: options.currentPoseFrame ?? 0, quality: .full).hangingParticlesOnEmitters(in: snapshot)
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
@@ -815,6 +818,7 @@ public enum OBJExchange {
         }
 
         MeshMotionExport.appendLoss(snapshot, ids: scopeIDs, format: "OBJ", frame: options.currentPoseFrame ?? 0, to: &losses)
+        ParticleExport.appendLoss(snapshot, ids: scopeIDs, format: "OBJ", frame: options.currentPoseFrame ?? 0, to: &losses)
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(
             losses: losses,

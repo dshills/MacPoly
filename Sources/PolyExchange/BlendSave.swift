@@ -183,6 +183,7 @@ struct BlendSavePlan {
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
+        ParticleExport.appendLoss(source, format: "Blender files", frame: nil, to: &solved)
         for loss in solved { losses.insert("\(loss.message) Affects \(loss.affectedEntities.joined(separator: ", ")).") }
         if doc.collections.count != 1 { losses.insert("Collections flatten into one scene collection.") }
         if !validName(doc.name) { errors.insert("Choose a scene name of 1–255 UTF-8 bytes.") }

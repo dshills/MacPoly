@@ -10,11 +10,11 @@ final class EffectsEditingTests: XCTestCase {
     private final class Host: EffectsHost {
         let history: TransactionHistory
         var isEffectsBlocked = false
-        var redraws = 0
+        var asked = 0
         init(_ snapshot: DocumentSnapshot) { history = TransactionHistory(initialSnapshot: snapshot) }
         var effectsDocument: DocumentSnapshot { history.committedSnapshot }
         func applyEffects(_ command: DocumentCommand) -> Bool { history.commit(command: command).isCommitted }
-        func showSolvedParticles() { redraws += 1 }
+        func askForParticles() { asked += 1 }
     }
 
     private final class Box<Value: Sendable>: Sendable {
@@ -48,9 +48,10 @@ final class EffectsEditingTests: XCTestCase {
 
     private func controller(shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult = halves,
                             progress: @escaping @Sendable (DocumentID) -> [ParticleStore.Progress] = { _ in [] },
-                            cancel: @escaping @Sendable (DocumentID) -> Void = { _ in }) -> EffectsController {
+                            cancel: @escaping @Sendable (DocumentID) -> Void = { _ in },
+                            resume: @escaping @Sendable (DocumentID) -> Void = { _ in }) -> EffectsController {
         let result = EffectsController()
-        result.service = EffectsService(shatter: shatter, particles: { _, _, _, _ in ParticleFrame() }, progress: progress, cancel: cancel)
+        result.service = EffectsService(shatter: shatter, particles: { _, _, _, _ in ParticleFrame() }, progress: progress, cancel: cancel, resume: resume)
         return result
     }
 
@@ -159,26 +160,26 @@ final class EffectsEditingTests: XCTestCase {
         XCTAssertEqual(ParticleRunState.percent(0.999), "99%", "100% means done")
     }
 
-    func testTheCanvasFollowsSolvingWithoutDrawingForever() async throws {
+    func testSolvingCanBeFollowedStoppedAndResumed() async throws {
         let (doc, ids) = try scene { $1.particles = ParticleEmitter() }
-        let host = Host(doc), items = Box([ParticleStore.Progress]()), cancelled = Box(0)
-        let effects = controller(progress: { _ in items.value }, cancel: { _ in cancelled.value += 1 })
+        let host = Host(doc), items = Box([ParticleStore.Progress]()), calls = Box([String]())
+        let effects = controller(progress: { _ in items.value }, cancel: { _ in
+            calls.value.append("cancel")
+            items.value = items.value.map { var item = $0; item.isSolving = false; return item }
+        }, resume: { _ in calls.value.append("resume") })
         func post() { NotificationCenter.default.post(name: ParticleStore.didChange, object: nil) }
         effects.follow(host)
         XCTAssertEqual(effects.state(in: doc), .waiting)
-        for i in 1...5 { items.value = [.init(emitter: ids[0], fraction: Double(i) / 10, isSolving: true)]; post() }
-        try await wait("a redraw") { host.redraws > 0 }
-        XCTAssertEqual(effects.state(in: doc), .solving(0.5))
-        XCTAssertEqual(host.redraws, 1, "a burst of news is one redraw")
-        for _ in 0..<5 { post() }
-        try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(host.redraws, 1, "no news is no redraw")
+        items.value = [.init(emitter: ids[0], fraction: 0.5, isSolving: true)]
+        post()
+        try await wait("the news") { effects.state(in: doc) == .solving(0.5) }
+        XCTAssertEqual(host.asked, 0, "following never asks for a frame, or drawing would go on forever")
 
         effects.stopParticles()
-        XCTAssertEqual(cancelled.value, 1)
         XCTAssertEqual(effects.state(in: doc), .stopped(0.5))
         effects.resumeParticles()
-        XCTAssertEqual(host.redraws, 2)
+        XCTAssertEqual(calls.value, ["cancel", "resume"])
+        XCTAssertEqual(host.asked, 1)
         items.value = [.init(emitter: ids[0], fraction: 1, isSolving: false)]
         post()
         try await wait("the end") { effects.state(in: doc) == .ready }
@@ -189,6 +190,19 @@ final class EffectsEditingTests: XCTestCase {
         items.value = []
         post()
         XCTAssertEqual(effects.items.count, 1, "a closed document follows nothing")
+    }
+
+    /// The real engine, through the same controller.
+    func testEveryStarterReallyMakesParticles() async throws {
+        let (doc, ids) = try scene()
+        for starter in ParticleStarter.allCases {
+            let settings = starter.settings(scale: doc.emitterScale(of: ids[0]), frames: 0...47, fps: 24)
+            let next = try DocumentReducer.apply(command: .setParticles(settings: [ids[0]: settings]), to: doc, selection: SelectionState()).get().snapshot
+            let tick = AnimationClip(name: "Frames", fps: 24).tick(atFrame: starter.flows ? 0 : 6)
+            let frame = try await EffectsService.live.frame(of: ids[0], in: next, clip: nil, tick: tick)
+            XCTAssertTrue(frame.isExact)
+            XCTAssertGreaterThan(frame.count, 40, "\(starter)")
+        }
     }
 
     // MARK: - Shattering

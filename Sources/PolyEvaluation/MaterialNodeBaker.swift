@@ -38,7 +38,7 @@ public enum MaterialNodeBaker {
     /// The shape a new look should follow without asking anything: that of `object` when nothing else uses the material
     /// and its UV map already gives every face its own place.
     public static func startingSurface(_ object: ObjectID, material id: MaterialID?, in snapshot: DocumentSnapshot,
-                                       evaluator: SceneEvaluator = SceneEvaluator()) -> ShaderNodeMaps.Surface? {
+                                       evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) -> ShaderNodeMaps.Surface? {
         if let id, snapshot.objectsUsingMaterial(id).contains(where: { $0 != object }) { return nil }
         guard let target = try? SurfaceWearBaker.target(for: object, in: snapshot, evaluator: evaluator),
               target.problem == nil, target.layer != nil else { return nil }
@@ -51,7 +51,7 @@ public enum MaterialNodeBaker {
     ///   - resolution: Overrides the size, for quick results while a slider moves.
     ///   - unwrap: Allow a new UV map on the followed object when it has none that works.
     public static func bake(_ graph: ShaderNodeGraph, for id: MaterialID, in snapshot: DocumentSnapshot, resolution: Int? = nil,
-                            unwrap: Bool = false, evaluator: SceneEvaluator = SceneEvaluator()) throws -> Result {
+                            unwrap: Bool = false, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> Result {
         guard let material = snapshot.materials[id] else { throw PolyCoreError.materialNotFound(id) }
         guard graph.program == nil else { throw PolyCoreError.invalidOperation("This material uses the advanced material editor.") }
         try graph.validateNodes()
@@ -148,7 +148,7 @@ public enum MaterialNodeBaker {
     }
 
     /// Whether the images still match the shape they follow and the pictures they were made from.
-    public static func surfaceState(of id: MaterialID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) -> SurfaceState {
+    public static func surfaceState(of id: MaterialID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) -> SurfaceState {
         guard let graph = snapshot.materials[id]?.shaderGraph, let followed = graph.maps?.surface else { return .flat }
         do {
             let target = try shape(of: followed, material: id, in: snapshot, evaluator: evaluator).target

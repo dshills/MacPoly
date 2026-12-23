@@ -210,10 +210,12 @@ public enum GLBExporter {
         let evalClipID: ClipID?
         let evalFrame: Int
         if let frame = options.currentPoseFrame {
+            snapshot = ParticleExport.source(snapshot, clipID: options.clipID ?? snapshot.renderSettings.activeClipID, frame: frame)
             evalSnapshot = snapshot
             evalClipID = options.clipID ?? snapshot.renderSettings.activeClipID
             evalFrame = frame
         } else {
+            snapshot = ParticleExport.source(snapshot, clipID: nil, frame: nil)
             var restSnap = snapshot
             restSnap.renderSettings.activeClipID = nil
             // A shape driver cannot run after its target is removed. Validate
@@ -242,7 +244,7 @@ public enum GLBExporter {
             clipID: evalClipID,
             frame: evalFrame,
             quality: .full
-        )
+        ).hangingParticlesOnEmitters(in: evalSnapshot)
 
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
@@ -1118,6 +1120,7 @@ public enum GLBExporter {
         }
 
         MeshMotionExport.appendLoss(snapshot, ids: includedIDs, format: "glTF", frame: options.currentPoseFrame, to: &losses)
+        ParticleExport.appendLoss(source, ids: includedIDs, format: "glTF", frame: options.currentPoseFrame, to: &losses)
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses, carriesGameAssets: true)
         var report = ExchangeConversionReport(
             losses: losses,

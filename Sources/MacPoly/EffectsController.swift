@@ -13,8 +13,8 @@ protocol EffectsHost: AnyObject {
     var isEffectsBlocked: Bool { get }
     /// Makes one undo step. False when the document refused it.
     func applyEffects(_ command: DocumentCommand) -> Bool
-    /// Newly solved particles can be shown.
-    func showSolvedParticles()
+    /// Asks for the particles of the frame on the canvas, which starts solving them. The canvas draws them by itself as they get ready.
+    func askForParticles()
 }
 
 /// Follows particles while they are solved, and breaks objects beside the interface. One for each document.
@@ -30,7 +30,6 @@ final class EffectsController {
     private var wasStopped = false
     @ObservationIgnored private weak var host: (any EffectsHost)?
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
-    @ObservationIgnored private var redraw: Task<Void, Never>?
 
     func state(in document: DocumentSnapshot) -> ParticleRunState {
         ParticleRunState(items.filter { document.objects[$0.emitter]?.particles?.isEnabled == true }, wasStopped: wasStopped)
@@ -47,37 +46,26 @@ final class EffectsController {
         look()
     }
 
-    /// Reads the progress again. The canvas is drawn again only when something was solved, so that drawing cannot ask for itself forever.
     private func look() {
         guard let host else { return }
         let now = service.progress(host.effectsDocument.documentID)
         guard now != items else { return }
-        let isFurther = now.contains { item in items.first { $0.emitter == item.emitter }.map { $0.fraction < item.fraction || $0.isSolving != item.isSolving } ?? true }
         items = now
         if now.contains(where: \.isSolving) { wasStopped = false }
-        guard isFurther, redraw == nil else { return }
-        // Many frames can be ready within one refresh of the screen.
-        redraw = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(120))
-            guard let self, !Task.isCancelled else { return }
-            self.redraw = nil
-            self.host?.showSolvedParticles()
-        }
     }
 
     func stopParticles() {
         guard let host else { return }
-        redraw?.cancel()
-        redraw = nil
         service.cancel(host.effectsDocument.documentID)
-        items = items.map { var item = $0; item.isSolving = false; return item }
+        look()
         wasStopped = true
     }
 
-    /// Solving goes on as soon as the canvas asks for its frame again.
     func resumeParticles() {
+        guard let host else { return }
         wasStopped = false
-        host?.showSolvedParticles()
+        service.resume(host.effectsDocument.documentID)
+        host.askForParticles()
     }
 
     // MARK: - Shattering
@@ -147,8 +135,6 @@ final class EffectsController {
     /// Ends all work for a document that closes.
     func close() {
         cancelShatter()
-        redraw?.cancel()
-        redraw = nil
         if let host { service.cancel(host.effectsDocument.documentID) }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil

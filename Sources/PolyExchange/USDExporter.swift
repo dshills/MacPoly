@@ -53,6 +53,7 @@ public enum USDExporter {
         let motion: [ObjectID: [MotionSample]]
         let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
+        let particles: [ParticleExport.Track]
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -140,8 +141,9 @@ public enum USDExporter {
         }
         let evaluator = options.evaluator ?? SceneEvaluator()
         let solved = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
-        let packet: RenderPacket
+        var packet: RenderPacket
         var shapes = [ObjectID: MeshMotionExport.Samples]()
+        var particles = [ParticleExport.Track]()
         do {
             let posed = try clip.map { try MeshMotionExport.posed(snapshot, solved, clip: $0, frame: frame ?? $0.startFrame) } ?? snapshot
             packet = evaluator.evaluate(snapshot: posed, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
@@ -157,7 +159,16 @@ public enum USDExporter {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
                                         affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
                 }
+                let flying = try ParticleExport.sample(snapshot, ids: payloadIDs, clip: activeClip, packet: packet, writing: writing)
+                particles = flying.tracks
+                packet = packet.withoutPlacements(of: Set(particles.map(\.emitter)))
+                if !particles.isEmpty { notes.append("Particles are written as point instancers with samples for \(particles.map(\.name).sorted().joined(separator: ", ")).") }
+                if !flying.frozen.isEmpty {
+                    losses.append(.init(code: .animation, message: "USD keeps only the first frame of these particles. More than 10,000 are alive at once, or the clip is too long. Lower the rate or export one frame at a time.",
+                                        affectedEntities: flying.frozen.sorted()))
+                }
             }
+            packet = packet.hangingParticlesOnEmitters(in: snapshot)
         } catch {
             errors.append(DiagnosticItem(code: "exchange.usd.motion", severity: .error,
                 message: "Unable to write solved motion. \(error.localizedDescription)"))
@@ -294,7 +305,7 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials))
+                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles))
     }
 
     public static func exportUSDA(
@@ -338,7 +349,7 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty {
+        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
             lines.append("    framesPerSecond = \(rate)")
@@ -399,6 +410,37 @@ public enum USDExporter {
                 tinted.append((tintName, material))
             }
         }
+        var instancers = [[(geometry: String, material: String?)]]()
+        for track in plan.particles {
+            var items = [(geometry: String, material: String?)]()
+            for look in track.prototypes {
+                guard let shape = track.shapes[look.source] else { continue }
+                let id = shape.slots.first ?? nil, base = id.flatMap { snapshot.materials[$0] }
+                let key = PrototypeKey(contentKey: shape.key, doubleSided: base?.doubleSided ?? false)
+                if prototypes[key] == nil {
+                    let name = "MacPolyPrototype_\(prototypes.count)"
+                    prototypes[key] = name
+                    lines.append("class Xform \"\(name)\"")
+                    lines.append("{")
+                    emitMeshGeometry(displayMesh: try shape.mesh.triangulateDisplay().get().displayMesh, materialSlots: [], materialPrimNames: [:],
+                                     doubleSided: key.doubleSided, indent: "    ", into: &lines)
+                    lines.append("}")
+                }
+                let tint = PlacementExport.Tint(material: id, color: look.color)
+                if tintNames[tint] == nil {
+                    if look.color == .one, let id, let existing = materialPrimNames[id] { tintNames[tint] = existing } else if look.color != .one || id != nil {
+                        let name = uniqueUSDIdentifier("Tint_\(tinted.count)", used: &usedMatNames, fallback: "Tint")
+                        var material = base ?? MaterialResource(baseColorFactor: .one)
+                        material.baseColorFactor *= SIMD4<Double>(look.color)
+                        if look.color.w < 1, material.alphaMode.isOpaque { material.alphaMode = .blend }
+                        tintNames[tint] = name
+                        tinted.append((name, material))
+                    }
+                }
+                items.append((prototypes[key]!, tintNames[tint]))
+            }
+            instancers.append(items)
+        }
         lines.append("def Xform \"Scene\"")
         lines.append("{")
 
@@ -433,9 +475,11 @@ public enum USDExporter {
             childrenByParent[effectiveParent, default: []].append(oid)
         }
 
+        var reserved: Set<String> = ["Materials"]
+        let instancerNames = plan.particles.map { uniqueUSDIdentifier($0.name + "_Particles", used: &reserved, fallback: "Particles") }
         func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
-            var usedNames: Set<String> = parentID == nil ? ["Materials"] : ["Mesh", "Camera", "Light"]
+            var usedNames: Set<String> = parentID == nil ? Set(["Materials"] + instancerNames) : ["Mesh", "Camera", "Light"]
             if let parentID, let batches = groups[parentID] {
                 for group in batches {
                     for p in group.placements {
@@ -473,6 +517,10 @@ public enum USDExporter {
         }
 
         emitSubtree(parentID: nil, indent: "    ", into: &lines)
+        // Beside the objects, because particles move in the world.
+        for (index, track) in plan.particles.enumerated() {
+            ParticleExport.write(track, prim: instancerNames[index], prototypes: instancers[index], indent: "    ", into: &lines)
+        }
 
         lines.append("}")
         lines.append("")

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -153,6 +154,7 @@ public final class DocumentEditorState {
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
+    @ObservationIgnored private var particleUpdates: AnyCancellable?
     @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
     public let preferences: UserPreferences
     public weak var undoManager: UndoManager?
@@ -404,6 +406,10 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        particleUpdates = NotificationCenter.default.publisher(for: ParticleStore.didChange).sink { [weak self] _ in
+            // Always posted on the main queue.
+            MainActor.assumeIsolated { self?.showSolvedParticles() }
+        }
         reevaluateScene()
     }
 
@@ -581,7 +587,16 @@ public final class DocumentEditorState {
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
+        particleUpdates = nil
+        ParticleStore.shared.forget(history.committedSnapshot.documentID)
         evaluator.clearCaches()
+    }
+
+    /// Particles are solved in the background, and more of them are ready now.
+    private func showSolvedParticles() {
+        // Playback asks for its next frame anyway.
+        guard !isPlaying, currentPacket?.awaitsParticles == true else { return }
+        refreshScene(deferred: true)
     }
 
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {

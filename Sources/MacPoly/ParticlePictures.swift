@@ -26,7 +26,7 @@ enum ParticlePictures {
         if starter != .snow, starter != .burst {
             add("Emitter", ball, at: .zero, size: 0.36, MaterialResource(name: "Emitter", baseColorFactor: [0.35, 0.38, 0.45, 1], roughnessFactor: 0.5))
         }
-        let count = starter == .bubbles ? 14 : starter == .burst ? 80 : 44
+        let count = starter == .bubbles ? 16 : starter == .burst ? 80 : 44
         for i in 0..<count {
             let age = starter == .burst ? 0.35 : (Double(i) + random()) / Double(count)
             let time = age * look.life.value * (starter == .sparks ? 0.8 : 1)
@@ -40,7 +40,7 @@ enum ParticlePictures {
             let size = look.size.value * (1 + look.size.variation * (random() * 2 - 1)) * LifeCurve.value(look.sizeOverLife, at: age)
             // Larger than life, because a tile is small.
             add("Particle", ball, at: place, size: max(size, 0.01) * (starter == .bubbles ? 2.2 : starter == .snow ? 5 : 4.5),
-                MaterialResource(name: "Particle", baseColorFactor: starter == .snow ? [0.8, 0.86, 0.95, 1] : [color.x, color.y * 0.75, color.z * (glow ? 0.4 : 0.9), 1],
+                MaterialResource(name: "Particle", baseColorFactor: starter == .snow ? [0.8, 0.86, 0.95, 1] : !glow ? [0.04, starter == .bubbles ? 0.4 : 0.2, 0.75, 1] : [color.x, color.y * 0.75, color.z * (glow ? 0.4 : 0.9), 1],
                                  roughnessFactor: 0.45, emissiveFactor: glow ? [color.x, color.y * 0.5, 0] * 0.25 : .zero))
         }
         return scene

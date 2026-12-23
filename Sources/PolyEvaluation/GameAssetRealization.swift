@@ -41,7 +41,7 @@ public struct GameAssetRealization: Sendable {
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
     ///   Unreal only matches collision that shares the render mesh's parent.
     public init(_ source: DocumentSnapshot, owners: Set<ObjectID>, collisionBesideOwner: Bool = false,
-                evaluator: SceneEvaluator = SceneEvaluator()) {
+                evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) {
         snapshot = source
         let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
         guard !hosts.isEmpty else { return }
@@ -142,7 +142,7 @@ public struct GameAssetRealization: Sendable {
     }
 
     /// Points of the evaluated mesh at rest, for fitting collision to it.
-    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> [SIMD3<Double>] {
+    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> [SIMD3<Double>] {
         guard let mesh = restMeshes([id], in: source, evaluator: evaluator)[id], mesh.vertexCount > 0 else {
             throw PolyCoreError.invalidOperation("The object has no evaluated mesh.")
         }
@@ -151,7 +151,7 @@ public struct GameAssetRealization: Sendable {
 
     /// Turns a generated level into a mesh object beside its owner that can be edited by hand.
     public static func editableLevel(_ levelID: UUID, of owner: ObjectID, in source: DocumentSnapshot,
-                                     evaluator: SceneEvaluator = SceneEvaluator()) throws -> DocumentCommand {
+                                     evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> DocumentCommand {
         guard let host = source.objects[owner], var spec = host.gameAsset, let index = spec.levels.firstIndex(where: { $0.id == levelID }),
               case .reduced = spec.levels[index].source else {
             throw PolyCoreError.invalidOperation("Choose a generated detail level.")

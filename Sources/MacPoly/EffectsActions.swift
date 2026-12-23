@@ -12,7 +12,7 @@ extension DocumentEditorState: EffectsHost {
         return commit(command)
     }
 
-    func showSolvedParticles() {
+    func askForParticles() {
         // Playback asks for frames by itself, and a stroke must not be interrupted.
         guard !isPlaying, activePaintStroke == nil else { return }
         reevaluateScene()

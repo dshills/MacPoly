@@ -148,7 +148,6 @@ struct ParticleRunCard: View {
                     Button { editor.selectForPhysics(id) } label: { Text("Select \(object.name)").lineLimit(1).truncationMode(.middle) }
                         .help("Shows the object whose particles could not be solved").accessibilityIdentifier("macpoly.particles.selectProblem")
                 }
-                Button("Try Again") { editor.effects.resumeParticles() }.accessibilityIdentifier("macpoly.particles.retry")
             case .waiting, .ready:
                 Button { editor.playEffects() } label: { Label("Play", systemImage: "play.fill") }
                     .buttonStyle(.studioPrimary).help("Plays from the first frame").accessibilityIdentifier("macpoly.particles.play")
