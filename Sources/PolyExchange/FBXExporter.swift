@@ -335,7 +335,8 @@ struct FBXExporter {
                 try joint.restLocalTransform.validate()
                 jointIndex[joint.id] = scene.nodes.count
                 scene.nodes.append(.init(name: names.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
-                                         kind: .joint(length: joint.boneLength), transform: joint.restLocalTransform))
+                                         kind: .joint(length: joint.boneLength), transform: joint.restLocalTransform,
+                                         rig: joint.parentJointID == nil ? skeleton.name : nil))
             }
             waiting.removeAll { jointIndex[$0.id] != nil }
         }

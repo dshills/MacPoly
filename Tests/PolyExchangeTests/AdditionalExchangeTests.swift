@@ -50,7 +50,10 @@ final class AdditionalExchangeTests: XCTestCase {
                 let mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
                 if format != .svg {
                     XCTAssertTrue(try mesh.inspect().get().isWatertight)
-                    XCTAssertEqual(mesh.signedVolume,6,accuracy:1e-6)
+                    // FBX keeps the mirrored parent, so its mesh is still unscaled.
+                    let id = try XCTUnwrap(result.snapshot.objects.values.first { $0.kind.meshData != nil }?.id)
+                    let scale = abs(result.snapshot.worldMatrix(objectID: id).upperLeft3x3.determinant)
+                    XCTAssertEqual(mesh.signedVolume * scale,6,accuracy:1e-6)
                 }
             }
         }

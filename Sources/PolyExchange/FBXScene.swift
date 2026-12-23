@@ -18,6 +18,8 @@ struct FBXScene {
         var parent: Int?
         var kind: Kind
         var transform: Transform
+        /// Name of the skeleton that starts at this joint. Readers show the joint's own name.
+        var rig: String?
         /// Ordered as the geometry's material slots.
         var materials: [Int] = []
     }
@@ -202,7 +204,7 @@ struct FBXScene {
             case .joint(let length):
                 type = "LimbNode"
                 attribute(id, type, [.init("TypeFlags", [.text("Skeleton")]),
-                                     .init("Properties70", [], [P.property("Size", "double", "Number", "", [.real(length * P.unit)])])])
+                                     .init("Properties70", [], [P.property("Size", "double", "Number", "", [.real(length * P.unit)])])], name: node.rig ?? "")
             case .mesh(let geometry):
                 type = "Mesh"
                 link(geometryIDs[geometry], id)
@@ -219,9 +221,9 @@ struct FBXScene {
             link(id, node.parent.map { nodeIDs[$0] } ?? 0)
             for material in node.materials { link(materialIDs[material], id) }
         }
-        func attribute(_ model: Int64, _ type: String, _ children: [FBXNode]) {
+        func attribute(_ model: Int64, _ type: String, _ children: [FBXNode], name: String = "") {
             let id = identifier()
-            objects.append(.init("NodeAttribute", [.id(id), P.title("", "NodeAttribute"), .text(type)], children))
+            objects.append(.init("NodeAttribute", [.id(id), P.title(name, "NodeAttribute"), .text(type)], children))
             link(id, model)
         }
 

@@ -165,7 +165,7 @@ public enum ExchangeRegistry {
     }
 
     public static func read(_ format: ExchangeFormat, from url: URL,
-                            authorizedRoot: URL? = nil) throws -> ExchangeImportResult {
+                            authorizedRoot: URL? = nil, fbx: FBXImportOptions = .init()) throws -> ExchangeImportResult {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
         case .spz: return try SplatImport.read(url)
@@ -186,7 +186,7 @@ public enum ExchangeRegistry {
             return .init(snapshot: snapshot, bounds: bounds,
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
-        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot)
+        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, fbx: fbx)
         }
     }
 }
