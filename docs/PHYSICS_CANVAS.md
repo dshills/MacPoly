@@ -19,7 +19,8 @@ Every joint has a symbol for its kind. It keeps its size on screen when you zoom
 Lines lead from the symbol to both objects. A joint with only one object is attached to the world and has a sign for solid
 ground. Joints of the selected objects are clear, and the others are faint.
 
-- **Select** a joint by clicking its symbol. It turns orange.
+- **Select** a joint by clicking its symbol. It turns orange, and its settings open in the inspector. Opening a joint
+  there selects it here too.
 - **Move** it with the Move tool (W), and **turn** its axis with the Rotate tool (E). Snapping works as it does for objects. The
   objects stay where they are. Each drag is one undo step, and Escape cancels it.
 - **Springs and distance joints** have two ends. Click the end you want and move it with the Move tool. The larger dot shows
