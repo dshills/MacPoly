@@ -591,6 +591,7 @@
 		92BE5F1AC4B3D9FCEB61FBF4 /* CPUPathTracerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D9793AF5139EFDB160F76C /* CPUPathTracerTests.swift */; };
 		92BFCC6737C029C2D1B2A314 /* MacPolyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DE6405FEE33884C570F3449 /* MacPolyUITests.swift */; };
 		92C7FD5CE221314A065F2825 /* pg_surface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 83B1F5DF53E1E9F8306558FD /* pg_surface.cpp */; };
+		932068A723FF8640D68D4F97 /* ConverterLimit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07132E4E96C195BA4ADEF960 /* ConverterLimit.swift */; };
 		935E16CB5121EF0134CB95A0 /* libPolyStorage.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 584EB3F1894CE16575658E62 /* libPolyStorage.a */; };
 		9385117F81BD000AB107B763 /* Groom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080FB5046A53545A8DED8575 /* Groom.swift */; };
 		9430E71A5F2A62C25AB1261E /* DeliveryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A18F192717DB3EF5375C96D /* DeliveryPanel.swift */; };
@@ -1702,6 +1703,7 @@
 		0627BB88805D075C946B6A57 /* RigidJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigidJoints.swift; sourceTree = "<group>"; };
 		06CF0E6F842563EF7AD86FEA /* RigidWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigidWorld.swift; sourceTree = "<group>"; };
 		06DCB4E9914F994ADD07957C /* MasterCraftGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterCraftGenerators.swift; sourceTree = "<group>"; };
+		07132E4E96C195BA4ADEF960 /* ConverterLimit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConverterLimit.swift; sourceTree = "<group>"; };
 		0721D5E49B9FD36675F67C87 /* ReferencePictureRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferencePictureRenderer.swift; sourceTree = "<group>"; };
 		074C90696B283CEC22B9CA47 /* DocumentReducer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentReducer.swift; sourceTree = "<group>"; };
 		07811ACE760CCC4F44E7882E /* BlendConstraints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendConstraints.swift; sourceTree = "<group>"; };
@@ -3211,6 +3213,7 @@
 				FAD0672066489308B5DFA237 /* BVHMotion.swift */,
 				11FDB3D7D9E7A2376F0B6E5E /* CollectionExport.swift */,
 				414A8363ACF1D3469CE5C455 /* ConstrainedMotion.swift */,
+				07132E4E96C195BA4ADEF960 /* ConverterLimit.swift */,
 				5C7AAA213C32ADAE7FA29F55 /* DracoMesh.swift */,
 				EC511ADD62D9995536F663E9 /* DrawingSVGPath.swift */,
 				323193A37B49FC0DF4E42EA0 /* DrawingSVGReader.swift */,
@@ -5167,6 +5170,7 @@
 				0044977665C4A1304EDAA710 /* BlendWriter.swift in Sources */,
 				B2FF5DB84EFDD6E01866CCD4 /* CollectionExport.swift in Sources */,
 				0B43C6C930AF3F8C833BB5E1 /* ConstrainedMotion.swift in Sources */,
+				932068A723FF8640D68D4F97 /* ConverterLimit.swift in Sources */,
 				B760F591A11468270252AD6F /* DracoMesh.swift in Sources */,
 				10F991E23339CA7347919D9E /* DrawingSVGPath.swift in Sources */,
 				8DD16F322ECDA6D95095BF58 /* DrawingSVGReader.swift in Sources */,

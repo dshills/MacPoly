@@ -2,6 +2,7 @@
 import AppKit
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import PolyStorage
 import SwiftUI
 import simd
@@ -151,7 +152,123 @@ extension InterfacePicture {
                 window.isReleasedWhenClosed = false
                 window.orderFront(nil)
             }
-        ] } + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) }]
+        ] } + styles + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) }]
+    }
+
+    // MARK: - Smoke, fire and fog together
+
+    /// Smoke, fire and fog side by side, baked for real, in the middle of their second.
+    private static func setUpAll(_ state: DocumentEditorState) throws {
+        endBakes()
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let material = state.snapshot.materials.keys.sorted().first
+        var commands = [DocumentCommand.deleteObjects(objectIDs: old, keepChildren: false)], ids = [ObjectID]()
+        for (name, mesh, place) in [("Smoke Pot", MeshHandle.cylinder(radius: 0.45, height: 0.6), SIMD3(-4.0, 0.3, 0)),
+                                    ("Fire Pot", MeshHandle.cylinder(radius: 0.45, height: 0.6), SIMD3(0, 0.3, 0)),
+                                    ("Stone", MeshHandle.cube(size: [1, 1, 1]), SIMD3(4, 0.5, 0)),
+                                    ("Floor", MeshHandle.cube(size: [14, 0.1, 6]), SIMD3(0, -0.05, 0))] {
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, transform: .init(translation: place),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material])))
+            commands.append(.addObject(object: object, mesh: mesh))
+            ids.append(object.id)
+        }
+        try require(state.commit(.batch(commands: commands, label: "Set Up Picture")), "set up")
+        for (kind, pot) in zip([SceneVolume.Kind.smoke, .fire, .fog], ids) {
+            state.updateSelection { $0.selectSingleObject(pot) }
+            state.addVolume(kind)
+            guard let id = state.activeVolume?.id else { throw Trouble(description: "Volumes: add") }
+            if kind != .fog { try store(state, id) }
+        }
+        state.statusBannerMessage = nil
+        state.currentFrame = 20
+        state.updateSelection { $0.selectedObjectIDs = Set(ids) }
+        state.editorCamera.yaw = 0.3
+        state.editorCamera.pitch = 0.25
+        state.frameSelection()
+        state.clearSelection()
+    }
+
+    private static var styles: [InterfacePicture] {
+        [("wireframe", ShadingMode.wireframe), ("solid", .solid), ("material", .materialPreview), ("scene", .sceneLit)].flatMap { name, mode in
+            [StudioAppearance.dark, .light].map { look in
+                InterfacePicture("volumes-style-" + name + (look == .light ? "-light" : ""), size: NSSize(width: 1500, height: 940), appearance: look, settle: 2000) {
+                    try setUpAll($0.macPolyDocument.editorState)
+                    $0.macPolyDocument.editorState.shadingMode = mode
+                }
+            }
+        } + [
+            InterfacePicture("volumes-style-traced", size: NSSize(width: 1100, height: 760), settle: 12_000) { try await showTraced($0) },
+            InterfacePicture("volumes-play", size: NSSize(width: 1500, height: 940), settle: 1500) { try await checkPlayback($0) },
+            InterfacePicture("volumes-render", size: NSSize(width: 1500, height: 940), settle: 600) { try renderAll($0.macPolyDocument.editorState) }
+        ]
+    }
+
+    /// The canvas alone and small, because a traced window of full size keeps the graphics chip busy for too long.
+    private static func showTraced(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        guard let window = controller.window else { return }
+        window.contentMinSize = .zero
+        window.minSize = .zero
+        window.contentViewController = nil
+        window.contentView = NSHostingView(rootView: ViewportContainerView(editorState: state, chrome: controller.chrome))
+        let scale = window.backingScaleFactor
+        window.setContentSize(NSSize(width: 640 / scale, height: 400 / scale))
+        try await Task.sleep(for: .milliseconds(800))
+        try setUpAll(state)
+        let view = try canvas(controller), size = view.drawableSize
+        try require(size.width * size.height <= 640 * 400, "the traced canvas is small, not \(size)")
+        view.renderer.maxViewportPathTraceSamples = 32
+        state.shadingMode = .pathTraced
+        Task {
+            try? await Task.sleep(for: .seconds(11))
+            print("VOLUME TRACED CANVAS \(Int(size.width))x\(Int(size.height)), \(view.renderer.pathTraceSampleCount) samples")
+        }
+    }
+
+    /// Plays the bakes on the real canvas for three seconds and leaves them playing for the picture.
+    private static func checkPlayback(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        try setUpAll(state)
+        state.shadingMode = .materialPreview
+        try await Task.sleep(for: .seconds(1))
+        let renderer = try canvas(controller).renderer
+        var presented = 0, longest = 0.0, frames = Set<Int>()
+        let old = renderer.onPresentation
+        renderer.onPresentation = { sample in
+            presented += 1
+            longest = max(longest, sample.intervalMilliseconds ?? 0)
+            old?(sample)
+        }
+        state.startPlayback()
+        let clock = ContinuousClock(), start = clock.now
+        while clock.now - start < .seconds(3) {
+            frames.insert(state.currentFrame)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        renderer.onPresentation = old
+        print("VOLUME PLAYBACK \(frames.count) different frames, \(presented) pictures shown in 3 s, longest gap \(longest) ms, \(state.actualFPS) fps")
+        try require(state.isPlaying && frames.count > 12, "the bake plays")
+    }
+
+    /// Quick and Realistic pictures of one moment, and a second moment to show that the bake moves.
+    private static func renderAll(_ state: DocumentEditorState) throws {
+        try setUpAll(state)
+        guard let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map(URL.init(fileURLWithPath:)) else { return }
+        let camera = state.editorCamera.cameraOverride(aspectRatio: 1.6)
+        func packet(_ frame: Int) -> RenderPacket {
+            SceneEvaluator().evaluate(snapshot: state.snapshot, frame: frame, quality: .full, cameraOverride: camera, aspectRatio: 1.6)
+        }
+        let quick = try OffscreenRenderer(), settings = RenderSettings(width: 640, height: 400)
+        let shot = try quick.renderFrame(packet: packet(20), settings: settings), early = try quick.renderFrame(packet: packet(6), settings: settings)
+        try shot.pngData.write(to: folder.appendingPathComponent("volumes-quick.png"))
+        try early.pngData.write(to: folder.appendingPathComponent("volumes-quick-early.png"))
+        try require(shot.rgba8SRGBBytes != early.rgba8SRGBBytes, "the bake moves")
+        print("VOLUME QUICK 640x400 \(shot.renderTimeMilliseconds) ms")
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { return print("VOLUME REALISTIC not supported here") }
+        let clock = ContinuousClock(), start = clock.now
+        let traced = try MetalPathTracer(device: device).renderFrame(packet: packet(20), width: 640, height: 400, settings: PathTracerSettings(samplesPerPixel: 32))
+        print("VOLUME REALISTIC 640x400, 32 samples, \(clock.now - start)")
+        try traced.pngData.write(to: folder.appendingPathComponent("volumes-realistic.png"))
     }
 
     // MARK: - Checks

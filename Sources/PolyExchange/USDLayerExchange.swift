@@ -16,6 +16,7 @@ public struct USDVariant: Sendable {
 public enum USDLayerExchange {
     /// Part of macOS. Tests point it elsewhere.
     @TaskLocal static var converter = "/usr/bin/usdcat"
+    @TaskLocal static var converterLimit = ConverterLimit()
     static var hasConverter: Bool { FileManager.default.isExecutableFile(atPath: converter) }
     private static let limit = 512 << 20
 
@@ -47,14 +48,17 @@ public enum USDLayerExchange {
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         try process.run()
-        let deadline = ProcessInfo.processInfo.systemUptime + 45
+        let start = ProcessInfo.processInfo.systemUptime, budget = converterLimit
         while process.isRunning {
-            if Task.isCancelled || ProcessInfo.processInfo.systemUptime > deadline ||
-                ((try? result.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > limit {
+            // A URL remembers the first size it was asked for, so each look takes a new one.
+            let isTooLarge = ((try? URL(fileURLWithPath: result.path).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > limit
+            let reason = isTooLarge ? "This USD file becomes larger than 512 MB when it is read. Save it with less detail or in smaller parts."
+                : budget.reached(by: process.processIdentifier, since: start)
+            if Task.isCancelled || reason != nil {
                 kill(process.processIdentifier, SIGKILL)
                 process.waitUntilExit()
                 try Task.checkCancellation()
-                throw ExchangeError.invalidInput("USD conversion exceeded its time or output budget.")
+                throw ExchangeError.invalidInput(reason ?? "")
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
