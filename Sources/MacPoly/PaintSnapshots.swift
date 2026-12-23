@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyGeometry
 import simd
 
 /// Interface pictures of painting. "paint-check" also drives the real canvas with made-up events, so it needs no pointer,
@@ -145,11 +146,51 @@ extension InterfacePicture {
         ]
     }
 
+    /// One selected face of the edited shape is filled on the shape that sculpt levels and modifiers make of it.
+    private static func fillChosenFace(_ state: DocumentEditorState, _ controller: StudioWindowController) async throws {
+        let paint = state.paint
+        guard let id = state.selection.activeObjectID, let jar = state.snapshot.objects[id]?.kind.meshData.flatMap({ state.snapshot.meshes[$0.meshID] }) else { throw CheckFailure(description: "No jar") }
+        func middle(_ face: PGFaceRecord, _ mesh: MeshHandle) -> SIMD3<Double> {
+            let ids = Set(mesh.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID))
+            return mesh.vertices.filter { ids.contains($0.id) }.reduce(SIMD3<Double>.zero) { $0 + SIMD3($1.position.x, $1.position.y, $1.position.z) } / Double(ids.count)
+        }
+        // Sculpt levels need a shape of quads, which the caps of the jar are not.
+        let quads = try jar.applySubdivide(levels: 1, preserveBoundaries: true, pinBoundaryCorners: true).get().mesh
+        for name in ["levels", "modifier"] {
+            let mesh = name == "levels" ? quads : jar
+            _ = state.commit(name == "levels" ? .batch(commands: [.replaceMesh(meshID: jar.meshID, newMesh: quads, label: "Quads"), .setMultires(meshID: jar.meshID, sculpt: try MultiresSculpt(cage: quads, levels: 1))], label: "Levels")
+                             : .addModifier(objectID: id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))))
+            await paint.settle()
+            try await pause()
+            try require(name == "levels" ? state.snapshot.sculpts[jar.meshID] != nil : state.snapshot.objects[id]?.kind.meshData?.modifiers.count == 1, "\(name) are set up")
+            let front = withExtendedLifetime(mesh) { mesh.faces.map { (id: $0.id, middle: middle($0, mesh)) }.max { $0.middle.z < $1.middle.z } }
+            guard let front else { throw CheckFailure(description: "No faces") }
+            state.updateSelection { $0.selectedFaceIDs = [front.id] }
+            for tool in [PaintTool.Tool.fill, .gradient] {
+                paint.tool = tool
+                paint.reach = .faces
+                paint.color = tool == .fill ? [0.1, 0.9, 0.2] : [0.9, 0.1, 0.8]
+                let before = state.snapshot.semanticHash()
+                try await drag(tool == .fill ? [[0.5, 0.5]] : line([0.5, 0.35], [0.5, 0.65]), controller)
+                try require(state.snapshot.semanticHash() != before, "\(tool.rawValue) one face, \(name): \(paint.problem ?? state.statusBannerMessage ?? "no message")")
+                try await undo(state)
+                try require(state.snapshot.semanticHash() == before && state.selection.selectedFaceIDs == [front.id], "undo takes the \(tool.rawValue) only")
+            }
+            try await undo(state)
+            try require(state.snapshot.sculpts.isEmpty && state.snapshot.objects[id]?.kind.meshData?.modifiers.isEmpty == true, "\(name) are undone")
+            await paint.settle()
+        }
+        paint.reach = .object
+        paint.tool = .brush
+    }
+
+    private static func undo(_ state: DocumentEditorState) async throws { try await pause(); state.performUndo(); await state.paint.settle(); try await pause() }
+
     private static func runPaintChecks(_ controller: StudioWindowController) async throws {
         let original = controller.macPolyDocument.editorState.snapshot.materials
         let state = try await jar(controller), paint = state.paint
         func stack() -> PaintStack? { paint.stack }
-        func undo() async throws { try await pause(); state.performUndo(); await paint.settle(); try await pause() }
+        func undo() async throws { try await Self.undo(state) }
         try require(paint.problem == nil && paint.inspection?.obstacle == nil, "ready: \(paint.problem ?? "")")
 
         paint.brush.radius = 30
@@ -199,6 +240,7 @@ extension InterfacePicture {
         paint.edit(.mergeDown(stack()!.layers[1].id))
         await paint.settle()
         try require(stack()?.layers.count == 1, "merge down")
+        try await fillChosenFace(state, controller)
         paint.removeAll(keepingMaps: false)
         await paint.settle()
         try require(state.snapshot.paintStacks.isEmpty && state.snapshot.images.isEmpty && state.snapshot.materials == original, "removing restores the original")

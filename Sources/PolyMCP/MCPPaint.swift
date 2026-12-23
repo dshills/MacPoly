@@ -56,7 +56,7 @@ extension MCPToolRegistry {
                     "stencilAngle": S.number("Degrees."),
                     "cloneFrom": S.array(items: S.number("Coordinate"), description: "Canvas place that clone copies from."),
                     "region": S.string("Part for fill and gradient. Default object, or faces when faces are given.", enumValues: ["object", "faces", "island", "similar"]),
-                    "faces": S.array(items: S.integer("Face ID"), description: "Faces for region faces."),
+                    "faces": S.array(items: S.integer("Face ID"), description: "Faces for region faces, named on the shape as it is edited. Everything that sculpt levels and modifiers make of them is painted."),
                     "tolerance": S.number("Color difference for region similar, 0 to 1. Default 0.1."),
                     "radial": S.boolean("Round gradient."),
                     "endColor": S.vec3("sRGB color at the end of a gradient. Without it the gradient fades out.")
@@ -287,7 +287,7 @@ extension MCPToolRegistry {
                             guard let face = raw.intValue.flatMap({ UInt64(exactly: $0) }) else { throw paintError("Face IDs are whole numbers.") }
                             return face
                         }
-                        region = .faces(Set(faces))
+                        region = .faces(try PaintTarget.faces(Set(faces), of: id, in: snapshot, evaluator: evaluator))
                     default: throw paintError("Regions are object, faces, island and similar.")
                     }
                     stack = try stack.filling(region, layer: layer, values: values, mask: mask, strength: strength, gradient: gradient, view: view, surface: surface, slot: slot,

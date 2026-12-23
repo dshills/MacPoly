@@ -101,7 +101,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
   - `pressureSize`: light pressure paints narrower. On by default.
   - `pressureStrength`: light pressure paints fainter. Off by default.
 
-  A stroke with too many dabs for its fine brush is refused as a whole. `fill` with `faces` paints those faces, and refuses `faces`, `points` or `tolerance` that do not fit the `region`.
+  A stroke with too many dabs for its fine brush is refused as a whole. `fill` with `faces` paints those faces of the edited shape and everything that sculpt levels and modifiers make of them. It refuses faces that the edited shape does not have, and `faces`, `points` or `tolerance` that do not fit the `region`.
 
   Values of the wrong type are refused before anything changes. So are a `size` or `separateTiles` that existing paint layers cannot follow. A stroke that left something out lists it under `warnings`: it reached its memory limit, or met faces without a place in the UV map.
 - **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array, **SimpleDeform Twist/Bend/Taper**, **3D fBM Noise Displace**) with deterministic evaluation diagnostics.
