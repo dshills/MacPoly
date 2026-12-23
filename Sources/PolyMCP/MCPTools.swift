@@ -31,7 +31,7 @@ internal struct MCPToolRegistry: Sendable {
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
-            description: "Create a new MacPoly scene replacing the current document (template: 'default' with cube/camera/light or 'empty').",
+            description: "Start a new scene (template: 'default' with cube/camera/light or 'empty').",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty"]),
                 "name": MCPSchemaBuilder.string("Optional scene name.")
@@ -4976,7 +4976,7 @@ internal struct MCPToolRegistry: Sendable {
                 suggestedAction: "Use template 'default' or 'empty'."
             )
         }
-        await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
+        try await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
         return .json(.object([
             "template": .string(template),
             "name": .string(snapshot.name),
@@ -4990,16 +4990,18 @@ internal struct MCPToolRegistry: Sendable {
         let path = try requireString("path", in: args)
         let url = resolvePathURL(path)
         let loaded = try PackageReader().read(at: url)
-        await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        try await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        // A project that was already open may hold edits that are not in the file.
+        let current = await host.readSnapshot()
         return .json(.object([
             "path": .string(url.path),
-            "name": .string(loaded.snapshot.name),
-            "documentID": .string(loaded.snapshot.documentID.uuidString),
-            "generation": .int(Int64(loaded.snapshot.generation)),
-            "objectCount": .int(Int64(loaded.snapshot.objects.count)),
+            "name": .string(current.name),
+            "documentID": .string(current.documentID.uuidString),
+            "generation": .int(Int64(current.generation)),
+            "objectCount": .int(Int64(current.objects.count)),
             "wasMigrated": .bool(loaded.wasMigrated),
             "requiresRepair": .bool(loaded.requiresRepair),
-            "semanticHash": .string(loaded.snapshot.semanticHash()),
+            "semanticHash": .string(current.semanticHash()),
             "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
         ]))
     }
