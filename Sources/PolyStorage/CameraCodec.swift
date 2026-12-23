@@ -16,6 +16,7 @@ extension PackageCodec {
                 "distance": .double(focus.distance),
                 "objectID": focus.objectID.map { .string($0.uuidString) } ?? .null,
                 "fStop": .double(focus.fStop),
+                "point": .array([focus.localPoint.x, focus.localPoint.y, focus.localPoint.z].map { .double($0) }),
                 "blades": .int64(Int64(focus.blades)),
                 "bladeRotationDegrees": .double(focus.bladeRotationDegrees)
             ])
@@ -45,11 +46,64 @@ extension PackageCodec {
                 guard let uuid = id.stringValue.flatMap(UUID.init(uuidString:)) else { throw fail("Invalid focus object.") }
                 target = ObjectID(rawValue: uuid)
             }
-            optics.focus = CameraFocus(isEnabled: enabled, distance: distance, objectID: target, fStop: fStop,
+            guard let point = focus["point"]?.arrayValue?.compactMap(\.doubleValue), point.count == 3 else { throw fail("Invalid focus point.") }
+            optics.focus = CameraFocus(isEnabled: enabled, distance: distance, objectID: target,
+                                       localPoint: SIMD3(point[0], point[1], point[2]), fStop: fStop,
                                        blades: blades, bladeRotationDegrees: rotation)
         }
         do { try optics.validate() } catch { throw fail(error.localizedDescription) }
         return optics
+    }
+
+    static func encodeViewfinder(_ view: CameraViewfinder) -> CanonicalJSONValue {
+        .object([
+            "guides": .array(CameraGuide.allCases.filter(view.guides.contains).map { .string($0.rawValue) }),
+            "surround": .double(view.surround),
+            "backdrops": .array(view.backdrops.map { item in
+                var value: [String: CanonicalJSONValue] = [
+                    "id": .string(item.id.uuidString), "name": .string(item.name), "opacity": .double(item.opacity),
+                    "inFront": .bool(item.isInFront), "fit": .string(item.fit.rawValue), "visible": .bool(item.isVisible),
+                    "startFrame": .int64(Int64(item.startFrame))
+                ]
+                switch item.source {
+                case .picture(let id): value["imageID"] = .string(id.uuidString)
+                case .movie(let path): value["moviePath"] = .string(path)
+                }
+                return .object(value)
+            })
+        ])
+    }
+
+    static func decodeViewfinder(_ stored: CanonicalJSONValue?, member: String) throws -> CameraViewfinder {
+        guard let stored, !stored.isNull else { return .standard }
+        func fail(_ detail: String) -> StorageError { .schemaValidationFailed(member: member, detail: detail) }
+        guard let value = stored.objectValue, let surround = value["surround"]?.doubleValue,
+              let names = value["guides"]?.arrayValue, let list = value["backdrops"]?.arrayValue else {
+            throw fail("Invalid camera view.")
+        }
+        let guides = try names.map { name in
+            guard let guide = name.stringValue.flatMap(CameraGuide.init(rawValue:)) else { throw fail("Unknown camera guide.") }
+            return guide
+        }
+        let backdrops = try list.map { entry -> CameraBackdrop in
+            guard let item = entry.objectValue, let id = item["id"]?.stringValue.flatMap(UUID.init(uuidString:)),
+                  let name = item["name"]?.stringValue, let opacity = item["opacity"]?.doubleValue,
+                  let inFront = item["inFront"]?.boolValue, let fit = item["fit"]?.stringValue.flatMap(CameraBackdrop.Fit.init(rawValue:)),
+                  let visible = item["visible"]?.boolValue, let start = item["startFrame"]?.intValue else {
+                throw fail("Invalid camera background.")
+            }
+            let source: CameraBackdrop.Source
+            switch (item["imageID"]?.stringValue.flatMap(UUID.init(uuidString:)), item["moviePath"]?.stringValue) {
+            case (let image?, nil): source = .picture(ImageID(rawValue: image))
+            case (nil, let path?): source = .movie(path: path)
+            default: throw fail("Invalid camera background source.")
+            }
+            return CameraBackdrop(id: id, name: name, source: source, opacity: opacity, isInFront: inFront, fit: fit,
+                                  isVisible: visible, startFrame: start)
+        }
+        let view = CameraViewfinder(guides: Set(guides), surround: surround, backdrops: backdrops)
+        do { try view.validate() } catch { throw fail(error.localizedDescription) }
+        return view
     }
 
     static func encodeRealistic(_ settings: PathTracerSettings) -> CanonicalJSONValue {

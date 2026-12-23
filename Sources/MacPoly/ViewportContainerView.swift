@@ -87,6 +87,8 @@ struct ViewportContainerView: View {
                     metalUnavailableFallbackView
                 }
 
+                CameraViewfinderOverlay(editor: editorState)
+
                 // Box-selection marquee overlay
                 if let rect = selectionBox {
                     Rectangle()
@@ -104,6 +106,9 @@ struct ViewportContainerView: View {
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                    if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
+                        CameraViewfinderBar(editor: editorState, id: id, camera: camera)
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { statusBadges }.fixedSize()
                         VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)

@@ -1927,10 +1927,59 @@
           "exclusiveMinimum": 0
         },
         "sensorWidthMM": {
-          "description": "Horizontal sensor width in millimeters (default 36 mm per SURF-03).",
+          "description": "Sensor width in millimeters. Without optics the picture is always 36 mm wide.",
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 36.0
+        },
+        "optics": {
+          "description": "Needs camera-optics.v1. Without it the lens is a full-frame one without shift or blur.",
+          "type": "object",
+          "required": ["sensorHeightMM", "fit", "shiftX", "shiftY"],
+          "properties": {
+            "sensorHeightMM": { "type": "number", "minimum": 1, "maximum": 1000 },
+            "fit": { "enum": ["automatic", "horizontal", "vertical"] },
+            "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
+            "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "focus": {
+              "type": "object",
+              "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "distance": { "type": "number", "minimum": 0.05 },
+                "objectID": { "$ref": "#/$defs/nullableUUID" },
+                "point": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "fStop": { "type": "number", "minimum": 0.1, "maximum": 1024 },
+                "blades": { "type": "integer", "minimum": 0, "maximum": 16 },
+                "bladeRotationDegrees": { "type": "number" }
+              }
+            }
+          }
+        },
+        "viewfinder": {
+          "description": "Guides and backgrounds of the camera view. Needs camera-optics.v1. Never shown in renders.",
+          "type": "object",
+          "required": ["guides", "surround", "backdrops"],
+          "properties": {
+            "guides": { "type": "array", "items": { "enum": ["thirds", "center", "diagonals", "actionSafe", "titleSafe"] } },
+            "surround": { "type": "number", "minimum": 0, "maximum": 1 },
+            "backdrops": {
+              "type": "array", "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "opacity", "inFront", "fit", "visible", "startFrame"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "imageID": { "$ref": "#/$defs/uuid" },
+                  "moviePath": { "type": "string" },
+                  "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "fit": { "enum": ["fill", "fit", "stretch"] },
+                  "startFrame": { "type": "integer" }
+                },
+                "oneOf": [{ "required": ["imageID"] }, { "required": ["moviePath"] }]
+              }
+            }
+          }
         },
         "orthographicWidth": {
           "description": "Horizontal view width in meters for orthographic projection.",

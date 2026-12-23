@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Which side of the picture the sensor size describes.
 public enum SensorFit: String, Sendable, Hashable, Codable, CaseIterable {
@@ -18,18 +19,21 @@ public struct CameraFocus: Sendable, Hashable, Codable {
     public var isEnabled: Bool
     /// Meters from the camera to the plane in focus, measured along the view direction.
     public var distance: Double
-    /// Keeps this object's origin in focus. The distance applies when it is nil or missing.
+    /// Keeps a point on this object in focus. The distance applies when it is nil or missing.
     public var objectID: ObjectID?
+    /// The point in focus, in the object's own space.
+    public var localPoint: SIMD3<Double>
     public var fStop: Double
     /// Fewer than three blades give a round opening.
     public var blades: Int
     public var bladeRotationDegrees: Double
 
-    public init(isEnabled: Bool = true, distance: Double = 6, objectID: ObjectID? = nil, fStop: Double = 2.8,
-                blades: Int = 0, bladeRotationDegrees: Double = 0) {
+    public init(isEnabled: Bool = true, distance: Double = 6, objectID: ObjectID? = nil, localPoint: SIMD3<Double> = .zero,
+                fStop: Double = 2.8, blades: Int = 0, bladeRotationDegrees: Double = 0) {
         self.isEnabled = isEnabled
         self.distance = distance
         self.objectID = objectID
+        self.localPoint = localPoint
         self.fStop = fStop
         self.blades = blades
         self.bladeRotationDegrees = bladeRotationDegrees
@@ -103,9 +107,36 @@ public struct CameraOptics: Sendable, Hashable, Codable {
         guard CameraFocus.fStopRange.contains(focus.fStop) else {
             throw PolyCoreError.invalidOperation("Choose an f-stop between 0.1 and 1024.")
         }
+        guard focus.localPoint.isFinite, simd_length(focus.localPoint) <= 1e7 else {
+            throw PolyCoreError.invalidOperation("Choose a focus point on the object.")
+        }
         guard (0...16).contains(focus.blades), focus.bladeRotationDegrees.isFinite else {
             throw PolyCoreError.invalidOperation("Choose up to 16 aperture blades and a finite rotation.")
         }
+    }
+}
+
+public extension CameraOptics {
+    /// Millimeters across the blur disc that still looks sharp in a finished picture.
+    func sharpDiscMM(aspectRatio: Double) -> Double {
+        let width = horizontalSpanMM(aspectRatio: aspectRatio)
+        return (width * width * (1 + 1 / (aspectRatio * aspectRatio))).squareRoot() / 1500
+    }
+
+    /// Nearest and farthest distance in meters that still looks sharp. The far end may be infinite.
+    func sharpRange(focalLengthMM: Double, aspectRatio: Double) -> ClosedRange<Double>? {
+        guard let focus, focus.isEnabled else { return nil }
+        let f = focalLengthMM, s = max(focus.distance * 1000, f * 1.001)
+        let spread = focus.fStop * sharpDiscMM(aspectRatio: aspectRatio) * (s - f)
+        let near = s * f * f / (f * f + spread), rest = f * f - spread
+        return near / 1000 ... (rest > 0 ? s * f * f / rest / 1000 : .infinity)
+    }
+
+    /// An f-stop that melts the far background into blur 3 percent of the picture wide, within what lenses offer.
+    func softFStop(focalLengthMM f: Double, distance: Double, aspectRatio: Double) -> Double {
+        let blur = horizontalSpanMM(aspectRatio: aspectRatio) * 0.03
+        let stop = f * f / (max(distance * 1000 - f, f) * blur)
+        return min(max((stop * 10).rounded() / 10, 1.2), 8)
     }
 }
 
@@ -149,9 +180,10 @@ public extension CameraOptics {
 }
 
 public extension DocumentSnapshot {
-    /// True when a camera or one of its curves needs the lens reader.
+    /// True when a camera, one of its curves or the Realistic settings need the lens reader.
     var usesCameraOptics: Bool {
-        objects.values.contains { $0.kind.cameraData.map { $0.optics != .standard } ?? false } ||
+        renderSettings.realistic != nil ||
+            objects.values.contains { $0.kind.cameraData.map { $0.optics != .standard || $0.viewfinder != .standard } ?? false } ||
             (propertyAnimation.map { animation in
                 animation.curves.contains { $0.target.channel.isCameraLens } ||
                     animation.drivers.contains { $0.target.channel.isCameraLens ||

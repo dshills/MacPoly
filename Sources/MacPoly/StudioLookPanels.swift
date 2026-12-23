@@ -360,7 +360,7 @@ struct LensPanel: View {
     }
 }
 
-private struct LensButton: View {
+struct LensButton: View {
     let length: Int
     let name: String
     let chosen: Bool

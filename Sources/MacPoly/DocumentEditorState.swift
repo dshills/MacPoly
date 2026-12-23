@@ -197,7 +197,16 @@ public final class DocumentEditorState {
     var hasTransientRenderChanges: Bool {
         hasActivePreview || sculptPreviewMeshOverride != nil || paintPreviewImageOverride != nil
     }
-    public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
+    /// Saved with the project. A change is one undo step.
+    public var pathTracerSettings: PathTracerSettings {
+        get { snapshot.renderSettings.pathTracing() }
+        set {
+            guard newValue != pathTracerSettings else { return }
+            var settings = snapshot.renderSettings
+            settings.realistic = newValue
+            _ = commit(.updateRenderSettings(settings))
+        }
+    }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
     public var snapSettings: SnapSettings = SnapSettings()
@@ -253,6 +262,7 @@ public final class DocumentEditorState {
     let groomTool = GroomTool()
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
+    let cameraView = CameraViewTool()
     let knife = KnifeTool()
     let physicsCanvas = PhysicsCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
@@ -606,6 +616,11 @@ public final class DocumentEditorState {
             publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues)
             return
         }
+        if navigating, cameraView.isMoving, let packet = currentPacket, packet.documentRevision == snapshot.revision {
+            navigationSource = source
+            publishScene(packet, repairIssues: snapshot.repairIssues)
+            return
+        }
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
@@ -694,7 +709,7 @@ public final class DocumentEditorState {
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
-        self.currentPacket = packet
+        self.currentPacket = cameraView.framing(packet, in: self)
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics
@@ -869,7 +884,9 @@ public final class DocumentEditorState {
             highContrast: preferences.effectiveHighContrast
         )
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? references.marks(in: self)
-        context.references = references.overlays(in: self)
+        context.references = references.overlays(in: self) + cameraView.overlays(in: self)
+        context.showsCameraBlur = cameraView.showsBlur && cameraView.active(in: self) != nil && !xRayEnabled &&
+            (shadingMode == .materialPreview || shadingMode == .sceneLit)
         return context
     }
 
@@ -1920,11 +1937,7 @@ public final class DocumentEditorState {
     }
 
     public func syncLockedCameraIfNeeded() {
-        guard let camID = editorCamera.activeSceneCameraID,
-              let camObj = snapshot.objects[camID],
-              case .camera(let camData) = camObj.kind,
-              camData.lockedToView else { return }
-        _ = commit(.setTransform(objectID: camID, transform: editorCamera.toWorldTransform()))
+        cameraView.endMove(in: self)
     }
 
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
@@ -4188,6 +4201,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         default: break
         }
@@ -4459,7 +4473,6 @@ public final class DocumentEditorState {
             )
             if commit(cmd) {
                 shadingMode = .sceneLit
-                pathTracerSettings.focusDistance = plan.focusDistance
                 statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
                 reevaluateScene()
             }

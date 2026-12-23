@@ -1547,11 +1547,13 @@ public enum GLBImporter {
                 let aspect = doubleValue(persp["aspectRatio"]).flatMap { $0 > 0 ? $0 : nil } ?? (16.0 / 9.0)
                 let zfar = doubleValue(persp["zfar"]).flatMap { $0 > znear ? $0 : nil } ?? 1000.0
                 // Invert yfov = 2 * atan((36 / aspect) / (2 * f)) -> f = (36 / aspect) / (2 * tan(yfov / 2))
-                let focalLengthMM = (CameraMath.horizontalSensorMM / aspect) / (2.0 * tan(yfov * 0.5))
+                let optics = GLBCameraLens.optics(cObj)
+                let focalLengthMM = (optics.horizontalSpanMM(aspectRatio: aspect) / aspect) / (2.0 * tan(yfov * 0.5))
                 out.append(CameraData(
                     projection: .perspective(focalLengthMM: focalLengthMM),
                     nearClip: znear,
-                    farClip: zfar
+                    farClip: zfar,
+                    optics: optics
                 ))
 
             case "orthographic":
@@ -1566,7 +1568,8 @@ public enum GLBImporter {
                 out.append(CameraData(
                     projection: .orthographic(width: xmag * 2.0),
                     nearClip: znear,
-                    farClip: zfar
+                    farClip: zfar,
+                    optics: GLBCameraLens.optics(cObj)
                 ))
 
             default:

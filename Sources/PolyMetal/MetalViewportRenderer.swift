@@ -116,6 +116,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
     private var referenceRenderer: ReferencePictureRenderer?
+    private var cameraBlur: CameraBlurRenderer?
     private var physicsRenderer: PhysicsOverlayRenderer?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
@@ -734,6 +735,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             )
         }
 
+        if !usePathTracing, diagnosticMode == .none {
+            drawCameraBlur(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex)
+        }
+
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
         drawReferences(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex, xRay: xRay)
         if !isShotPreview {
@@ -797,6 +802,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         Self.signposter.endInterval("ViewportFrame", state)
+    }
+
+    /// Shows the camera's depth of field while editing. Path-traced frames already have it.
+    private func drawCameraBlur(commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                                color: any MTLTexture, depth: any MTLTexture) {
+        guard !isShotPreview, overlayContext.showsCameraBlur, let cache = resourceCache,
+              let lens = CameraBlurRenderer.Lens(packet.activeCamera, width: color.width, height: color.height) else {
+            cameraBlur = nil
+            return
+        }
+        let renderer = cameraBlur.flatMap { $0.cache === cache ? $0 : nil } ?? CameraBlurRenderer(cache: cache)
+        cameraBlur = renderer
+        renderer.encode(lens, commandBuffer: commandBuffer, color: color, depth: depth)
     }
 
     /// A shot shows what the camera records, so it has none.

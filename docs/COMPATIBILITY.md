@@ -93,6 +93,23 @@ A project with physics settings, joints or a solved motion has the required feat
 - Joints cannot hold cloth or soft bodies. Cloth and soft bodies do not push solids or collide with other cloth objects.
 - Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth and soft bodies exports to USD only. OBJ, STL, PLY, SVG and Alembic hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
+
+### 2.6 Camera lenses and saved Realistic settings need reader 1.17.0
+
+A project has the required feature `camera-optics.v1` when one of its cameras has its own sensor, lens shift, focus, guides or backgrounds, when one of those is animated, or when its Realistic settings were changed. Earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Older projects look the same: their cameras keep a sensor 36 mm wide and no focus of their own.
+- A camera's own focus wins over the f-stop and focus distance of the Realistic settings. The command line and MCP can still override both for one picture.
+- Blur, guides and backgrounds in the camera view help you work. Blur also shows in Realistic pictures. Guides and backgrounds never show in renders.
+- A background movie stays in its own file. MacPoly looks where it was, then next to the project.
+- The number of aperture blades is stored, but does not change the picture yet.
+
+| Format | Lens data |
+| --- | --- |
+| GLB, glTF | The field of view, and everything else in `extras.macpolyLens` for MacPoly. Other apps see no shift or blur, and the export report says so |
+| USD | Sensor, shift, f-stop and focus distance as standard camera attributes |
+| FBX | Cameras are left out, and the export report says so |
+| Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
 ---

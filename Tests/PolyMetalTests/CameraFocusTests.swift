@@ -34,6 +34,24 @@ final class CameraFocusTests: XCTestCase {
         }
     }
 
+    /// Published fields of view of real cameras focused at infinity.
+    func testRealCamerasSeeTheirPublishedFieldOfView() {
+        func degrees(_ optics: CameraOptics, _ lens: Double, _ aspect: Double) -> SIMD2<Double> {
+            let m = CameraMath.perspective(focalLengthMM: lens, aspectRatio: aspect, near: 0.1, far: 10, optics: optics)
+            return SIMD2(atan(1 / m.columns.0.x), atan(1 / m.columns.1.y)) * 360 / .pi
+        }
+        let full = degrees(CameraOptics(sensorWidthMM: 36, sensorHeightMM: 24, fit: .automatic), 50, 1.5)
+        XCTAssertEqual(full.x, 39.6, accuracy: 0.05)
+        XCTAssertEqual(full.y, 27.0, accuracy: 0.05)
+        let wide = degrees(CameraOptics(sensorWidthMM: 36, sensorHeightMM: 24, fit: .vertical), 24, 1.5)
+        XCTAssertEqual(wide.x, 73.7, accuracy: 0.05)
+        XCTAssertEqual(wide.y, 53.1, accuracy: 0.05)
+        // Turned upright, the long side of the sensor still spans the long side of the picture.
+        let upright = degrees(CameraOptics(sensorWidthMM: 36, sensorHeightMM: 24, fit: .automatic), 50, 1 / 1.5)
+        XCTAssertEqual(upright.x, 27.0, accuracy: 0.05)
+        XCTAssertEqual(upright.y, 39.6, accuracy: 0.05)
+    }
+
     func testSensorFitAndShift() throws {
         let sensor = CameraOptics(sensorWidthMM: 20, sensorHeightMM: 10, fit: .automatic)
         XCTAssertEqual(sensor.horizontalSpanMM(aspectRatio: 2), 20)
@@ -63,8 +81,14 @@ final class CameraFocusTests: XCTestCase {
         XCTAssertNotEqual(sharp, blurred)
         XCTAssertEqual(try picture(focused, base), blurred)
         var pinhole = base
-        pinhole.overridesCameraFocus = true
+        pinhole.overridesCameraFStop = true
         XCTAssertEqual(try picture(focused, pinhole), sharp)
+        var nearer = base
+        nearer.focusDistance = 0.8
+        nearer.overridesCameraFocusDistance = true
+        var expected = manual
+        expected.focusDistance = 0.8
+        XCTAssertEqual(try picture(focused, nearer), try picture(plain, expected), "The camera keeps its f-stop.")
         let (off, _) = try scene(CameraOptics(focus: CameraFocus(isEnabled: false, distance: 1.5, fStop: 0.5)))
         XCTAssertEqual(try picture(off, manual), sharp)
     }

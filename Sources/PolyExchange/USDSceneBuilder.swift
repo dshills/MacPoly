@@ -272,14 +272,42 @@ struct USDSceneBuilder {
         if word(node, "projection") == "orthographic" {
             data.projection = .orthographic(width: min(1e6, max(1e-4, (aperture ?? 20.955) / 10 * unit)))
         } else {
-            // MacPoly's frame is 36 mm wide.
-            data.projection = .perspective(focalLengthMM: min(10_000, max(1, (number(node, "focalLength") ?? 50) * 36 / (aperture ?? 20.955))))
+            let width = aperture ?? 20.955
+            let focal = min(10_000, max(1, number(node, "focalLength") ?? 50))
+            data.projection = .perspective(focalLengthMM: focal)
+            data.optics.sensorWidthMM = width
+            if width != CameraMath.horizontalSensorMM, let height = number(node, "verticalAperture"), height > 0 { data.optics.sensorHeightMM = height }
+            if let fit = word(node, "macpoly:sensorFit").flatMap(SensorFit.init(rawValue:)),
+               let range = node.property("macpoly:sensor").flatMap(current), case let sensor = layer.numbers(range, limit: 2), sensor.count == 2 {
+                data.optics.fit = fit
+                data.optics.sensorWidthMM = sensor[0]
+                data.optics.sensorHeightMM = sensor[1]
+            }
+            if (try? data.optics.validate()) == nil {
+                // An unusual sensor size keeps its field of view on a 36 mm wide frame.
+                data.optics = .standard
+                data.projection = .perspective(focalLengthMM: min(10_000, max(1, focal * CameraMath.horizontalSensorMM / width)))
+            }
         }
+        lens(node, width: aperture ?? 20.955, into: &data)
         if let range = node.property("clippingRange").flatMap(current), case let clip = layer.numbers(range, limit: 2), clip.count == 2, clip[0] > 0, clip[1] > clip[0], clip[1].isFinite {
             data.nearClip = max(1e-4, clip[0] * unit)
             data.farClip = max(data.nearClip * 2, clip[1] * unit)
         }
         return data
+    }
+
+    /// Lens shift and depth of field. An f-stop of zero means everything is sharp.
+    private func lens(_ node: Node, width: Double, into data: inout CameraData) {
+        var optics = data.optics
+        let side = optics.fit == .vertical ? optics.sensorHeightMM : optics.sensorWidthMM
+        let fitted: Double = if case .perspective = data.projection, optics != .standard { side } else { width }
+        optics.shiftX = (number(node, "horizontalApertureOffset") ?? 0) / fitted
+        optics.shiftY = (number(node, "verticalApertureOffset") ?? 0) / fitted
+        if let fStop = number(node, "fStop"), fStop > 0, let distance = number(node, "focusDistance"), distance > 0 {
+            optics.focus = CameraFocus(distance: max(CameraFocus.distanceRange.lowerBound, distance * unit), fStop: fStop)
+        }
+        if (try? optics.validate()) != nil { data.optics = optics }
     }
 
     private mutating func light(_ node: Node, _ type: String, title: String) -> LightData {

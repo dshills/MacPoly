@@ -103,7 +103,7 @@ extension BlendSavePlan {
         }
         let packedBytes = packedImages.flatMap(\.tiles).reduce(0) { $0+$1.image.encodedBytes.count }
         if packedBytes > BlendLimits.packed { errors.insert("Reduce packed material images below 256 MiB.") }
-        if !Set(doc.images.keys).subtracting(used).subtracting(doc.referencePictureImageIDs).isEmpty {
+        if !Set(doc.images.keys).subtracting(used).subtracting(doc.referencePictureImageIDs).subtracting(doc.cameraBackdropImageIDs).isEmpty {
             losses.insert("Images that no written material slot uses stay in MacPoly.")
         }
     }

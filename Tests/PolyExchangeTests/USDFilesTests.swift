@@ -116,7 +116,7 @@ final class USDFilesTests: XCTestCase {
         XCTAssertEqual(tint.baseColorFactor.y, 0.4, accuracy: 1e-6)
         XCTAssertFalse(try object("Hidden").renderVisible)
         guard case .camera(let camera) = try object("Lens").kind, case .perspective(let length) = camera.projection else { return XCTFail("No camera") }
-        XCTAssertEqual(length, 72, accuracy: 0.01)
+        XCTAssertEqual(camera.optics.fullFrameFocalLengthMM(length, aspectRatio: 1), 72, accuracy: 0.01, "The file's own sensor keeps the same view.")
         XCTAssertEqual(camera.nearClip, 0.1, accuracy: 1e-6)
         guard case .light(let lamp) = try object("Lamp").kind, case .area(let width, let height) = lamp.kind else { return XCTFail("No light") }
         XCTAssertEqual([width, height, lamp.intensity], [2, 1, 12])

@@ -25,7 +25,7 @@ final class CameraOpticsStorageTests: XCTestCase {
         var scene = DocumentSnapshot.makeDefault()
         let target = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
         let near = CameraOptics(sensorWidthMM: 23.5, sensorHeightMM: 15.6, fit: .automatic, shiftX: 0.2, shiftY: -0.1,
-                                focus: CameraFocus(distance: 1.25, fStop: 1.4, blades: 6, bladeRotationDegrees: 15))
+                                focus: CameraFocus(distance: 1.25, localPoint: SIMD3(0.1, -2, 3.5), fStop: 1.4, blades: 6, bladeRotationDegrees: 15))
         let far = CameraOptics(focus: CameraFocus(isEnabled: false, distance: 40, objectID: target, fStop: 11))
         let a = camera("Near", near, in: &scene), b = camera("Far", far, in: &scene)
         let (manifest, reopened, _) = try write(scene)
@@ -35,7 +35,26 @@ final class CameraOpticsStorageTests: XCTestCase {
         XCTAssertFalse(reopened.isReadOnly)
         XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
         XCTAssertTrue(manifest.requiredFeatures.contains("camera-optics.v1"))
-        XCTAssertFalse(manifest.requiredFeatures.contains("realistic-settings.v1"))
+    }
+
+    func testGuidesAndBackgroundsAreSavedAndKeepTheirPictures() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+        let image = ImageResource(name: "Plate", format: .png, width: 1, height: 1, encodedBytes: png)
+        scene.images[image.id] = image
+        let id = camera("Shot", .standard, in: &scene)
+        let view = CameraViewfinder(guides: [.thirds, .titleSafe], surround: 0.8, backdrops: [
+            CameraBackdrop(name: "Plate", source: .picture(image.id), opacity: 0.4, isInFront: true, fit: .fit),
+            CameraBackdrop(name: "Take 3", source: .movie(path: "/Movies/Take 3.mov"), isVisible: false, startFrame: 12)])
+        var data = CameraData()
+        data.viewfinder = view
+        scene.objects[id]?.kind = .camera(data)
+        let (manifest, reopened, _) = try write(scene)
+        XCTAssertEqual(reopened.objects[id]?.kind.cameraData?.viewfinder, view)
+        XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let cleaned = try DocumentReducer.apply(command: .removeUnusedResources, to: reopened, selection: SelectionState()).get()
+        XCTAssertNotNil(cleaned.snapshot.images[image.id])
     }
 
     func testRealisticSettingsAreSavedWithTheProject() throws {
@@ -47,7 +66,7 @@ final class CameraOpticsStorageTests: XCTestCase {
         XCTAssertEqual(reopened.renderSettings.realistic, settings)
         XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
         XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
-        XCTAssertTrue(manifest.requiredFeatures.contains("realistic-settings.v1"))
+        XCTAssertTrue(manifest.requiredFeatures.contains("camera-optics.v1"))
     }
 
     func testProjectsWithoutLensesAreWrittenAsBefore() throws {

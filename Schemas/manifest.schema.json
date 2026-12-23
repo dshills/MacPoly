@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["camera-optics.v1", "realistic-settings.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "const": "camera-optics.v1" } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.17", "1.17.0"] } } }
     },
     {

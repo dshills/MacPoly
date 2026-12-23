@@ -907,6 +907,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         maxBounces: Int = 5
     ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
         let camSig = Self.cameraSignature(packet.activeCamera)
+        let lens = PathTracerSettings().focused(by: packet.activeCamera)
         let sizeChanged = (state.width != width || state.height != height || state.accumBeauty == nil)
         let sceneChanged = state.lastPacketIdentity != packet.packetIdentity || state.preparedScene == nil
             || state.lastForRender != forRender
@@ -949,8 +950,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             width: width,
             height: height,
             maxBounces: maxBounces,
-            apertureFStop: 0.0,
-            focusDistance: 6.0,
+            apertureFStop: lens.apertureFStop,
+            focusDistance: lens.focusDistance,
             transparentBackground: forRender && packet.environment.preset == .transparent,
             seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x517C_C1B7)
         )
@@ -1012,6 +1013,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         hasher.combine(vp.columns.3.y.bitPattern)
         hasher.combine(vp.columns.3.z.bitPattern)
         hasher.combine(vp.columns.3.w.bitPattern)
+        hasher.combine(cam.optics.focus)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 

@@ -1006,6 +1006,23 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     if let focus = optics.focus {
                         feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)
                         feedDouble(focus.fStop); feedInt64(Int64(focus.blades)); feedDouble(focus.bladeRotationDegrees)
+                        feedVec3(focus.localPoint)
+                    }
+                }
+                if cam.viewfinder != .standard {
+                    let view = cam.viewfinder
+                    feedTag("camera-viewfinder.v1")
+                    for guide in CameraGuide.allCases { feedBool(view.guides.contains(guide)) }
+                    feedDouble(view.surround)
+                    feedInt64(Int64(view.backdrops.count))
+                    for item in view.backdrops {
+                        feedString(item.id.uuidString); feedString(item.name)
+                        switch item.source {
+                        case .picture(let id): feedTag("picture"); feedString(id.uuidString)
+                        case .movie(let path): feedTag("movie"); feedString(path)
+                        }
+                        feedDouble(item.opacity); feedBool(item.isInFront); feedString(item.fit.rawValue)
+                        feedBool(item.isVisible); feedInt64(Int64(item.startFrame))
                     }
                 }
             case .light(let l):
@@ -1193,7 +1210,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedInt64(Int64(realistic.samplesPerPixel)); feedInt64(Int64(realistic.maxBounces))
             feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
-            feedDouble(realistic.motionBlurShutter); feedBool(realistic.overridesCameraFocus)
+            feedDouble(realistic.motionBlurShutter)
         }
 
         // Unknown optional JSON members sorted by key

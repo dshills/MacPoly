@@ -254,6 +254,8 @@ internal enum RenderCommand {
         }
 
         let capturedPathTraceOutput = OSAllocatedUnfairLock<PathTraceOutput?>(initialState: nil)
+        let tracing = effectiveSettings.pathTracing(samples: options.pathTracerSPP, bounces: options.pathTracerBounces,
+            denoise: options.pathTracerDenoise, fStop: options.pathTracerApertureFStop, focusDistance: options.pathTracerFocusDistance)
         let backend: any FrameRenderBackend
         do {
             switch options.engine {
@@ -261,14 +263,8 @@ internal enum RenderCommand {
                 backend = try MetalFrameRenderBackend()
             case .pathTracer:
                 let wantsAOVs = isSingleFrame && options.aovDirectoryPath != nil
-                let ptSettings = PathTracerSettings(
-                    samplesPerPixel: options.pathTracerSPP,
-                    maxBounces: options.pathTracerBounces,
-                    enableDenoiser: options.pathTracerDenoise,
-                    apertureFStop: options.pathTracerApertureFStop,
-                    focusDistance: options.pathTracerFocusDistance,
-                    enableAOVExport: wantsAOVs
-                )
+                var ptSettings = tracing
+                ptSettings.enableAOVExport = wantsAOVs
                 backend = try PathTracedFrameRenderBackend(
                     settings: ptSettings,
                     onOutput: { output in
@@ -570,7 +566,7 @@ internal enum RenderCommand {
         // RenderSettings samples are raster MSAA. Report path tracing samples
         // separately from the last successfully completed frame, even on error.
         let engineLabel: String? = options.engine == .pathTracer ? "pathtracer" : nil
-        let requestedSamples = options.engine == .pathTracer ? options.pathTracerSPP : effectiveSettings.samplesPerPixel
+        let requestedSamples = options.engine == .pathTracer ? tracing.samplesPerPixel : effectiveSettings.samplesPerPixel
         let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
 
         // 11. Handle movie encoding if requested
@@ -1053,7 +1049,7 @@ internal enum RenderCommand {
             )
             CLIIO.emitEnvelope(env, jsonMode: options.json) {
                 if options.engine == .pathTracer {
-                    let spp = lastPTOutput?.samplesRendered ?? options.pathTracerSPP
+                    let spp = lastPTOutput?.samplesRendered ?? tracing.samplesPerPixel
                     let aovNote = writtenAOVPaths != nil ? ", aovs=\(options.aovDirectoryPath ?? "")" : ""
                     return "RENDERED \(resultPayload.mode) [pathtracer]: \(options.outputPath) (rendered=\(framesRendered), reused=\(framesReused), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(spp) spp\(aovNote), elapsed=\(String(format: "%.2f", progress.elapsedSeconds))s)"
                 }

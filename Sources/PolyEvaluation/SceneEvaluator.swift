@@ -339,12 +339,15 @@ public final class SceneEvaluator: Sendable {
     /// The caller must request a new evaluation for *any* change to the scene,
     /// time, quality or selection. Never infer that from a document revision.
     public func reproject(_ packet: RenderPacket, cameraOverride: CameraOverride) -> RenderPacket {
+        reproject(packet, camera: Self.editorCamera(cameraOverride))
+    }
+
+    public func reproject(_ packet: RenderPacket, camera: EvaluatedCamera) -> RenderPacket {
         let start = CFAbsoluteTimeGetCurrent()
         let serial = state.withLock { state in
             state.packetSerial &+= 1
             return state.packetSerial
         }
-        let camera = Self.editorCamera(cameraOverride)
         // Derive relative coordinates from double-precision world matrices on
         // every orbit step. Accumulating Float deltas would drift at large offsets.
         func rebased(_ source: RenderInstance) -> RenderInstance {
@@ -1582,17 +1585,7 @@ public final class SceneEvaluator: Sendable {
                 SIMD4<Double>(-simd_dot(xAxis, pos), -simd_dot(yAxis, pos), -simd_dot(back, pos), 1.0)
             ))
 
-            var optics = camData.optics
-            for channel in CameraOptics.animatedChannels {
-                if let value = pose.propertyValues[AnimatedPath(camID.rawValue, channel)] { optics.set(value, for: channel) }
-            }
-            if let target = optics.focus?.objectID, let world = worldMatrices[target] {
-                let point = SIMD3<Double>(world.columns.3.x, world.columns.3.y, world.columns.3.z)
-                let depth = simd_dot(point - pos, forward)
-                if depth.isFinite {
-                    optics.focus?.distance = min(max(depth, CameraFocus.distanceRange.lowerBound), CameraFocus.distanceRange.upperBound)
-                }
-            }
+            let optics = CameraOptics.evaluated(camData.optics, of: camID, pose: pose, worldMatrices: worldMatrices)
 
             let evaluatedProjection: CameraProjection
             switch camData.projection {

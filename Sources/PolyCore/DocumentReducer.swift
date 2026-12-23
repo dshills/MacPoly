@@ -1367,7 +1367,7 @@ public enum DocumentReducer {
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs)
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.cameraBackdropImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1556,6 +1556,9 @@ public enum DocumentReducer {
                         guard target != objectID, next.objects[target] != nil else {
                             throw PolyCoreError.invalidOperation("Choose another object in the scene to focus on.")
                         }
+                    }
+                    for case let id? in camera.viewfinder.backdrops.map(\.imageID) where next.images[id] == nil {
+                        throw PolyCoreError.imageNotFound(id)
                     }
                     obj.kind = .camera(camera)
                     next.objects[objectID] = obj
@@ -2358,6 +2361,7 @@ public enum DocumentReducer {
             }
         }
         try camera.optics.validate()
+        try camera.viewfinder.validate()
     }
 
     private static func validateLight(_ light: LightData) throws {

@@ -1540,6 +1540,7 @@ public enum PackageCodec {
                     camObj["orthographicWidth"] = .double(w)
                 }
                 if cam.optics != .standard { camObj["optics"] = encodeOptics(cam.optics) }
+                if cam.viewfinder != .standard { camObj["viewfinder"] = encodeViewfinder(cam.viewfinder) }
                 oObj["camera"] = .object(camObj)
             case .light(let light):
                 oObj["kind"] = .string("light")
@@ -2060,7 +2061,8 @@ public enum PackageCodec {
                     farClip: farClip,
                     showSafeFrame: showSafeFrame,
                     lockedToView: lockToView,
-                    optics: try decodeOptics(camObj, member: member)
+                    optics: try decodeOptics(camObj, member: member),
+                    viewfinder: try decodeViewfinder(camObj["viewfinder"], member: member)
                 ))
             case "light":
                 guard let lightObj = oObj["light"]?.objectValue else {
