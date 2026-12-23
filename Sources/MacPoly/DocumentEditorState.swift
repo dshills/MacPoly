@@ -263,6 +263,8 @@ public final class DocumentEditorState {
     let uv = UVTool()
     let sculptTool = SculptTool()
     let rig = RigTool()
+    let shapes = ShapeKeyTool()
+    @ObservationIgnored private var showedShapeStage = false
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
@@ -615,12 +617,15 @@ public final class DocumentEditorState {
             return
         }
         var evalSnapshot = history.effectiveSnapshot
+        let staged = shapes.stage(evalSnapshot, selection: history.effectiveSelection, workspace: workspace)
+        if let staged { evalSnapshot = staged }
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        if staged != nil, let stage = shapes.stage { evalSnapshot = stage.picturing(evalSnapshot) }
         materialNodes.show(in: &evalSnapshot)
         // Paint that is not in the document yet shows on the canvas only.
         let painted = shot ? nil : paint.shown(evalSnapshot)
@@ -680,10 +685,11 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: painted != nil || showedPaint ? nil :
+            changes: painted != nil || showedPaint || staged != nil || showedShapeStage ? nil :
                 history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
         showedPaint = painted != nil
+        showedShapeStage = staged != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -972,8 +978,18 @@ public final class DocumentEditorState {
             return false
         }
 
+        guard let command = redirectingToShape(command) else { return false }
         let result = history.commit(command: command, policy: policy)
         return handleHistoryCommitResult(result, retryCommand: command)
+    }
+
+    /// While a shape key is edited, what the tools do to the mesh on the canvas goes into that key.
+    private func redirectingToShape(_ command: DocumentCommand) -> DocumentCommand? {
+        guard let stage = shapes.stage else { return command }
+        do { return try stage.redirecting(command, in: history.committedSnapshot) } catch {
+            reportTransientError(error.localizedDescription)
+            return nil
+        }
     }
 
     /// Executes a `DocumentCommand` synchronously on the main actor for programmatic/MCP callers,
@@ -2009,7 +2025,7 @@ public final class DocumentEditorState {
 
     private func previewMeshEdit(_ operation: MeshEditOperation) {
         do {
-            let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
+            let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:], stage: shapes.stage)
             editPreviewError = nil
             statusBannerMessage = output.remaps.values.contains(where: \.discardedSplitNormals)
                 ? "Authored split normals were discarded on the edited faces." : nil
@@ -2861,7 +2877,7 @@ public final class DocumentEditorState {
         let surface: SculptStroke.Surface
         if let sculpt = snapshot.sculpts[mData.meshID] {
             surface = .levels(sculpt, cage: baseMesh)
-        } else if dynamicSculptID == mData.meshID {
+        } else if dynamicSculptID == mData.meshID, shapes.stage == nil {
             surface = .dynamic(baseMesh, edgeLength: dynamicEdgeLength)
         } else if activeMeshNeedsTriangulationForSculpt {
             reportTransientError("Sculpting requires a triangulated base mesh. Click 'Triangulate Base Mesh' in the Sculpt panel.")
@@ -3759,7 +3775,7 @@ public final class DocumentEditorState {
 
     public func setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double) {
         guard !hasActivePreview else { return }
-        _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: max(0.0, min(1.0, weight))))
+        _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: weight))
     }
 
     public func removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID) {
@@ -3781,7 +3797,7 @@ public final class DocumentEditorState {
             clip = newClip
         }
         let tick = clip.tick(atFrame: currentFrame)
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = committedSnapshot.objects[objectID]?.kind.meshData?.shapeKeys.key(shapeKeyID)?.limited(weight) ?? weight
         if commit(.insertKeyframe(
             clipID: clip.id,
             target: .shapeKeyWeight(objectID, shapeKeyID),
@@ -4205,6 +4221,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
         default: break
         }

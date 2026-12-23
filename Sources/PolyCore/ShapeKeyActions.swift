@@ -20,6 +20,8 @@ public enum ShapeKeyAction: Sendable {
     case blend(ShapeKeyID, into: ShapeKeyID?, amount: Double)
     /// Gives other objects these keys. An empty list means every key.
     case copy([ShapeKeyID], to: [ObjectID])
+    /// Moves points of one key. The base shape and the other keys stay.
+    case movePoints(ShapeKeyID, [UInt64: SIMD3<Double>])
     case clear(ShapeKeyID)
     case remove([ShapeKeyID])
 }
@@ -159,6 +161,14 @@ public extension DocumentSnapshot {
                 commands.append(.setShapeKeys(objectID: target, keys: list, label: "Copy Shape Keys"))
             }
             return ShapeKeyEdit(command: commands.count == 1 ? commands[0] : .batch(commands: commands, label: "Copy Shape Keys"), created: created)
+
+        case .movePoints(let id, let steps):
+            let i = try index(id)
+            guard !steps.isEmpty, steps.values.allSatisfy(\.isFinite) else { throw fail("Choose points to move.") }
+            guard Set(mesh.vertices.map(\.id)).isSuperset(of: steps.keys) else { throw fail("‘\(object.name)’ does not have all of these points.") }
+            keys[i].vertexDeltas.merge(steps, uniquingKeysWith: +)
+            keys[i].vertexDeltas = keys[i].vertexDeltas.filter { simd_length_squared($0.value) > 1e-24 }
+            return done("Move Points of \(keys[i].name)")
 
         case .clear(let id):
             keys[try index(id)].vertexDeltas = [:]
@@ -340,5 +350,37 @@ public extension MeshObjectData {
                 throw fail("The face slider ‘\(control.name)’ needs shape keys of this object, each once per direction.")
             }
         }
+    }
+}
+
+public extension MeshObjectData {
+    /// Sliders for keys that have none yet, set out beside the mesh. A left and a right key share one pad.
+    func suggestedFaceControls(for keys: [ShapeKeyID], mesh: MeshHandle) -> [FaceControl] {
+        let taken = Set(faceControls.flatMap { $0.links.map(\.shapeKeyID) })
+        var waiting = keys.compactMap(shapeKeys.key).filter { !taken.contains($0.id) }
+        let bounds = mesh.bounds, size = max(bounds.isValid ? bounds.diagonal : 1, 1e-6), step = size * 0.13
+        let corner = bounds.isValid ? SIMD3(bounds.max.x + size * 0.12, bounds.max.y - step * 0.5, bounds.max.z) : .zero
+        var used = Set(faceControls.map(\.name)), place = faceControls.count, result = [FaceControl]()
+        while !waiting.isEmpty {
+            let key = waiting.removeFirst()
+            var links = [FaceControl.Link(key.id, .up, amount: key.range.upperBound)], name = key.name
+            if key.range.lowerBound < 0 { links.append(.init(key.id, .down, amount: key.range.lowerBound)) }
+            // Left and right halves of one shape share a pad: up moves both, sideways only the half on that side.
+            if let other = SkeletonResource.oppositeSideName(key.name), let i = waiting.firstIndex(where: { $0.name == other }) {
+                let partner = waiting.remove(at: i)
+                func side(_ key: ShapeKey) -> Double { mesh.vertices.reduce(0) { $0 + $1.position.x * simd_length(key.vertexDeltas[$1.id] ?? .zero) } }
+                let (left, right) = side(key) <= side(partner) ? (key, partner) : (partner, key)
+                links = [.init(left.id, .up, amount: left.range.upperBound), .init(right.id, .up, amount: right.range.upperBound),
+                         .init(left.id, .left, amount: left.range.upperBound), .init(right.id, .right, amount: right.range.upperBound)]
+                name = "\(key.name) and \(partner.name)"
+            }
+            let title = name
+            var n = 2
+            while used.contains(name) { name = "\(title) \(n)"; n += 1 }
+            used.insert(name)
+            result.append(FaceControl(name: name, position: corner + SIMD3(Double(place / 6) * step * 1.4, -Double(place % 6) * step, 0), links: links))
+            place += 1
+        }
+        return result
     }
 }

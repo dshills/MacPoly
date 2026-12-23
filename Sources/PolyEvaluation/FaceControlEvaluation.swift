@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import simd
 
 extension EvaluatedPose {
     /// Where the knob of a face slider is in this pose, after its curves and drivers.
@@ -21,8 +22,18 @@ extension EvaluatedPose {
             }
             for key in data.shapeKeys {
                 guard let extra = added[key.id], extra != 0 else { continue }
-                shapeKeyWeights[key.id] = key.limited((shapeKeyWeights[key.id] ?? key.weight) + extra)
+                let own = shapeKeyWeights[key.id] ?? key.weight
+                ownShapeWeights[key.id] = own
+                shapeKeyWeights[key.id] = key.limited(own + extra)
             }
         }
+    }
+}
+
+public extension EvaluatedSkeleton {
+    /// Carries a point of a bound mesh, given in world space at rest, along with one bone.
+    func carrier(of joint: JointID) -> simd_double4x4? {
+        guard let world = jointWorldMatrices[joint], let inverse = jointInverseBindMatrices[joint] else { return nil }
+        return world * inverse
     }
 }

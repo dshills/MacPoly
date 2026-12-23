@@ -100,11 +100,14 @@ struct ViewportContainerView: View {
 
                 if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
+                if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
+
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
+                    if ShapeKeyHUD.owns(editorState) { ShapeKeyHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
                     if editorState.rig.owns(editorState) || editorState.rig.job != nil {

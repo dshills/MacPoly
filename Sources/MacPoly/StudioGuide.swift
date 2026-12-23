@@ -34,6 +34,9 @@ struct StudioGuide: Equatable {
         var knifePoints: Int?
         /// What releasing the outline does, while a sculpt outline tool is out.
         var sculptOutline: String?
+        /// The shape key being edited.
+        var shapeKey: String?
+        var hasFaceSliders = false
         /// Set while the canvas works on a rig.
         var rig: Rig?
         var viewingCamera: String?
@@ -64,6 +67,13 @@ struct StudioGuide: Equatable {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
             steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+        } else if let key = now.shapeKey {
+            steps = now.mode == .sculpt ? [Step("Drag on the surface to shape \(key). Only this shape changes")]
+                : now.componentCount == 0 ? [Step("Select points and move them to shape \(key), or switch to Sculpt for brushes")]
+                : [command("Move", "transform.move"), command("Soft Select", "edit.proportional")]
+            steps.append(command("Done", "shapes.edit"))
+        } else if now.workspace == .animate, now.hasFaceSliders {
+            steps = [Step("Move the playhead, drag the sliders beside the face, then add keys with the diamonds"), command("Play", "animate.playPause")]
         } else if now.workspace == .animate {
             steps = now.subject == .nothing
                 ? [Step("Click an object to animate it")]

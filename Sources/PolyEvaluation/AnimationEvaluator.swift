@@ -14,6 +14,8 @@ public struct EvaluatedPose: Sendable, Equatable {
     public var jointScales: [JointID: SIMD3<Double>] = [:]
     public var shapeKeyWeights: [ShapeKeyID: Double]
     public var propertyValues: [AnimatedPath: Double] = [:]
+    /// Weights before the face sliders were added, for the keys that sliders move now.
+    public internal(set) var ownShapeWeights: [ShapeKeyID: Double] = [:]
     public var evaluatedTick: Int64
     public var clipID: ClipID?
 

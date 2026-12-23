@@ -29,6 +29,8 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        now.shapeKey = editor.shapes.shapedKey(editor)?.name
+        now.hasFaceSliders = !editor.shapes.shown(editor).isEmpty
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap

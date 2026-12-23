@@ -256,7 +256,7 @@ struct ExtensionManagerView: View {
         message = ""
         job = Task {
             do {
-                let result = try await host.prepare(package.id,snapshot:editor.snapshot,selection:editor.selection,
+                let result = try await host.prepare(package.id,snapshot:editor.committedSnapshot,selection:editor.selection,
                                                     controls:controls,file:file,images:images,services:.evaluated(),
                                                     reviewedDigest:package.digest,owner:owner)
                 if !Task.isCancelled, !result.exports.isEmpty {
@@ -308,7 +308,7 @@ struct ExtensionManagerView: View {
     private func apply(_ result: ExtensionResult,publication: (any ExtensionPublication)? = nil) {
         act {
             defer { pending = nil; exportPlan = nil; approvals = [] }
-            try host.commit(result,snapshot:editor.snapshot,selection:editor.selection,publication:publication) { plan in
+            try host.commit(result,snapshot:editor.committedSnapshot,selection:editor.selection,publication:publication) { plan in
                 guard !editor.hasActivePreview else { throw ExtensionFailure.stale }
                 if let command = plan.command { try editor.executeCommand(command) }
                 else { editor.updateSelection { $0 = plan.selection } }

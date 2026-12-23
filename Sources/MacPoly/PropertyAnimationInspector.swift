@@ -41,6 +41,11 @@ private struct PropertyChoice: Identifiable {
                 for shape in data.shapeKeys {
                     add(owner, object.name + " · " + shape.name, [.shapeWeight], element: shape.id.rawValue)
                 }
+                for control in data.faceControls {
+                    let reach = control.reach
+                    let channels = [(AnimatedChannel.faceControlX, reach.x), (.faceControlY, reach.y)].filter { $0.1.lowerBound < $0.1.upperBound }.map(\.0)
+                    add(owner, object.name + " · " + control.name, channels, element: control.id)
+                }
                 for (i, modifier) in data.modifiers.enumerated() {
                     let name = object.name + " · Modifier \(i+1)"
                     switch modifier.kind {

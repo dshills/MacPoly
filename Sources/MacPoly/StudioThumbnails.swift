@@ -15,6 +15,8 @@ final class StudioThumbnails {
 
     enum Subject: Sendable {
         case mesh(@Sendable () throws -> MeshHandle)
+        /// One shape of a face, seen from the front and framed around the part that changes.
+        case shape(@Sendable () throws -> MeshHandle, around: BoundingBox3d)
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         case scene(@Sendable () throws -> DocumentSnapshot)
@@ -91,6 +93,7 @@ final class StudioThumbnails {
             var lens = 60.0
             var margin = 1.02
             var transparent = true
+            var part: BoundingBox3d?
 
             func add(_ mesh: MeshHandle, _ material: MaterialResource) {
                 let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
@@ -105,6 +108,11 @@ final class StudioThumbnails {
             case .mesh(let make):
                 add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
+            case .shape(let make, let region):
+                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
+                                                 metallicFactor: 0, roughnessFactor: 0.55))
+                eye = SIMD3(0.28, 0.10, 0.95)
+                part = region
             case .material(let material, let images):
                 scene.images = images
                 add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
@@ -127,7 +135,7 @@ final class StudioThumbnails {
             }
             let aspect = Double(size.width) / Double(size.height)
             if case .sky = subject {} else {
-                let bounds = evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
+                let bounds = part ?? evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
                 guard bounds.isValid else { return nil }
                 target = bounds.center
                 let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
