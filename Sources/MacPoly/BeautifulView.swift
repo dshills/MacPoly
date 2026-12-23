@@ -57,4 +57,15 @@ extension DocumentEditorState {
         view = ViewSwitch.first(staged: standsOnStage)
         setSelectionDirectly(SelectionState())
     }
+
+    /// Stands a new shape on the ground, beside what is already there. Its finish comes from the look, so it gets no material.
+    /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
+    func settled(_ command: DocumentCommand) -> DocumentCommand {
+        guard BeautifulView.shared.look != nil,
+              case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
+              let shape = try? kind.makeMesh(id: mesh) else { return command }
+        var place = transform
+        place.translation = RestingPlace.offset(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? [])
+        return .addPrimitive(name: name, kind: kind, transform: place, collectionID: collection, materialID: nil, objectID: object, meshID: mesh)
+    }
 }

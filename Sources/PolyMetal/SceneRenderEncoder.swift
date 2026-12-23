@@ -992,6 +992,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         xRay: Bool,
         pixelsPerPoint: Float = 1,
         viewportTable: ViewportDrawTable? = nil,
+        stage: StageFrame? = nil,
         beforeHandles: ((any MTLRenderCommandEncoder) -> Void)? = nil
     ) {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -1130,6 +1131,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     instance: activeInst,
                     selection: overlayContext.selection,
                     cameraPos: camPos,
+                    cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
                     triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
@@ -1609,6 +1611,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         instance: RenderInstance,
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
+        cage: CageColors,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
@@ -1616,17 +1619,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let components = selection.components(for: instance.objectID)
         let active = selection.activeObjectID == instance.objectID ? components.active : nil
         // Color palette:
-        // - Normal cage: dark gray
+        // - Normal cage: dark gray, or what stands out from the material on the stage
         // - Seam edge: magenta #FF3B9A
         // - Sharp edge: cyan #22D3EE
         // - Selected edge/vertex/face: bright orange #FF9F0A
         // - Active element: pure white #FFFFFF
-        let normalCageColor = SIMD4<Float>(0.16, 0.17, 0.20, 0.85)
+        let normalCageColor = cage.edge
         let seamEdgeColor   = SIMD4<Float>(1.0, 59.0 / 255.0, 154.0 / 255.0, 1.0)
         let sharpEdgeColor  = SIMD4<Float>(34.0 / 255.0, 211.0 / 255.0, 238.0 / 255.0, 1.0)
         let selectedColor   = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 1.0)
         let activeColor     = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
-        let unselectedVert  = SIMD4<Float>(0.12, 0.13, 0.16, 0.92)
+        let unselectedVert  = cage.vertex
         let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 0.26)
         let activeFaceFill  = SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
 

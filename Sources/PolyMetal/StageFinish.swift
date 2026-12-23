@@ -58,6 +58,26 @@ struct StageFinish: Sendable {
     }
 }
 
+/// The colors of edges and corners that are not selected while a mesh is edited.
+struct CageColors: Equatable {
+    var edge: SIMD4<Float>
+    var vertex: SIMD4<Float>
+
+    static let plain = CageColors(edge: SIMD4(0.16, 0.17, 0.20, 0.85), vertex: SIMD4(0.12, 0.13, 0.16, 0.92))
+    static let onLight = CageColors(edge: SIMD4(0.10, 0.11, 0.14, 0.50), vertex: SIMD4(0.10, 0.11, 0.14, 0.90))
+    static let onDark = CageColors(edge: SIMD4(0.94, 0.95, 0.98, 0.55), vertex: SIMD4(0.94, 0.95, 0.98, 0.92))
+}
+
+extension StageFinish {
+    /// Light lines on a dark material and dark lines on a light one. A picture's own brightness is not looked at.
+    func cage(on instance: RenderInstance, in packet: RenderPacket) -> CageColors {
+        let picked = instance.materialSlots.first.flatMap { $0 }.flatMap { packet.materials[$0] }
+        let shown = Self.isUnpicked(picked) ? material(for: instance.objectID, among: packet.instances.count) : picked!
+        let color = shown.baseColorFactor
+        return 0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z < 0.18 ? .onDark : .onLight
+    }
+}
+
 extension StageLook {
     /// Real materials for a starter scene, with identities of their own. They belong to the project and can be changed.
     public func starterMaterials() -> [MaterialResource] {

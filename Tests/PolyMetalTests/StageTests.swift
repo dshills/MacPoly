@@ -22,6 +22,17 @@ final class StageTests: XCTestCase {
         }
     }
 
+    func testEditLinesStandOutFromTheMaterial() throws {
+        func cage(_ color: SIMD3<Double>) throws -> CageColors {
+            let scene = packet { scene in
+                for id in scene.materials.keys { scene.materials[id]?.name = "Paint"; scene.materials[id]?.baseColorFactor = SIMD4(color, 1) }
+            }
+            return StageFinish.palette(.gallery).cage(on: try XCTUnwrap(scene.instances.first), in: scene)
+        }
+        XCTAssertEqual(try cage(SIMD3(0.02, 0.05, 0.16)), .onDark)
+        XCTAssertEqual(try cage(SIMD3(0.82, 0.82, 0.80)), .onLight)
+    }
+
     func testSwitchComesBackToTheSameView() {
         typealias View = ViewSwitch.View
         var turn = ViewSwitch()

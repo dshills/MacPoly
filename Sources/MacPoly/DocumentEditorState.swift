@@ -921,6 +921,7 @@ public final class DocumentEditorState {
             return false
         }
 
+        let command = settled(command)
         let result = history.commit(command: command, policy: policy)
         return handleHistoryCommitResult(result, retryCommand: command)
     }

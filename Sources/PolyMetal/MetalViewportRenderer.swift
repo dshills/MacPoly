@@ -771,6 +771,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 xRay: xRay,
                 pixelsPerPoint: Float(viewportMetrics.backingScaleY),
                 viewportTable: drawing,
+                stage: stageFrame,
                 beforeHandles: physicsPass(packet: packet, color: drawable.texture)
             )
         }
