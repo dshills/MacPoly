@@ -70,7 +70,7 @@ struct StudioGuide: Equatable {
         } else if let key = now.shapeKey {
             steps = now.mode == .sculpt ? [Step("Drag on the surface to shape \(key). Only this shape changes")]
                 : now.componentCount == 0 ? [Step("Select points and move them to shape \(key), or switch to Sculpt for brushes")]
-                : [command("Move", "transform.move"), command("Soft Select", "edit.proportional")]
+                : [command("Move", "transform.move")]
             steps.append(command("Done", "shapes.edit"))
         } else if now.workspace == .animate, now.hasFaceSliders {
             steps = [Step("Move the playhead, drag the sliders beside the face, then add keys with the diamonds"), command("Play", "animate.playPause")]

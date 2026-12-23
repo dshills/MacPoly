@@ -265,8 +265,9 @@ extension FBXImporter {
             let holds = samples.map { curve.holds(at: $0.time) }
             for target in shapeTargets[channel] ?? [] {
                 let values = samples.map { curve.value(at: $0.time, rest: 0) / target.full }
-                outside = outside || values.contains { $0 < -1e-4 || $0 > 1 + 1e-4 }
-                let limited = values.map { max(0, min(1, $0)) }
+                outside = outside || values.contains { !ShapeKey.limits.contains($0) }
+                // Rounding just past either end is not a wider range.
+                let limited = values.map { abs($0) <= 1e-4 ? max(0, $0) : abs($0 - 1) <= 1e-4 ? min(1, $0) : max(ShapeKey.limits.lowerBound, min(ShapeKey.limits.upperBound, $0)) }
                 let keys = Self.reduce(limited.count, holds: holds, same: { abs(limited[$0] - limited[$1]) <= 1e-9 }) { a, b, m in
                     let u = Double(ticks[m] - ticks[a]) / Double(ticks[b] - ticks[a])
                     return abs(limited[a] + (limited[b] - limited[a]) * u - limited[m]) <= 1e-6
@@ -278,7 +279,7 @@ extension FBXImporter {
                 }))
             }
         }
-        if outside { note("Shape keys work from 0 to 100 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
+        if outside { note("Shape keys work from -1000 to 1000 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
         if !stretched.isEmpty { note("Bones cannot change size over time. Scaling of \(Self.list(stretched.map { nodes[$0].model.name })) in ‘\(motion.name)’ was left out.") }
         if !slanted.isEmpty { note("Slanted scale cannot be kept on \(Self.list(slanted.map { nodes[$0].model.name })) in ‘\(motion.name)’.") }
         guard !clip.tracks.isEmpty else {

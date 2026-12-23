@@ -184,7 +184,7 @@ public enum GLBExporter {
 
         // 0. Replace detail levels and collision with ordinary objects on a copy.
         let source = snapshot
-        var snapshot = snapshot.withoutVisualNodes(), options = options
+        var snapshot = snapshot.withoutVisualNodes().deliveringShapeKeys(), options = options
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
@@ -1618,14 +1618,14 @@ public enum GLBExporter {
             var out = [Double](repeating: 0.0, count: targetCount)
             for idx in 0..<targetCount {
                 if let (keys, kTimes) = trackByIndex[idx] {
-                    out[idx] = clamp01(evaluateScalarTrack(
+                    out[idx] = shapeKeys[idx].limited(evaluateScalarTrack(
                         sortedKeys: keys,
                         keyTimes: kTimes,
                         at: t,
                         preferLeftAtStep: preferLeftAtStep
                     ))
                 } else {
-                    out[idx] = clamp01(shapeKeys[idx].weight)
+                    out[idx] = shapeKeys[idx].weight
                 }
             }
             return out
@@ -2446,7 +2446,7 @@ public enum GLBExporter {
                             "primitives": primitives
                         ]
                         if !nodePlan.shapeKeys.isEmpty {
-                            meshObj["weights"] = nodePlan.shapeKeys.map { clamp01($0.weight) }
+                            meshObj["weights"] = nodePlan.shapeKeys.map(\.weight)
                             meshObj["extras"] = ["targetNames": nodePlan.shapeKeys.map(\.name)]
                         }
                         gltfMeshIdx = meshesJSON.count

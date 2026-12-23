@@ -307,7 +307,8 @@ public extension MeshHandle {
 
 extension MeshObjectData {
     /// Gives a copy keys of its own, so that moving one object's face leaves the other alone. Returns old and new identities.
-    mutating func renewShapeKeys() -> [ShapeKeyID: ShapeKeyID] {
+    @discardableResult
+    public mutating func renewShapeKeys() -> [ShapeKeyID: ShapeKeyID] {
         guard !shapeKeys.isEmpty else { return [:] }
         let ids = Dictionary(uniqueKeysWithValues: shapeKeys.map { ($0.id, ShapeKeyID()) })
         shapeKeys = shapeKeys.map {

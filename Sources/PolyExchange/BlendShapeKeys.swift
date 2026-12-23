@@ -19,7 +19,7 @@ extension BlendRecord {
                                   "Shape key \(try item.string("name")) does not match its mesh.")
             return data.start
         }
-        var result = [ShapeKey]()
+        var result = [ShapeKey](), ids = [UInt64:ShapeKeyID](), bases = [(Int,UInt64)]()
         for (address,item) in blocks where address != reference {
             try Task.checkCancellation()
             let base = try item.short("relative")
@@ -31,9 +31,20 @@ extension BlendRecord {
                 let d = try SIMD3(offset(0),offset(2),-offset(1))
                 if d != .zero { deltas[vertices[i].id] = d }
             }
-            let muted = try item.short("flag") & 1 != 0
-            result.append(try .init(name:item.string("name"),weight:muted ? 0 : item.float("curval"),vertexDeltas:deltas))
+            let value = try item.float("curval"), low = try item.float("slidermin"), high = try item.float("slidermax")
+            // Blender stores these as 32-bit numbers. Rounding keeps an ordinary range ordinary.
+            let ends = [low,high].map { max(ShapeKey.limits.lowerBound,min(ShapeKey.limits.upperBound,$0.isFinite ? ($0*10_000).rounded()/10_000 : 0)) }
+            var shape = ShapeKey(name:try item.string("name"),vertexDeltas:deltas,range:ends[0] < ends[1] ? ends[0]...ends[1] : 0...1,
+                                 isMuted:try item.short("flag") & 1 != 0)
+            shape.widen(toInclude:value)
+            shape.weight = shape.limited(value)
+            ids[address] = shape.id
+            if blocks[base].0 != reference, blocks[base].0 != address { bases.append((result.count,blocks[base].0)) }
+            result.append(shape)
         }
+        for (index,address) in bases { result[index].basis = ids[address] }
+        // A ring of keys means nothing. Their own differences are all there is to keep.
+        if (try? result.validateShapeKeys()) == nil { for i in result.indices { result[i].basis = nil } }
         return result
     }
 
@@ -50,8 +61,7 @@ extension BlendInventoryLosses {
     static func shapeKey(_ item: BlendRecord) throws -> String? {
         let name = try item.string("name"), value = try item.float("curval")
         if try !item.string("vgroup").isEmpty { return "Shape key \(name): its vertex group mask stays in the Blender copy." }
-        if !(0...1).contains(value) { return "Shape key \(name): its value is limited to 0–1." }
-        if try item.short("flag") & 1 != 0 { return "Shape key \(name) is muted. It converts with weight 0." }
+        if !ShapeKey.limits.contains(value) { return "Shape key \(name): its value is limited to 10." }
         return nil
     }
 }

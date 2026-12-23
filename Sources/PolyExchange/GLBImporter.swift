@@ -391,12 +391,10 @@ public enum GLBImporter {
                         } else {
                             effectiveWeight = baseSK.weight
                         }
-                        nodeShapeKeys.append(ShapeKey(
-                            id: ShapeKeyID(),
-                            name: baseSK.name,
-                            weight: effectiveWeight,
-                            vertexDeltas: baseSK.vertexDeltas
-                        ))
+                        var key = ShapeKey(name: baseSK.name, vertexDeltas: baseSK.vertexDeltas)
+                        key.widen(toInclude: effectiveWeight)
+                        key.weight = key.limited(effectiveWeight)
+                        nodeShapeKeys.append(key)
                     }
                     objectShapeKeyIDs[oid] = nodeShapeKeys.map(\.id)
                 }
@@ -2000,12 +1998,10 @@ public enum GLBImporter {
                             }
                         }
                     }
-                    shapeKeys.append(ShapeKey(
-                        id: ShapeKeyID(),
-                        name: skName,
-                        weight: defaultWeight,
-                        vertexDeltas: deltasMap
-                    ))
+                    var key = ShapeKey(name: skName, vertexDeltas: deltasMap)
+                    key.widen(toInclude: defaultWeight)
+                    key.weight = key.limited(defaultWeight)
+                    shapeKeys.append(key)
                 }
             }
 
