@@ -6,9 +6,10 @@ import PolyStorage
 
 @main struct SculptToolsProbe {
     static func ms<T>(_ work: () throws -> T) rethrows -> (T, Double) {
-        let start = DispatchTime.now().uptimeNanoseconds
+        // Time on this thread, so that other programs do not count. Sculpting uses no other thread.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let result = try work()
-        return (result, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+        return (result, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6)
     }
 
     static func main() throws {
@@ -36,10 +37,11 @@ import PolyStorage
                     if k % 4 == 0 { previews.append(try ms { try stroke.snapshot() }.1) }
                 }
                 let (result, end) = ms { Result { try stroke.finish() } }
-                if case .failure(let error) = result { print("\(surfaceName) \(name) refused: \(String(error.localizedDescription.prefix(120)))"); continue }
+                var note = ""
+                if case .failure(let error) = result { note = " REFUSED: \(error.localizedDescription.prefix(80))" }
                 func p95(_ v: [Double]) -> Double { v.sorted()[Int(Double(v.count - 1) * 0.95)] }
                 print(String(format: "%@ %@ begin %.2f dab p95 %.2f max %.2f preview p95 %.2f finish %.1f ms", surfaceName,
-                             name.padding(toLength: 20, withPad: " ", startingAt: 0), begin, p95(dabs), dabs.max()!, p95(previews), end))
+                             name.padding(toLength: 20, withPad: " ", startingAt: 0), begin, p95(dabs), dabs.max()!, p95(previews), end) + note)
             }
         }
         let marked = try dense.settingFaceSetValues((0..<dense.faceCount).map { $0 % 10 == 0 ? 2 << 8 : 0 })

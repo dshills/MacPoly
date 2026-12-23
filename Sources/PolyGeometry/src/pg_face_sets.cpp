@@ -174,6 +174,18 @@ PGStatus pg_mesh_face_regions(PGMeshRef mesh, PGFaceSetSource source, double ang
     } catch (...) { return PG_ERR_OUT_OF_MEMORY; }
 }
 
+PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh) {
+    return editMask(mesh, outMesh, nullptr, [](PGMeshOpaque& m, const std::vector<uint8_t>& hidden) {
+        for (size_t v = 0; v < m.vertices.size(); ++v) if (!hidden[v]) m.vertices[v].mask = std::clamp(1.0f - m.vertices[v].mask, 0.0f, 1.0f);
+    });
+}
+
+PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh) {
+    return editMask(mesh, outMesh, nullptr, [](PGMeshOpaque& m, const std::vector<uint8_t>& hidden) {
+        for (size_t v = 0; v < m.vertices.size(); ++v) if (!hidden[v]) m.vertices[v].mask = 0.0f;
+    });
+}
+
 PGStatus pg_mesh_mask_edit(PGMeshRef mesh, PGMaskEdit edit, uint32_t steps, PGMeshRef* outMesh) {
     if (steps < 1 || steps > 64 || edit < PG_MASK_GROW || edit > PG_MASK_EDGES) return PG_ERR_INVALID_ARGUMENT;
     return editMask(mesh, outMesh, nullptr, [&](PGMeshOpaque& m, const std::vector<uint8_t>& hidden) {

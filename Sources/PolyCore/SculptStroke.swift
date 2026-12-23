@@ -268,12 +268,17 @@ public final class SculptStroke {
         dynamic?.reset()
     }
 
-    /// Dabs along a line, evenly spaced. The rest of the line that is too short for a dab waits for the next call.
+    /// One call of `steps` gives at most this many dabs, so that a pointer event stays short.
+    private static let maximumSteps = 512
+    /// More dabs than any drawn stroke needs. Beyond it a script most likely chose the wrong brush size.
+    private static let maximumDabs = 200_000.0
+
+    /// Dabs along a line, evenly spaced and at most 512. The rest of the line waits for the next call.
     public static func steps(from start: SIMD3<Double>, to end: SIMD3<Double>, spacing: Double) -> [SIMD3<Double>] {
         let length = simd_distance(start, end)
-        guard spacing > 1e-9, length >= spacing else { return [] }
+        guard spacing > 1e-9, length.isFinite, length >= spacing else { return [] }
         let direction = (end - start) / length
-        return (1...min(512, Int(length / spacing))).map { start + direction * (spacing * Double($0)) }
+        return (1...Int(min(Double(maximumSteps), length / spacing))).map { start + direction * (spacing * Double($0)) }
     }
 
     /// Runs a whole stroke of samples, as a script or tool gives it.
@@ -287,24 +292,35 @@ public final class SculptStroke {
             let drag = last.position - first.position
             return try place(first, radius: simd_length(drag), up: drag, view: look(first))
         }
+        let spacing = brush.radius * (brush.kind.needsMotion ? 0.25 : brush.options?.spacing ?? 0.25)
+        let path = zip(samples, samples.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0.position, $1.1.position) }
+        guard !(path / spacing > Self.maximumDabs) else {
+            throw PolyCoreError.invalidOperation("This stroke is too long for its brush: it needs more than 200,000 dabs. Use a larger brush, wider spacing or a shorter path.")
+        }
         var last = first
         last.delta = .zero
         try dab(last, view: look(last))
-        let spacing = brush.radius * (brush.kind.needsMotion ? 0.25 : brush.options?.spacing ?? 0.25)
         for (index, target) in samples.enumerated().dropFirst() {
             try Task.checkCancellation()
-            var points = Self.steps(from: last.position, to: target.position, spacing: spacing)
-            // The pointer has to arrive with a brush that carries the surface along.
-            if brush.kind.needsMotion || index == samples.count - 1 && points.isEmpty { points.append(target.position) }
             let start = last, length = simd_distance(start.position, target.position)
-            for point in points where simd_distance(point, last.position) > spacing * 1e-6 {
-                let t = length > 0 ? simd_distance(start.position, point) / length : 1
-                let normal = start.normal + (target.normal - start.normal) * t
-                let next = SculptSample(position: point, normal: simd_length_squared(normal) > 1e-12 ? normal : target.normal,
-                                        pressure: start.pressure + (target.pressure - start.pressure) * t, tilt: target.tilt,
-                                        delta: point - last.position)
-                try dab(next, view: look(next))
-                last = next
+            var placed = 0, more = true
+            while more {
+                var points = Self.steps(from: last.position, to: target.position, spacing: spacing)
+                placed += points.count
+                // Far from the origin a tiny step can round to nothing.
+                more = points.count == Self.maximumSteps && simd_distance(points[points.count - 1], last.position) > spacing * 1e-6
+                // The pointer has to arrive with a brush that carries the surface along.
+                if !more, brush.kind.needsMotion || index == samples.count - 1 && placed == 0 { points.append(target.position) }
+                for point in points where simd_distance(point, last.position) > spacing * 1e-6 {
+                    try Task.checkCancellation()
+                    let t = length > 0 ? simd_distance(start.position, point) / length : 1
+                    let normal = start.normal + (target.normal - start.normal) * t
+                    let next = SculptSample(position: point, normal: simd_length_squared(normal) > 1e-12 ? normal : target.normal,
+                                            pressure: start.pressure + (target.pressure - start.pressure) * t, tilt: target.tilt,
+                                            delta: point - last.position)
+                    try dab(next, view: look(next))
+                    last = next
+                }
             }
         }
     }

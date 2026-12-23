@@ -190,15 +190,17 @@ void pg::startStroke(PGSculptSessionOpaque& s, const SculptDab& dab) {
     auto& stroke = s.now().stroke;
     const auto& o = s.options;
     if (!stroke.started) {
-        const auto* t = nearestTriangle(s, dab.previous, dab.radius);
+        const bool middle = dab.symmetryX && std::abs(dab.previous.x) <= kSymPlaneEps;
+        const auto* t = nearestTriangle(s, middle ? besidePlane(dab.previous, 1, dab.radius) : dab.previous, dab.radius);
         if (!t) return;
+        stroke.startSide = middle ? 0 : dab.previous.x < 0 ? -1 : 1;
         stroke.started = true;
         stroke.faceSet = setOf(s.working->faces[t->faceIdx]);
         stroke.mirrorFaceSet = stroke.faceSet;
         if ((o.autoMask & PG_AUTOMASK_CONNECTED) && s.part.empty()) buildParts(s);
         if (!s.part.empty()) stroke.part = stroke.mirrorPart = s.part[t->v[0]];
         if (dab.symmetryX) {
-            if (const auto* other = nearestTriangle(s, mirrorX(dab.previous), dab.radius)) {
+            if (const auto* other = nearestTriangle(s, middle ? besidePlane(dab.previous, -1, dab.radius) : mirrorX(dab.previous), dab.radius)) {
                 stroke.hasMirror = true;
                 stroke.mirrorFaceSet = setOf(s.working->faces[other->faceIdx]);
                 if (!s.part.empty()) stroke.mirrorPart = s.part[other->v[0]];
@@ -348,12 +350,13 @@ void pg::faceSetDab(PGSculptSessionOpaque& s, const SculptDab& dab) {
     const auto view = normalize(dab.view);
     const auto normal = normalize(dab.normal);
     const uint32_t bits = dab.invert ? 0 : s.options.faceSet << PG_FACE_SET_SHIFT;
+    const bool middle = dab.symmetryX && std::abs(dab.position.x) <= kSymPlaneEps;
     auto paint = [&](const PGVec3d& center, bool mirrored) {
         const auto direction = mirrored ? mirrorX(view) : view;
         const double facing = dot(view, normal) >= 0 ? 1 : -1;
         std::vector<uint32_t> hits;
         s.bvh.querySphere(center, dab.radius, hits);
-        const auto* under = nearestTriangle(s, center, dab.radius);
+        const auto* under = nearestTriangle(s, middle ? besidePlane(center, mirrored ? -1 : 1, dab.radius) : center, dab.radius);
         for (uint32_t i : hits) {
             const auto& t = s.bvh.triangles()[i];
             auto& f = m.faces[t.faceIdx];
@@ -371,7 +374,7 @@ void pg::faceSetDab(PGSculptSessionOpaque& s, const SculptDab& dab) {
         }
     };
     paint(dab.position, false);
-    if (dab.symmetryX && std::abs(dab.position.x) > kSymPlaneEps) paint(mirrorX(dab.position), true);
+    if (dab.symmetryX) paint(mirrorX(dab.position), true);
 }
 
 namespace {
@@ -381,7 +384,7 @@ struct Limb {
     PGVec3d pivot{};
 };
 
-Limb findLimb(PGSculptSessionOpaque& s, const std::vector<uint32_t>& seeds, double radius, bool wholeSet, uint32_t set) {
+Limb findLimb(PGSculptSessionOpaque& s, const std::vector<uint32_t>& seeds, double radius, bool wholeSet, uint32_t set, uint32_t otherSet) {
     const auto& m = *s.working;
     const size_t n = m.vertices.size();
     using Entry = std::pair<double, uint32_t>;
@@ -401,7 +404,7 @@ Limb findLimb(PGSculptSessionOpaque& s, const std::vector<uint32_t>& seeds, doub
         return reach;
     };
     auto inSet = [&](uint32_t v) {
-        for (uint32_t f : s.vertFaces[v]) if (setOf(m.faces[f]) == set) return true;
+        for (uint32_t f : s.vertFaces[v]) if (const uint32_t here = setOf(m.faces[f]); here == set || here == otherSet) return true;
         return false;
     };
     const double infinity = std::numeric_limits<double>::infinity();
@@ -467,20 +470,27 @@ void pg::findPose(PGSculptSessionOpaque& s, const SculptDab& dab) {
         ? "This face set covers the whole part, so there is no joint to turn around. Start on a smaller face set."
         : "The brush covers the whole part, so there is no joint to turn around. Make the brush smaller.";
     pose.onSymPlane = dab.symmetryX && std::abs(pose.grab.x) <= std::max(kSymPlaneEps, 0.1 * dab.radius);
-    const uint32_t set = setOf(s.working->faces[hit->faceIdx]);
+    uint32_t set = setOf(s.working->faces[hit->faceIdx]);
     std::vector<uint32_t> seeds{nearestCorner(s, *hit, pose.grab)}, otherSeeds;
     uint32_t otherSet = set;
-    if (dab.symmetryX) if (const auto* opposite = nearestTriangle(s, mirrorX(pose.grab), dab.radius)) {
+    const bool middle = dab.symmetryX && std::abs(pose.grab.x) <= kSymPlaneEps;
+    // On the plane both sides find the same face, so look for the partner of the point instead.
+    const auto across = mirrorX(middle ? s.working->vertices[seeds[0]].position : pose.grab);
+    if (dab.symmetryX) if (const auto* opposite = nearestTriangle(s, across, dab.radius)) {
         // A limb in the middle grows from both sides, so that it ends up even.
-        (pose.onSymPlane ? seeds : otherSeeds).push_back(nearestCorner(s, *opposite, mirrorX(pose.grab)));
+        (pose.onSymPlane ? seeds : otherSeeds).push_back(nearestCorner(s, *opposite, across));
         otherSet = setOf(s.working->faces[opposite->faceIdx]);
     }
-    const auto limb = findLimb(s, seeds, dab.radius, wholeSet, set);
+    if (middle) {
+        if (const auto* t = nearestTriangle(s, besidePlane(pose.grab, 1, dab.radius), dab.radius)) set = setOf(s.working->faces[t->faceIdx]);
+        if (const auto* t = nearestTriangle(s, besidePlane(pose.grab, -1, dab.radius), dab.radius)) otherSet = setOf(s.working->faces[t->faceIdx]);
+    }
+    const auto limb = findLimb(s, seeds, dab.radius, wholeSet, set, pose.onSymPlane ? otherSet : set);
     if (limb.weight.empty()) throw SculptRefusal(tooLarge);
     pose.pivot = limb.pivot;
     if (pose.onSymPlane) pose.pivot.x = pose.grab.x = 0;
     Limb other;
-    if (!otherSeeds.empty()) other = findLimb(s, otherSeeds, dab.radius, wholeSet, otherSet);
+    if (!otherSeeds.empty()) other = findLimb(s, otherSeeds, dab.radius, wholeSet, otherSet, otherSet);
     pose.mirrorPivot = other.pivot;
     for (uint32_t v = 0; v < limb.weight.size(); ++v) {
         double a = limb.weight[v], b = other.weight.empty() ? 0 : other.weight[v];

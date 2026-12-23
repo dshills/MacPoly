@@ -70,6 +70,12 @@ A trim needs a closed surface of triangles without skin weights or shape keys, b
 
 On a detail copy, Layer, Pose and Face Set keep the points they find and add no detail.
 
+A long, strong stroke in one spot can fold the four-sided faces of a detail level. MacPoly then discards that stroke and says so. Smooth the area, or use a lower strength or a detail copy.
+
+## Speed
+
+One dab may take 16 ms. On the Hazel sample, with mirroring on, 95 of 100 dabs took less than 3 ms with every brush, with stamps and with all protection. That holds for its detail level of 38,400 faces and for the same surface as 76,800 triangles. These are processor times of the dab alone, without the display. `Scripts/Parity/sculpt_tools.sh` measures them again.
+
 ## Files
 
 Projects with face sets, or with saved brushes that use the newer options, need MacPoly 1.14 or later. Other projects are saved as before. Other file formats do not hold face sets. The export window says so, and hidden faces are exported with the rest.

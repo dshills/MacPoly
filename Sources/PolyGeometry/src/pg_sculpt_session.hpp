@@ -47,7 +47,7 @@ struct PGSculptSessionOpaque {
     };
     struct Pass {
         PGSculptStrokeState stroke{};
-        bool grabActive{false};
+        bool grabActive{false}, grabOnPlane{false};
         std::vector<GrabItem> grabPatch;
         std::optional<Pose> pose;
     };
@@ -98,6 +98,9 @@ namespace pg {
 constexpr double kSymPlaneEps = 1e-5;
 
 inline PGVec3d mirrorX(const PGVec3d& p) { return {-p.x, p.y, p.z}; }
+
+// Just beside the plane of symmetry, to find what lies on one half.
+inline PGVec3d besidePlane(const PGVec3d& p, double side, double radius) { return {side * 0.01 * radius, p.y, p.z}; }
 
 inline double smoothRamp(double low, double high, double x) {
     const double t = std::clamp((x - low) / (high - low), 0.0, 1.0);

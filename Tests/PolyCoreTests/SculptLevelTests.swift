@@ -50,6 +50,8 @@ final class SculptLevelTests: XCTestCase {
             XCTAssertEqual(try sets(without, at: level), old.map { $0 == 2 << 8 ? $0 | hidden : $0 })
         }
         XCTAssertEqual(try sets(apply(without, .showAll), at: 4), before)
+        let two = try apply(without, .hide(3))
+        for level in 1...4 { XCTAssertEqual(try sets(apply(two, .show(2)), at: level), try sets(two, at: level).map { $0 & bits == 2 << 8 ? 2 << 8 : $0 }) }
         XCTAssertEqual(try sets(apply(coarse, .isolate(2)), at: 4), before.map { $0 == 2 << 8 ? $0 : $0 | hidden })
         XCTAssertEqual(try sets(apply(coarse, .remove(1)), at: 4), before.map { $0 == 1 << 8 ? 0 : $0 })
         for level in 1...4 { XCTAssertTrue(try sets(apply(coarse, .clear), at: level).allSatisfy { $0 == 0 }) }
@@ -135,6 +137,31 @@ final class SculptLevelTests: XCTestCase {
         XCTAssertTrue((672...704).contains(part.faceCount), "\(part.faceCount) faces")
     }
 
+    func testClearAndInvertLeaveHiddenPartsAlone() throws {
+        var levels = try sides(active: 3)
+        for face in [5, 69] {
+            let p = center(levels.activeMesh, face)
+            levels = try levels.applying(MultiresBrush(kind: .mask, radius: 0.5, strength: 1),
+                                         samples: [SculptSample(position: p, normal: simd_normalize(p))], cage: cage)
+        }
+        levels = try apply(levels, .hide(2))
+        let triangles = try levels.activeMesh.commitTriangulate().get().mesh
+        XCTAssertEqual(triangles.faces.filter { $0.flags & hidden != 0 }.count, 128)
+        for mesh in [levels.activeMesh, triangles] {
+            var covered = Set<UInt64>()
+            for face in mesh.faces where face.flags & hidden != 0 {
+                for k in 0..<Int(face.cornerCount) { covered.insert(mesh.corners[Int(face.cornerStart) + k].vertexID) }
+            }
+            XCTAssertTrue(mesh.vertices.contains { covered.contains($0.id) && $0.mask > 0 })
+            XCTAssertTrue(mesh.vertices.contains { !covered.contains($0.id) && $0.mask > 0 })
+            for (cleared, changed) in [(true, try mesh.clearMask().get()), (false, try mesh.invertMask().get())] {
+                XCTAssertTrue(zip(mesh.vertices, changed.vertices).allSatisfy { old, new in
+                    new.mask == (covered.contains(old.id) ? old.mask : cleared ? 0 : 1 - old.mask)
+                }, cleared ? "clear" : "invert")
+            }
+        }
+    }
+
     func testSetColorsAreThereAfterOpeningAndSwitching() throws {
         let sculpt = try apply(sides(), .hide(2))
         let opened = try MultiresSculpt(cage: cage, record: sculpt.record)
@@ -184,23 +211,44 @@ final class SculptLevelTests: XCTestCase {
         XCTAssertEqual(try paint(apply(full, .remove(9)), face: 700).1, 9)
     }
 
-    /// Parts that were named before sets had numbers: no new keys, and one level at a time.
-    func testNamedPartsKeepTheirRecord() throws {
-        let sculpt = try MultiresSculpt(cage: cage, levels: 2)
-        let parts = try sculpt.settingFaceSet("Nose", indices: [0, 1], hidden: false, cage: cage)
-            .settingFaceSet("Ear", indices: [7], hidden: true, cage: cage)
-            .settingFaceSet("Nose", indices: [0, 1], hidden: true, cage: cage)
+    /// Parts that were named before sets had numbers.
+    func testNamedPartsKeepTheirRecordAndNumbers() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let level = try XCTUnwrap(parts.current)
-        XCTAssertEqual(String(decoding: try encoder.encode(level), as: UTF8.self),
-                       #"{"faceSets":[{"faces":[7],"hidden":true,"name":"Ear"},{"faces":[0,1],"hidden":true,"name":"Nose"}],"patches":[]}"#)
-        let opened = try MultiresSculpt(cage: cage, record: JSONDecoder().decode(MultiresSculpt.Record.self, from: encoder.encode(parts.record)))
-        XCTAssertEqual(try encoder.encode(opened.record), try encoder.encode(parts.record))
-        // Two levels may use the same place in the list for different parts.
+        func json(_ sculpt: MultiresSculpt) throws -> String { String(decoding: try encoder.encode(sculpt.record), as: UTF8.self) }
+        func ids(_ sculpt: MultiresSculpt) -> [String: UInt32] { Dictionary(uniqueKeysWithValues: surface(sculpt).faceSets.map { ($0.name, $0.id) }) }
+        let parts = try MultiresSculpt(cage: cage, levels: 2)
+            .settingFaceSet("Nose", indices: [0, 1], hidden: false, cage: cage)
+            .settingFaceSet("Ear", indices: [7], hidden: true, cage: cage)
+            .settingFaceSet("Chin", indices: [9], hidden: false, cage: cage)
+        XCTAssertFalse(try json(parts).contains("number"))
+        XCTAssertEqual(ids(parts), ["Nose": 1, "Ear": 2, "Chin": 3])
+        // Opening and saving changes no byte.
+        let opened = try MultiresSculpt(cage: cage, record: JSONDecoder().decode(MultiresSculpt.Record.self, from: Data(json(parts).utf8)))
+        XCTAssertEqual(try json(opened), try json(parts))
+
+        // Hiding and showing keeps the numbers, and older versions can still read the record.
+        let hidden = try opened.settingFaceSet("Nose", indices: [0, 1], hidden: true, cage: cage)
+        XCTAssertEqual(ids(hidden), ids(parts))
+        XCTAssertFalse(try json(hidden).contains("number"))
+        XCTAssertEqual(try json(hidden.settingFaceSet("Nose", indices: [0, 1], hidden: false, cage: cage)), try json(parts))
+        XCTAssertFalse(try json(opened.settingFaceSet("Chin", indices: [], hidden: false, cage: cage)).contains("number"))
+
+        // Removing one from the middle would shift the rest, so the numbers are written down.
+        let removed = try opened.settingFaceSet("Nose", indices: [], hidden: false, cage: cage)
+        XCTAssertEqual(ids(removed), ["Ear": 2, "Chin": 3])
+        XCTAssertTrue(removed.record.numbersFaceSets)
+        let (painted, _) = try paint(removed, face: 40, set: 2)
+        XCTAssertEqual(painted.current?.faceSets.first { $0.name == "Ear" }?.faces, [7, 40])
+        XCTAssertEqual(ids(try removed.settingFaceSet("Tail", indices: [20], hidden: false, cage: cage)), ["Ear": 2, "Chin": 3, "Tail": 4])
+        XCTAssertEqual(ids(try MultiresSculpt(cage: cage, record: removed.record)), ids(removed))
+
+        // The same when a part on another level comes earlier in the list.
         let both = try opened.switching(to: 1, cage: cage).settingFaceSet("Tail", indices: [20], hidden: false, cage: cage)
-        let shown = try apply(both, .hide(surface(both).faceSets[0].id))
+        XCTAssertEqual(ids(both), ["Tail": 4])
+        XCTAssertEqual(ids(try both.switching(to: 2, cage: cage)), ids(parts))
+        let shown = try apply(both, .hide(4))
         XCTAssertEqual(shown.current?.faceSets.map(\.name), ["Tail"])
-        XCTAssertEqual(try shown.switching(to: 2, cage: cage).current?.faceSets.map(\.name).sorted(), ["Ear", "Nose"])
+        XCTAssertEqual(ids(try shown.switching(to: 2, cage: cage)), ids(parts))
     }
 }
