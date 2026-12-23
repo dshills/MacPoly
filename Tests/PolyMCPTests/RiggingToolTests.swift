@@ -1,0 +1,110 @@
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+
+final class RiggingToolTests: XCTestCase {
+    private func setup() throws -> (MCPToolRegistry, InMemoryMCPDocumentHost, SkeletonResource) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let rig = SkeletonResource.makeTwoBoneRig(), mesh = MeshHandle.cube(size: [0.4, 2, 0.4])
+        doc.skeletons[rig.id] = rig
+        doc.meshes[mesh.meshID] = mesh
+        let object = SceneObject(name: "Arm", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 1, 0]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
+        doc.objects[object.id] = object
+        doc.objectOrder = [object.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [object.id]
+        let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 24)
+        doc.clips[clip.id] = clip
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        return (MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), host, rig)
+    }
+
+    private func call(_ registry: MCPToolRegistry, _ name: String, _ args: [String: JSONValue], line: UInt = #line) async throws -> JSONValue {
+        let response = await registry.callTool(name: name, arguments: args)
+        XCTAssertFalse(response.isError, "\(response.content)", line: line)
+        guard case .text(let text) = response.content.first else { throw PolyCoreError.invalidOperation("No payload") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    private func refused(_ registry: MCPToolRegistry, _ name: String, _ args: [String: JSONValue], line: UInt = #line) async {
+        let response = await registry.callTool(name: name, arguments: args)
+        XCTAssertTrue(response.isError, "\(response.content)", line: line)
+    }
+
+    private func v(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([.double(x), .double(y), .double(z)]) }
+
+    func testWeightsByShapeToolsAndStroke() async throws {
+        let (registry, host, rig) = try setup()
+        for name in ["rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails"] {
+            XCTAssertTrue(MCPToolRegistry.allSchemas.contains { $0.name == name }, name)
+        }
+        await refused(registry, "rig_weight_tool", ["object": .string("Arm"), "tool": .string("smooth")])
+        let bound = try await call(registry, "rig_shape_weights", ["object": .string("Arm"), "skeleton": .string(rig.name)])
+        XCTAssertEqual(bound["unsolvedVertexCount"]?.intValue, 0)
+        let changed = try await call(registry, "rig_weight_tool", ["object": .string("Arm"), "tool": .string("gradient"), "bone": .string("Lower"), "start": v(0, 2, 0), "end": v(0, 0, 0)])
+        XCTAssertEqual(changed["changedVertexCount"]?.intValue, 8)
+        let painted = try await call(registry, "rig_weight_stroke", ["object": .string("Arm"), "bone": .string("End"), "points": .array([v(0.2, 2, 0.2)]), "radius": .double(0.1), "strength": .double(1)])
+        XCTAssertEqual(painted["changedPlaces"]?.intValue, 1)
+        await refused(registry, "rig_weight_stroke", ["object": .string("Arm"), "bone": .string("End"), "points": .array([])])
+        await refused(registry, "rig_weight_tool", ["object": .string("Arm"), "tool": .string("limit"), "bones": .int(9)])
+        let before = await host.readSnapshot()
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertNotEqual(before.semanticHash(), after.semanticHash(), "A stroke is one undo step.")
+    }
+
+    func testPosingKeysRelationsAndTrails() async throws {
+        let (registry, host, rig) = try setup()
+        let turned = try await call(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("rotate"), "bones": .array([.string("Upper")]),
+                                                                "axis": v(0, 0, 1), "degrees": .double(90)])
+        let tail = try XCTUnwrap(turned["bones"]?.arrayValue?.first?["tail"]?.vec3Value)
+        XCTAssertEqual(tail.x, -1, accuracy: 1e-6)
+        await refused(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("rotate"), "axis": v(0, 0, 1)])
+        _ = try await call(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("reset")])
+        let still = await host.readSnapshot()
+        XCTAssertEqual(still.skeletons[rig.id]?.poseOverrides, [:])
+        for (frame, angle) in [(0, 10.0), (24, 80.0)] {
+            _ = try await call(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("rotate"), "bones": .array([.string("Upper")]),
+                                                           "axis": v(0, 0, 1), "degrees": .double(angle), "clip": .string("Main"), "frame": .int(Int64(frame))])
+        }
+        _ = try await call(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("inBetween"), "amount": .double(0.25), "clip": .string("Main"), "frame": .int(6)])
+        await refused(registry, "rig_pose_edit", ["skeleton": .string(rig.name), "action": .string("inBetween"), "clip": .string("Main"), "frame": .int(24)])
+        let trails = try await call(registry, "motion_trails", ["skeleton": .string(rig.name), "bones": .array([.string("Upper")]), "clip": .string("Main")])
+        let path = try XCTUnwrap(trails["paths"]?.arrayValue?.first)
+        XCTAssertEqual(path["points"]?.arrayValue?.count, 25)
+        XCTAssertEqual(path["keys"]?.arrayValue?.count, 3)
+        await refused(registry, "motion_trails", ["clip": .string("Main")])
+
+        let added = try await call(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("set"), "kind": .string("dampedTrack"),
+                                                                   "bone": .string("Lower"), "targetPosition": v(3, 1, 0), "name": .string("Look")])
+        XCTAssertEqual(added["constraints"]?.arrayValue?.count, 1)
+        let quieter = try await call(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("set"), "constraint": .string("Look"), "influence": .double(0.5)])
+        XCTAssertEqual(quieter["constraints"]?.arrayValue?.first?["influence"]?.doubleValue, 0.5)
+        await refused(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("set"), "kind": .string("splineIK"), "bone": .string("End"), "curve": .string("Arm")])
+        await refused(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("set"), "kind": .string("copyRotation"), "bone": .string("Upper"), "targetBone": .string("Lower")])
+        let removed = try await call(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("remove"), "constraint": .string("Look")])
+        XCTAssertEqual(removed["constraints"]?.arrayValue?.count, 0)
+    }
+
+    func testHumanPreviewThenRig() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.cube(size: [1.6, 1.8, 0.3])
+        doc.meshes[mesh.meshID] = mesh
+        let object = SceneObject(name: "Body", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 0.9, 0]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
+        doc.objects[object.id] = object
+        doc.objectOrder = [object.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [object.id]
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let preview = try await call(registry, "rig_add_human", ["object": .string("Body"), "preview": .bool(true)])
+        XCTAssertNotNil(preview["markers"]?["knee"]?.vec3Value)
+        let unchanged = await host.readSnapshot()
+        XCTAssertTrue(unchanged.skeletons.isEmpty)
+        await refused(registry, "rig_add_human", ["object": .string("Body"), "markers": .object(["tail": v(0, 0, 0)])])
+        let made = try await call(registry, "rig_add_human", ["object": .string("Body"), "markers": .object(["knee": v(-0.12, 0.5, 0)])])
+        XCTAssertEqual(made["bones"]?.arrayValue?.count, 21)
+        XCTAssertEqual(made["ik"]?.arrayValue?.count, 4)
+        let restored = try await host.undo().snapshot
+        XCTAssertEqual(restored.semanticHash(), doc.semanticHash())
+    }
+}

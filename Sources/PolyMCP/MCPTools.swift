@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + riggingSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4514,6 +4514,8 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
+            case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails":
+                return try await handleRigging(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
@@ -8193,7 +8195,7 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
-    private func resolveSkeleton(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
+    func resolveSkeleton(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
         if let sid = SkeletonID(uuidString: identifier), let skel = snapshot.skeletons[sid] {
             return skel
         }
@@ -8216,7 +8218,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func resolveJoint(_ identifier: String, in skeleton: SkeletonResource) throws -> JointNode {
+    func resolveJoint(_ identifier: String, in skeleton: SkeletonResource) throws -> JointNode {
         if let jid = JointID(uuidString: identifier),
            let joint = skeleton.joints.first(where: { $0.id == jid }) {
             return joint
@@ -8865,7 +8867,7 @@ internal struct MCPToolRegistry: Sendable {
         return URL(fileURLWithPath: expanded)
     }
 
-    private func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
+    func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
         if let oid = ObjectID(uuidString: identifier), let obj = snapshot.objects[oid] {
             return obj
         }
@@ -8926,7 +8928,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func resolveClip(_ identifier: String?, in snapshot: DocumentSnapshot) throws -> AnimationClip {
+    func resolveClip(_ identifier: String?, in snapshot: DocumentSnapshot) throws -> AnimationClip {
         if let identifier, !identifier.isEmpty {
             if let cid = ClipID(uuidString: identifier), let clip = snapshot.clips[cid] {
                 return clip
