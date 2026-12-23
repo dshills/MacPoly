@@ -56,17 +56,19 @@ public enum Shatter {
         guard let world = try sampler.sample(tick).worlds[id], world.isFinite else { throw fail("has no valid place. Reset its transform.") }
         var mesh = base
         if !PhysicsShapeReader.isPlain(object, in: snapshot) {
-            guard let shown = PhysicsShapeReader.evaluated([id], in: snapshot, clipID: setup.source?.id, tick: tick)[id] else {
+            let clipID = setup.source?.id
+            guard let shown = try abandonable({ PhysicsShapeReader.evaluated([id], in: snapshot, clipID: clipID, tick: tick)[id] }) else {
                 throw fail("has no mesh after its modifiers. Repair them, or realize its copies.")
             }
             mesh = shown
         }
         try Task.checkCancellation()
         // Areas, volumes and the way pieces are spread all count in metres, so the cuts are made in the world.
-        switch mesh.applyTransform(world) {
-        case .success(let placed): mesh = placed.mesh
-        case .failure: throw fail("cannot be shattered with its scale. Reset the scale, or repair the mesh.")
+        let local = mesh
+        guard let placed = try abandonable({ try? local.applyTransform(world).get().mesh }) else {
+            throw fail("cannot be shattered with its scale. Reset the scale, or repair the mesh.")
         }
+        mesh = placed
         let slots = max(data.materialSlots.count, (mesh.faces.map(\.materialSlot).max().map(Int.init) ?? 0) + 1)
         let seeds: [SIMD3<Double>]
         var hasInside = true
@@ -136,6 +138,23 @@ public enum Shatter {
             .init(a: objects[$0.0].id, b: objects[$0.1].id, area: $0.2)
         }, strength: settings.strength) : nil
         return ShatterResult(original: id, pieces: objects, meshes: meshes, group: group, insideMaterial: inside)
+    }
+
+    /// The semaphore orders the write before the read.
+    private final class Outcome<Value>: @unchecked Sendable { var value: Result<Value, any Error>? }
+
+    /// Runs work that cannot be stopped on a thread of its own. When the task is cancelled, nobody waits for it any longer.
+    private static func abandonable<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) throws -> Value {
+        let outcome = Outcome<Value>(), done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            outcome.value = Result { try work() }
+            done.signal()
+        }
+        thread.stackSize = 8 << 20
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        while done.wait(timeout: .now() + .milliseconds(20)) == .timedOut { try Task.checkCancellation() }
+        return try outcome.value!.get()
     }
 
     /// The centre of mass of a closed mesh.
@@ -223,7 +242,8 @@ struct ShatterSeeds {
                 reach += simd_abs(simd_cross(points[ring[k]] - points[ring[0]], points[ring[k + 1]] - points[ring[0]]))
             }
         }
-        axis = reach.x > reach.y && reach.x > reach.z ? 0 : reach.y > reach.z ? 1 : 2
+        // Where two are as good as equal, as on a ball, rounding must not decide.
+        axis = reach.x > 1.0001 * max(reach.y, reach.z) ? 0 : reach.y > 1.0001 * reach.z ? 1 : 2
         guard !all.isEmpty, all.count <= ShatterGroup.maximumTriangles else { throw NoInside() }
         let places = points.map { Self.turned($0, axis) }
         lower = places.reduce(places[0], simd_min)

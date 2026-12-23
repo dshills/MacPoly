@@ -117,7 +117,13 @@ struct RigidJointState: Sendable {
         motorImpulse *= share
     }
 
-    mutating func scaleImpulses(_ share: Double) { for index in 0..<6 { impulses[index] *= share } }
+    /// Notes what a bond passed on to its second piece while a lump moved as one.
+    mutating func pass(_ impulse: SIMD3<Double>) {
+        begin(isActive: false, carried: 0)
+        reaction = impulse
+    }
+
+    func anchor(_ poses: [PhysicsPose]) -> SIMD3<Double> { poses[first].placing(frameA).position }
 
     private func mover(_ movers: UnsafeMutableBufferPointer<RigidMover>) -> (RigidMover, RigidMover) {
         let world = RigidMover(velocity: .zero, spin: .zero, inverseInertia: simd_double3x3(), inverseMass: 0)
@@ -365,8 +371,10 @@ struct RigidJointState: Sendable {
         guard bond != nil, let second else { return simd_length(reaction) }
         let between = states[second].pose.position - states[first].pose.position, distance = simd_length(between)
         guard distance > 1e-12 else { return simd_length(reaction) }
-        let along = between / distance, pressure = max(simd_dot(reaction, along), 0)
-        return simd_length(reaction - along * (0.9 * pressure))
+        // As in stone: faces that are pressed together hold against sliding, and crushing takes ten times what tearing does.
+        let along = between / distance, push = simd_dot(reaction, along), slide = simd_length(reaction - along * push)
+        guard push > 0 else { return simd_length(reaction) }
+        return simd_length(SIMD2(max(slide - 0.8 * push, 0), 0.1 * push))
     }
 
     /// Adds the force on the anchor. The passes leave the impulse of one small step.

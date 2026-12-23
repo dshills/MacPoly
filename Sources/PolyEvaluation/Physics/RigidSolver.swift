@@ -186,7 +186,7 @@ extension RigidWorld {
         }
         if !lumps.isEmpty {
             share(&loads, rows, starts: starts)
-            settle(lumps, movers, poses, loads, passes: passes, carried: carried, dt: dt)
+            settle(lumps, movers, poses, loads, dt: dt)
         }
         lastSmallStep = h
         for i in free where i < count {

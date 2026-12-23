@@ -106,9 +106,13 @@ void clipEars(const Ring& ring, std::vector<std::array<uint32_t, 3>>& out) {
     for (uint32_t i = 0; i < n; ++i)
         if (turn(at[prev[i]], at[i], at[next[i]]) <= tiny) grid[size_t(row(at[i].y)) * cells + column(at[i].x)].push_back(i);
 
+    // A cut close to the pole of a ball leaves points a millionth of its size apart. Where nothing else is left, only
+    // what rounding can do to a side of that length counts as flat.
+    bool isFine = false;
+    auto flat = [&](const P2& a, const P2& b) { return isFine ? 1e-15 * std::sqrt(span * (b - a).lengthSq()) : tiny; };
     auto quality = [&](const P2& a, const P2& b, const P2& c) {
         const double area = turn(a, b, c);
-        return area <= tiny ? 0.0 : area / ((b - a).lengthSq() + (c - b).lengthSq() + (a - c).lengthSq());
+        return area <= std::max({flat(a, b), flat(b, c), flat(c, a)}) ? 0.0 : area / ((b - a).lengthSq() + (c - b).lengthSq() + (a - c).lengthSq());
     };
     auto isEar = [&](uint32_t ia, uint32_t ib, uint32_t ic) {
         const P2 a = at[ia], b = at[ib], c = at[ic];
@@ -120,7 +124,7 @@ void clipEars(const Ring& ring, std::vector<std::array<uint32_t, 3>>& out) {
             const uint32_t id = ring.nodes[k];
             if (id == na || id == nb || id == nc) continue;
             const P2 p = at[k];
-            if (turn(a, b, p) >= -tiny && turn(b, c, p) >= -tiny && turn(c, a, p) >= -tiny) return false;
+            if (turn(a, b, p) >= -flat(a, b) && turn(b, c, p) >= -flat(b, c) && turn(c, a, p) >= -flat(c, a)) return false;
         }
         return true;
     };
@@ -128,7 +132,8 @@ void clipEars(const Ring& ring, std::vector<std::array<uint32_t, 3>>& out) {
     uint32_t left = n, since = 0, i = 0;
     while (left > 3) {
         if (since > left) {
-            if (wanted == 0) throw Retry{};
+            if (wanted == 0 && isFine) throw Retry{};
+            if (wanted == 0) isFine = true;
             wanted = wanted > 1e-7 ? wanted * 0.25 : 0;
             since = 0;
         }
@@ -144,6 +149,7 @@ void clipEars(const Ring& ring, std::vector<std::array<uint32_t, 3>>& out) {
         i = next[c];
     }
     const uint32_t a = prev[i], c = next[i];
+    isFine = true;
     if (quality(at[a], at[i], at[c]) <= 0) throw Retry{};
     out.push_back({ring.nodes[a], ring.nodes[i], ring.nodes[c]});
 }

@@ -70,7 +70,9 @@ final class PhysicsForceTests: XCTestCase {
         XCTAssertLessThan(b.x, 0.2 * a.x)
         XCTAssertGreaterThan(b.x, 0.01)
         XCTAssertLessThan(abs(a.y) + abs(a.z), 1e-6)
-        XCTAssertGreaterThan(try middle(bake, sheet, 24).x, 0.5)
+        // Its motion is in its own space, where the wind blows along −Y.
+        XCTAssertGreaterThan(upright.matrix.columns.0.y, 0.99)
+        XCTAssertLessThan(try middle(bake, sheet, 24).y, -0.5)
         XCTAssertGreaterThan(try middle(bake, soft, 24).x, 0.05)
     }
 

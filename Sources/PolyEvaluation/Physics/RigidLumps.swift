@@ -26,8 +26,9 @@ struct RigidLumpLoads {
 }
 
 extension RigidWorld {
-    /// Rounds of the bonds, forward and back, in which a blow spreads through a lump.
-    private static let bondRounds = 12
+    /// How exactly the loads of bonds are found, and in how many rounds at most.
+    private static let loadAccuracy = 1e-3
+    private static let mostLoadRounds = 200
     /// How often one step is solved again because bonds broke in it.
     static let breakingRounds = 4
 
@@ -134,44 +135,86 @@ extension RigidWorld {
         }
     }
 
-    /// Places the pieces of a lump, and finds what its bonds had to pass on: the impulses that take each piece from
-    /// the speed it would have had alone to a common motion.
-    mutating func settle(_ lumps: [RigidLump], _ movers: [RigidMover], _ poses: [PhysicsPose], _ loads: RigidLumpLoads, passes: Int, carried: Double, dt: Double) {
-        var alone = Array(movers.prefix(bodies.count)), ends = Array(poses.prefix(bodies.count)), isInLump = [Bool](repeating: false, count: bodies.count)
+    /// Places the pieces of a lump, and finds what its bonds had to pass on.
+    mutating func settle(_ lumps: [RigidLump], _ movers: [RigidMover], _ poses: [PhysicsPose], _ loads: RigidLumpLoads, dt: Double) {
+        let starts = current.map(\.pose)
+        var bonds = [Int: [Int]]()
+        for index in joints.indices where joints[index].bond != nil { bonds[lumpOf[joints[index].first], default: []].append(index) }
         for (n, lump) in lumps.enumerated() {
             let mover = movers[bodies.count + n], pose = poses[bodies.count + n]
+            spread(loads, over: lump, bonds[lumpOf[lump.members[0]]] ?? [], starts, dt)
             for i in lump.members {
-                isInLump[i] = true
-                let r = current[i].pose.position - lump.center, m = properties[i].inverseMass
-                let end = PhysicsPose(position: pose.position + pose.rotation.act(r), rotation: (pose.rotation * current[i].pose.rotation).normalized)
-                let frame = simd_double3x3(end.rotation * properties[i].axes)
-                let inertia = frame * simd_double3x3(diagonal: m / properties[i].inertia) * frame.transpose
-                alone[i] = RigidMover(velocity: lump.velocity + simd_cross(lump.spin, r) + loads.push[i] * m, spin: lump.spin + inertia * loads.turn[i],
-                                      inverseInertia: inertia, inverseMass: m)
-                ends[i] = end
-                current[i].velocity = mover.velocity + simd_cross(mover.spin, end.position - pose.position)
+                let r = starts[i].position - lump.center, position = pose.position + pose.rotation.act(r)
+                current[i].pose = PhysicsPose(position: position, rotation: (pose.rotation * starts[i].rotation).normalized)
+                current[i].velocity = mover.velocity + simd_cross(mover.spin, position - pose.position)
                 current[i].angularVelocity = mover.spin
             }
         }
-        for i in ends.indices where isInLump[i] { current[i].pose = ends[i] }
-        let bonds = joints.indices.filter { joints[$0].bond != nil && isInLump[joints[$0].first] }
-        // The impulses of one small step are kept, as for other joints.
-        let softness = RigidSoftness(hertz: 1, damping: 1, h: dt)
-        for index in bonds { joints[index].begin(isActive: true, carried: carried * Double(passes)) }
-        alone.withUnsafeMutableBufferPointer { alone in
-            for index in bonds {
-                joints[index].prepare(alone, ends, h: dt, softness: softness)
-                joints[index].warmStart(alone)
-            }
-            for _ in 0..<Self.bondRounds {
-                for index in bonds { joints[index].solve(alone, ends, h: dt, softness: softness, isRelaxing: true) }
-                for index in bonds.reversed() { joints[index].solve(alone, ends, h: dt, softness: softness, isRelaxing: true) }
+    }
+
+    /// Spreads what acted on the pieces of a lump over its bonds, as in a block that gives a little everywhere: a bond is
+    /// as stiff as its area is large, so that a splinter does not have to carry the weight of the whole.
+    private mutating func spread(_ loads: RigidLumpLoads, over lump: RigidLump, _ bonds: [Int], _ starts: [PhysicsPose], _ dt: Double) {
+        let members = lump.members, count = members.count
+        var place = [Int: Int](minimumCapacity: count)
+        for (k, i) in members.enumerated() { place[i] = k }
+        // The change of motion that all of them share.
+        var push = SIMD3<Double>.zero, turn = SIMD3<Double>.zero
+        for i in members {
+            push += loads.push[i]
+            turn += loads.turn[i] + simd_cross(starts[i].position - lump.center, loads.push[i])
+        }
+        let whole = simd_double3x3(lump.properties.axes)
+        let speed = push / lump.mass, spin = whole * ((whole.transpose * turn) / (lump.properties.inertia * lump.mass))
+        // What the bonds have to give each piece, so that it takes part in that motion: along, then about its middle.
+        var wanted = [SIMD3<Double>](repeating: .zero, count: 2 * count)
+        for (k, i) in members.enumerated() {
+            let m = 1 / properties[i].inverseMass, r = starts[i].position - lump.center
+            let frame = simd_double3x3(starts[i].rotation * properties[i].axes)
+            wanted[k] = m * (speed + simd_cross(spin, r) + simd_cross(lump.spin, simd_cross(lump.spin, r)) * dt) - loads.push[i]
+            wanted[count + k] = frame * (properties[i].inertia * m * (frame.transpose * spin)) - loads.turn[i]
+        }
+
+        struct Link { var a: Int, b: Int, armA: SIMD3<Double>, armB: SIMD3<Double>, stiffness: Double, bending: Double }
+        let links = bonds.map { index -> Link in
+            let a = joints[index].first, b = joints[index].second!, area = joints[index].bond!, anchor = joints[index].anchor(starts)
+            let stiffness = area / max(simd_distance(starts[a].position, starts[b].position), 1e-9)
+            return Link(a: place[a]!, b: place[b]!, armA: anchor - starts[a].position, armB: anchor - starts[b].position,
+                        stiffness: stiffness, bending: stiffness * area / 12)
+        }
+        func stretch(_ link: Link, _ x: [SIMD3<Double>]) -> SIMD3<Double> {
+            x[link.b] + simd_cross(x[count + link.b], link.armB) - x[link.a] - simd_cross(x[count + link.a], link.armA)
+        }
+        // Conjugate gradients. The scale of each unknown is that of everything that holds it.
+        var scale = [SIMD3<Double>](repeating: .zero, count: 2 * count)
+        for link in links {
+            for (k, arm) in [(link.a, link.armA), (link.b, link.armB)] {
+                scale[k] += SIMD3(repeating: link.stiffness)
+                scale[count + k] += link.stiffness * (SIMD3(repeating: simd_length_squared(arm)) - arm * arm) + SIMD3(repeating: link.bending)
             }
         }
-        for index in bonds {
-            joints[index].endSmallStep()
-            joints[index].scaleImpulses(1 / Double(passes))
+        for k in scale.indices { scale[k] = 1 / simd_max(scale[k], SIMD3(repeating: 1e-300)) }
+        var x = [SIMD3<Double>](repeating: .zero, count: 2 * count), rest = wanted, step = zip(rest, scale).map { $0 * $1 }, answer = x
+        var size = zip(rest, step).reduce(0) { $0 + simd_dot($1.0, $1.1) }
+        let enough = size * Self.loadAccuracy * Self.loadAccuracy
+        for _ in 0..<Self.mostLoadRounds where size > enough {
+            for k in answer.indices { answer[k] = .zero }
+            for link in links {
+                let force = stretch(link, step) * link.stiffness, bend = (step[count + link.b] - step[count + link.a]) * link.bending
+                answer[link.b] += force
+                answer[link.a] -= force
+                answer[count + link.b] += simd_cross(link.armB, force) + bend
+                answer[count + link.a] -= simd_cross(link.armA, force) + bend
+            }
+            let work = zip(step, answer).reduce(0) { $0 + simd_dot($1.0, $1.1) }
+            guard work > 0 else { break }
+            let length = size / work
+            for k in x.indices { x[k] += step[k] * length; rest[k] -= answer[k] * length }
+            let next = rest.indices.reduce(0) { $0 + simd_dot(rest[$1], rest[$1] * scale[$1]) }, keep = next / size
+            for k in step.indices { step[k] = rest[k] * scale[k] + step[k] * keep }
+            size = next
         }
+        for (index, link) in zip(bonds, links) { joints[index].pass(stretch(link, x) * link.stiffness) }
     }
 
     /// Puts pieces that rounding or an early stop moved back to their places in the lump.

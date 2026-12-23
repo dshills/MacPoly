@@ -131,6 +131,20 @@ final class ShatterTests: XCTestCase {
         }
     }
 
+    func testBallsShatterWhereverTheCutsPassTheirPoles() throws {
+        // Dozens of thin triangles meet at a pole. A cut close to it leaves points a millionth of the size apart.
+        for (segments, rings, count) in [(100, 60, 500), (200, 120, 500), (60, 40, 200)] as [(UInt32, UInt32, Int)] {
+            let ball = MeshHandle.uvSphere(radius: 1, segments: segments, rings: rings)
+            for seed in 1...4 {
+                let seeds = try ShatterSeeds(ball).seeds(.init(pieces: count, seed: UInt64(seed))), name = "\(segments) \(seed)"
+                let pieces = try Shatter.pieces(of: ball, seeds: seeds, insideSlot: 1).meshes
+                XCTAssertGreaterThanOrEqual(pieces.count, count, name)
+                for piece in pieces { assertClosed(piece, name) }
+                XCTAssertEqual(pieces.reduce(0) { $0 + $1.signedVolume }, ball.signedVolume, accuracy: ball.signedVolume * 1e-3, name)
+            }
+        }
+    }
+
     func testAPlaneThroughExistingPointsStillGivesClosedPieces() throws {
         let block = try mesh(cells(4, size: 2) { _, _, _ in true })
         for pair in [[SIMD3(-0.5, 0, 0), SIMD3(0.5, 0, 0)], [SIMD3(-0.5, -0.5, 0), SIMD3(0.5, 0.5, 0)], [SIMD3(-0.4, -0.4, -0.4), SIMD3(0.4, 0.4, 0.4)]] {
