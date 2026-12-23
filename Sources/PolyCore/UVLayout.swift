@@ -191,15 +191,19 @@ public final class UVLayout: @unchecked Sendable {
         return result
     }
 
-    /// Corners at the ends of the given mesh edges, on every side where both ends are marked.
-    func cornerIDs(ofEdges edges: Set<UInt64>, within marks: [Bool]) -> Set<UInt64> {
+    /// The given mesh edges and the corners at their ends, on every side where both ends are marked.
+    /// Sides of `dropped` edges with both ends in `droppedMarks` are left out.
+    func sides(ofEdges edges: Set<UInt64>, within marks: [Bool], without dropped: Set<UInt64> = [], droppedMarks: [Bool] = []) -> (edges: Set<UInt64>, corners: Set<UInt64>) {
         let records = mesh.corners
-        var ends = [Bool](repeating: false, count: points.count)
-        for (index, line) in lines.enumerated() where marks[Int(line.a)] && marks[Int(line.b)] && edges.contains(records[Int(lineCorners[index])].edgeID) {
+        var ends = [Bool](repeating: false, count: points.count), kept = Set<UInt64>()
+        for (index, line) in lines.enumerated() where marks[Int(line.a)] && marks[Int(line.b)] {
+            let edge = records[Int(lineCorners[index])].edgeID
+            guard edges.contains(edge), !(dropped.contains(edge) && droppedMarks[Int(line.a)] && droppedMarks[Int(line.b)]) else { continue }
+            kept.insert(edge)
             ends[Int(line.a)] = true
             ends[Int(line.b)] = true
         }
-        return cornerIDs(ends)
+        return (kept, cornerIDs(ends))
     }
 
     /// By line, whether it is one of the given mesh edges.

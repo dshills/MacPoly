@@ -48,6 +48,7 @@ for radius in [Float(0.05), 0.15] {
 }
 measure("3D preview mesh, in the background.", 60) { i in _ = try! layout.mesh(withPoints: brushed) }
 measure("Overlap analysis after an edit.", 20) { _ in _ = try! layout.mesh.uvAnalyze().get() }
+measure("Reading the map after an edit.", 20) { _ in _ = try! UVLayout(layout.mesh) }
 measure("Stretch colors.", 60) { _ in _ = layout.stretch(.angle) }
 
 func corner(_ u: Float, _ v: Float) -> UInt32 { UInt32(layout.points.indices.min { simd_distance(layout.points[$0], SIMD2(u, v)) < simd_distance(layout.points[$1], SIMD2(u, v)) }!) }

@@ -325,9 +325,10 @@ public extension SelectionState {
         if change != .replace, !old.isEmpty {
             // Picking the other side of a selected edge adds that side.
             let removes = change == .remove || (change == .toggle && edges.isSubset(of: old) && corners.isSubset(of: selectedCornerIDs))
-            edges = removes ? old.subtracting(edges) : old.union(edges)
-            if removes { corners = selectedCornerIDs } else { corners.formUnion(selectedCornerIDs) }
-            if let layout = try? UVLayout(mesh) { corners = layout.cornerIDs(ofEdges: edges, within: layout.marks(corners)) }
+            guard let layout = try? UVLayout(mesh) else { return }
+            (edges, corners) = removes
+                ? layout.sides(ofEdges: old, within: layout.marks(selectedCornerIDs), without: edges, droppedMarks: layout.marks(corners))
+                : layout.sides(ofEdges: old.union(edges), within: layout.marks(corners.union(selectedCornerIDs)))
         } else if change == .remove { return }
         domain = .face
         selectedVertexIDs.removeAll()
