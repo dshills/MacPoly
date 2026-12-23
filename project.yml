@@ -389,6 +389,8 @@ targets:
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
+      - path: Sources/MacPoly/ScriptDesk.swift
+      - path: Sources/MacPoly/TextStudioBuffer.swift
     dependencies:
       - target: PolyEvaluation
       - target: PolyCore

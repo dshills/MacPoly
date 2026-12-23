@@ -228,7 +228,7 @@ final class ScriptWindow: NSPanel {
     let desk: ScriptDesk
 
     init(editor: DocumentEditorState) {
-        desk = ScriptDesk(editor: editor)
+        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults)
         super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled, .closable, .resizable],
                    backing: .buffered, defer: false)
         title = "Scripts"

@@ -60,9 +60,17 @@ final class ScriptDesk {
         return editor.committedSnapshot.revision == revision && editor.canUndo
     }
 
-    init(editor: DocumentEditorState) {
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let libraries: URL?
+    @ObservationIgnored private let isSafeMode: @MainActor () -> Bool
+
+    init(editor: DocumentEditorState, defaults: UserDefaults, libraries: URL? = Bundle.main.resourceURL?.appending(path: "Scripting"),
+         isSafeMode: @escaping @MainActor () -> Bool = { ExtensionHost.shared.safeMode }) {
         self.editor = editor
-        let draft = Draft.load()
+        self.defaults = defaults
+        self.libraries = libraries
+        self.isSafeMode = isSafeMode
+        let draft = Draft.load(defaults)
         file = draft?.file
         name = draft?.name ?? "Untitled.py"
         text = draft?.text ?? Self.starter(.python)
@@ -177,7 +185,7 @@ final class ScriptDesk {
     /// Remembers unsaved words, so closing a window never loses them.
     func keep() {
         keeping?.cancel()
-        Draft(file: file, name: name, text: text).store()
+        Draft(file: file, name: name, text: text).store(defaults)
     }
 
     // MARK: Running
@@ -188,7 +196,7 @@ final class ScriptDesk {
         guard !isRunning, question == nil, let editor else { return }
         output = []
         result = nil
-        guard !ExtensionHost.shared.safeMode else {
+        guard !isSafeMode() else {
             result = .failed("Safe mode is on, so scripts cannot run. You can turn it off in Extensions.", line: nil)
             return
         }
@@ -258,7 +266,7 @@ final class ScriptDesk {
         }
         self.run = run
         isRunning = true
-        run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection)
+        run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries)
     }
 
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
@@ -290,11 +298,11 @@ final class ScriptDesk {
         var text: String
         static let place = "macpoly.scripts.draft"
 
-        @MainActor static func load() -> Draft? {
-            UserPreferences.shared.defaults.data(forKey: place).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+        static func load(_ defaults: UserDefaults) -> Draft? {
+            defaults.data(forKey: place).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
         }
-        @MainActor func store() {
-            if let data = try? JSONEncoder().encode(self) { UserPreferences.shared.defaults.set(data, forKey: Self.place) }
+        func store(_ defaults: UserDefaults) {
+            if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.place) }
         }
     }
 }
@@ -338,9 +346,10 @@ private final class ScriptRun: @unchecked Sendable {
     func answer(_ yes: Bool) { lock.withLock { reply = yes; lock.broadcast() } }
 
     @MainActor
-    func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState) {
+    func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
+               libraries: URL?) {
         let thread = Thread { [self] in
-            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection) }
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries) }
             DispatchQueue.main.async { self.ended(ending) }
         }
         thread.name = "MacPoly script"
@@ -349,7 +358,8 @@ private final class ScriptRun: @unchecked Sendable {
         thread.start()
     }
 
-    private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState) throws -> ScriptResult {
+    private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
+                      libraries: URL?) throws -> ScriptResult {
         let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var script = file
@@ -358,7 +368,7 @@ private final class ScriptRun: @unchecked Sendable {
             script = folder.appending(path: name)
             try Data(text.utf8).write(to: script!)
         }
-        let program = try ScriptProgram(script: script!, libraries: Bundle.main.resourceURL?.appending(path: "Scripting"))
+        let program = try ScriptProgram(script: script!, libraries: libraries)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
                                     label: (name as NSString).deletingPathExtension, services: .evaluated(),
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
