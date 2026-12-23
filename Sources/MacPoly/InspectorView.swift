@@ -397,7 +397,15 @@ public struct InspectorView: View {
                     Stepper("Segments: \(segs)", value: Binding(
                         get: { segs },
                         set: { editorState.updateBevelPreview(width: width, segments: $0) }
-                    ), in: 1...8)
+                    ), in: 1...32)
+                    editFactor("Profile", editorState.bevelProfile, range: 0...1) { editorState.updateBevelShape(profile: $0) }
+                        .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
+                    Picker("Corner", selection: Binding(get: { editorState.bevelCorner }, set: { editorState.updateBevelShape(corner: $0) })) {
+                        ForEach(MeshBevelCorner.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .help("How strips meet where three or more edges come together.")
+                case .tool(let tool, let values, _):
+                    MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }

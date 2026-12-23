@@ -98,6 +98,10 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                if let pointer = editorState.toolPointer, let session = editorState.modalSession {
+                    ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
+                }
+
                 if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
@@ -280,6 +284,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f · Neighbor %d of %d · [ ] to switch", factor, neighbor + 1, count)
         case .slide(let factor):
             return String(format: "Slide %.3f", factor)
+        case .tool(let tool, let values, _):
+            return editorState.meshToolSummary(tool, values)
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

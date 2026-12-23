@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + meshToolSchemas + referencePictureSchemas + riggingSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -285,21 +285,6 @@ internal struct MCPToolRegistry: Sendable {
                     "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0).")
                 ],
                 required: ["object", "thickness"]
-            )
-        ),
-        MCPToolSchema(
-            name: "mesh_bevel",
-            description: "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).",
-            inputSchema: MCPSchemaBuilder.object(
-                properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit edge IDs to bevel."),
-                    "faceDirection": MCPSchemaBuilder.string("Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges."),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
-                    "width": MCPSchemaBuilder.number("Bevel width in meters."),
-                    "segments": MCPSchemaBuilder.integer("Number of bevel profile segments (default 1).")
-                ],
-                required: ["object", "width"]
             )
         ),
         MCPToolSchema(
@@ -4431,6 +4416,7 @@ internal struct MCPToolRegistry: Sendable {
 
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
+            if let result = try await callMeshTool(name, arguments) { return result }
             switch name {
             // Document & History
             case "collection_export_all": return try await exportCollections(arguments)
@@ -4462,7 +4448,6 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_select_faces": return try await handleMeshSelectFaces(arguments)
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
-            case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "uv_edit": return try await handleUVEdit(arguments)
@@ -5850,52 +5835,6 @@ internal struct MCPToolRegistry: Sendable {
             "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
             "faceCount": .int(Int64(editResult.mesh.faceCount)),
             "selectedResultFaceIDs": .array(editResult.remap.selectedResult.map { .int(Int64($0)) })
-        ]))
-    }
-
-    private func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let selection = await host.readSelection()
-        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let width = try requireDouble("width", in: args)
-        let segments = max(1, args["segments"]?.intValue ?? 1)
-
-        let edgeIDs: [UInt64]
-        if let explicit = args["edgeIDs"]?.arrayValue {
-            edgeIDs = explicit.compactMap(\.uint64Value)
-        } else if let dir = args["faceDirection"]?.stringValue {
-            if dir.lowercased() == "all" {
-                edgeIDs = mesh.edges.map(\.id)
-            } else {
-                let tol = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
-                let faces = try selectFacesByDirection(mesh: mesh, direction: dir, angleToleranceDegrees: tol)
-                edgeIDs = try mesh.convertSelection(from: .face, ids: faces, to: .edge).get()
-            }
-        } else if selection.activeObjectID == obj.id && !selection.selectedEdgeIDs.isEmpty {
-            edgeIDs = Array(selection.selectedEdgeIDs).sorted()
-        } else {
-            edgeIDs = mesh.edges.map(\.id)
-        }
-
-        guard !edgeIDs.isEmpty else {
-            throw MCPToolError(code: "NO_EDGES_SELECTED", message: "No edges matched for bevel.", suggestedAction: "Pass edgeIDs or faceDirection (e.g. '+Y' or 'all').")
-        }
-
-        let editResult = try mesh.bevelEdges(edgeIDs: edgeIDs, width: width, segments: UInt32(clamping: segments)).get()
-        _ = try await host.applyCommand(
-            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Bevel Edges"),
-            label: "Bevel Edges"
-        )
-
-        return .json(.object([
-            "objectID": .string(obj.id.uuidString),
-            "beveledEdgeCount": .int(Int64(edgeIDs.count)),
-            "width": .double(width),
-            "segments": .int(Int64(segments)),
-            "maxFeasibleWidth": .double(editResult.remap.maxFeasibleWidth),
-            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
-            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
-            "faceCount": .int(Int64(editResult.mesh.faceCount))
         ]))
     }
 
@@ -8876,7 +8815,7 @@ internal struct MCPToolRegistry: Sendable {
         return value
     }
 
-    private func requireDouble(_ key: String, in args: [String: JSONValue]) throws -> Double {
+    func requireDouble(_ key: String, in args: [String: JSONValue]) throws -> Double {
         guard let value = args[key]?.doubleValue else {
             throw MCPToolError(code: "MISSING_PARAM", message: "Required numeric parameter '\(key)' is missing or invalid.")
         }
@@ -9153,7 +9092,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func selectFacesByDirection(
+    func selectFacesByDirection(
         mesh: MeshHandle,
         direction: String,
         angleToleranceDegrees: Double

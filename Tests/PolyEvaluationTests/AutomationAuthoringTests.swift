@@ -149,7 +149,9 @@ final class AutomationAuthoringTests: XCTestCase {
                 XCTAssertTrue(error.localizedDescription.contains(name), error.localizedDescription)
             }
         }
-        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "inset", "weld"])
+        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "inset", "weld",
+                                 // A cube has no triangles, flat areas, subdivision or crossing faces, and all of it cannot shrink to a point.
+                                 "collapse", "dissolveFlat", "intersect", "reduceSubdivision", "rip", "trianglesToQuads"])
     }
 
     func testTransformsUseWorldSpaceAroundTheObjectOrigin() throws {

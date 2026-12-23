@@ -1939,7 +1939,9 @@ public enum DocumentReducer {
                     guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                         throw PolyCoreError.objectNotFound(objectID)
                     }
-                    mData.shapeKeys.append(shapeKey)
+                    // A known ID takes the place of its key, so that an edit can update it.
+                    if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
+                    else { mData.shapeKeys.append(shapeKey) }
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]

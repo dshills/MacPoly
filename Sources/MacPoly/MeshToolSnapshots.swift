@@ -1,0 +1,53 @@
+#if DEBUG
+import AppKit
+import PolyCore
+
+/// The mesh tools at work: a preview while dragging, and the panel over a small window.
+extension InterfacePicture {
+    static let meshTools: [InterfacePicture] = {
+        let small = NSSize(width: 1024, height: 700), full = NSSize(width: 1728, height: 1080)
+        return [(small, StudioAppearance.dark), (small, .light), (full, .dark), (full, .light)].flatMap { size, look -> [InterfacePicture] in
+            let suffix = (size == small ? "-small" : "") + (look == .light ? "-light" : "")
+            return [
+                InterfacePicture("tool-rip" + suffix, size: size, appearance: look) { try tool($0, .rip, .edge, drag: 90) },
+                InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
+                InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) }
+            ]
+        }
+    }()
+
+    private static func tool(_ controller: StudioWindowController, _ tool: MeshTool, _ domain: ComponentDomain, drag: Double,
+                             values: [String: Double] = [:]) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let data = cube.kind.meshData else { return }
+        // Enough faces for the tool to have something to work on.
+        guard let mesh = try? state.snapshot.meshes[data.meshID]?.subdivideFaces(faceIDs: nil, cuts: 3).get() else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Divide"))
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(domain)
+        let high = mesh.bounds.max.y
+        func isInside(_ id: UInt64) -> Bool {
+            mesh.findVertex(id: id).map { $0.position.y > high - 1e-6 && abs($0.position.x) < high * 0.6 && abs($0.position.z) < high * 0.6 } ?? false
+        }
+        let ids: [UInt64]
+        switch domain {
+        case .vertex: ids = mesh.vertices.filter { $0.position.y > high - 1e-6 && abs($0.position.x) > high * 0.9 && abs($0.position.z) > high * 0.9 }.map(\.id)
+        case .edge: ids = mesh.edges.filter { isInside($0.v0) && isInside($0.v1) && [$0.v0, $0.v1].allSatisfy { abs(mesh.findVertex(id: $0)?.position.z ?? 1) < 1e-6 } }.map(\.id)
+        case .face: ids = mesh.faces.filter { mesh.faceNormal(faceID: $0.id).y > 0.9 }.map(\.id)
+        }
+        state.updateSelection {
+            var parts = MeshComponentSelection()
+            parts[domain] = Set(ids)
+            $0.setComponents(parts, for: cube.id)
+        }
+        state.frameSelection()
+        var start = MeshToolValues()
+        for (id, value) in values { if let parameter = tool.parameter(id) { start[parameter] = value } }
+        state.beginMeshTool(tool, values: start)
+        guard state.modalSession != nil else { throw CocoaError(.featureUnsupported) }
+        state.dragMeshTool(from: start, pixels: drag, fine: false)
+        state.toolPointer = CGPoint(x: state.viewportSizePoints.width * 0.6, y: state.viewportSizePoints.height * 0.45)
+    }
+}
+#endif
