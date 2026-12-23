@@ -220,7 +220,7 @@ struct MaterialNodeEditor: View {
             ZStack(alignment: .topLeading) {
                 grid
                     .contentShape(Rectangle())
-                    .onTapGesture { (wire, chosen) = (nil, nil) }
+                    .onTapGesture { deleteTarget.takeKeyboard(); (wire, chosen) = (nil, nil) }
                     .gesture(DragGesture(minimumDistance: 2).onChanged { panDrag = $0.translation }.onEnded {
                         pan.width += $0.translation.width
                         pan.height += $0.translation.height
@@ -424,7 +424,7 @@ struct MaterialNodeEditor: View {
                 change: { label, phase, body in session.edit(id, label: label, phase: phase) { change(&$0, node.id, body) } },
                 press: { press($0) }, pull: { pull($0, $1, ended: $2) },
                 move: { drag, ended in move(node, drag, ended: ended, on: id) },
-                choose: { chosen = node.id },
+                choose: { deleteTarget.takeKeyboard(); chosen = node.id },
                 openImage: { session.openImage(for: node.id, of: id) },
                 useImage: { image in session.edit(id, label: "Choose Image") { change(&$0, node.id) { $0.texture = TextureBinding(imageID: image) } } },
                 duplicate: {
@@ -460,6 +460,7 @@ struct MaterialNodeEditor: View {
     }
 
     private func move(_ node: ShaderNode, _ drag: DragGesture.Value, ended: Bool, on id: MaterialID) {
+        if dragged == nil { deleteTarget.takeKeyboard() }
         chosen = node.id
         guard ended else { return dragged = (node.id, drag.translation) }
         let by = SIMD2(Double(drag.translation.width / zoom), Double(drag.translation.height / zoom))

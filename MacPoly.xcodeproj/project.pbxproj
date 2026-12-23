@@ -733,6 +733,7 @@
 		CACF4A80DC1631B6F3561E9F /* LaunchMeasurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EAFDE04A90A00DEED9A7E6F /* LaunchMeasurement.swift */; };
 		CB1871C458CDD3DCE5A146B6 /* PropertyDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF8E2EBAF1B2A5E87025FD27 /* PropertyDriverTests.swift */; };
 		CB1AD06BE5AC9A556880C0DA /* HexText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381974C5B83756DFA7989212 /* HexText.swift */; };
+		CB285FE9856CCB053582B518 /* MaterialNodeKeyCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B12A80DC0318403C4AB8416 /* MaterialNodeKeyCheck.swift */; };
 		CB443556D79B9D03A34FF971 /* WorkspaceSplit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 872604D94FFA9B6856101354 /* WorkspaceSplit.swift */; };
 		CB827C133F04FF10A5C02255 /* MaterialNodeExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB536364814FDDDC93A81929 /* MaterialNodeExportTests.swift */; };
 		CB9A8DF61315DB1BEE71634B /* godot_import.py in Resources */ = {isa = PBXBuildFile; fileRef = 3531415D503FE9A23D5FD4F7 /* godot_import.py */; };
@@ -2026,6 +2027,7 @@
 		8AC232E43F256196E6A08D8F /* pg_math.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = pg_math.hpp; sourceTree = "<group>"; };
 		8AD219050E6A28F3FEAC10C0 /* SequenceMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceMedia.swift; sourceTree = "<group>"; };
 		8AF09B7A21CCF6914250697E /* GLTFExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GLTFExchange.swift; sourceTree = "<group>"; };
+		8B12A80DC0318403C4AB8416 /* MaterialNodeKeyCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeKeyCheck.swift; sourceTree = "<group>"; };
 		8B185A1EEA1ECBC6DBC5557F /* pg_curves_text.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_curves_text.cpp; sourceTree = "<group>"; };
 		8B22B3DE0EC8DF77EFB09A01 /* MCPAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAutomation.swift; sourceTree = "<group>"; };
 		8BA9EFA5FED12C2B669707D5 /* GeometryNodeEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryNodeEvaluator.swift; sourceTree = "<group>"; };
@@ -2705,6 +2707,7 @@
 				202A6371BFA44F1944731644 /* MaterialNodeCards.swift */,
 				29E265A3B6806432E6377FE8 /* MaterialNodeEditor.swift */,
 				D4A4DCA4AA23D229B89EE244 /* MaterialNodeEdits.swift */,
+				8B12A80DC0318403C4AB8416 /* MaterialNodeKeyCheck.swift */,
 				8D41D47F9281782118AB3CC6 /* MaterialNodeLayout.swift */,
 				7D6D585135497EE950F9BE02 /* MaterialNodeMenu.swift */,
 				C4F5F361D79BCB0AD46BC350 /* MaterialNodePictures.swift */,
@@ -5229,6 +5232,7 @@
 				09236C7F195DD953B093DBDE /* MaterialNodeCards.swift in Sources */,
 				8F7C308CC9252E9B43CD3B27 /* MaterialNodeEditor.swift in Sources */,
 				1928B02854D577E7ADC295EF /* MaterialNodeEdits.swift in Sources */,
+				CB285FE9856CCB053582B518 /* MaterialNodeKeyCheck.swift in Sources */,
 				45B59803AB67930135CF0340 /* MaterialNodeLayout.swift in Sources */,
 				EE809C4F594E503DB84C67B2 /* MaterialNodeMenu.swift in Sources */,
 				D4AA4E55DF21D44B57C08D20 /* MaterialNodePictures.swift in Sources */,

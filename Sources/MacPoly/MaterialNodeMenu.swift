@@ -25,18 +25,25 @@ struct MaterialNodeMenu: View {
         }
     }
 
+    private var kinds: [ShaderNodeKind] { Self.matches(search, accepts).flatMap(\.kinds) }
+    /// Keys ask for the row when they are pressed. The text field keeps its first onSubmit, so a row worked out
+    /// in body would stay the one from before the arrow keys.
+    private var current: ShaderNodeKind? {
+        let kinds = kinds
+        return picked.flatMap { kinds.contains($0) ? $0 : nil } ?? kinds.best(for: search)
+    }
+
     var body: some View {
-        let groups = Self.matches(search, accepts), kinds = groups.flatMap(\.kinds)
-        let current = picked.flatMap { kinds.contains($0) ? $0 : nil } ?? kinds.best(for: search)
+        let groups = Self.matches(search, accepts), current = current
         VStack(alignment: .leading, spacing: 8) {
             StudioSearchField(prompt: "Find a node", text: $search)
                 .focused($searching)
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    picked = kinds.step(from: current, by: press.key == .upArrow ? -1 : 1)
+                    picked = kinds.step(from: self.current, by: press.key == .upArrow ? -1 : 1)
                     return .handled
                 }
                 .onChange(of: search) { picked = nil }
-                .onSubmit { if let current { add(current) } }
+                .onSubmit { if let row = self.current { add(row) } }
                 .accessibilityIdentifier("macpoly.nodeEditor.shaderNodeSearch")
             ScrollViewReader { reader in ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {

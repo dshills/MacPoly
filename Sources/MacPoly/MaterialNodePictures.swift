@@ -101,6 +101,10 @@ extension InterfacePicture {
         return AnyView(NodeGraphEditorView(editorState: state))
     }
 
+    static let materialNodeKeys = InterfacePicture("matnodes-keys", settle: 200) { controller in
+        try await MaterialNodeKeyCheck.run(controller, ball(controller.macPolyDocument.editorState))
+    }
+
     static let materialNodes: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         [
             editor("rich", light: light) { state, id in

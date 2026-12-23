@@ -5,6 +5,13 @@ import SwiftUI
 @MainActor final class MaterialDeleteTarget {
     private var owner: UUID?
     private var remove: (() -> Void)?
+    fileprivate weak var window: NSWindow?
+
+    /// A number field, stop or point keeps the keyboard after a click on something that takes no keys.
+    /// Choosing a card calls this, so that Delete is about the card. What was typed is kept.
+    func takeKeyboard() {
+        if let window, window.firstResponder !== window { window.makeFirstResponder(nil) }
+    }
 
     func set(_ id: UUID, _ remove: (() -> Void)?) {
         if let remove { (owner, self.remove) = (id, remove) } else if owner == id { (owner, self.remove) = (nil, nil) }
@@ -38,6 +45,7 @@ struct MaterialDeleteKey: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stop()
+            target?.window = window
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
                 MainActor.assumeIsolated { self?.take(event) == true } ? nil : event
@@ -47,7 +55,8 @@ struct MaterialDeleteKey: NSViewRepresentable {
         private func take(_ event: NSEvent) -> Bool {
             guard let window, event.window === window, window.attachedSheet == nil else { return false }
             guard event.type == .keyDown else {
-                isInUse = visibleRect.contains(convert(event.locationInWindow, from: nil))
+                // Not visibleRect alone. A view that does not clip counts everything around it as visible.
+                isInUse = bounds.intersection(visibleRect).contains(convert(event.locationInWindow, from: nil))
                 return false
             }
             // 51 is Delete, 117 is Forward Delete. In a text field both belong to the text.
@@ -64,6 +73,9 @@ struct MaterialDeleteKey: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Catcher { Catcher() }
-    func updateNSView(_ view: Catcher, context: Context) { (view.target, view.removeCard) = (target, removeCard) }
+    func updateNSView(_ view: Catcher, context: Context) {
+        (view.target, view.removeCard) = (target, removeCard)
+        target.window = view.window
+    }
     static func dismantleNSView(_ view: Catcher, coordinator: ()) { view.stop() }
 }
