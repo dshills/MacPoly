@@ -2551,31 +2551,3 @@ PGStatus pg_mesh_build_from_raw(
         return handleUnknownException(outDiagnostics);
     }
 }
-
-// ============================================================================
-// C API: Mask Utilities
-// ============================================================================
-
-PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh) {
-    if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
-    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
-    PGMeshRef copy = pg_mesh_clone(mesh);
-    if (!copy) return PG_ERR_OUT_OF_MEMORY;
-    for (auto& v : copy->vertices) {
-        v.mask = std::clamp(1.0f - v.mask, 0.0f, 1.0f);
-    }
-    *outMesh = copy;
-    return PG_OK;
-}
-
-PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh) {
-    if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
-    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
-    PGMeshRef copy = pg_mesh_clone(mesh);
-    if (!copy) return PG_ERR_OUT_OF_MEMORY;
-    for (auto& v : copy->vertices) {
-        v.mask = 0.0f;
-    }
-    *outMesh = copy;
-    return PG_OK;
-}

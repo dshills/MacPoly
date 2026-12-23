@@ -15,6 +15,8 @@ public struct MultiresSculpt: Sendable, Equatable {
         public let name: String
         public var faces: [UInt32]
         public var hidden: Bool
+        /// Written once the face set tools change the record, or a named part would lose its number. Before that a part goes by its place in the list.
+        public var number: UInt32? = nil
     }
     public struct Level: Codable, Sendable, Equatable {
         public var patches: [Patch] = []
@@ -26,6 +28,8 @@ public struct MultiresSculpt: Sendable, Equatable {
         public var activeLevel: Int
         public var levels: [Level]
         public var brushes: [String: MultiresBrush]
+        /// Older versions cannot keep set numbers.
+        public var numbersFaceSets: Bool { levels.contains { $0.faceSets.contains { $0.number != nil } } }
         public var memoryBytes: Int {
             levels.reduce(512 + 256 * brushes.count) { sum, level in
                 sum + level.patches.count * MemoryLayout<Patch>.stride +
@@ -70,10 +74,16 @@ public struct MultiresSculpt: Sendable, Equatable {
         guard (1...6).contains(levels) else { throw Self.invalid("Choose one to six subdivision levels.") }
         var record = Record(topology: Self.topology(cage), activeLevel: levels, levels: Array(repeating: Level(), count: levels), brushes: [:])
         if pg_mesh_has_face_sets(cage.rawRef) {
-            var values = cage.faceSetValues
+            var values = cage.faceSetValues, names: [UInt32: String] = [:]
+            // A level has fewer numbers than a mesh.
+            let used = Set(values.map { $0 & MeshHandle.faceSetBits }).subtracting([0]).sorted()
+            if let last = used.last, last >> MeshHandle.faceSetShift > UInt32(Self.maximumFaceSets) {
+                let place = Dictionary(uniqueKeysWithValues: used.enumerated().map { ($1, UInt32($0 + 1) << MeshHandle.faceSetShift) })
+                values = values.map { $0 & MeshHandle.hiddenBit | (place[$0 & MeshHandle.faceSetBits] ?? 0) }
+            }
             for i in record.levels.indices {
                 values = values.flatMap { [$0, $0, $0, $0] }
-                record.levels[i].faceSets = try Self.faceSets(values, keeping: Level())
+                record.levels[i].faceSets = try Self.faceSets(values, names: &names)
             }
         }
         try self.init(cage: cage, record: record)
@@ -120,6 +130,7 @@ public struct MultiresSculpt: Sendable, Equatable {
             var assigned = Set<UInt32>()
             for region in level.faceSets {
                 guard !region.name.isEmpty, region.name.utf8.count <= 128,
+                      region.number.map({ (1...UInt32(MeshHandle.maximumFaceSets)).contains($0) }) ?? true,
                       region.faces.allSatisfy({ Int($0) < faces && assigned.insert($0).inserted }) else {
                     throw Self.invalid("Invalid or overlapping face sets.")
                 }
@@ -134,16 +145,17 @@ public struct MultiresSculpt: Sendable, Equatable {
             mesh = try Self.restore(level, to: rest)
         }
         activeRest = rest
-        activeMesh = record.activeLevel == 0 ? mesh : try mesh.settingFaceSetValues(Self.shown(record.levels[record.activeLevel - 1], faces: mesh.faceCount))
+        activeMesh = record.activeLevel == 0 ? mesh : try mesh.settingFaceSetValues(
+            Self.values(record.levels[record.activeLevel - 1], Self.numbers(record.levels), faces: mesh.faceCount))
         let hidden = record.activeLevel == 0 ? [] : record.levels[record.activeLevel - 1].hidden
-        visibleMesh = try Self.visible(mesh, hiding: hidden)
+        visibleMesh = try Self.visible(activeMesh, hiding: hidden)
     }
 
-    fileprivate static func visible(_ mesh: MeshHandle, hiding hidden: [UInt32]) throws -> MeshHandle {
-        if hidden.isEmpty { return mesh }
+    /// For display and picking only. Where parts touch in one point it has a point for each, so take positions from it
+    /// and never point IDs. Hiding everything is refused, and the edit or file with it.
+    fileprivate static func visible(_ mesh: MeshHandle, hiding hidden: [UInt32], after previous: MeshHandle? = nil) throws -> MeshHandle {
         guard hidden.count < mesh.faceCount else { throw invalid("Keep some faces visible.") }
-        let ids = hidden.map { mesh.faces[Int($0)].id }
-        return try mesh.deleteElements(domain: .face, elementIDs: ids).get().mesh
+        return hidden.isEmpty ? mesh : try mesh.hidingSculptedFaces(hidden, after: previous)
     }
 
     private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
@@ -194,7 +206,7 @@ public struct MultiresSculpt: Sendable, Equatable {
                 let first = index * 4
                 faces.append(contentsOf: first..<(first + 4))
             }
-            child.faceSets.append(.init(name: region.name, faces: faces, hidden: region.hidden))
+            child.faceSets.append(.init(name: region.name, faces: faces, hidden: region.hidden, number: region.number))
         }
         next.levels.append(child)
         next.activeLevel = next.levels.count
@@ -223,7 +235,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         activeRest = original.activeRest
         let level = record.levels[record.activeLevel - 1]
         activeMesh = try Self.restore(level, to: activeRest)
-            .settingFaceSetValues(Self.shown(level, faces: activeRest.faceCount))
+            .settingFaceSetValues(Self.values(level, Self.numbers(record.levels), faces: activeRest.faceCount))
         visibleMesh = try Self.visible(activeMesh, hiding: level.hidden)
     }
 
@@ -236,6 +248,8 @@ public struct MultiresSculpt: Sendable, Equatable {
         var next = try Self(cage: target, levels: levels).record
         next.activeLevel = activeLevel
         next.brushes = record.brushes
+        // Sets of the sculpt go before sets of the new cage. The two number them differently.
+        let marked = record.levels.contains { !$0.faceSets.isEmpty }
         var old = source, new = target
         for i in record.levels.indices {
             let level = record.levels[i]
@@ -254,7 +268,7 @@ public struct MultiresSculpt: Sendable, Equatable {
             }
             new = MeshHandle(takingOwnership: result)
             next.levels[i].patches = try Self.capture(rest: targetRest, deformed: new)
-            if !level.faceSets.isEmpty { next.levels[i].faceSets = level.faceSets }
+            if marked { next.levels[i].faceSets = level.faceSets }
         }
         return try Self(cage: target, record: next)
     }
@@ -262,33 +276,67 @@ public struct MultiresSculpt: Sendable, Equatable {
     public func settingFaceSet(_ name: String, indices: [UInt32], hidden: Bool, cage: MeshHandle) throws -> Self {
         guard activeLevel > 0 else { throw Self.invalid("Select a subdivision level for face sets.") }
         var next = record
-        next.levels[activeLevel - 1].faceSets.removeAll { $0.name == name }
-        if !indices.isEmpty {
-            next.levels[activeLevel - 1].faceSets.append(FaceSet(name: name, faces: indices.sorted(), hidden: hidden))
+        let part = indices.isEmpty ? [] : [FaceSet(name: name, faces: indices.sorted(), hidden: hidden)]
+        // A part keeps its place in the list, because the place is its number until numbers are written down.
+        if let place = next.levels[activeLevel - 1].faceSets.firstIndex(where: { $0.name == name }) {
+            next.levels[activeLevel - 1].faceSets.replaceSubrange(place...place, with: part)
+        } else { next.levels[activeLevel - 1].faceSets += part }
+        // Write the numbers down once this would shift one. Before that older versions can still open the project.
+        let before = Self.numbers(record.levels), after = Self.numbers(next.levels), added = nextFaceSet
+        if record.numbersFaceSets || after.contains(where: { before[$0] ?? $1 != $1 }) {
+            for level in next.levels.indices {
+                for i in next.levels[level].faceSets.indices where next.levels[level].faceSets[i].name != Self.restName {
+                    next.levels[level].faceSets[i].number = before[next.levels[level].faceSets[i].name] ?? added
+                }
+            }
         }
         return try Self(cage: cage, record: next)
     }
 
-    /// One value per face as the kernel stores it. Set numbers follow the order of the list.
-    static func values(_ level: Level, faces: Int) -> [UInt32] {
+    /// The number of each set. A set is known by its name on every level. Older records have no
+    /// numbers: a part takes its place in the list, or a free number where two levels disagree.
+    private static func numbers(_ levels: [Level]) -> [String: UInt32] {
+        var numbers: [String: UInt32] = [:], used = Set<UInt32>()
+        for level in levels {
+            for region in level.faceSets where region.name != restName && numbers[region.name] == nil {
+                if let number = region.number, used.insert(number).inserted { numbers[region.name] = number }
+            }
+        }
+        for level in levels {
+            for (i, region) in level.faceSets.enumerated() where region.name != restName && numbers[region.name] == nil {
+                let number = used.contains(UInt32(i + 1)) ? free(used) : UInt32(i + 1)
+                used.insert(number)
+                numbers[region.name] = number
+            }
+        }
+        return numbers
+    }
+    private static func free(_ used: Set<UInt32>) -> UInt32 { (1...).first { !used.contains($0) }! }
+
+    /// Names of the sets on all levels by number.
+    public var faceSetNames: [UInt32: String] {
+        Dictionary(uniqueKeysWithValues: Self.numbers(record.levels).map { ($1, $0) })
+    }
+    /// A number that no level uses. Above the limit when all are taken.
+    public var nextFaceSet: UInt32 {
+        let used = Set(Self.numbers(record.levels).values), next = (used.max() ?? 0) + 1
+        return next <= Self.maximumFaceSets ? next : Self.free(used)
+    }
+
+    /// One value per face as the kernel stores it.
+    private static func values(_ level: Level, _ numbers: [String: UInt32], faces: Int) -> [UInt32] {
         var values = [UInt32](repeating: 0, count: faces)
-        for (i, region) in level.faceSets.enumerated() {
-            let set = region.name == restName ? 0 : UInt32(i + 1) << UInt32(PG_FACE_SET_SHIFT.rawValue)
-            let value = set | (region.hidden ? UInt32(PG_FACE_SCULPT_HIDDEN.rawValue) : 0)
+        for region in level.faceSets {
+            let value = (numbers[region.name] ?? 0) << MeshHandle.faceSetShift | (region.hidden ? MeshHandle.hiddenBit : 0)
             for face in region.faces { values[Int(face)] = value }
         }
         return values
     }
-    // Hidden parts of a level are listed in the record and locked by the session, not marked in the mesh.
-    private static func shown(_ level: Level, faces: Int) -> [UInt32] {
-        values(level, faces: faces).map { $0 & UInt32(PG_FACE_SET_BITS.rawValue) }
-    }
 
-    private static func faceSets(_ values: [UInt32], keeping old: Level) throws -> [FaceSet] {
+    private static func faceSets(_ values: [UInt32], names: inout [UInt32: String]) throws -> [FaceSet] {
         var groups: [UInt32: (faces: [UInt32], shown: Bool)] = [:]
         for (face, value) in values.enumerated() where value != 0 {
-            let set = (value & UInt32(PG_FACE_SET_BITS.rawValue)) >> UInt32(PG_FACE_SET_SHIFT.rawValue)
-            let hidden = value & UInt32(PG_FACE_SCULPT_HIDDEN.rawValue) != 0
+            let set = (value & MeshHandle.faceSetBits) >> MeshHandle.faceSetShift, hidden = value & MeshHandle.hiddenBit != 0
             if set == 0 && !hidden { continue }
             groups[set, default: ([], false)].faces.append(UInt32(face))
             if !hidden { groups[set]!.shown = true }
@@ -296,41 +344,94 @@ public struct MultiresSculpt: Sendable, Equatable {
         guard groups.count <= maximumFaceSets else {
             throw invalid("This would make \(groups.count) face sets. A detail level holds \(maximumFaceSets).")
         }
-        var names = Set(old.faceSets.map(\.name)).union([restName])
-        // The rest goes last, so that hiding does not renumber the sets.
+        var taken = Set(names.values).union([restName])
         return groups.keys.sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }.map { set in
-            let name: String
-            if set == 0 { name = restName }
-            else if Int(set) <= old.faceSets.count, old.faceSets[Int(set) - 1].name != restName { name = old.faceSets[Int(set) - 1].name }
-            else {
+            if set != 0, names[set] == nil {
                 var n = Int(set)
-                while names.contains("Set \(n)") { n += 1 }
-                name = "Set \(n)"
-                names.insert(name)
+                while !taken.insert("Set \(n)").inserted { n += 1 }
+                names[set] = "Set \(n)"
             }
-            return FaceSet(name: name, faces: groups[set]!.faces, hidden: !groups[set]!.shown)
+            return FaceSet(name: set == 0 ? restName : names[set]!, faces: groups[set]!.faces, hidden: !groups[set]!.shown, number: set == 0 ? nil : set)
         }
     }
 
-    public var faceSetValues: [UInt32] { current.map { Self.values($0, faces: activeMesh.faceCount) } ?? [] }
-
-    /// Replace the sets of the current level and carry them to every other level, so that switching keeps them.
-    /// A coarser face takes the set that most of its four parts have.
-    public func settingFaceSetValues(_ values: [UInt32]) throws -> Self {
-        guard activeLevel > 0, values.count == activeMesh.faceCount else { throw Self.invalid("Select a subdivision level for face sets.") }
-        var next = record, finer = values, coarser = values
-        let active = activeLevel - 1
-        next.levels[active].faceSets = try Self.faceSets(values, keeping: record.levels[active])
-        for i in next.levels.indices.dropFirst(activeLevel) {
-            finer = finer.flatMap { [$0, $0, $0, $0] }
-            next.levels[i].faceSets = try Self.faceSets(finer, keeping: record.levels[active])
+    /// Whether each set shows, by number. One visible face shows the whole set.
+    private static func visibility(_ values: [UInt32]) -> [Bool?] {
+        var shown = [Bool?](repeating: nil, count: MeshHandle.maximumFaceSets + 1)
+        for value in values {
+            let set = Int((value & MeshHandle.faceSetBits) >> MeshHandle.faceSetShift)
+            if value & MeshHandle.hiddenBit == 0 { shown[set] = true } else if shown[set] == nil { shown[set] = false }
         }
-        for i in next.levels.indices.prefix(active).reversed() {
-            coarser = stride(from: 0, to: coarser.count, by: 4).map { first in
-                let parts = coarser[first..<(first + 4)]
-                return parts.max { a, b in parts.count { $0 == a } < parts.count { $0 == b } }!
+        return shown
+    }
+    private static func applying(_ shown: [Bool?], to values: [UInt32]) -> [UInt32] {
+        values.map { value in
+            let set = value & MeshHandle.faceSetBits
+            guard set != 0, let show = shown[Int(set >> MeshHandle.faceSetShift)] else { return value }
+            return show ? set : set | MeshHandle.hiddenBit
+        }
+    }
+
+    public var faceSetValues: [UInt32] {
+        current.map { Self.values($0, Self.numbers(record.levels), faces: activeMesh.faceCount) } ?? []
+    }
+
+    /// Replace the sets of the current level and carry the change to the other levels, so that switching keeps it.
+    /// Actions on whole sets run on every level. Anything else changes only the faces that changed here: a finer face
+    /// follows the one it is part of, and a coarser one takes the set that most of its four parts have.
+    public func settingFaceSetValues(_ values: [UInt32], for action: FaceSetAction? = nil) throws -> Self {
+        guard activeLevel > 0, values.count == activeMesh.faceCount else { throw Self.invalid("Select a subdivision level for face sets.") }
+        let bits = MeshHandle.faceSetBits, hidden = MeshHandle.hiddenBit, active = activeLevel - 1
+        let numbers = Self.numbers(record.levels), before = faceSetValues
+        let shown = Self.visibility(values), after = Self.applying(shown, to: values)
+        var next = record, names = faceSetNames
+        next.levels[active].faceSets = try Self.faceSets(after, names: &names)
+
+        let whole: ((UInt32) -> UInt32)?
+        var divided = false, only: UInt32?
+        switch action {
+        case .hide(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? $0 | hidden : $0 }
+        case .show(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 }
+        case .isolate(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 | hidden }
+        case .remove(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? 0 : $0 }
+        case .showAll: whole = { $0 & bits }
+        case .clear: whole = { _ in 0 }
+        case .fromParts, .fromUVs, .fromMaterials, .fromSharpEdges: whole = nil; divided = true
+        case .shrink(let set): whole = nil; only = set << MeshHandle.faceSetShift
+        case .fromMask, .grow, nil: whole = nil
+        }
+        func store(_ values: [UInt32], at i: Int) throws -> [UInt32] {
+            var values = whole == nil ? Self.applying(shown, to: values) : values
+            values = Self.applying(Self.visibility(values), to: values)
+            // A set that is alone in view can be too small for a coarser level.
+            if values.allSatisfy({ $0 & hidden != 0 }) { values = values.map { $0 & bits } }
+            next.levels[i].faceSets = try Self.faceSets(values, names: &names)
+            return values
+        }
+        for i in next.levels.indices.dropFirst(activeLevel) {
+            let shift = 2 * (i - active)
+            var finer = Self.values(record.levels[i], numbers, faces: after.count << shift)
+            if let whole { finer = finer.map(whole) } else {
+                for face in finer.indices {
+                    let value = after[face >> shift], own = finer[face]
+                    guard divided || (value ^ before[face >> shift]) & bits != 0 && own & hidden == 0 && (only ?? own & bits) == own & bits else { continue }
+                    finer[face] = value
+                }
             }
-            next.levels[i].faceSets = try Self.faceSets(coarser, keeping: record.levels[active])
+            _ = try store(finer, at: i)
+        }
+        var old = before, new = after
+        for i in next.levels.indices.prefix(active).reversed() {
+            let own = Self.values(record.levels[i], numbers, faces: new.count / 4)
+            var coarser = own
+            if let whole { coarser = own.map(whole) } else {
+                for face in coarser.indices {
+                    let parts = (4 * face)..<(4 * face + 4)
+                    guard divided || parts.contains(where: { (old[$0] ^ new[$0]) & bits != 0 }) else { continue }
+                    coarser[face] = parts.map { new[$0] }.max { a, b in parts.count { new[$0] == a } < parts.count { new[$0] == b } }!
+                }
+            }
+            (old, new) = (own, try store(coarser, at: i))
         }
         guard next.memoryBytes <= 32 * 1024 * 1024 else { throw Self.invalid("Excessive sculpt data.") }
         return try Self(relabeling: self, record: next)
@@ -342,7 +443,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         cageHash = original.cageHash
         activeRest = original.activeRest
         let level = record.levels[record.activeLevel - 1]
-        activeMesh = try original.activeMesh.settingFaceSetValues(Self.shown(level, faces: original.activeMesh.faceCount))
+        activeMesh = try original.activeMesh.settingFaceSetValues(Self.values(level, Self.numbers(record.levels), faces: original.activeMesh.faceCount))
         visibleMesh = try Self.visible(activeMesh, hiding: level.hidden)
     }
 
@@ -365,6 +466,7 @@ public final class MultiresSession {
     private let cage: MeshHandle
     private let handle: SculptSessionHandle
     private var radial = false
+    private var preview: MeshHandle?
 
     public init(sculpt: MultiresSculpt, cage: MeshHandle) throws {
         guard let level = sculpt.current, sculpt.cageHash == cage.contentHashHex else {
@@ -403,7 +505,9 @@ public final class MultiresSession {
 
     public func snapshot() throws -> MeshHandle {
         guard let mesh = handle.snapshot() else { throw PolyCoreError.invalidOperation("Sculpt stroke ended.") }
-        return try MultiresSculpt.visible(mesh, hiding: source.current?.hidden ?? [])
+        let shown = try MultiresSculpt.visible(mesh, hiding: source.current?.hidden ?? [], after: preview)
+        preview = shown
+        return shown
     }
 
     public func finish() throws -> MultiresSculpt { try finish(paintedFaceSets: false) }
@@ -411,10 +515,7 @@ public final class MultiresSession {
     func finish(paintedFaceSets: Bool) throws -> MultiresSculpt {
         let mesh = try handle.finish().get().mesh
         guard paintedFaceSets else { return try source.reshaped(to: mesh, cage: cage) }
-        // Hidden faces are locked and keep the value they had.
-        return try source.settingFaceSetValues(zip(mesh.faceSetValues, source.faceSetValues).map { painted, before in
-            before & UInt32(PG_FACE_SCULPT_HIDDEN.rawValue) != 0 ? before : painted
-        })
+        return try source.settingFaceSetValues(mesh.faceSetValues)
     }
     public func cancel() { handle.cancel() }
 }

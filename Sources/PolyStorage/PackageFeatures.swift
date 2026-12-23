@@ -214,7 +214,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.multires)
         }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
-            snapshot.sculpts.values.contains(where: { $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
+            snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
             features.append(.sculptTools)
         }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)

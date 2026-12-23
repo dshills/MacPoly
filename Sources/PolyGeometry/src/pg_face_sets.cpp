@@ -1,4 +1,5 @@
 #include "pg_sculpt_session.hpp"
+#include <optional>
 
 // Face sets and masks edited as a whole, outside a stroke.
 
@@ -88,6 +89,7 @@ PGStatus pg_mesh_face_set_resize(PGMeshRef mesh, uint32_t faceSet, bool grow, ui
     try {
         std::unique_ptr<PGMeshOpaque, decltype(&pg_mesh_release)> copy(pg_mesh_clone(mesh), pg_mesh_release);
         if (!copy) return PG_ERR_OUT_OF_MEMORY;
+        constexpr uint32_t bits = PG_FACE_SET_BITS | PG_FACE_SCULPT_HIDDEN;
         const uint32_t own = faceSet << PG_FACE_SET_SHIFT;
         std::vector<std::pair<uint32_t, uint32_t>> changes;
         for (uint32_t step = 0; step < steps; ++step) {
@@ -95,17 +97,18 @@ PGStatus pg_mesh_face_set_resize(PGMeshRef mesh, uint32_t faceSet, bool grow, ui
             for (uint32_t i = 0; i < copy->faces.size(); ++i) {
                 const auto& f = copy->faces[i];
                 if ((f.flags & PG_FACE_SCULPT_HIDDEN) || ((f.flags & PG_FACE_SET_BITS) == own) == grow) continue;
-                bool found = false;
-                for (uint32_t c = f.cornerStart; c < f.cornerStart + f.cornerCount && !found; ++c)
+                // A face that joins a hidden neighbour is hidden with it, or one visible face would show that whole set.
+                std::optional<uint32_t> joined;
+                for (uint32_t c = f.cornerStart; c < f.cornerStart + f.cornerCount && (!joined || (*joined & PG_FACE_SCULPT_HIDDEN)); ++c)
                     for (uint32_t other : copy->vertexCorners[copy->cornerVert[c]]) {
-                        const uint32_t set = copy->faces[copy->cornerFace[other]].flags & PG_FACE_SET_BITS;
-                        if ((set == own) != grow) continue;
-                        changes.emplace_back(i, set);
-                        found = true;
-                        break;
+                        const uint32_t value = copy->faces[copy->cornerFace[other]].flags & bits;
+                        if (((value & PG_FACE_SET_BITS) == own) != grow) continue;
+                        if (!joined || !(value & PG_FACE_SCULPT_HIDDEN)) joined = value;
+                        if (!(value & PG_FACE_SCULPT_HIDDEN)) break;
                     }
+                if (joined) changes.emplace_back(i, *joined);
             }
-            for (const auto& [i, set] : changes) copy->faces[i].flags = (copy->faces[i].flags & ~uint32_t(PG_FACE_SET_BITS)) | set;
+            for (const auto& [i, value] : changes) copy->faces[i].flags = (copy->faces[i].flags & ~bits) | value;
         }
         *outMesh = copy.release();
         return PG_OK;
@@ -169,6 +172,18 @@ PGStatus pg_mesh_face_regions(PGMeshRef mesh, PGFaceSetSource source, double ang
         }
         return PG_OK;
     } catch (...) { return PG_ERR_OUT_OF_MEMORY; }
+}
+
+PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh) {
+    return editMask(mesh, outMesh, nullptr, [](PGMeshOpaque& m, const std::vector<uint8_t>& hidden) {
+        for (size_t v = 0; v < m.vertices.size(); ++v) if (!hidden[v]) m.vertices[v].mask = std::clamp(1.0f - m.vertices[v].mask, 0.0f, 1.0f);
+    });
+}
+
+PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh) {
+    return editMask(mesh, outMesh, nullptr, [](PGMeshOpaque& m, const std::vector<uint8_t>& hidden) {
+        for (size_t v = 0; v < m.vertices.size(); ++v) if (!hidden[v]) m.vertices[v].mask = 0.0f;
+    });
 }
 
 PGStatus pg_mesh_mask_edit(PGMeshRef mesh, PGMaskEdit edit, uint32_t steps, PGMeshRef* outMesh) {
