@@ -125,6 +125,18 @@ Geometry nodes can follow curves, read other objects and show their settings in 
 
 Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV & Materials**. See [Editing UVs](UV_EDITING.md).
 
+### Paint in layers
+
+Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
+
+### Sculpt with stamps and face sets
+
+Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
+
+### Rig and pose a character
+
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+
 ### Find objects in a large scene
 
 Type words from a collection, parent and object name together in **Find an object**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.
