@@ -604,7 +604,7 @@ final class VolumeRenderTests: XCTestCase {
     func testRealBakesLetThroughWhatTheirCellsSay() throws {
         for kind in [SceneVolume.Kind.smoke, .fire] {
             var (stage, bake) = try solved(kind)
-            let last = stage.objects.count - 1, frame = 24.5, strength = 0.4
+            let last = stage.objects.count - 1, frame = 24.5, strength = kind == .fire ? 1.5 : 0.4
             stage.objects[last].volume?.look = VolumeLook(density: strength, color: .zero, anisotropy: 0)
             try stage.panel([4, 4], at: [0, 1.5, -2], color: 0, glow: 1)
             // Straight through the box along z, the middles of the cells add up to the exact integral.
