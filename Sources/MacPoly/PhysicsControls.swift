@@ -33,7 +33,7 @@ struct PhysicsInput: View {
                 .onChange(of: value) { reset() }
                 .accessibilityLabel(quantity.unit.isEmpty ? quantity.name : "\(quantity.name) in \(quantity.unit)")
                 .accessibilityIdentifier(identifier)
-            if showsUnit, !quantity.unit.isEmpty {
+            if showsUnit, !quantity.unit.isEmpty, value != nil || draft != nil {
                 Text(quantity.unit).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
                     .onTapGesture { focused = true }
             }

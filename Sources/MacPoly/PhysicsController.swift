@@ -34,8 +34,14 @@ final class PhysicsController {
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var check: Task<Void, Never>?
     /// The revision that `status` is about, or that is being looked at.
-    @ObservationIgnored private var checked: UInt64?
-    @ObservationIgnored private var failedRevision: UInt64?
+    @ObservationIgnored private var checked: Checked?
+    @ObservationIgnored private var failedAt: Checked?
+
+    /// Another document may have the same revision number.
+    private struct Checked: Equatable {
+        let document: DocumentID, revision: UInt64
+        init(_ snapshot: DocumentSnapshot) { (document, revision) = (snapshot.documentID, snapshot.revision) }
+    }
 
     var isRunning: Bool { progress != nil }
 
@@ -53,10 +59,11 @@ final class PhysicsController {
     /// Looks at the document again when it has changed. Several views may ask for the same revision.
     func refresh(from host: some PhysicsHost, after pause: Duration = .milliseconds(250)) {
         let document = host.physicsDocument
-        guard checked != document.revision else { return }
+        let now = Checked(document)
+        guard checked != now else { return }
         let isFirst = checked == nil
-        checked = document.revision
-        if failure != nil, failedRevision != document.revision { failure = nil }
+        checked = now
+        if failure != nil, failedAt != now { failure = nil }
         check?.cancel()
         guard document.physics != nil || document.objects.values.contains(where: { $0.physics != nil }) else {
             (status, problems) = (.empty, [])
@@ -68,7 +75,7 @@ final class PhysicsController {
             if !isFirst { try? await Task.sleep(for: pause) }
             guard !Task.isCancelled else { return }
             let found = await Task.detached(priority: .utility) { (engine.status(document), engine.problems(document)) }.value
-            guard let self, !Task.isCancelled, self.checked == document.revision else { return }
+            guard let self, !Task.isCancelled, self.checked == now else { return }
             (self.status, self.problems) = found
         }
     }
@@ -130,7 +137,7 @@ final class PhysicsController {
                     return self.fail(.init(message: "The motion could not be stored in the project."), in: host)
                 }
                 self.check?.cancel()
-                self.checked = host.physicsDocument.revision
+                self.checked = Checked(host.physicsDocument)
                 self.status = .current
                 host.playPhysics(bake.clip.id, from: bake.clip.startFrame)
             }
@@ -145,7 +152,7 @@ final class PhysicsController {
 
     private func fail(_ failure: PhysicsFailure, in host: some PhysicsHost) {
         self.failure = failure
-        failedRevision = host.physicsDocument.revision
+        failedAt = Checked(host.physicsDocument)
         refresh(from: host)
     }
 }
