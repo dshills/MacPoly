@@ -394,12 +394,34 @@
           "additionalProperties": {
             "type": "object", "required": ["kind", "radius", "strength", "symmetryX", "invert", "frontFaceOnly"],
             "properties": {
-              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"] },
+              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold", "layer", "blob", "fill", "nudge", "slideRelax", "multiplaneScrape", "pose", "faceSet"] },
               "radius": { "type": "number", "exclusiveMinimum": 0 },
               "strength": { "type": "number", "minimum": 0, "maximum": 1 },
               "symmetryX": { "type": "boolean" },
               "invert": { "type": "boolean" },
-              "frontFaceOnly": { "type": "boolean" }
+              "frontFaceOnly": { "type": "boolean" },
+              "options": {
+                "type": "object",
+                "description": "Automatic protection, stamp and settings of the newer brushes. Requires the sculpt-tools.v1 package feature. Omitted on ordinary brushes.",
+                "required": ["autoMask", "creaseAmount", "layerHeight", "planeAngle"],
+                "properties": {
+                  "autoMask": { "type": "integer", "minimum": 0, "maximum": 31 },
+                  "creaseAmount": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "spacing": { "type": "number", "minimum": 0.05, "maximum": 4 },
+                  "layerHeight": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                  "planeAngle": { "type": "number", "minimum": 1, "maximum": 170 },
+                  "stamp": {
+                    "type": "object", "required": ["pattern", "placement", "scale", "angle", "randomTurn"],
+                    "properties": {
+                      "pattern": { "enum": ["pores", "cracks", "scales", "fabric", "rock", "skin"] },
+                      "placement": { "enum": ["upright", "along", "rolled", "drag"] },
+                      "scale": { "type": "number", "minimum": 0.05, "maximum": 20 },
+                      "angle": { "type": "number", "minimum": -360, "maximum": 360 },
+                      "randomTurn": { "type": "number", "minimum": 0, "maximum": 1 }
+                    }
+                  }
+                }
+              }
             }
           }
         }
