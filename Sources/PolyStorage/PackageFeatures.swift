@@ -46,9 +46,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case materialNodes = "material-nodes.v1"
+    case shapeKeyTools = "shape-key-tools.v1"
 
     public var minimumReader: String {
         switch self {
+        case .shapeKeyTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -78,6 +80,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .shapeKeyTools: return "Keep face sliders and shape keys with their own range, that are muted or shown alone, or that build on another key."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
@@ -211,6 +214,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateRigTargets()
             features.append(.boneRelations)
         }
+        if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")

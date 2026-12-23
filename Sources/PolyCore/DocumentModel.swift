@@ -43,6 +43,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var skinBinding: MeshSkinBinding?
     /// Optional morph targets / shape keys (V1.5 / Track A).
     public var shapeKeys: [ShapeKey]
+    /// Sliders beside a face that set several shape keys at once.
+    public var faceControls: [FaceControl]
     /// Optional procedural geometry node graph (V1.6 / Track C).
     public var geometryGraph: GeometryNodeGraph?
 
@@ -52,6 +54,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers: [ModifierSpec] = [],
         skinBinding: MeshSkinBinding? = nil,
         shapeKeys: [ShapeKey] = [],
+        faceControls: [FaceControl] = [],
         geometryGraph: GeometryNodeGraph? = nil
     ) {
         self.meshID = meshID
@@ -59,6 +62,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.modifiers = modifiers
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
+        self.faceControls = faceControls
         self.geometryGraph = geometryGraph
     }
 
@@ -75,7 +79,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, geometryGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -85,7 +89,20 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers = try c.decode([ModifierSpec].self, forKey: .modifiers)
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
+        faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
         geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(meshID, forKey: .meshID)
+        try c.encode(materialSlots, forKey: .materialSlots)
+        try c.encode(modifiers, forKey: .modifiers)
+        try c.encodeIfPresent(skinBinding, forKey: .skinBinding)
+        try c.encode(shapeKeys, forKey: .shapeKeys)
+        // Left out while unused, so other meshes keep the bytes they always had.
+        if !faceControls.isEmpty { try c.encode(faceControls, forKey: .faceControls) }
+        try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
     }
 }
 
@@ -925,6 +942,15 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedInt64(Int64(bitPattern: id))
                         feedVec3(shape.vertexDeltas[id]!)
                     }
+                    if shape.usesShapeTools {
+                        feedTag("morphTools"); feedDouble(shape.range.lowerBound); feedDouble(shape.range.upperBound)
+                        feedBool(shape.isMuted); feedBool(shape.isSolo); feedString(shape.basis?.uuidString ?? "")
+                    }
+                }
+                for control in m.faceControls {
+                    feedTag("faceControl"); feedString(control.id.uuidString); feedString(control.name)
+                    feedVec3(control.position); feedDouble(control.value.x); feedDouble(control.value.y)
+                    for link in control.links { feedString(link.shapeKeyID.uuidString); feedString(link.direction.rawValue); feedDouble(link.amount) }
                 }
                 feedInt64(Int64(m.materialSlots.count))
                 for slot in m.materialSlots { feedOptionalID(slot) }

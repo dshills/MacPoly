@@ -215,6 +215,9 @@ public enum DocumentCommand: Sendable {
     case addShapeKey(objectID: ObjectID, shapeKey: ShapeKey)
     case setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double)
     case removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID)
+    /// Prepared by `DocumentSnapshot.prepareShapeKeys` or by editing a key on the canvas.
+    case setShapeKeys(objectID: ObjectID, keys: [ShapeKey], label: String, newSelection: SelectionState? = nil)
+    case setFaceControls(objectID: ObjectID, controls: [FaceControl], label: String)
 
     // Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
     case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
@@ -319,6 +322,7 @@ public enum DocumentCommand: Sendable {
         case .addShapeKey(_, let key): return "Add Shape Key \(key.name)"
         case .setShapeKeyWeight: return "Adjust Shape Key"
         case .removeShapeKey: return "Remove Shape Key"
+        case .setShapeKeys(_, _, let label, _), .setFaceControls(_, _, let label): return label
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
         case .setMaterialNodes(_, _, let label): return label
@@ -524,6 +528,8 @@ public enum DocumentReducer {
                     if case .mesh(var data) = newKind {
                         for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
                         data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
+                        let renewed = data.renewShapeKeys()
+                        for id in next.skeletons.keys { next.skeletons[id]?.copyCorrectives(renewed) }
                         newKind = .mesh(data)
                     }
 
@@ -1952,24 +1958,28 @@ public enum DocumentReducer {
                     guard let idx = mData.shapeKeys.firstIndex(where: { $0.id == shapeKeyID }) else {
                         throw PolyCoreError.invalidOperation("Shape key not found.")
                     }
-                    mData.shapeKeys[idx].weight = max(0.0, min(1.0, weight))
+                    mData.shapeKeys[idx].weight = mData.shapeKeys[idx].limited(weight)
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
 
                 case .removeShapeKey(let objectID, let shapeKeyID):
+                    guard next.objects[objectID]?.kind.meshData?.shapeKeys.key(shapeKeyID) != nil else { break }
+                    guard case .setShapeKeys(_, let keys, _, _) = try next.prepareShapeKeys(.remove([shapeKeyID]), on: objectID).command else { break }
                     try ensureUnlocked(objectID, in: next)
-                    guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
-                        throw PolyCoreError.objectNotFound(objectID)
-                    }
-                    if next.skeletons.values.contains(where: {
-                        $0.rigAuthoring?.correctives.contains(where: { $0.shapeKeyID == shapeKeyID }) == true
-                    }) {
-                        throw PolyCoreError.invalidOperation("Remove the pose corrective before deleting its shape key.")
-                    }
-                    mData.shapeKeys.removeAll { $0.id == shapeKeyID }
-                    obj.kind = .mesh(mData)
-                    next.objects[objectID] = obj
+                    try next.replaceShapeKeys(on: objectID, with: keys)
+                    affectedObjectIDs = [objectID]
+
+                case .setShapeKeys(let objectID, let keys, _, let updatedSelection):
+                    try ensureUnlocked(objectID, in: next)
+                    if let id = next.objects[objectID]?.kind.meshData?.meshID { try requireMeshConversion(id, in: next) }
+                    try next.replaceShapeKeys(on: objectID, with: keys)
+                    if let updatedSelection { nextSelection = updatedSelection }
+                    affectedObjectIDs = [objectID]
+
+                case .setFaceControls(let objectID, let controls, _):
+                    try ensureUnlocked(objectID, in: next)
+                    try next.replaceFaceControls(on: objectID, with: controls)
                     affectedObjectIDs = [objectID]
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editRig.")
@@ -1999,7 +2009,8 @@ public enum DocumentReducer {
                  .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .poseJoint,
-                 .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey:
+                 .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
+                 .setShapeKeys, .setFaceControls:
                 try editRig()
             case .setGameAsset(let objectID, let spec):
                 guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
@@ -2377,8 +2388,8 @@ public enum DocumentReducer {
             }
             out.value = .quat(norm)
         case (.shapeKeyWeight, .scalar(let w)):
-            guard w.isFinite && (0.0...1.0).contains(w) else {
-                throw PolyCoreError.invalidAnimationParameter("Shape key weight must be in [0, 1].")
+            guard w.isFinite && ShapeKey.limits.contains(w) else {
+                throw PolyCoreError.invalidAnimationParameter("Shape key weight must be in [-10, 10].")
             }
         case (.cameraFocalLength, .scalar(let fl)):
             guard fl > 0.1 else {

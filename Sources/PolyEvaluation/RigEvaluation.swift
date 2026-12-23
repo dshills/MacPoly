@@ -55,9 +55,15 @@ extension SkinningEvaluator {
         return try? Transform.decompose(matrix: parent.inverse * world)
     }
 
-    /// Post-IK angular corrective. Keyed weights remain a lower bound on the driven value.
+    /// The weights a mesh is shaped with, after muting and showing a key alone.
     public static func correctedWeights(shapeKeys: [ShapeKey], skeleton: SkeletonResource?,
                                         evaluated: EvaluatedSkeleton?, pose: EvaluatedPose) -> [Double] {
+        shapeKeys.effective(drivenWeights(shapeKeys: shapeKeys, skeleton: skeleton, evaluated: evaluated, pose: pose))
+    }
+
+    /// Post-IK angular corrective. Keyed weights remain a lower bound on the driven value.
+    static func drivenWeights(shapeKeys: [ShapeKey], skeleton: SkeletonResource?,
+                              evaluated: EvaluatedSkeleton?, pose: EvaluatedPose) -> [Double] {
         var weights = shapeKeys.map { pose.shapeKeyWeights[$0.id] ?? $0.weight }
         guard !shapeKeys.isEmpty, let skeleton, let evaluated, skeleton.id == evaluated.id,
               let drivers = skeleton.rigAuthoring?.correctives else { return weights }
@@ -69,7 +75,8 @@ extension SkinningEvaluator {
                   (0...1).contains(driver.amplitude) else { continue }
             let angle = 2 * acos(min(1,abs(Quatd.dot(solved, target)))) * 180 / Double.pi
             let w = max(0, 1 - angle / driver.falloffDegrees)
-            weights[i] = max(weights[i], w * w * (3 - 2 * w) * driver.amplitude)
+            // A corrective at rest leaves a weight below zero alone.
+            if w > 0 { weights[i] = max(weights[i], w * w * (3 - 2 * w) * driver.amplitude) }
         }
         return weights
     }
@@ -93,7 +100,7 @@ extension SkinningEvaluator {
             }
             for obj in snapshot.objects.values {
                 guard case .mesh(let mesh) = obj.kind, mesh.skinBinding?.skeletonID == skeleton.id else { continue }
-                let weights = correctedWeights(shapeKeys: mesh.shapeKeys, skeleton: skeleton, evaluated: solved, pose: pose)
+                let weights = drivenWeights(shapeKeys: mesh.shapeKeys, skeleton: skeleton, evaluated: solved, pose: pose)
                 for (key, weight) in zip(mesh.shapeKeys, weights) { result.shapeKeyWeights[key.id] = weight }
             }
         }

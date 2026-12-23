@@ -450,24 +450,3 @@ public struct WeightPaintResult: Sendable, Hashable, Codable {
         self.maxWeight = maxWeight
     }
 }
-
-public struct ShapeKey: Sendable, Hashable, Codable, Identifiable {
-    public let id: ShapeKeyID
-    public var name: String
-    /// Blend weight in [0, 1].
-    public var weight: Double
-    /// Position offset deltas keyed by persistent 64-bit vertex ID.
-    public var vertexDeltas: [UInt64: SIMD3<Double>]
-
-    public init(
-        id: ShapeKeyID = ShapeKeyID(),
-        name: String,
-        weight: Double = 0.0,
-        vertexDeltas: [UInt64: SIMD3<Double>] = [:]
-    ) {
-        self.id = id
-        self.name = name
-        self.weight = max(0.0, min(1.0, weight))
-        self.vertexDeltas = vertexDeltas
-    }
-}

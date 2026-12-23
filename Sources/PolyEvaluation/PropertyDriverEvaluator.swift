@@ -7,7 +7,12 @@ public enum PropertyDriverEvaluator {
     /// after strip blending and before object constraints and joint IK.
     public static func applying(_ result: AnimationEvaluationResult,
                                 snapshot: DocumentSnapshot) -> AnimationEvaluationResult {
-        guard let animation = snapshot.propertyAnimation, !animation.isEmpty, !result.hasErrors else { return result }
+        guard !result.hasErrors else { return result }
+        guard let animation = snapshot.propertyAnimation, !animation.isEmpty else {
+            var pose = result.pose
+            pose.applyFaceControls(of: snapshot)
+            return .init(pose: pose, diagnostics: result.diagnostics)
+        }
         var pose = result.pose
         var diagnostics = result.diagnostics
         do {
@@ -87,7 +92,9 @@ public enum PropertyDriverEvaluator {
                 case .lightIntensity: pose.lightIntensities[oid] = value
                 case .cameraFocalLength: pose.cameraFocalLengths[oid] = value
                 case .shapeWeight:
-                    if let id = path.element { pose.shapeKeyWeights[ShapeKeyID(rawValue: id)] = value }
+                    if let id = path.element.map(ShapeKeyID.init(rawValue:)) {
+                        pose.shapeKeyWeights[id] = snapshot.objects[oid]?.kind.meshData?.shapeKeys.key(id)?.limited(value) ?? value
+                    }
                 case .jointX, .jointY, .jointZ:
                     guard let id = path.element,
                           let rig = snapshot.skeletons[SkeletonID(rawValue: path.owner)],
@@ -98,6 +105,7 @@ public enum PropertyDriverEvaluator {
                 }
             }
             pose.propertyValues = values
+            pose.applyFaceControls(of: snapshot)
             return .init(pose: pose, diagnostics: diagnostics)
         } catch {
             diagnostics.append(.init(code: "ANIM_PROPERTY_DRIVER", severity: .error,

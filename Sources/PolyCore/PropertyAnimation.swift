@@ -6,6 +6,7 @@ public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
     case lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength
     case baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue
     case jointX, jointY, jointZ, jointAngle, shapeWeight
+    case faceControlX, faceControlY
     case bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom
 
     public var isObjectProperty: Bool {
@@ -18,7 +19,7 @@ public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
 
     public var component: Int {
         switch self {
-        case .locationY, .scaleY, .lightGreen, .baseGreen, .emissionGreen, .jointY: 1
+        case .faceControlY, .locationY, .scaleY, .lightGreen, .baseGreen, .emissionGreen, .jointY: 1
         case .locationZ, .scaleZ, .lightBlue, .baseBlue, .emissionBlue, .jointZ: 2
         case .opacity: 3
         default: 0
@@ -50,7 +51,8 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
         let material = doc.materials[MaterialID(rawValue: owner)]
         let axis = channel.component
         let needsElement: Bool = switch channel {
-        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .bevelWidth, .thickness, .deformFactor, .geometryInput, .constraintInfluence: true
+        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .faceControlX, .faceControlY, .bevelWidth, .thickness, .deformFactor,
+             .geometryInput, .constraintInfluence: true
         default: false
         }
         let needsKey = channel == .geometryInput || channel == .shaderInput || channel == .custom
@@ -89,6 +91,8 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
             }
         case .shapeWeight:
             if let shape = host?.kind.meshData?.shapeKeys.first(where: { $0.id.rawValue == element }) { return shape.weight }
+        case .faceControlX, .faceControlY:
+            if let control = host?.kind.meshData?.faceControls.first(where: { $0.id == element }) { return control.value[axis] }
         case .bevelWidth, .thickness, .deformFactor:
             if let mod = host?.kind.meshData?.modifiers.first(where: { $0.id.rawValue == element }) {
                 switch (channel, mod.kind) {
@@ -115,8 +119,11 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
 
     public func checked(_ value: Double) throws -> Double {
         guard value.isFinite else { throw DriverError(description, "Non-finite property value.") }
+        // A curve or driver may overshoot these. They stop at the end of their travel, like the slider itself.
+        if channel == .shapeWeight { return max(ShapeKey.limits.lowerBound, min(ShapeKey.limits.upperBound, value)) }
+        if channel.isFaceControl { return max(-1, min(1, value)) }
         let valid: Bool = switch channel {
-        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .shapeWeight, .constraintInfluence,
+        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .constraintInfluence,
              .lightRed, .lightGreen, .lightBlue: (0...1).contains(value)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: value >= 0
         case .cameraFocalLength, .bevelWidth: value > 0

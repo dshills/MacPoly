@@ -1402,7 +1402,7 @@ public enum PackageCodec {
     private static let objectKnownKeys: Set<String> = [
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
-        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
+        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls",
         "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear"
     ]
 
@@ -1520,6 +1520,9 @@ public enum PackageCodec {
                 }
                 if !m.shapeKeys.isEmpty {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
+                }
+                if !m.faceControls.isEmpty {
+                    oObj["faceControls"] = .array(m.faceControls.map(\.packed))
                 }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
@@ -2018,6 +2021,7 @@ public enum PackageCodec {
                         shapeKeys.append(try decodeShapeKey(item, member: member))
                     }
                 }
+                let faceControls = try FaceControl.unpack(oObj["faceControls"], member: member)
                 let geometryGraph: GeometryNodeGraph?
                 if let ggVal = oObj["geometryGraph"], !ggVal.isNull {
                     geometryGraph = try decodeGeometryNodeGraph(ggVal, member: member, limits: limits, lossless: &lossless)
@@ -2030,6 +2034,7 @@ public enum PackageCodec {
                     modifiers: modifiers,
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
+                    faceControls: faceControls,
                     geometryGraph: geometryGraph
                 ))
             case "camera":
@@ -3291,12 +3296,14 @@ public enum PackageCodec {
                 deltasObj[String(vid)] = .vec3(delta)
             }
         }
-        return .object([
+        var result: [String: CanonicalJSONValue] = [
             "id": .string(key.id.uuidString),
             "name": .string(key.name.isEmpty ? "ShapeKey" : key.name),
             "weight": .double(key.weight),
             "vertexDeltas": .object(deltasObj)
-        ])
+        ]
+        key.packTools(into: &result)
+        return .object(result)
     }
 
     private static func decodeShapeKey(
@@ -3310,7 +3317,8 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey missing valid UUID 'id'.")
         }
         let name = obj["name"]?.stringValue ?? "ShapeKey"
-        guard let weight = obj["weight"]?.doubleValue, (0.0...1.0).contains(weight) else {
+        let tools = try ShapeKey.unpackTools(obj, member: member)
+        guard let weight = obj["weight"]?.doubleValue, tools.range.contains(weight) else {
             throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey \(id.uuidString) has invalid 'weight'.")
         }
         var deltas: [UInt64: SIMD3<Double>] = [:]
@@ -3326,7 +3334,8 @@ public enum PackageCodec {
                 deltas[vid] = try v.asVec3(member: member, path: "shapeKey.vertexDeltas.\(k)")
             }
         }
-        return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas)
+        return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas, range: tools.range,
+                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis)
     }
 
     // MARK: - Procedural Node Graph Codecs (V1.6 / Track C)

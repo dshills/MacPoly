@@ -399,7 +399,8 @@ public struct AnimationEvaluator: Sendable {
                 case .shapeKeyWeight(let oid, let shapeKeyID):
                     guard let object = snapshot.objects[oid],
                           case .mesh(let meshData) = object.kind else { continue }
-                    let rest = shapeKeyWeights[shapeKeyID] ?? meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
+                    let shape = meshData.shapeKeys.key(shapeKeyID)
+                    let rest = shapeKeyWeights[shapeKeyID] ?? shape?.weight ?? 0.0
                     let sampled = sample.blend(sampleScalar(
                         keyframes: sortedKeys,
                         at: evalTick,
@@ -416,7 +417,7 @@ public struct AnimationEvaluator: Sendable {
                             suggestedAction: "Fix invalid keyframe values or tangents on the shape key weight track."
                         ))
                     } else {
-                        shapeKeyWeights[shapeKeyID] = max(0.0, min(1.0, sampled))
+                        shapeKeyWeights[shapeKeyID] = shape?.limited(sampled) ?? max(0.0, min(1.0, sampled))
                     }
                 }
             }
