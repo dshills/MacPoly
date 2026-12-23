@@ -25,6 +25,67 @@ final class CombinedFeatureTests: XCTestCase {
 
     private var recipe: SurfaceWear.Recipe { SurfaceWearPreset.paintedMetal.recipe(size: 2, resolution: 256) }
 
+    /// Live nodes and physics in one project: both are saved, both come through a library link, and both keep their own choices.
+    func testMaterialNodesAndPhysicsShareAProject() throws {
+        func image(_ shade: UInt8) throws -> PolyCore.ImageResource {
+            PolyCore.ImageResource(name: "\(shade).png", format: .png, width: 1, height: 1,
+                                   encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([shade, shade, shade, 255]), width: 1, height: 1).get())
+        }
+        func named(_ name: String, _ scene: DocumentSnapshot) throws -> ObjectID {
+            try XCTUnwrap(scene.objects.values.first { $0.name == name }?.id, name)
+        }
+        func painted(_ scene: DocumentSnapshot, _ shade: UInt8) throws -> DocumentCommand {
+            let map = try image(shade)
+            var material = try XCTUnwrap(scene.materials.values.first { $0.name == "Live" })
+            material.shaderGraph = ShaderNodeGraph(nodes: material.shaderGraph?.nodes ?? [ShaderNodeKind.principledOutput.fresh()],
+                                                   maps: ShaderNodeMaps(resolution: 256, images: [map.id]))
+            material.baseColorTexture = TextureBinding(imageID: map.id)
+            return .setMaterialNodes(material: material, images: [map])
+        }
+        func solved(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try apply([.setPhysicsResult(PhysicsRun.bake(scene))], scene)
+        }
+
+        var scene = DocumentSnapshot.makeEmpty()
+        let material = MaterialResource(name: "Live")
+        scene.materials[material.id] = material
+        for (name, height) in [("Crate", 3.0), ("Beam", 5.0)] {
+            let mesh = MeshHandle.cube()
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID, transform: Transform(translation: [0, height, 0]),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            scene = try apply([.addObject(object: object, mesh: mesh)], scene)
+        }
+        let crate = try named("Crate", scene), beam = try named("Beam", scene)
+        scene = try apply([painted(scene, 90),
+                           .setObjectPhysics(settings: [crate: ObjectPhysics(mass: 4), beam: ObjectPhysics(kind: .obstacle)]),
+                           .setScenePhysics(world: .init(endFrame: 12), joints: [PhysicsJoint(name: "Hinge", kind: .hinge, first: crate, second: beam)])], scene)
+        scene = try solved(scene)
+
+        let (opened, manifest) = try reopen(scene)
+        XCTAssertEqual(opened.semanticHash(), scene.semanticHash())
+        XCTAssertEqual(Set(manifest.requiredFeatures), ["material-nodes.v1", "physics.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.15.0")
+        XCTAssertTrue(PhysicsRun.status(of: opened) == .current, "New images must not make the motion out of date.")
+
+        // A linked copy, changed here in its physics and in the library in its nodes, keeps both changes without a question.
+        let empty = DocumentSnapshot.makeEmpty()
+        var shot = try apply([LibraryService.prepare(.link, source: opened, path: "/library.macpoly", destination: empty).command()], empty)
+        let copy = try named("Crate", shot)
+        shot = try apply([.setObjectPhysics(settings: [copy: ObjectPhysics(mass: 9)])], shot)
+        let next = try apply([painted(opened, 200)], opened)
+        let link = try XCTUnwrap(shot.libraryLinks.first)
+        let plan = try LibraryService.prepare(.resync(link.id), source: next, path: "/library.macpoly", destination: shot)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        shot = try apply([plan.command()], shot)
+        XCTAssertEqual(shot.objects[copy]?.physics?.mass, 9)
+        XCTAssertEqual(shot.physics?.joints.map(\.name), ["Hinge"])
+        let live = try XCTUnwrap(shot.materials.values.first { $0.name == "Live" })
+        XCTAssertEqual(live.shaderGraph?.maps?.images, [live.baseColorTexture?.imageID].compactMap { $0 })
+        XCTAssertEqual(live.baseColorTexture.flatMap { shot.images[$0.imageID] }?.sha256, try image(200).sha256)
+        XCTAssertEqual(shot.images.count, 1, "The replaced image is gone.")
+        XCTAssertEqual(try reopen(shot).0.semanticHash(), shot.semanticHash())
+    }
+
     func testReferenceCurveArrayAndWearShareAProject() throws {
         let start = DocumentSnapshot.makeDefault()
         let host = try XCTUnwrap(start.objectOrder.first { start.objects[$0]?.kind.meshData != nil })

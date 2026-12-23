@@ -29,6 +29,7 @@ public struct TimelineWorkspaceView: View {
                 ScrollView(.horizontal, showsIndicators: false) { transportBar }
             }
             .fixedSize(horizontal: false, vertical: true)
+            PhysicsTimelineStrip(editor: editorState)
             if let warn = editorState.pendingTemporaryPoseWarning {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill").foregroundStyle(.orange)
