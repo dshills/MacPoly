@@ -879,6 +879,8 @@ public final class ViewportMTKView: MTKView {
                     return
                 }
             case " ": editorState.togglePlayback(); return
+            case "h": editorState.changeVisibility(.hide); return
+            case "/": editorState.changeVisibility(.isolate); return
             default: break
             }
         }
@@ -887,6 +889,7 @@ public final class ViewportMTKView: MTKView {
             switch chars {
             case "f": editorState.frameVisibleScene(); return
             case "r": editorState.beginModalTransform(.rotate); return
+            case "h": editorState.changeVisibility(.hideOthers); return
             case "d":
                 if editorState.references.duplicateSelected(in: editorState) { return }
                 if !editorState.selection.selectedObjectIDs.isEmpty {
@@ -900,6 +903,7 @@ public final class ViewportMTKView: MTKView {
         if mods == .option {
             switch chars {
             case "z": editorState.xRayEnabled.toggle(); editorState.reevaluateScene(); return
+            case "h": editorState.changeVisibility(.reveal); return
             case "s":
                 if editorState.selection.mode == .edit {
                     editorState.shrinkFattenSelectedVertices(distance: 0.08)
@@ -939,7 +943,11 @@ public final class ViewportMTKView: MTKView {
                                                  expectedContext: token)
             switch outcome {
             case .hit(let hit):
-                if PickService.isBetterComponentHit(hit, than: best) { best = hit }
+                if PickService.isBetterComponentHit(hit, than: best) {
+                    let real = editorState.realComponents([hit.elementID], of: id).first ?? hit.elementID
+                    best = ComponentPickHit(objectID: id, domain: hit.domain, elementID: real, screenDistancePoints: hit.screenDistancePoints,
+                                            ndcDepth: hit.ndcDepth, worldPoint: hit.worldPoint)
+                }
             case .empty: break
             case .stale: return .stale
             }
@@ -1056,7 +1064,7 @@ public final class ViewportMTKView: MTKView {
             for id in editorState.selection.selectedObjectIDs {
                 switch renderer.boxSelectComponents(rect: rect, activeObjectID: id,
                                                     domain: editorState.selection.domain, expectedContext: token) {
-                case .hit(let ids): hits.append((id, ids))
+                case .hit(let ids): hits.append((id, editorState.realComponents(Set(ids), of: id).sorted()))
                 case .empty: break
                 case .stale: return
                 }

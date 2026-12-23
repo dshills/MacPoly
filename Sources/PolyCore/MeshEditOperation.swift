@@ -508,7 +508,7 @@ extension MeshHandle {
         throw invalid
     }
 
-    func containsComponent(_ id: UInt64, in domain: ComponentDomain) -> Bool {
+    public func containsComponent(_ id: UInt64, in domain: ComponentDomain) -> Bool {
         switch domain {
         case .vertex: return findVertex(id: id) != nil
         case .edge: return findEdge(id: id) != nil

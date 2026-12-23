@@ -587,6 +587,8 @@ public final class DocumentEditorState {
         evaluator.clearCaches()
     }
 
+    @ObservationIgnored private let visibleParts = VisiblePartCache()
+
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
@@ -630,6 +632,7 @@ public final class DocumentEditorState {
            let mesh = evalSnapshot.meshes[id], let visible = sculptTool.hidingFaces(mesh, inStroke: isSculpting) {
             evalSnapshot.meshes[id] = visible
         }
+        if !shot { visibleParts.hideParts(in: &evalSnapshot, selection: selection) }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -1475,7 +1478,8 @@ public final class DocumentEditorState {
                 var components = selection.components(for: object)
                 let ids = components[selection.domain].sorted()
                 guard !ids.isEmpty else { continue }
-                let result = try transform(mesh, MeshDomain(componentDomain: selection.domain), ids)
+                // Hidden faces are a border for growing and linking.
+                let result = try transform(mesh.hidingSculptedFaces(), MeshDomain(componentDomain: selection.domain), ids)
                 components[selection.domain] = Set(result)
                 components.active = result.min()
                 next.setComponents(components, for: object)
@@ -4103,6 +4107,7 @@ public final class DocumentEditorState {
             }
             return
         }
+        if let action = VisibilityAction(rawValue: id) { changeVisibility(action); return }
         if let shading = MeshShadingAction(rawValue: id) {
             applyMeshOperation(.shading(shading), label: shading.title)
             return

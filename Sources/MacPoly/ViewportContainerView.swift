@@ -139,6 +139,14 @@ struct ViewportContainerView: View {
             notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
         }
+        if editorState.snapshot.isolatedObjectIDs != nil {
+            notice("Isolated", "scope", help: "Click to show the whole scene again") { editorState.changeVisibility(.isolate) }
+                .accessibilityIdentifier("macpoly.viewport.isolatedBadge")
+        }
+        if editorState.hidesEditedParts {
+            notice("Some parts are hidden", "eye.slash", help: "Click to show them again") { editorState.changeVisibility(.reveal) }
+                .accessibilityIdentifier("macpoly.viewport.hiddenPartsBadge")
+        }
         if editorState.usedReducedSubdivision {
             notice(editorState.isNavigatingAtReducedDetail ? "Simplified while moving" : "Simplified in this view", "square.3.layers.3d.down.right",
                    help: "Renders and exports use full detail. Click to show full detail here too.") { editorState.viewportDetailMode = .lockedFull }

@@ -363,6 +363,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Frame Selection (F)", action: #selector(StudioWindowController.frameSelectionAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Frame Visible Scene (⇧F)", action: #selector(StudioWindowController.frameSceneAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        addVisibilityItems(to: menu)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Front (+Z)", action: #selector(StudioWindowController.viewFrontAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Back (-Z)", action: #selector(StudioWindowController.viewBackAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Left (-X)", action: #selector(StudioWindowController.viewLeftAction(_:)), keyEquivalent: "")

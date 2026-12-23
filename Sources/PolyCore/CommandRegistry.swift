@@ -307,6 +307,25 @@ public final class CommandRegistry: @unchecked Sendable {
             menuPath: "Edit > Command Palette"
         ))
 
+        let visibilityKeys: [VisibilityAction: KeyShortcut] = [
+            .hide: KeyShortcut(key: "h"), .hideOthers: KeyShortcut(key: "h", modifiers: [.shift]),
+            .reveal: KeyShortcut(key: "h", modifiers: [.option]), .isolate: KeyShortcut(key: "/")
+        ]
+        for action in VisibilityAction.allCases {
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "View", tooltip: action.tooltip,
+                                           scope: .viewport, defaultShortcut: visibilityKeys[action], menuPath: "View > \(action.title)")) { ctx in
+                if ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if action != .isolate, ctx.mode == .sculpt { return .disabled(reason: "Hide and show face sets in the Sculpt panel.") }
+                if action == .hide || action == .hideOthers {
+                    if ctx.mode == .edit ? ctx.selection.totalComponentCount == 0 : ctx.selection.selectedObjectIDs.isEmpty {
+                        return .disabled(reason: ctx.mode == .edit ? "Select vertices, edges or faces first." : "Select objects first.")
+                    }
+                }
+                return .enabled
+            }
+        }
+
         for (id, title, tip) in [
             ("view.splitRight", "Split Area Right", "Open an editor beside the viewport."),
             ("view.splitBelow", "Split Area Below", "Open an editor below the workspace."),
