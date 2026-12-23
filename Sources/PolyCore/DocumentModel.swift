@@ -126,9 +126,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     /// Detail levels and collision for game engines. Nil on ordinary objects.
     public var gameAsset: GameAssetSpec?
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
-    public var surfaceWear: SurfaceWear?
+    @Boxed public var surfaceWear: SurfaceWear?
     /// How the object takes part in physics. Nil on ordinary objects.
-    public var physics: ObjectPhysics?
+    @Boxed public var physics: ObjectPhysics?
     /// Smoke, fire or fog around an empty object. Nil on ordinary objects.
     @Boxed public var volume: SceneVolume?
 
