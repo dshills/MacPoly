@@ -1,0 +1,44 @@
+# Shape Keys and Faces
+
+A shape key is one change of a mesh, such as a smile. The base shape stays as it is, and a slider mixes each key in.
+Everything is in the inspector under **Shape Keys** while a mesh is selected. The command palette has the main steps too. Every change is one undo step.
+
+## Make a smile
+
+1. Select the face and choose **New Shape**. A bar above the canvas says **Editing** and the name of the shape.
+2. Move points, or switch to Sculpt and use a brush. Only this shape changes.
+3. Choose **Done**. The shape has a picture with a slider below it.
+
+Click the name to choose a shape, or double-click it to rename it. Double-click the picture to edit the shape again. Click the **Base** picture to edit the base shape. The bar above the canvas always says which of the two you are changing.
+
+A key can only move points. To add or remove points, choose **Done** and change the base shape.
+Meshes with sculpted detail levels cannot have shape keys. The message says so.
+
+## Make the other side
+
+Choose **Mirror to the Other Side** from the menu of a shape. “Smile Left” gives “Smile Right”. The mesh has to be alike on both sides of its X axis.
+
+## Arrange and combine
+
+The menu of each picture, and the settings below the pictures, hold the rest:
+
+- **Turn Off** hides a shape without losing its strength or keyframes. **Show Alone** shows only that shape, in full.
+- The range sets how far the slider goes, from -10 to 10. A smile that also goes below 0 becomes a frown.
+- A key can **build on** another key. Then it adds only its own difference, as a grin on top of a smile.
+- Blend a share of a key into another key or into the base shape.
+- Copy keys to selected objects that have the same points.
+- **Start From** makes a new shape from the shapes that are mixed in now.
+
+## Animate with face sliders
+
+Choose **Add Sliders for All Shapes**. Sliders appear beside the face on the canvas. A left and a right shape share one pad: up moves both, and sideways moves one side.
+
+Drag a knob to pose the face. The diamond beside a slider writes a keyframe at the playhead, and with **Auto Key** on every drag does. So a talking face can be animated without the inspector.
+
+A slider adds to the strength that a shape already has, and the sum stays inside the range of the shape.
+
+## Files
+
+- GLB and FBX keep names, order and strength. Shapes that are turned off or shown alone arrive as they look, and slider motion becomes keyframes of the shapes. The sliders themselves stay in the MacPoly project.
+- `.blend` files keep ranges as well. A key that builds on another is written as its own difference.
+- A project that uses ranges, turned-off shapes, keys on other keys or face sliders needs MacPoly 1.17 or later. Other projects are saved as before.

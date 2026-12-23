@@ -16,7 +16,7 @@ final class StudioThumbnails {
     enum Subject: Sendable {
         case mesh(@Sendable () throws -> MeshHandle)
         /// One shape of a face, seen from the front and framed around the part that changes.
-        case shape(@Sendable () throws -> MeshHandle, around: BoundingBox3d)
+        case shape(@Sendable () throws -> MeshHandle, around: BoundingBox3d, slots: [MaterialResource?], images: [ImageID: PolyCore.ImageResource])
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         case scene(@Sendable () throws -> DocumentSnapshot)
@@ -108,9 +108,18 @@ final class StudioThumbnails {
             case .mesh(let make):
                 add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
-            case .shape(let make, let region):
-                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
-                                                 metallicFactor: 0, roughnessFactor: 0.55))
+            case .shape(let make, let region, let slots, let images):
+                let mesh = try make()
+                // A mesh without a material gets a warm tone, so that the face still reads as a face.
+                let plain = MaterialResource(name: "Plain", baseColorFactor: SIMD4(0.86, 0.62, 0.50, 1), metallicFactor: 0, roughnessFactor: 0.5)
+                let worn = slots.isEmpty ? [plain] : slots.map { $0 ?? plain }
+                scene.images = images
+                for material in worn { scene.materials[material.id] = material }
+                let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
+                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: worn.map { $0.id })))
+                scene.meshes[mesh.meshID] = mesh
+                scene.objects[object.id] = object
+                scene.objectOrder.append(object.id)
                 eye = SIMD3(0.28, 0.10, 0.95)
                 part = region
             case .material(let material, let images):

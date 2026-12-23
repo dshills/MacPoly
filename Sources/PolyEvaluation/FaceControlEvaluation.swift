@@ -21,7 +21,8 @@ extension EvaluatedPose {
                 for link in control.links { added[link.shapeKeyID, default: 0] += link.direction.amount(knob) * link.amount }
             }
             for key in data.shapeKeys {
-                guard let extra = added[key.id], extra != 0 else { continue }
+                // A slider at rest still names its keys, so that a bake holds them on every frame.
+                guard let extra = added[key.id] else { continue }
                 let own = shapeKeyWeights[key.id] ?? key.weight
                 ownShapeWeights[key.id] = own
                 shapeKeyWeights[key.id] = key.limited(own + extra)

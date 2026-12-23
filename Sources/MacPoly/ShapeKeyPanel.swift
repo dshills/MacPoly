@@ -15,6 +15,7 @@ struct ShapeKeyPanel: View {
     /// The document and not the stand-in that the canvas shows while a key is shaped.
     private var data: MeshObjectData? { editor.committedSnapshot.objects[object.id]?.kind.meshData }
     private var keys: [ShapeKey] { editor.history.effectiveSnapshot.objects[object.id]?.kind.meshData?.shapeKeys ?? [] }
+    private var worn: [MaterialResource?] { data?.materialSlots.map { $0.flatMap { editor.committedSnapshot.materials[$0] } } ?? [] }
     private var mesh: MeshHandle? { data.flatMap { editor.committedSnapshot.meshes[$0.meshID] } }
 
     var body: some View {
@@ -48,9 +49,10 @@ struct ShapeKeyPanel: View {
 
     private var presets: some View {
         Menu {
-            if keys.contains(where: { $0.weight != 0 }) {
+            let mix = keys.effective(keys.map { tool.weight($0, editor: editor) })
+            if mix.contains(where: { $0 != 0 }) {
                 Button("New Shape from This Mix") {
-                    tool.perform(.add(name: "Mix", mix: Dictionary(uniqueKeysWithValues: zip(keys.map(\.id), keys.effective(keys.map(\.weight))))), on: object.id, editor: editor)
+                    tool.perform(.add(name: "Mix", mix: Dictionary(uniqueKeysWithValues: zip(keys.map(\.id), mix))), on: object.id, editor: editor)
                 }
                 Divider()
             }
@@ -114,9 +116,11 @@ struct ShapeKeyPanel: View {
             Group {
                 if let mesh, let base = data?.shapeKeys {
                     let mark = tool.signature(key.flatMap { base.key($0.id) }, keys: base, mesh: mesh, revision: editor.committedSnapshot.revision)
-                    StudioThumbnail(key: "shape.\(mark).\(base.count)", group: "shape.\(object.id.uuidString).\(key?.id.uuidString ?? "base")", symbol: "face.smiling") {
+                    StudioThumbnail(key: "shape.\(mark).\(base.count).\(worn.hashValue)", group: "shape.\(object.id.uuidString).\(key?.id.uuidString ?? "base")", symbol: "face.smiling") {
                         let id = key?.id
-                        return .shape({ try Self.shaped(mesh, base, id) }, around: Self.region(mesh, base))
+                        let used = worn.reduce(into: Set<ImageID>()) { if let material = $1 { $0.formUnion(material.referencedImageIDs) } }
+                        return .shape({ try Self.shaped(mesh, base, id) }, around: Self.region(mesh, base), slots: worn,
+                                      images: editor.committedSnapshot.images.filter { used.contains($0.key) })
                     }
                 }
             }

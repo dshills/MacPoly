@@ -90,6 +90,14 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 
 UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
 
+### 2.5 Features that need reader 1.17.0
+
+| Required feature | Holds |
+| --- | --- |
+| `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key or have a range other than 0 to 1, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+
+Projects with plain shape keys are written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
