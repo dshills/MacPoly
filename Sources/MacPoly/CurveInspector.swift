@@ -17,7 +17,7 @@ struct CurveInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             start(obstacle)
             Group {
-                if desk.canvas.isEditing(editor) { CurvePointSection(editor: editor, curve: curve) }
+                if editor.curve.owns(editor) { CurvePointSection(editor: editor, curve: curve) }
                 path
                 if !curve.fill { thickness }
                 if !curve.fill { CurveProfileSection(editor: editor, objectID: objectID, curve: curve) }
@@ -34,10 +34,10 @@ struct CurveInspector: View {
     // MARK: Points
 
     private func start(_ obstacle: String?) -> some View {
-        let editing = desk.canvas.isEditing(editor)
+        let editing = editor.curve.owns(editor)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Button { editing ? desk.canvas.finish(editor) : desk.canvas.edit(editor) } label: {
+                Button { editor.setInteractionMode(editing ? .object : .edit) } label: {
                     Label(editing ? "Done" : "Edit Points", systemImage: editing ? "checkmark" : "point.topleft.down.to.point.bottomright.curvepath")
                         .frame(maxWidth: .infinity)
                 }
@@ -113,8 +113,8 @@ struct CurveInspector: View {
                 }
             }
             let closing = CurveCommand.close.obstacle(desk.situation(editor))
-            toggle("Closed", curve.cyclic, closing ?? "Connect the last point to the first", "macpoly.curve.closed") { on in
-                desk.apply(.close(on), label: on ? "Close Curve" : "Open Curve", editor)
+            toggle("Closed", curve.cyclic, closing ?? "Connect the last point to the first", "macpoly.curve.closed") { _ in
+                editor.curve.toggleClosed(editor: editor)
             }
             .disabled(closing != nil)
             if curve.closed || curve.fill {
@@ -314,7 +314,7 @@ struct CurvePointSection: View {
     private var desk: CurveDesk { editor.curves }
 
     var body: some View {
-        let chosen = desk.chosen(in: curve), touched = chosen.touched, now = desk.situation(editor)
+        let chosen = editor.curve.selection(in: editor), touched = chosen.touched, now = desk.situation(editor)
         StudioSection("Points", systemImage: "smallcircle.filled.circle", count: touched.count, open: true, identifier: "macpoly.curve.points") {
             HStack(spacing: 6) {
                 Button("Previous Point", systemImage: "chevron.left") { step(-1, from: chosen) }.labelStyle(.iconOnly).accessibilityIdentifier("macpoly.curve.point.previous")
@@ -323,7 +323,7 @@ struct CurvePointSection: View {
                 Button("Next Point", systemImage: "chevron.right") { step(1, from: chosen) }.labelStyle(.iconOnly).accessibilityIdentifier("macpoly.curve.point.next")
             }
             .controlSize(.small)
-            if let index = chosen.active ?? touched.last, !touched.isEmpty {
+            if let index = chosen.active ?? touched.last, !touched.isEmpty, curve.points.indices.contains(index) {
                 let point = curve.points[index]
                 if touched.count == 1 {
                     HStack(spacing: 5) {
@@ -372,8 +372,7 @@ struct CurvePointSection: View {
     private func step(_ way: Int, from chosen: CurveSelection) {
         let count = curve.points.count
         let next = chosen.active.map { ($0 + way + count) % count } ?? (way > 0 ? 0 : count - 1)
-        desk.canvas.chosen = .init(points: [next], active: next)
-        editor.onRequestViewportRedraw?()
+        editor.curve.select(.init(points: [next], active: next), editor: editor)
     }
 
     private func move(_ index: Int, _ axis: Int, to value: Double) {
@@ -400,7 +399,7 @@ struct CurveHandlePicker: View {
     var fill = true
 
     private var kind: CurveCommand? {
-        let kinds = Set(editor.curves.chosen(in: curve).items.flatMap { item -> [CurveHandle?] in
+        let kinds = Set(editor.curve.selection(in: editor).items.filter { curve.points.indices.contains($0.index) }.flatMap { item -> [CurveHandle?] in
             let point = curve.points[item.index]
             return switch item.part {
             case .point: [point.incomingKind, point.outgoingKind]

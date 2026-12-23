@@ -26,12 +26,12 @@ public struct CurveSituation: Sendable, Hashable {
 
 public enum CurveCommand: String, CaseIterable, Sendable {
     case draw = "curve.draw"
-    case extend = "curve.extend"
+    case extend = "curve.extrude"
     case insert = "curve.insert"
     case delete = "curve.delete"
     case split = "curve.split"
     case join = "curve.join"
-    case close = "curve.close"
+    case close = "curve.toggleClosed"
     case reverse = "curve.reverse"
     case radius = "curve.radius"
     case tilt = "curve.tilt"
@@ -84,6 +84,15 @@ public enum CurveCommand: String, CaseIterable, Sendable {
         }
     }
 
+    /// The canvas handles these keys. Letters that mesh commands share, such as E, are not listed twice.
+    var shortcut: KeyShortcut? {
+        switch self {
+        case .radius: KeyShortcut(key: "s", modifiers: [.option])
+        case .tilt: KeyShortcut(key: "t", modifiers: [.control])
+        default: nil
+        }
+    }
+
     public var handle: CurveHandle? {
         switch self {
         case .smooth: .smooth
@@ -106,9 +115,9 @@ public enum CurveCommand: String, CaseIterable, Sendable {
             return now.selectedCurves == 1 && now.selectedTexts == 1 ? nil : "Select one text and one curve."
         case .join:
             if now.isCurve, now.isClosed { return "This curve is closed and has no ends to join." }
-            if now.selectedCurves == 2 { return nil }
-            guard now.isCurve else { return "Select two curves to join." }
-            return now.pointCount < 3 ? "A closed curve needs three points. Select a second curve to join instead." : nil
+            guard now.isEditing else { return now.isCurve && now.selectedCurves == 2 ? nil : "Select two curves to join." }
+            guard now.chosen == [0, now.pointCount - 1] else { return "Choose both ends of this curve. To join two curves, leave Edit mode and select both." }
+            return now.pointCount < 3 ? "A closed curve needs three points." : nil
         case .close:
             guard now.isCurve else { return "Select a curve first." }
             return !now.isClosed && now.pointCount < 3 ? "A closed curve needs three points." : nil
@@ -139,7 +148,7 @@ extension CommandRegistry {
     func registerCurveCommands(requireEditable: @escaping AvailabilityEvaluator) {
         for command in CurveCommand.allCases {
             register(CommandDescriptor(id: command.rawValue, title: command.title, category: "Curve", tooltip: command.tooltip,
-                                       scope: .viewport, menuPath: "Curve > \(command.title)")) { ctx in
+                                       scope: .viewport, defaultShortcut: command.shortcut, menuPath: "Curve > \(command.title)")) { ctx in
                 if case .disabled(let reason) = requireEditable(ctx) { return .disabled(reason: reason) }
                 return command.obstacle(ctx.curve).map { .disabled(reason: $0) } ?? .enabled
             }

@@ -1384,6 +1384,15 @@ public struct InspectorView: View {
                 copy.kind = .surface(next)
                 _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }.id(modifier.id)
+            if case .lattice = settings {
+                let isOn = editorState.lattice.isEditing(modifier.id, of: obj.id, editor: editorState)
+                Button(isOn ? "Done" : "Edit Points") {
+                    if isOn { editorState.lattice.stop(editor: editorState) } else { editorState.lattice.start(modifier.id, of: obj.id, editor: editorState) }
+                }
+                .controlSize(.small)
+                .help("Move the lattice points on the canvas")
+                .accessibilityIdentifier("macpoly.inspector.lattice.editPoints")
+            }
         case .boolean(let operation, let targetObjectID):
             let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
                 guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }

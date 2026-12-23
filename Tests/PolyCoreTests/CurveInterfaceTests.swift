@@ -148,7 +148,11 @@ final class CurveInterfaceTests: XCTestCase {
         XCTAssertTrue(CurveCommand.smooth.obstacle(curve(4, chosen: [0], basis: .nurbs))!.contains("Bézier"))
         XCTAssertNil(CurveCommand.close.obstacle(curve(3)))
         XCTAssertNotNil(CurveCommand.close.obstacle(curve(2)))
+        XCTAssertNil(CurveCommand.join.obstacle(curve(4, chosen: [0, 3])), "both ends of one curve")
+        XCTAssertTrue(CurveCommand.join.obstacle(curve(4, chosen: [0]))!.contains("both ends"))
         var pair = curve(4)
+        pair.isEditing = false
+        XCTAssertNotNil(CurveCommand.join.obstacle(pair), "one curve alone")
         pair.selectedCurves = 2
         XCTAssertNil(CurveCommand.join.obstacle(pair))
         XCTAssertNil(CurveCommand.useAsProfile.obstacle(pair))
@@ -191,6 +195,7 @@ final class CurveInterfaceTests: XCTestCase {
         XCTAssertFalse(guide { $0.curve = .drawing(points: 1, freehand: false) }.contains("Finish"), "one point is no curve")
         XCTAssertTrue(guide { $0.curve = .drawing(points: 3, freehand: false) }[0].contains("first point to close"))
         XCTAssertTrue(guide { $0.curve = .drawing(points: 0, freehand: true) }[0].contains("Drag"))
+        XCTAssertTrue(guide { $0.mode = .edit; $0.curve = .adjusting }[0].contains("type a number"))
         XCTAssertTrue(guide { $0.mode = .edit; $0.curve = .editing(self.curve(4)) }[0].contains("Click a point of the curve"))
         XCTAssertTrue(guide { $0.mode = .edit; $0.curve = .editing(self.curve(4, chosen: [3])) }.contains("Extend"))
         XCTAssertTrue(guide { $0.mode = .edit; $0.curve = .editing(self.curve(4, chosen: [1])) }.contains("Insert Point"))

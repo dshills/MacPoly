@@ -104,7 +104,7 @@ private struct ToolRail: View {
             tool("Move", "arrow.up.and.down.and.arrow.left.and.right", .translate, help: "Drag arrows to move (W)")
             tool("Rotate", "arrow.triangle.2.circlepath", .rotate, help: editor.selection.mode == .object ? "Drag rings to turn (E)" : "Drag rings to turn")
             tool("Scale", "arrow.up.left.and.arrow.down.right", .scale, help: editor.selection.mode == .object ? "Drag handles to resize (R)" : "Drag handles to resize")
-            if editor.curves.canvas.isEditing(editor) || editor.curves.canvas.isDrawing(editor) {
+            if CurveHUD.isShown(editor) {
                 divider
                 curveTools
             } else if editor.selection.mode == .edit {
@@ -144,15 +144,17 @@ private struct ToolRail: View {
         let now = editor.curves.situation(editor)
         curve("Draw", "scribble.variable", .draw, now, filled: now.isDrawing)
         // In a small canvas a long rail would cover the bar above it, which has these commands too.
-        if labels {
+        if labels, editor.curve.owns(editor) {
             curve("Extend", "arrow.up.right", .extend, now)
             curve("Insert", "plus.circle", .insert, now)
             curve("Thick", "circle.and.line.horizontal", .radius, now)
             curve("Tilt", "rotate.right", .tilt, now)
         }
-        RailButton(title: "Soft", symbol: "circle.circle", help: "Soft Select: nearby points follow the ones you move (O)", labels: labels,
-                   filled: chrome.panel == .softSelect, isOn: editor.proportionalEditingEnabled) { chrome.toggle(.softSelect) }
-            .studioPanel(.softSelect, editor: editor, chrome: chrome, edge: .trailing)
+        if !now.isDrawing {
+            RailButton(title: "Soft", symbol: "circle.circle", help: "Soft Select: nearby points follow the ones you move (O)", labels: labels,
+                       filled: chrome.panel == .softSelect, isOn: editor.proportionalEditingEnabled) { chrome.toggle(.softSelect) }
+                .studioPanel(.softSelect, editor: editor, chrome: chrome, edge: .trailing)
+        }
     }
 
     private func curve(_ title: String, _ symbol: String, _ command: CurveCommand, _ now: CurveSituation, filled: Bool = false) -> some View {
@@ -167,7 +169,9 @@ private struct ToolRail: View {
     private var divider: some View { StudioHairlineDivider(vertical: false, length: labels ? 34 : 20).padding(.vertical, 3) }
 
     private func tool(_ title: String, _ symbol: String, _ kind: GizmoToolKind, help: String) -> some View {
-        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind) {
+        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind && !editor.curve.draw.isActive) {
+            // Drawing owns the canvas, so another tool ends it.
+            editor.curve.draw.stop(editor: editor)
             editor.setActiveGizmoTool(kind)
         }
     }

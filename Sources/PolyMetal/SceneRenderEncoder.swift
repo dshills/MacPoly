@@ -1136,7 +1136,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
-        if opts.showEditCage && overlayContext.selection.mode == .edit {
+        if opts.showEditCage && overlayContext.selection.mode == .edit && !overlayContext.hidesEditCage {
             var editTriangles: [OverlayVertex] = []
             var editLines: [OverlayVertex] = []
             var editPoints: [OverlayVertex] = []

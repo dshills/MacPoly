@@ -3,59 +3,9 @@ import Observation
 import PolyCore
 import simd
 
-struct CurveDrawOptions: Equatable {
-    enum Style: String, CaseIterable { case points = "Points", freehand = "Freehand" }
-    enum Place: String, CaseIterable { case surface = "Surface", ground = "Ground", view = "View", x = "X", y = "Y", z = "Z" }
-    var style = Style.points
-    var place = Place.surface
-    /// Meters above the surface under the pointer.
-    var offset = 0.0
-    /// How far a fitted curve may stray from the drawn line, in screen points.
-    var tolerance = 4.0
-    var usesPressure = false
-}
-
-/// What the interface asks of the curve tools in the canvas.
-@MainActor
-protocol CurveCanvas: AnyObject {
-    func isEditing(_ editor: DocumentEditorState) -> Bool
-    func isDrawing(_ editor: DocumentEditorState) -> Bool
-    var chosen: CurveSelection { get set }
-    var options: CurveDrawOptions { get set }
-    /// Points placed since the drawing started.
-    var drawnPoints: Int { get }
-    /// Shows the points and handles of the active curve.
-    func edit(_ editor: DocumentEditorState)
-    func draw(_ editor: DocumentEditorState)
-    /// Keeps the drawing, or leaves the points.
-    func finish(_ editor: DocumentEditorState)
-    func cancel(_ editor: DocumentEditorState)
-    /// Starts `extend`, `radius` or `tilt`, which follow the pointer.
-    func begin(_ command: CurveCommand, _ editor: DocumentEditorState)
-}
-
-/// Keeps a selection without a canvas, until the canvas tools take its place.
-@MainActor @Observable
-final class CurveCanvasStandIn: CurveCanvas {
-    var chosen = CurveSelection()
-    var options = CurveDrawOptions()
-    var drawnPoints = 0
-    private var editing: ObjectID?
-    private var drawing = false
-
-    func isEditing(_ editor: DocumentEditorState) -> Bool { !drawing && editing != nil && editing == editor.activeObject?.id }
-    func isDrawing(_ editor: DocumentEditorState) -> Bool { drawing }
-    func edit(_ editor: DocumentEditorState) { editing = editor.activeObject?.id; chosen = .init() }
-    func draw(_ editor: DocumentEditorState) { drawing = true; drawnPoints = 0 }
-    func finish(_ editor: DocumentEditorState) { drawing ? (drawing = false) : (editing = nil) }
-    func cancel(_ editor: DocumentEditorState) { finish(editor) }
-    func begin(_ command: CurveCommand, _ editor: DocumentEditorState) { editor.reportTransientError("\(command.title) needs the canvas tools.") }
-}
-
 /// Everything the panels do to curve objects. Each change is one undo step, a held slider included.
 @MainActor @Observable
 final class CurveDesk {
-    var canvas: any CurveCanvas = CurveCanvasStandIn()
     /// A slider or pad drag that shows each step before it is stored.
     private(set) var dragged: ObjectID?
     @ObservationIgnored private var worked = false
@@ -63,10 +13,10 @@ final class CurveDesk {
 
     // MARK: What there is
 
+    /// In full detail, also while a drag in the canvas shows fewer samples.
     func active(_ editor: DocumentEditorState) -> (id: ObjectID, curve: CurveSource)? {
-        guard let object = editor.activeObject, let mesh = object.kind.meshData?.meshID,
-              case .curve(let curve)? = editor.snapshot.geometrySources[mesh] else { return nil }
-        return (object.id, curve)
+        guard let id = editor.curve.objectID(in: editor), let curve = editor.curve.source(in: editor) else { return nil }
+        return (id, curve)
     }
 
     func curves(in editor: DocumentEditorState) -> [ObjectID] {
@@ -78,27 +28,21 @@ final class CurveDesk {
         return text
     }
 
-    /// Points that still exist. Undo can take some away.
-    func chosen(in curve: CurveSource) -> CurveSelection {
-        var result = canvas.chosen
-        result.items = result.items.filter { curve.points.indices.contains($0.index) }
-        if let active = result.active, !curve.points.indices.contains(active) { result.active = result.touched.last }
-        return result
-    }
-
     func situation(_ editor: DocumentEditorState) -> CurveSituation {
         var now = CurveSituation()
-        now.isDrawing = canvas.isDrawing(editor)
+        now.isDrawing = editor.curve.draw.isActive
         now.selectedCurves = curves(in: editor).count
         now.selectedTexts = editor.selection.selectedObjectIDs.count { text($0, editor) != nil }
         guard let (_, curve) = active(editor) else { return now }
-        let chosen = chosen(in: curve)
         now.pointCount = curve.points.count
-        now.chosen = Set(chosen.touched)
-        now.chosenPoints = chosen.points.count
         now.isClosed = curve.cyclic
         now.basis = curve.basis
-        now.isEditing = canvas.isEditing(editor)
+        now.isEditing = editor.curve.owns(editor)
+        if now.isEditing {
+            let chosen = editor.curve.selection(in: editor)
+            now.chosen = Set(chosen.touched)
+            now.chosenPoints = chosen.points.count
+        }
         return now
     }
 
@@ -128,22 +72,16 @@ final class CurveDesk {
         problem = nil
         switch editor.history.updatePreview(command: .batch(commands: [.reviseGeometry(objectID: id, source: source)], label: label)) {
         case .success: worked = true
-        case .failure(let error): problem = Self.explain(error.localizedDescription)
+        case .failure(let error): problem = CurveTool.explained(error.localizedDescription)
         }
         editor.reevaluateScene()
         return problem
     }
 
-    /// The mesh check names the broken face. An artist needs to know what to do about it.
-    static func explain(_ message: String) -> String {
-        let folds = ["Self-crossing", "zero area", "zero-area", "below tolerance"].contains { message.contains($0) }
-        return folds ? "The profile folds over itself where the curve bends. Make it thinner, or bend the curve less." : message
-    }
-
     @discardableResult
     private func store(_ source: GeometrySource, for id: ObjectID, label: String, _ editor: DocumentEditorState) -> Bool {
         if editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: source)], label: label)) { return true }
-        if let message = editor.statusBannerMessage { editor.statusBannerMessage = Self.explain(message) }
+        if let message = editor.statusBannerMessage { editor.statusBannerMessage = CurveTool.explained(message) }
         return false
     }
 
@@ -173,15 +111,6 @@ final class CurveDesk {
         do {
             try edit(&curve)
             change(id, to: .curve(curve), label: label, moving: moving, editor)
-        } catch { editor.reportTransientError(error.localizedDescription) }
-    }
-
-    /// One edit of the chosen points. The selection follows them.
-    func apply(_ edit: CurveEdit, label: String, _ editor: DocumentEditorState) {
-        guard let (id, curve) = active(editor) else { return }
-        do {
-            let (next, chosen) = try curve.applying(edit, to: chosen(in: curve))
-            if store(.curve(next), for: id, label: label, editor) { canvas.chosen = chosen }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
@@ -241,12 +170,11 @@ final class CurveDesk {
         }
         text.baseline = curve.baselineCopy
         text.baselineLink = mesh
-        var commands = [DocumentCommand.reviseGeometry(objectID: id, source: .text(text))]
         let parent = object.parentID.map { doc.worldMatrix(objectID: $0) } ?? doc.placementTransform(for: object.collectionID)?.matrix ?? matrix_identity_double4x4
-        if let place = try? Transform.reparent(worldMatrix: doc.worldMatrix(objectID: other), newParentWorld: parent) {
-            commands.append(.setTransform(objectID: id, transform: place))
-        }
-        _ = editor.commit(.batch(commands: commands, label: "Put Text on Curve"))
+        do {
+            let place = try Transform.reparent(worldMatrix: doc.worldMatrix(objectID: other), newParentWorld: parent)
+            _ = editor.commit(.batch(commands: [.reviseGeometry(objectID: id, source: .text(text)), .setTransform(objectID: id, transform: place)], label: "Put Text on Curve"))
+        } catch { editor.reportTransientError("The text cannot move to this curve. \(error.localizedDescription)") }
     }
 
     func unlinkText(_ id: ObjectID, keepsShape: Bool, _ editor: DocumentEditorState) {
@@ -258,65 +186,17 @@ final class CurveDesk {
 
     // MARK: Commands
 
-    /// The command registry has already checked that the command can run.
+    /// The commands that need two objects. `CurveTool` runs the others. The command registry has already checked that they can run.
     func run(_ command: CurveCommand, _ editor: DocumentEditorState) {
-        if command == .draw { return canvas.isDrawing(editor) ? canvas.finish(editor) : canvas.draw(editor) }
-        let selected = curves(in: editor), current = active(editor)
+        let selected = curves(in: editor)
         switch command {
-        case .draw: break
-        case .extend, .radius, .tilt: canvas.begin(command, editor)
-        case .insert:
-            guard let curve = current?.curve, let segment = Self.segment(beside: chosen(in: curve), of: curve) else { return }
-            apply(.insert(segment: segment, at: 0.5), label: "Insert Curve Point", editor)
-        case .delete: apply(.delete, label: "Delete Curve Points", editor)
-        case .close:
-            guard let curve = current?.curve else { return }
-            apply(.close(!curve.cyclic), label: curve.cyclic ? "Open Curve" : "Close Curve", editor)
-        case .reverse: apply(.reverse, label: "Reverse Curve", editor)
-        case .smooth, .aligned, .free, .straight: apply(.handles(command.handle!), label: command.title, editor)
-        case .split:
-            guard let (id, curve) = current, let point = chosen(in: curve).touched.first else { return }
-            perform(editor) { try editor.snapshot.splitCurve(id, at: point).command }
-        case .join:
-            guard let id = current?.id ?? selected.last else { return }
-            let other = selected.first { $0 != id } ?? id
-            perform(editor) {
-                let (end, otherEnd) = other == id ? (true, false) : Self.nearestEnds(id, other, editor.snapshot)
-                return try editor.snapshot.joinCurves(id, end: end, to: other, otherEnd: otherEnd)
-            }
         case .useAsProfile:
-            guard let id = current?.id, let other = selected.first(where: { $0 != id }) else { return }
+            guard let id = active(editor)?.id, let other = selected.first(where: { $0 != id }) else { return }
             useProfile(of: other, editor)
         case .textOnCurve:
             guard let curve = selected.first, let words = editor.selection.selectedObjectIDs.first(where: { text($0, editor) != nil }) else { return }
             put(text: words, on: curve, editor)
+        default: break
         }
-    }
-
-    private func perform(_ editor: DocumentEditorState, _ make: () throws -> DocumentCommand) {
-        do { if editor.commit(try make()) { canvas.chosen = .init() } } catch { editor.reportTransientError(error.localizedDescription) }
-    }
-
-    /// Between two chosen neighbours, or after the active point. The last point of an open curve has only a side before it.
-    static func segment(beside chosen: CurveSelection, of curve: CurveSource) -> Int? {
-        let points = chosen.touched, count = curve.points.count
-        if points.count == 2 {
-            if points[1] == points[0] + 1 { return points[0] }
-            if curve.cyclic, points == [0, count - 1] { return count - 1 }
-        }
-        guard let active = chosen.active ?? points.last else { return nil }
-        guard count > 1 else { return nil }
-        return active == count - 1 && !curve.cyclic ? active - 1 : active
-    }
-
-    static func nearestEnds(_ a: ObjectID, _ b: ObjectID, _ doc: DocumentSnapshot) -> (Bool, Bool) {
-        func ends(_ id: ObjectID) -> [SIMD3<Double>] {
-            let world = doc.worldMatrix(objectID: id), points = doc.curveSource(for: id)?.points ?? []
-            return [points.first, points.last].map { world.transformPoint($0?.position ?? .zero) }
-        }
-        let here = ends(a), there = ends(b)
-        // Ends that are equally far apart continue from the last point.
-        let pairs = [(true, false), (true, true), (false, false), (false, true)]
-        return pairs.min { simd_distance(here[$0.0 ? 1 : 0], there[$0.1 ? 1 : 0]) < simd_distance(here[$1.0 ? 1 : 0], there[$1.1 ? 1 : 0]) }!
     }
 }

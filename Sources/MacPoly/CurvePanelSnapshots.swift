@@ -81,7 +81,7 @@ extension InterfacePicture {
         let leaf = state.snapshot.objects[other]!.kind.meshData!.meshID
         try expect(curve().profile?.link == leaf, "the profile follows the other curve: \(state.statusBannerMessage ?? "no message"), \(desk.situation(state))")
         let small = curve().profile
-        try expect(state.commit(.setTransform(objectID: other, transform: Transform(translation: [0, 0, -3]))), "the source moves")
+        try expect(state.commit(.setTransform(objectID: other, transform: Transform(translation: [1, 0, -3]))), "the source moves")
         try expect(curve().profile == small, "moving the source object does not change the shape")
         let copy = curve().profile
         var wider = state.snapshot.curveSource(for: other)!
@@ -102,22 +102,27 @@ extension InterfacePicture {
 
         // Points.
         select([id], state)
-        desk.canvas.edit(state)
-        desk.canvas.chosen = .init(points: [1], active: 1)
+        state.setInteractionMode(.edit)
+        state.curve.select(.init(points: [1], active: 1), editor: state)
         let count = curve().points.count
         state.executeCommand(id: "curve.insert")
-        try expect(curve().points.count == count + 1 && desk.canvas.chosen.points == [2], "a new point is chosen")
+        try expect(curve().points.count == count + 1 && state.curve.selection(in: state).points == [2], "a new point is chosen")
         state.executeCommand(id: "curve.split")
         try expect(curve().points.count == 3 && state.snapshot.curveObjects.count == 3, "split makes a second object")
         let part = state.snapshot.curveObjects.first { $0.id != id && $0.id != other }!.id
+        state.setInteractionMode(.object)
         select([part, id], state)
         state.executeCommand(id: "curve.join")
         try expect(curve().points.count == count + 1 && state.snapshot.objects[part] == nil, "join brings the parts together: \(state.statusBannerMessage ?? "")")
         // The wide leaf would fold at the sharp turn, and the message says what to do.
-        state.executeCommand(id: "curve.close")
-        try expect(!curve().cyclic && state.statusBannerMessage?.contains("folds over itself") == true, "a fold is explained: \(state.statusBannerMessage ?? "")")
+        state.executeCommand(id: "curve.toggleClosed")
+        try expect(!curve().cyclic && state.statusBannerMessage?.contains("fold over itself") == true, "a fold is explained: \(state.statusBannerMessage ?? "")")
+        // The split left ends without handles, a hairpin when they meet. Smooth ends give the tube room to turn.
         desk.revise("Change Profile", state) { $0.profile = nil; $0.bevelRadius = 0.03 }
-        state.executeCommand(id: "curve.close")
+        state.setInteractionMode(.edit)
+        state.curve.selectAll(state)
+        state.executeCommand(id: "curve.handles.smooth")
+        state.executeCommand(id: "curve.toggleClosed")
         try expect(curve().cyclic, "close: \(state.statusBannerMessage ?? "")")
         desk.setBasis(.poly, state)
         desk.setBasis(.bezier, state)
@@ -164,12 +169,12 @@ extension InterfacePicture {
                     let state = controller.macPolyDocument.editorState
                     open(["points", "path"])
                     try place(try bent(vine), state)
-                    state.curves.canvas.edit(state)
-                    state.curves.canvas.chosen = .init(points: [2], active: 2)
+                    state.setInteractionMode(.edit)
+                    state.curve.select(.init(points: [2], active: 2), editor: state)
                 },
                 InterfacePicture("curve-panel-draw" + end, size: light ? NSSize(width: 1024, height: 728) : size, appearance: look) { controller in
                     let state = controller.macPolyDocument.editorState
-                    state.curves.canvas.options.style = .freehand
+                    state.curve.draw.settings.mode = .freehand
                     state.executeCommand(id: "curve.draw")
                 },
                 InterfacePicture("curve-panel-add" + end, size: size, appearance: look, settle: 2500) { $0.chrome.toggle(.add) },

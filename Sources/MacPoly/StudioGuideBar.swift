@@ -29,9 +29,11 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
-        if editor.curves.canvas.isDrawing(editor) {
-            now.curve = .drawing(points: editor.curves.canvas.drawnPoints, freehand: editor.curves.canvas.options.style == .freehand)
-        } else if editor.curves.canvas.isEditing(editor) { now.curve = .editing(editor.curves.situation(editor)) }
+        if editor.curve.draw.isActive {
+            now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
+        } else if editor.curve.isAdjusting {
+            now.curve = .adjusting
+        } else if editor.curve.owns(editor) { now.curve = .editing(editor.curves.situation(editor)) }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
