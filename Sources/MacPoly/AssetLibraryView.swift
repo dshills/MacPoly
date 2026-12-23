@@ -260,7 +260,7 @@ struct AssetLibraryView: View {
             ForEach(StudioMaterialPreset.allCases.filter { matches($0.rawValue) }) { preset in
                 let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyMaterialPreset(preset) }
                 StudioMaterialTile(preset: preset, height: 88) { use(apply) }
-                    .overlay { drag(preset.rawValue, "material.\(preset.rawValue)", .builtIn(apply), isMaterial: true, apply) }
+                    .overlay { drag(preset.rawValue, "material.\(preset.rawValue)", .builtIn(apply), apply) }
             }
             let nodes = [("Marble Nodes", "marble"), ("Voronoi Nodes", "voronoi"), ("Wood Nodes", "wood"),
                          ("Brushed Metal Nodes", "brushedMetal"), ("Checker Nodes", "checker")].filter { matches($0.0) }
@@ -269,7 +269,7 @@ struct AssetLibraryView: View {
                 let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyShaderNodePreset(item.1) }
                 StudioSymbolTile(title: item.0, symbol: "point.3.connected.trianglepath.dotted", height: 88,
                                  help: "A material built from nodes that you can change in the node editor") { use(apply) }
-                    .overlay { drag(item.0, "", .nodes(apply), isMaterial: true, apply) }
+                    .overlay { drag(item.0, "", .nodes(apply), apply) }
             }
         }
     }
@@ -458,8 +458,8 @@ struct AssetLibraryView: View {
                            make: @escaping @Sendable () throws -> MeshHandle) -> some View {
         if matches(title, subtitle) {
             let add: @MainActor (DocumentEditorState) -> Void = { spawnMeshAsset(in: $0, name: name, build: make) }
-            StudioTile(title: title, key: "mesh.\(name)", symbol: icon, height: 92, help: subtitle) { .mesh(make) } action: { use(add) }
-                .overlay { drag(title, "mesh.\(name)", .builtIn(add), add) }
+            StudioTile(title: title, key: "mesh.\(name)", symbol: icon, height: 92, help: subtitle) { .scene { .model(name, mesh: try make()) } } action: { use(title, add) }
+                .overlay { model(title, "mesh.\(name)", add) }
         }
     }
 
@@ -469,12 +469,15 @@ struct AssetLibraryView: View {
         if matches(title, subtitle) {
             Group {
                 if let picture {
-                    StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) { .mesh(picture) } action: { use(add) }
+                    StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) {
+                        let name = title.filter { $0 != " " }
+                        return ModelLooks.covers(name) ? .scene { .model(name, mesh: try picture()) } : .mesh(picture)
+                    } action: { use(title, add) }
                 } else {
-                    StudioSymbolTile(title: title, symbol: icon, height: 92, help: subtitle) { use(add) }
+                    StudioSymbolTile(title: title, symbol: icon, height: 92, help: subtitle) { use(title, add) }
                 }
             }
-            .overlay { drag(title, "mesh.\(title)", .builtIn(add), add) }
+            .overlay { model(title, "mesh.\(title)", add) }
         }
     }
 
@@ -483,10 +486,21 @@ struct AssetLibraryView: View {
         close()
     }
 
+    /// A model comes in the same way whether it is clicked or dragged: dressed, standing on something, in one undo step.
+    private func use(_ title: String, _ add: @escaping @MainActor (DocumentEditorState) -> Void) {
+        editorState.add(LibraryItem(title: title, kind: .object, origin: .builtIn(add)))
+        close()
+    }
+
+    private func model(_ title: String, _ key: String, _ add: @escaping @MainActor (DocumentEditorState) -> Void) -> some View {
+        AssetDragSource(item: LibraryItem(title: title, kind: .object, origin: .builtIn(add)),
+                        picture: { StudioThumbnails.shared.picture(key) }, editor: editorState, chrome: chrome) { use(title, add) }
+    }
+
     /// Lets a card be dragged onto the canvas. A click does what the card always did.
-    private func drag(_ title: String, _ key: String, _ origin: LibraryItem.Origin, isMaterial: Bool = false,
+    private func drag(_ title: String, _ key: String, _ origin: LibraryItem.Origin,
                       _ add: @escaping @MainActor (DocumentEditorState) -> Void) -> some View {
-        AssetDragSource(item: LibraryItem(title: title, isMaterial: isMaterial, origin: origin),
+        AssetDragSource(item: LibraryItem(title: title, kind: .material, origin: origin),
                         picture: { StudioThumbnails.shared.picture(key) }, editor: editorState, chrome: chrome) { use(add) }
     }
 

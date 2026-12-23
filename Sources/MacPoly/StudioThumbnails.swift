@@ -17,6 +17,8 @@ final class StudioThumbnails {
         case mesh(@Sendable () throws -> MeshHandle)
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
+        /// Two balls, one matte and one like a mirror, that show what light a world gives.
+        case world(EnvironmentSettings, images: [ImageID: PolyCore.ImageResource])
         case scene(@Sendable () throws -> DocumentSnapshot)
         /// A scene with one ball, seen as closely as a material.
         case ball(@Sendable () throws -> DocumentSnapshot)
@@ -82,8 +84,10 @@ final class StudioThumbnails {
         if target.kind == .material {
             guard let material = scene.materials[MaterialID(target.id)] else { throw LibraryError("This material is gone.") }
             subject = .material(material, images: scene.images)
+        } else if target.kind == .world {
+            subject = .world(scene.environment, images: scene.images)
         } else { subject = .scene { try AssetExtract(target, from: scene).snapshot } }
-        guard let image = try await artist.draw(subject) else { throw LibraryError("There is nothing to see.") }
+        guard let image = try await artist.draw(subject, side: 384) else { throw LibraryError("There is nothing to see.") }
         return try .assetPicture(image)
     }
 
@@ -91,11 +95,11 @@ final class StudioThumbnails {
         private var renderer: OffscreenRenderer?
         private let evaluator = SceneEvaluator()
 
-        func draw(_ subject: Subject) throws -> CGImage? {
+        func draw(_ subject: Subject, side: Int = 224) throws -> CGImage? {
             let renderer = try self.renderer ?? OffscreenRenderer()
             self.renderer = renderer
             var scene = DocumentSnapshot.makeEmpty(name: "Picture")
-            var size = (width: 224, height: 224)
+            var size = (width: side, height: side)
             var shading = ShadingMode.materialPreview
             var eye = SIMD3<Double>(0.52, 0.40, 0.82)
             var target = SIMD3<Double>.zero
@@ -126,6 +130,22 @@ final class StudioThumbnails {
                 scene = try make()
                 lens = 70
                 margin = 0.66
+            case .world(let environment, let images):
+                scene.environment = environment
+                scene.images = images
+                add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32),
+                    MaterialResource(name: "Matte", baseColorFactor: SIMD4(0.7, 0.7, 0.7, 1), metallicFactor: 0, roughnessFactor: 0.7))
+                let mirror = MeshHandle.uvSphere(radius: 0.6, segments: 64, rings: 32), chrome = MaterialResource(name: "Mirror", metallicFactor: 1, roughnessFactor: 0.04)
+                let ball = SceneObject(name: "Mirror", collectionID: scene.rootCollectionID, transform: Transform(translation: SIMD3(0.9, -0.4, 0.9)),
+                                       kind: .mesh(MeshObjectData(meshID: mirror.meshID, materialSlots: [chrome.id])))
+                scene.meshes[mirror.meshID] = mirror
+                scene.materials[chrome.id] = chrome
+                scene.objects[ball.id] = ball
+                scene.objectOrder.append(ball.id)
+                shading = .sceneLit
+                transparent = false
+                lens = 50
+                margin = 0.8
             case .sky(let preset):
                 scene.environment.preset = preset
                 scene.environment.hdriVisibleInBackground = true

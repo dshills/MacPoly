@@ -268,6 +268,29 @@ final class AssetTests: XCTestCase {
         XCTAssertEqual(whole.images.count, 1)
     }
 
+    func testAWorldBringsItsSkyOnceAndLeavesTheSceneAlone() throws {
+        var shop = try shop()
+        let sky = try image(120)
+        shop.scene.images[sky.id] = sky
+        shop.scene.environment.hdriImageID = sky.id
+        shop.scene.environment.exposureStops = 1.5
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
+        let result = try AssetImport(.world, from: shop.scene, path: "Shop.macpoly", method: .link, into: start)
+        XCTAssertEqual(result.notes.count, 1)
+        XCTAssertTrue(history.commit(command: result.command).isCommitted)
+        let scene = history.currentSnapshot
+        XCTAssertEqual(scene.environment, shop.scene.environment)
+        XCTAssertEqual(scene.images.count, start.images.count + 1)
+        XCTAssertEqual(scene.objects.keys, start.objects.keys)
+        XCTAssertTrue(scene.libraryLinks.isEmpty)
+        XCTAssertEqual(try bring(.world, shop.scene, .append, into: scene).scene.images.count, scene.images.count)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), start.semanticHash())
+        // The mark survives a copy with another identity.
+        let marked = try applied(AssetMark.set(AssetMark(target: .world), in: shop.scene), to: shop.scene)
+        XCTAssertEqual(marked.assetName(.world), "World")
+    }
+
     // MARK: - Landing
 
     func testModelsStandOnTheirUnderside() {
@@ -288,5 +311,21 @@ final class AssetTests: XCTestCase {
         XCTAssertNil(AssetPlacement.ground(origin: SIMD3(0, 2, 0), direction: SIMD3(0, 1, 1)))
         XCTAssertNil(AssetPlacement.ground(origin: SIMD3(0, 2, 0), direction: SIMD3(0, 0, 1)))
         XCTAssertNil(AssetPlacement.ground(origin: SIMD3(0, 2, 0), direction: SIMD3(0, -1e-6, 1)))
+    }
+}
+
+final class ModelLookTests: XCTestCase {
+    /// Every part of a model has a finish, and no two parts look alike by accident.
+    func testAModelArrivesDressed() throws {
+        let chair = DocumentSnapshot.model("MidCenturyChair", mesh: try ProductDesignGenerators.midCenturyChair())
+        let data = try XCTUnwrap(chair.objects.values.first?.kind.meshData), mesh = try XCTUnwrap(chair.meshes[data.meshID])
+        XCTAssertFalse(data.materialSlots.contains(nil))
+        XCTAssertLessThan(Int(mesh.faces.map(\.materialSlot).max() ?? 0), data.materialSlots.count)
+        XCTAssertEqual(chair.materials.values.map(\.name).filter { $0 != "Walnut" }, ["Upholstery"] )
+        // A material that is already there stays.
+        var own = chair
+        let before = own.materials
+        own.dressModels()
+        XCTAssertEqual(own.materials, before)
     }
 }

@@ -162,6 +162,9 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Move to Collection…", action: #selector(StudioWindowController.moveToCollectionAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Align & Distribute…", action: #selector(StudioWindowController.arrangeObjectsAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Batch Rename…", action: #selector(StudioWindowController.batchRenameAction(_:)), keyEquivalent: "")
+        for (title, id) in [("Add to Library…", "asset.add"), ("Browse My Assets", "asset.browse")] {
+            menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "").representedObject = id
+        }
         let dup = NSMenuItem(title: "Duplicate", action: #selector(StudioWindowController.duplicateObjectsAction(_:)), keyEquivalent: "D")
         dup.keyEquivalentModifierMask = [.shift]
         menu.addItem(dup)

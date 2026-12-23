@@ -3,7 +3,7 @@ import Foundation
 /// What an asset offers to other projects.
 public struct AssetTarget: Hashable, Codable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case object, collection, material
+        case object, collection, material, world
     }
 
     public let kind: Kind
@@ -17,6 +17,8 @@ public struct AssetTarget: Hashable, Codable, Sendable {
     public static func object(_ id: ObjectID) -> Self { .init(kind: .object, id: id.rawValue) }
     public static func collection(_ id: CollectionID) -> Self { .init(kind: .collection, id: id.rawValue) }
     public static func material(_ id: MaterialID) -> Self { .init(kind: .material, id: id.rawValue) }
+    /// The sky, light and finish of the project. There is one in each, and it keeps its identity in saved copies.
+    public static let world = Self(kind: .world, id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
 }
 
 /// Something in this project that other projects can use. It is always called what the item itself is called.
@@ -131,6 +133,7 @@ public extension DocumentSnapshot {
         case .object: objects[ObjectID(target.id)]?.name
         case .collection: target.id == rootCollectionID.rawValue ? nil : collections[CollectionID(target.id)]?.name
         case .material: materials[MaterialID(target.id)]?.name
+        case .world: target == .world ? "World" : nil
         }
     }
 

@@ -37,6 +37,9 @@ public struct AssetExtract: Sendable {
         switch target.kind {
         case .material:
             try next.take(materials: [MaterialID(target.id)], from: source)
+        case .world:
+            next.environment = source.environment
+            try next.take(images: Set([source.environment.hdriImageID].compactMap { $0 }), from: source)
         case .object:
             let id = ObjectID(target.id)
             let own = source.family(of: [id])

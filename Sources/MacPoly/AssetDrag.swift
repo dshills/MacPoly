@@ -16,8 +16,10 @@ struct LibraryItem {
         case nodes(@MainActor (DocumentEditorState) -> Void)
     }
     let title: String
-    let isMaterial: Bool
+    let kind: AssetTarget.Kind
     let origin: Origin
+    var isMaterial: Bool { kind == .material }
+    var isModel: Bool { kind == .object || kind == .collection }
 }
 
 /// An item that was read and measured, ready to be placed.
@@ -25,7 +27,7 @@ struct ReadyAsset: Sendable {
     let target: AssetTarget
     let source: DocumentSnapshot
     let url: URL?
-    let method: AssetMethod
+    var method: AssetMethod
     let bounds: BoundingBox3d
     /// The source is the open project with changes that may not be on disk.
     var isUnsaved = false
@@ -39,6 +41,7 @@ struct ReadyAsset: Sendable {
             let scratch = DocumentEditorState(initialSnapshot: .makeEmpty(name: item.title))
             make(scratch)
             var scene = scratch.snapshot
+            if item.isModel { scene.dressModels() }
             return Task.detached(priority: .userInitiated) {
                 let target: AssetTarget
                 if item.isMaterial {
@@ -62,7 +65,7 @@ struct ReadyAsset: Sendable {
     }
 
     private static func measured(_ target: AssetTarget, _ source: DocumentSnapshot, url: URL?, method: AssetMethod, isUnsaved: Bool = false) throws -> Self {
-        let extract = try AssetExtract(target, from: source)
+        let extract = try AssetExtract(target, from: source) // Also finds out that something is missing before the drop.
         let bounds = extract.root == nil ? .empty : SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds
         return Self(target: target, source: source, url: url, method: method, bounds: bounds, isUnsaved: isUnsaved)
     }
@@ -94,6 +97,17 @@ private extension DocumentSnapshot {
     }
 }
 
+extension AssetTarget.Kind {
+    var symbol: String {
+        switch self {
+        case .object: "cube"
+        case .collection: "folder"
+        case .material: "paintpalette"
+        case .world: "sun.horizon"
+        }
+    }
+}
+
 /// Where something from the Library would land.
 struct AssetLanding: Equatable {
     var point = SIMD3<Double>.zero
@@ -101,6 +115,8 @@ struct AssetLanding: Equatable {
     var isUpright = false
     /// The mesh under the pointer, for materials.
     var mesh: DropTarget?
+    /// Chosen with a key while dragging. Nil keeps what the Library says.
+    var method: AssetMethod?
 }
 
 extension DocumentEditorState {
@@ -111,25 +127,26 @@ extension DocumentEditorState {
             do {
                 guard !hasActivePreview else { throw LibraryError("Apply or cancel the open preview first.") }
                 guard !item.isMaterial || landing.mesh != nil else { throw LibraryError("Select an object first, or drag “\(item.title)” onto one.") }
-                guard let asset = try await ready.value else {
+                guard var asset = try await ready.value else {
                     guard case .nodes(let apply) = item.origin, let mesh = landing.mesh else { return false }
                     updateSelection { $0.selectSingleObject(mesh.objectID) }
                     apply(self)
                     return true
                 }
-                let file = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.first { $0.editorState === self }?.fileURL
-                let placement = item.isMaterial ? matrix_identity_double4x4
+                if let method = landing.method, case .asset = item.origin { asset.method = method }
+                let file = projectFile, chosen = asset
+                let placement = !item.isModel ? matrix_identity_double4x4
                     : AssetPlacement.matrix(bounds: asset.bounds, point: landing.point, normal: landing.normal, upright: landing.isUpright)
                 let slot = item.isMaterial ? landing.mesh.map { AssetImport.Slot(objectID: $0.objectID, index: $0.slot) } : nil
                 for _ in 0..<4 {
                     let document = snapshot
                     let result = try await Task.detached(priority: .userInitiated) {
-                        try asset.placed(in: document, file: file, placement: placement, slot: slot)
+                        try chosen.placed(in: document, file: file, placement: placement, slot: slot)
                     }.value
                     guard snapshot.revision == document.revision, snapshot.documentID == document.documentID else { continue }
                     guard commit(result.command) else { return false }
                     if let id = result.objectID { updateSelection { $0.selectSingleObject(id) } }
-                    statusBannerMessage = (["“\(item.title)” added."] + result.notes).joined(separator: " ")
+                    statusBannerMessage = ([item.kind == .world ? "The scene has a new world." : "“\(item.title)” added."] + result.notes).joined(separator: " ")
                     return true
                 }
                 throw LibraryError("The project kept changing. Try again.")
@@ -164,6 +181,18 @@ final class AssetDrag {
         self.item = item
         ready = ReadyAsset.prepare(item, home: home, method: AssetShelf.shared.method)
         Task { bounds = try? await ready.value?.bounds }
+    }
+
+    func hint(for landing: AssetLanding, on mesh: String?) -> String {
+        var isAsset = false
+        if case .asset = item.origin { isAsset = true }
+        switch item.kind {
+        case .world: return "Drop to use this world"
+        case .material: return "Drop on “\(mesh ?? "")”" + (isAsset ? (landing.method == .link ? "  ·  linked" : "  ·  ⌘ links it") : "")
+        case .object, .collection:
+            let stand = landing.isUpright ? "Stands straight up" : "⌥ stands it straight up"
+            return stand + (isAsset ? (landing.method == .link ? "  ·  linked" : "  ·  ⌘ links it") : "")
+        }
     }
 }
 
@@ -208,7 +237,7 @@ final class AssetDragView: NSView, NSDraggingSource {
         let note = NSPasteboardItem()
         note.setString(source.item.title, forType: AssetDrag.type)
         let item = NSDraggingItem(pasteboardWriter: note)
-        let picture = source.picture() ?? NSImage(systemSymbolName: source.item.isMaterial ? "paintpalette" : "cube", accessibilityDescription: nil)
+        let picture = source.picture() ?? NSImage(systemSymbolName: source.item.kind.symbol, accessibilityDescription: nil)
         let side = 72.0, middle = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) } ?? .zero
         item.setDraggingFrame(NSRect(x: middle.x - side / 2, y: middle.y - side / 2, width: side, height: side), contents: picture)
         return item
@@ -230,6 +259,9 @@ final class AssetDragView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? .copy : []
     }
+
+    /// Keys mean something else here: Option stands a model up straight, Command links it.
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 
     /// The Library covers most of the canvas, so it steps aside. It must stay open, because closing it would end the drag.
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
@@ -275,8 +307,14 @@ extension ViewportMTKView {
 
     private func landing(of drag: AssetDrag, _ sender: any NSDraggingInfo) -> AssetLanding? {
         let place = convert(sender.draggingLocation, from: nil)
-        if drag.item.isMaterial { return dropTarget(at: place).map { AssetLanding(mesh: $0) } }
-        return landing(at: place, upright: NSEvent.modifierFlags.contains(.option))
+        let keys = NSEvent.modifierFlags
+        var result = switch drag.item.kind {
+        case .material: dropTarget(at: place).map { AssetLanding(mesh: $0) }
+        case .world: AssetLanding?(AssetLanding())
+        case .object, .collection: landing(at: place, upright: keys.contains(.option))
+        }
+        if keys.contains(.command) { result?.method = .link }
+        return result
     }
 
     /// The surface under a point, else the ground, else a place as far away as what the camera looks at.
@@ -316,7 +354,8 @@ extension ViewportMTKView {
             guard let a = screen(moved(a)), let b = screen(moved(b)) else { return nil }
             return (a, b)
         } : []
-        view.point = landing.mesh == nil ? screen(landing.point) : nil
+        view.point = drag.item.isModel ? screen(landing.point) : nil
+        view.hint = drag.hint(for: landing, on: landing.mesh.flatMap { editorState.snapshot.objects[$0.objectID]?.name })
         view.needsDisplay = true
     }
 }
@@ -325,6 +364,7 @@ extension ViewportMTKView {
 final class AssetLandingView: NSView {
     var lines = [(NSPoint, NSPoint)]()
     var point: NSPoint?
+    var hint = ""
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -335,6 +375,18 @@ final class AssetLandingView: NSView {
             SIMD3(i & 1 == 0 ? box.min.x : box.max.x, i & 2 == 0 ? box.min.y : box.max.y, i & 4 == 0 ? box.min.z : box.max.z)
         }
         return (0..<8).flatMap { a in [1, 2, 4].filter { a & $0 == 0 }.map { (corner(a), corner(a | $0)) } }
+    }
+
+    /// Says what will happen, in the same place and shape as the hint for files.
+    private func drawHint() {
+        guard !hint.isEmpty else { return }
+        let text = NSAttributedString(string: hint, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        let size = text.size()
+        let box = NSRect(x: (bounds.width - size.width) / 2 - 14, y: bounds.height - 112 - size.height - 18, width: size.width + 28, height: size.height + 18)
+        let capsule = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
+        NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
+        capsule.fill()
+        text.draw(at: NSPoint(x: box.minX + 14, y: box.minY + 9))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -351,6 +403,7 @@ final class AssetLandingView: NSView {
         NSColor.controlAccentColor.setStroke()
         path.lineWidth = 1.75
         path.stroke()
+        drawHint()
         guard let point else { return }
         let dot = NSBezierPath(ovalIn: NSRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10))
         NSColor.controlAccentColor.setFill()

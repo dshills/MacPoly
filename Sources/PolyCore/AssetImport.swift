@@ -68,6 +68,10 @@ public struct AssetImport: Sendable {
             try self.init(target, in: destination, placement: placement, slot: slot)
             return
         }
+        if target.kind == .world {
+            try self.init(worldOf: AssetExtract(target, from: source), into: destination, notes: method == .link ? ["A world always comes in as a copy."] : [])
+            return
+        }
         var before = destination, notes = [String]()
         if method == .link, let index = destination.libraryLinks.firstIndex(where: { $0.sourceID == source.documentID && $0.asset == target }) {
             let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source)
@@ -122,9 +126,31 @@ public struct AssetImport: Sendable {
             } else {
                 throw LibraryError("“\(name)” depends on other objects here. Duplicate them together instead.")
             }
+        case .world:
+            throw LibraryError("This project already uses its own world.")
         case .collection:
             throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
         }
+    }
+
+    /// Replaces the sky, light and finish. The picture of the sky is shared when the project already has it.
+    private init(worldOf extract: AssetExtract, into destination: DocumentSnapshot, notes: [String]) throws {
+        var after = destination
+        after.environment = extract.snapshot.environment
+        if let id = extract.snapshot.environment.hdriImageID {
+            guard let sky = extract.snapshot.images[id] else { throw LibraryError("The sky picture of this world is missing.") }
+            if let same = destination.images.values.filter({ $0.sha256 == sky.sha256 }).min(by: { $0.id < $1.id }) {
+                after.environment.hdriImageID = same.id
+            } else {
+                var id = id
+                while after.images[id] != nil { id = ImageID() }
+                after.images[id] = ImageResource(id: id, name: sky.name, sha256: sky.sha256, format: sky.format, width: sky.width, height: sky.height,
+                                                 encodedBytes: sky.encodedBytes, isMissingOrCorrupt: sky.isMissingOrCorrupt)
+                after.environment.hdriImageID = id
+            }
+        }
+        try self.init(before: destination, after: after, label: "Use World", object: nil, material: nil,
+                      placement: matrix_identity_double4x4, start: nil, slot: nil, notes: notes)
     }
 
     /// Another object that shares its mesh and materials with one that is already here.

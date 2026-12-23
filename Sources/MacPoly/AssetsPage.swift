@@ -14,9 +14,16 @@ struct AssetsPage: View {
     @State private var kind = Kind.all
 
     enum Kind: String, CaseIterable, Identifiable {
-        case all = "All", models = "Models", materials = "Materials"
+        case all = "All", models = "Models", materials = "Materials", worlds = "Worlds"
         var id: Self { self }
-        func shows(_ target: AssetTarget) -> Bool { self == .all || (target.kind == .material) == (self == .materials) }
+        func shows(_ target: AssetTarget) -> Bool {
+            switch self {
+            case .all: true
+            case .models: target.kind == .object || target.kind == .collection
+            case .materials: target.kind == .material
+            case .worlds: target.kind == .world
+            }
+        }
     }
 
     /// The open project shows its assets as they are now. Its saved copy is left out.
@@ -51,7 +58,7 @@ struct AssetsPage: View {
                 .accessibilityLabel("Catalogs")
                 ScrollView {
                     if shown.isEmpty { empty(nothingYet: all.isEmpty) } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 14) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 14)], spacing: 16) {
                             ForEach(shown) { entry in tile(entry) }
                         }
                         .padding(2)
@@ -93,6 +100,7 @@ struct AssetsPage: View {
                     if let name = editor.snapshot.materials[material]?.name { Button("Add Material “\(name)”…") { mark(.material(material)) } }
                 }
             }
+            Button("Add This Scene’s World…") { mark(.world) }
             let places = shelf.libraries.folders + shelf.libraries.projects
             if !places.isEmpty {
                 Divider()
@@ -106,7 +114,7 @@ struct AssetsPage: View {
     }
 
     private func tile(_ entry: AssetEntry) -> some View {
-        let item = LibraryItem(title: entry.name, isMaterial: entry.target.kind == .material, origin: .asset(entry))
+        let item = LibraryItem(title: entry.name, kind: entry.target.kind, origin: .asset(entry))
         let isHere = entry.projectID == editor.snapshot.documentID
         var menu: [(title: String, action: () -> Void)] = [("Add to Scene", { use(item) })]
         if isHere {
@@ -177,10 +185,10 @@ private struct AssetTile: View {
             VStack(spacing: 4) {
                 Group {
                     if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit) } else {
-                        Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.tertiary)
+                        Image(systemName: entry.target.kind.symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.tertiary)
                     }
                 }
-                .frame(maxWidth: .infinity).frame(height: 88)
+                .frame(maxWidth: .infinity).frame(height: 124)
                 .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(hovering ? 0.22 : 0.07)) }
@@ -194,7 +202,17 @@ private struct AssetTile: View {
         .help(help)
         .accessibilityLabel("\(entry.name), \(kind)")
         .accessibilityHint(entry.summary)
-        .task(id: entry.picture) { image = entry.picture.flatMap(NSImage.init(data:)) }
+        .task(id: entry.picture) {
+            // Decoded away from the main thread, so that long libraries scroll smoothly.
+            let data = entry.picture
+            let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 384] as CFDictionary)
+            }.value
+            guard !Task.isCancelled else { return }
+            image = decoded.map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) }
+        }
     }
 
     private var kind: String {
@@ -202,13 +220,7 @@ private struct AssetTile: View {
         case .object: "model"
         case .collection: "collection"
         case .material: "material"
-        }
-    }
-    private var symbol: String {
-        switch entry.target.kind {
-        case .object: "cube"
-        case .collection: "folder"
-        case .material: "paintpalette"
+        case .world: "world"
         }
     }
     private var help: String {

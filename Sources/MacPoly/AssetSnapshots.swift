@@ -42,7 +42,7 @@ extension InterfacePicture {
 
     private static func item(_ target: AssetTarget) throws -> LibraryItem {
         guard let entry = AssetShelf.shared.entries.first(where: { $0.target == target }) else { throw CheckFailure(description: "The library lacks an asset") }
-        return LibraryItem(title: entry.name, isMaterial: target.kind == .material, origin: .asset(entry))
+        return LibraryItem(title: entry.name, kind: target.kind, origin: .asset(entry))
     }
 
     /// Starts a drag as a tile does and moves it over a point in the scene.
@@ -147,7 +147,7 @@ extension InterfacePicture {
         try check(paint(state.snapshot) == "Red Paint", "the cube is painted")
 
         // MacPoly's own models land the same way.
-        let spring = try await drop(LibraryItem(title: "Helix Spring", isMaterial: false, origin: .builtIn { $0.addHelixSpring() }), on: top)
+        let spring = try await drop(LibraryItem(title: "Helix Spring", kind: .object, origin: .builtIn { $0.addHelixSpring() }), on: top)
         try check(abs(state.evaluatedBounds([spring]).min.y - top.y) < 0.02, "a built-in model stands on the cube")
 
         // Linked too. Then the project is saved, its library deleted, and it opens as it was.

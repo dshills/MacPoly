@@ -111,6 +111,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
+        if menuItem.action == #selector(assetCommand(_:)) {
+            guard let id = menuItem.representedObject as? String, window?.attachedSheet == nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -403,6 +407,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func arrangeObjectsAction(_ sender: Any?) { state.beginArrangeObjects() }
 
     @objc public func batchRenameAction(_ sender: Any?) { state.beginBatchRename() }
+    @objc func assetCommand(_ sender: NSMenuItem) { (sender.representedObject as? String).map { state.executeCommand(id: $0) } }
 
     @objc public func duplicateObjectsAction(_ sender: Any?) {
         if state.references.duplicateSelected(in: state) { return }
