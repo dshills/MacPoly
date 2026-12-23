@@ -48,7 +48,7 @@ A timeline marker can bind a camera. From its frame on, the shot camera is that 
 
 Eases, Noise, Stepped Time, Continue Slope, Cycle with Offset and camera bindings need MacPoly's package reader 1.16 (`animation-editing.v1`). Files without them ask for no newer reader than before.
 
-GLB holds keys only. MacPoly samples a clip on every frame when it has eases, handles, modifiers or a curve that goes on outside its keys within the frame range, and names this before export. FBX and BVH always store sampled motion. USD samples as finely as the motion needs, and refuses a Cycle whose last key differs from its first, because the jump at the seam has no finest sample. Bake the action first, or make both keys equal. A bake keeps the markers.
+GLB holds keys only. MacPoly samples a clip on every frame when it has eases, handles, modifiers or a curve that goes on outside its keys within the frame range, and names this before export. FBX and BVH always store sampled motion. USD samples as finely as the motion needs and keeps the jump of a Cycle whose last key differs from its first. A bake keeps the markers. GLB, FBX, USD and `.blend` leave out camera changes at markers and name them before export. A clip that holds only markers keeps its own keys in a `.blend` file.
 
 ## Automation
 

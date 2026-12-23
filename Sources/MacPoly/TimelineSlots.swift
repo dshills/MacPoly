@@ -1,7 +1,7 @@
 import SwiftUI
 import PolyCore
 
-// The strips and markers fill these. `TimelineWorkspaceView` places them and stays as it is.
+// The strips and markers fill these, see StripsPanel.swift and MarkerRuler.swift. `TimelineWorkspaceView` places them.
 //
 // Every canvas shares `editor.timeline`: names take `TimelineViewState.labelWidth` on the left, and right of them
 // a frame is at `timeline.axis.x(frame:)`. Scroll with `timeline.pan(by:)` and `timeline.zoom(by:around:)`.
@@ -22,30 +22,24 @@ struct TimelineSource {
 
     /// For the key and curve editors. While the keys of a strip are open, this is its source clip with the playhead
     /// mapped into it.
-    static func keys(_ editor: DocumentEditorState) -> TimelineSource? { shot(editor) }
+    static func keys(_ editor: DocumentEditorState) -> TimelineSource? {
+        guard let clip = editor.activeClip, let strip = clip.openStrip, let source = editor.snapshot.clips[strip.clipID] else { return shot(editor) }
+        return TimelineSource(clip: source, playhead: source.frame(atTick: strip.sourceTick(at: clip.tick(atFrame: editor.currentFrame)))) { frame in
+            editor.currentFrame = clip.nearestFrame(atTick: strip.tick(atSource: source.tick(atFrame: frame)))
+        }
+    }
 }
 
 /// The Strips tab, below the ruler. It fills the space it gets and draws its own names column.
 struct StripsTab: View {
     let editor: DocumentEditorState
 
-    var body: some View {
-        StudioHint("Strips are not here yet.").frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+    var body: some View { StripsPanel(editor: editor) }
 }
 
-/// The markers of a clip, in a lane directly below the frame numbers. It starts at the time area, not at the names,
-/// and sets its own height. An empty view takes no space.
-struct MarkerRuler: View {
-    let editor: DocumentEditorState
-    let source: TimelineSource
-
-    var body: some View { EmptyView() }
-}
-
-/// Above the ruler, such as "Only this strip plays" with Done.
+/// Above the ruler, while the keys of a strip are open.
 struct StripBanner: View {
     let editor: DocumentEditorState
 
-    var body: some View { EmptyView() }
+    var body: some View { OpenStripBanner(editor: editor) }
 }

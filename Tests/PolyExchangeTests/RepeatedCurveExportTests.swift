@@ -57,9 +57,8 @@ final class RepeatedCurveExportTests: XCTestCase {
         }
     }
 
-    /// Cycle with keys that do not meet jumps at every seam. USD export refuses that jump, see docs/ANIMATION_EDITING.md.
     func testUSDSamplesWhatFollowsTheKeys() throws {
-        for mode in modes where mode != .cycle {
+        for mode in modes {
             let (doc, clip, box) = try scene(mode)
             let samples = try XCTUnwrap(ConstrainedMotion.sample(snapshot: doc, clip: clip, objectIDs: [box])[box])
             for frame in [12, 30, 42, 54, 66] {
@@ -72,20 +71,55 @@ final class RepeatedCurveExportTests: XCTestCase {
         }
     }
 
-    func testUSDCycleNeverLosesMotionSilently() throws {
+    func testUSDKeepsTheJumpOfACycle() throws {
         for joined in [true, false] {
             var (doc, clip, box) = try scene(.cycle)
             if joined { clip.tracks[0].keyframes.append(.init(tick: 2 * second, value: .vec3(.zero))) }
             doc.clips[clip.id] = clip
             var options = USDExportOptions(selectedObjectIDs: [box], clipID: clip.id)
             options.approvedLosses = USDExporter.preflightUSDExport(snapshot: doc, options: options).requiredLossCodes
-            do {
-                let text = try USDExporter.exportUSDA(snapshot: doc, options: options).0
-                XCTAssertTrue(text.contains("60: (2, 0, 0)"), "Frame 60 is half way into the second run.")
-            } catch {
-                XCTAssertFalse(joined, error.localizedDescription)
-                XCTAssertTrue("\(error)".contains("Motion sampling limit"), "\(error)")
+            let text = try USDExporter.exportUSDA(snapshot: doc, options: options).0
+            XCTAssertTrue(text.contains("60: (2, 0, 0)"), "Frame 60 is half way into a run.")
+        }
+    }
+
+    /// A jump lasts one tick in the samples, wherever it comes from.
+    func testJumpsOfRepeatedCurvesAreSampledExactly() throws {
+        func assertExact(_ doc: DocumentSnapshot, _ clip: AnimationClip, _ box: ObjectID, line: UInt = #line) throws {
+            let samples = try XCTUnwrap(ConstrainedMotion.sample(snapshot: doc, clip: clip, objectIDs: [box])[box])
+            XCTAssertLessThan(samples.count, 400, line: line)
+            for step in 0...(72 * 4) {
+                let at = Int64(step) * second / 96
+                let i = try XCTUnwrap(samples.lastIndex { $0.tick <= at }), a = samples[i], b = samples[min(i + 1, samples.count - 1)]
+                let u = b.tick > a.tick ? Double(at - a.tick) / Double(b.tick - a.tick) : 0
+                let value = a.transform.translation.x + (b.transform.translation.x - a.transform.translation.x) * u
+                XCTAssertEqual(value, try x(doc, Double(step) / 96), accuracy: 1e-4, "Quarter \(step)", line: line)
             }
+        }
+        for mode in modes {
+            var (doc, clip, box) = try scene(mode)
+            clip.tracks[0].keyframes.insert(.init(tick: second / 3, value: .vec3([1, 0, 0]), interpolation: .step), at: 1)
+            clip.tracks[0].keyframes.insert(.init(tick: second * 2 / 3, value: .vec3([3, 0, 0])), at: 2)
+            // The keys start later, so that runs before them count too.
+            for i in clip.tracks[0].keyframes.indices { clip.tracks[0].keyframes[i].tick += second * 5 / 4 }
+            doc.clips = [clip.id: clip]
+            try assertExact(doc, clip, box)
+            // The same curve inside a strip at double speed.
+            var strip = ActionStrip(clip: clip)
+            strip.repeats = 2
+            clip.action = ActionSettings(layers: [ActionLayer(name: "Base", strips: [strip])])
+            doc.clips = [clip.id: clip]
+            try assertExact(doc, clip, box)
+        }
+    }
+
+    /// Runs that are shorter than any frame can show are refused, not sampled forever.
+    func testCountlessJumpsAreRefused() throws {
+        var (doc, clip, box) = try scene(.cycle)
+        clip.tracks[0].keyframes[1].tick = 3
+        doc.clips = [clip.id: clip]
+        XCTAssertThrowsError(try ConstrainedMotion.sample(snapshot: doc, clip: clip, objectIDs: [box])) {
+            XCTAssertTrue("\($0)".contains("Motion sampling limit"), "\($0)")
         }
     }
 

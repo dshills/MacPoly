@@ -218,19 +218,42 @@ public enum ConstrainedMotion {
         // Keep adjacent strip starts, fades, repeated seams and source events
         // distinct. The nearest tick and both neighbours bracket any jump.
         var frequency = 0.0
+        var remaining = capacity * 4
+        func mark(_ t: Int64) throws {
+            remaining -= 1
+            guard remaining >= 0 else { throw exhausted }
+            for delta: Int64 in [-1, 0, 1] {
+                let (time, overflow) = t.addingReportingOverflow(delta)
+                guard !overflow, time >= clip.startTick, time <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
+                ticks.insert(time)
+                guard ticks.count <= capacity else { throw exhausted }
+            }
+        }
+        /// The moments outside the keys when a repeating curve jumps: where a run starts over at another value, and at each step.
+        func jumps(_ source: [Keyframe], _ mode: TrackExtrapolation, from first: Int64, to last: Int64) throws -> [Int64] {
+            let keys = source.sorted { $0.tick < $1.tick }
+            guard [.cycle, .pingPong, .cycleOffset].contains(mode), keys.count > 1, first <= last else { return [] }
+            let start = keys[0].tick, end = keys[keys.count - 1].tick
+            let (period, overflow) = end.subtractingReportingOverflow(start)
+            guard period > 0, !overflow, start.magnitude < 1 << 60 else { return [] }
+            var offsets = keys.indices.dropFirst().filter { keys[$0 - 1].interpolation == .step }.map { keys[$0].tick - start }
+            if mode == .cycle, keys[0].value != keys[keys.count - 1].value { offsets.append(0) }
+            guard !offsets.isEmpty else { return [] }
+            let runs = (Int128(first) - Int128(start)) / Int128(period) - 1...(Int128(last) - Int128(start)) / Int128(period) + 1
+            guard Int128(runs.count) * Int128(offsets.count) <= Int128(capacity) * 4 else { throw exhausted }
+            return runs.flatMap { run in
+                offsets.map { offset in
+                    let part = mode == .pingPong && run % 2 != 0 ? period - offset : offset
+                    return Int64(clamping: Int128(start) + run * Int128(period) + Int128(part))
+                }
+            }.filter { ($0 <= start || $0 >= end) && $0 >= first && $0 <= last }
+        }
+        let final = clip.terminalKeyTick ?? clip.endTick
+        for track in clip.tracks where track.target.isTransformChannel {
+            for time in try jumps(track.keyframes, track.extrapolation, from: clip.startTick, to: final) { try mark(time) }
+        }
         if let action = clip.action {
             try snapshot.validateActions()
-            var remaining = capacity * 4
-            func mark(_ t: Int64) throws {
-                remaining -= 1
-                guard remaining >= 0 else { throw exhausted }
-                for delta: Int64 in [-1, 0, 1] {
-                    let time = t + delta
-                    guard time >= clip.startTick, time <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
-                    ticks.insert(time)
-                    guard ticks.count <= capacity else { throw exhausted }
-                }
-            }
             func waves(_ source: AnimationClip, multiplier: Double) {
                 for channel in source.action?.channels ?? [] {
                     for modifier in channel.modifiers {
@@ -243,7 +266,7 @@ public enum ConstrainedMotion {
             }
             if action.layers.isEmpty {
                 waves(clip, multiplier: 1)
-                for time in try steps(clip.steppedTimes, from: clip.startTick, to: clip.terminalKeyTick ?? clip.endTick) { try mark(time) }
+                for time in try steps(clip.steppedTimes, from: clip.startTick, to: final) { try mark(time) }
             }
             for layer in action.layers {
                 for strip in layer.strips {
@@ -267,6 +290,7 @@ public enum ConstrainedMotion {
                         }
                         for track in source.tracks where track.target.isTransformChannel {
                             for key in track.keyframes { try markSource(key.tick) }
+                            for time in try jumps(track.keyframes, track.extrapolation, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
                         }
                         for time in try steps(source.steppedTimes, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
                     }
@@ -282,11 +306,7 @@ public enum ConstrainedMotion {
                 default: break
                 }
             }
-            for time in try steps(lengths, from: clip.startTick, to: clip.terminalKeyTick ?? clip.endTick) {
-                ticks.insert(time)
-                ticks.insert(time - 1)
-                guard ticks.count <= capacity else { throw exhausted }
-            }
+            for time in try steps(lengths, from: clip.startTick, to: final) + jumps(curve.keys, curve.extrapolation, from: clip.startTick, to: final) { try mark(time) }
         }
         // Avoid whole-turn aliasing even if the endpoints and all probe samples coincide.
         for obj in snapshot.objects.values {
