@@ -10,9 +10,9 @@ final class PaintMaterialTests: XCTestCase {
         return PolyCore.ImageResource(name: "Solid", format: .png, width: size, height: size, encodedBytes: png)
     }
     /// A square with its own UV square, moved by `tile` squares to the right.
-    private func square(tile: Float = 0) throws -> MeshHandle {
+    private func square(tile: Float = 0, inset e: Float = 0.1) throws -> MeshHandle {
         try MeshHandle.buildFromRaw(positions: [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
-                                    cornerUVs: [[tile + 0.1, 0.9], [tile + 0.9, 0.9], [tile + 0.9, 0.1], [tile + 0.1, 0.1]]).get().mesh
+                                    cornerUVs: [[tile + e, 1 - e], [tile + 1 - e, 1 - e], [tile + 1 - e, e], [tile + e, e]]).get().mesh
     }
     private func scene(_ meshes: [MeshHandle], _ material: MaterialResource, images: [PolyCore.ImageResource] = []) -> (doc: DocumentSnapshot, ids: [ObjectID]) {
         var doc = DocumentSnapshot.makeEmpty(name: "Paint"), ids = [ObjectID]()
@@ -44,6 +44,38 @@ final class PaintMaterialTests: XCTestCase {
         XCTAssertEqual(Set(binding.udimTiles?.keys.map { $0 } ?? []), [1002, 1003])
         let other = try XCTUnwrap(binding.udimTiles?[1003].flatMap { now.images[$0] })
         XCTAssertEqual(Array(try XCTUnwrap(ColorService.decodeRGBA8(data: other.encodedBytes, isSRGB: true)).bytes[..<3]), [0, 0, 200])
+    }
+
+    /// The object fills its square up to the border, right beside the square of the other one.
+    func testFillAndStrokeLeaveTheSquareOfAnotherObjectAlone() throws {
+        let a = try solid([200, 0, 0, 255], size: 64), b = try solid([0, 200, 0, 255], size: 64), c = try solid([0, 0, 200, 255], size: 64)
+        let shared = MaterialResource(name: "Tiles", baseColorFactor: .one, baseColorTexture: TextureBinding(imageID: a.id, udimTiles: [1002: b.id, 1003: c.id]))
+        var (doc, ids) = scene([try square(inset: 0), try square(tile: 1, inset: 0)], shared, images: [a, b, c])
+        func pixels(_ tile: Int) throws -> [UInt8] {
+            let binding = try XCTUnwrap(doc.materials[shared.id]?.baseColorTexture), id = tile == 1001 ? binding.imageID : try XCTUnwrap(binding.udimTiles?[tile])
+            return Array(try XCTUnwrap(ColorService.decodeRGBA8(data: try XCTUnwrap(doc.images[id]).encodedBytes, isSRGB: true)).bytes)
+        }
+        let own = try pixels(1001), others = [try pixels(1002), try pixels(1003)], layer = PaintLayer(name: "Paint")
+        func paint(_ change: (PaintStack, PaintSurface, PaintCompositor) throws -> PaintStack) throws {
+            let target = try PaintTarget(objectID: ids[0], slot: 0, in: doc), compositor = PaintCompositor(images: target.images)
+            let stack = target.stack.layers.isEmpty ? try target.stack.applying(.add(layer)) : target.stack
+            doc = try DocumentReducer.apply(command: target.command("Paint", to: change(stack, target.surface(in: doc), compositor), compositor: compositor), to: doc, selection: .init()).get().snapshot
+        }
+        try paint { try $0.filling(.object, layer: layer.id, values: .init(color: [1, 1, 0]), surface: $1, slot: 0, compositor: $2) }
+        let filled = try pixels(1001)
+        XCTAssertNotEqual(filled, own)
+        XCTAssertEqual([try pixels(1002), try pixels(1003)], others, "The fill stays in its own square.")
+        let view = try XCTUnwrap(PaintView(viewProjection: simd_double4x4(rows: [[0.5, 0, 0, 0], [0, 0.5, 0, 0], [0, 0, -0.05, 0.5], [0, 0, 0, 1]]), size: [200, 200]))
+        try paint { stack, surface, compositor in
+            var brush = PaintBrush()
+            (brush.radius, brush.values) = (30, PaintValues(color: [1, 0, 1]))
+            let stroke = try PaintStroke(stack: stack, layer: layer.id, surface: surface, slot: 0, compositor: compositor, brush: brush, view: view)
+            // The square covers 50 to 150. The stroke runs along both of its sides.
+            for place in [SIMD2(50.0, 60.0), [148, 60], [148, 145], [55, 145]] { try stroke.move(to: place) }
+            return try stroke.result()
+        }
+        XCTAssertNotEqual(try pixels(1001), filled)
+        XCTAssertEqual([try pixels(1002), try pixels(1003)], others, "The stroke stays in its own square.")
     }
 
     func testSharedMaterialIsNotUnwrappedOrBakedForOneObject() throws {

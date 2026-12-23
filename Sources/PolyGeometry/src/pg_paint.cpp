@@ -69,12 +69,23 @@ struct PGPaintSessionOpaque {
         return t == s->second.end() ? nullptr : &t->second;
     }
 
+    /// The square that holds a coordinate of a triangle. A border between two squares belongs to the one the triangle lies in.
+    static double cell(double at, const double corners[3], int side) {
+        const double middle = (corners[0] + corners[1] + corners[2]) / 3;
+        return std::floor((at + std::clamp(middle - at, -0.01, 0.01)) / side);
+    }
+
     /// Splits a rectangle in map texels over tiles. A plain image repeats, so every cell lands on the same one.
     template <typename Visit>
     void place(uint32_t index, double x0, double y0, double x1, double y1, Visit&& visit) const {
         const double pad = triangles[index].atBorder() ? margin : 0;
-        const double cx0 = std::floor(x0 / width), cx1 = std::floor(x1 / width);
-        const double cy0 = std::floor(y0 / height), cy1 = std::floor(y1 / height);
+        // A piece that only touches the next tile has nothing to show there, and its margin could cover paint of another object.
+        auto last = [&](double low, double high, int side) {
+            const double cell = std::floor(high / side);
+            return tiled && cell > std::floor(low / side) && high - cell * side < 0.01 ? cell - 1 : cell;
+        };
+        const double cx0 = std::floor(x0 / width), cx1 = last(x0, x1, width);
+        const double cy0 = std::floor(y0 / height), cy1 = last(y0, y1, height);
         if (!(std::abs(cx0) < 1e6 && std::abs(cy0) < 1e6 && std::abs(cx1) < 1e6 && std::abs(cy1) < 1e6)) return;
         if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > kMaximumCells) return;
         for (int cy = static_cast<int>(cy0); cy <= static_cast<int>(cy1); ++cy) {
@@ -436,7 +447,7 @@ PGPaintHit pg_paint_raycast(PGPaintSessionRef session, PGVec3d origin, PGVec3d d
     if (!t.mapped) return out;
     const double x = t.x[0] + (t.x[1] - t.x[0]) * bu + (t.x[2] - t.x[0]) * bv;
     const double y = t.y[0] + (t.y[1] - t.y[0]) * bu + (t.y[2] - t.y[0]) * bv;
-    const double cx = std::floor(x / session->width), cy = std::floor(y / session->height);
+    const double cx = session->cell(x, t.x, session->width), cy = session->cell(y, t.y, session->height);
     if (!session->tiled || (cx >= 0 && cx <= 9 && cy >= 0 && cy <= 99)) {
         out.tile = session->tiled ? 1001 + static_cast<uint32_t>(cx) + 10 * static_cast<uint32_t>(cy) : 1001;
         out.x = static_cast<uint32_t>(std::clamp(x - cx * session->width, 0.0, session->width - 1.0));
@@ -549,8 +560,8 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
         }
         if (!order.count(tile)) return PG_ERR_INVALID_ARGUMENT;
         // The texel inside a piece that is nearest to a place on its border.
-        auto texelAt = [&](double px, double py) -> uint64_t {
-            const double cx = std::floor(px / w), cy = std::floor(py / h);
+        auto texelAt = [&](const PaintTriangle& t, double px, double py) -> uint64_t {
+            const double cx = session->cell(px, t.x, w), cy = session->cell(py, t.y, h);
             uint32_t number = 1001;
             if (session->tiled) {
                 if (cx < 0 || cx > 9 || cy < 0 || cy > 99) return UINT64_MAX;
@@ -570,15 +581,19 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
             }
             return best;
         };
-        // Borders that lie on the same edge of the surface join their pieces.
+        // Borders that lie on the same edge of the surface join their pieces. So does an edge inside a piece that lies on the border of a square.
+        auto onSquare = [](double a, double b, int side) {
+            const double line = std::round(a / side) * side;
+            return std::abs(a - line) < 0.01 && std::abs(b - line) < 0.01;
+        };
         struct Side { uint64_t key; uint32_t triangle; uint8_t from, to; };
         std::vector<Side> sides;
         for (uint32_t i = 0; i < session->triangles.size(); ++i) {
             const auto& t = session->triangles[i];
             if (t.slot != slot || !t.mapped) continue;
             for (uint8_t k = 0; k < 3; ++k) {
-                if (!t.border[k]) continue;
                 uint8_t a = (k + 1) % 3, b = (k + 2) % 3;
+                if (!t.border[k] && !onSquare(t.x[a], t.x[b], w) && !onSquare(t.y[a], t.y[b], h)) continue;
                 uint64_t pa = session->places[i][a], pb = session->places[i][b];
                 if (pa > pb) { std::swap(pa, pb); std::swap(a, b); }
                 sides.push_back({(pa << 32) | pb, i, a, b});
@@ -597,8 +612,8 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
                 const int steps = static_cast<int>(std::min(65536.0, std::ceil(std::max(la, lb) * 2) + 1));
                 for (int n = 0; n <= steps; ++n) {
                     const double f = double(n) / steps;
-                    const uint64_t p = texelAt(s.x[a.from] + (s.x[a.to] - s.x[a.from]) * f, s.y[a.from] + (s.y[a.to] - s.y[a.from]) * f);
-                    const uint64_t q = texelAt(t.x[b.from] + (t.x[b.to] - t.x[b.from]) * f, t.y[b.from] + (t.y[b.to] - t.y[b.from]) * f);
+                    const uint64_t p = texelAt(s, s.x[a.from] + (s.x[a.to] - s.x[a.from]) * f, s.y[a.from] + (s.y[a.to] - s.y[a.from]) * f);
+                    const uint64_t q = texelAt(t, t.x[b.from] + (t.x[b.to] - t.x[b.from]) * f, t.y[b.from] + (t.y[b.to] - t.y[b.from]) * f);
                     if (p == UINT64_MAX || q == UINT64_MAX || p == q) continue;
                     if (!links.empty() && links.back().first == q && links.back().second == p) continue;
                     links.push_back({p, q});
@@ -606,6 +621,46 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
                 }
             }
             i = end;
+        }
+        // Faces that lie across the border of a square go on at the other side of it.
+        auto numbered = [&](double cx, double cy) -> uint64_t {
+            if (session->tiled && (cx < 0 || cx > 9 || cy < 0 || cy > 99)) return UINT64_MAX;
+            const auto found = order.find(session->tiled ? 1001 + uint32_t(cx) + 10 * uint32_t(cy) : 1001);
+            return found == order.end() ? UINT64_MAX : found->second;
+        };
+        for (const auto& t : session->triangles) {
+            if (t.slot != slot || !t.mapped) continue;
+            for (int axis = 0; axis < 2; ++axis) {
+                const double* u = axis == 0 ? t.x : t.y;
+                const double* v = axis == 0 ? t.y : t.x;
+                const int across = axis == 0 ? w : h, along = axis == 0 ? h : w;
+                const double first = std::floor(std::min({u[0], u[1], u[2]}) / across) + 1, last = std::ceil(std::max({u[0], u[1], u[2]}) / across) - 1;
+                if (last - first >= kMaximumCells) continue;
+                for (double c = first; c <= last; ++c) {
+                    // The part of the line that the face covers.
+                    const double line = c * across;
+                    double low = INFINITY, high = -INFINITY;
+                    for (int k = 0; k < 3; ++k) {
+                        const int n = (k + 1) % 3;
+                        if ((u[k] < line) == (u[n] < line)) continue;
+                        const double at = v[k] + (v[n] - v[k]) * ((line - u[k]) / (u[n] - u[k]));
+                        low = std::min(low, at);
+                        high = std::max(high, at);
+                    }
+                    if (!(high - low <= double(along) * kMaximumCells)) continue;
+                    for (double r = std::floor(low); r <= std::floor(high); ++r) {
+                        const double other = std::floor(r / along);
+                        const uint64_t near = axis == 0 ? numbered(c - 1, other) : numbered(other, c - 1), far = axis == 0 ? numbered(c, other) : numbered(other, c);
+                        if (near == UINT64_MAX || far == UINT64_MAX) continue;
+                        const uint64_t place = uint64_t(r - other * along);
+                        const uint64_t p = near * area + (axis == 0 ? place * w + uint64_t(w - 1) : uint64_t(h - 1) * w + place);
+                        const uint64_t q = far * area + (axis == 0 ? place * w : place);
+                        if (claims[near]->texels[p % area] != 0 || claims[far]->texels[q % area] != 0) continue;
+                        links.push_back({p, q});
+                        links.push_back({q, p});
+                    }
+                }
+            }
         }
         std::sort(links.begin(), links.end());
         links.erase(std::unique(links.begin(), links.end()), links.end());

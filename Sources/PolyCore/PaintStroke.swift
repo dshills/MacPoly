@@ -207,18 +207,20 @@ public final class PaintStroke: PaintPreviewSource {
     // MARK: Movement
 
     /// Continues the stroke to a place on the canvas.
-    public func move(to position: SIMD2<Double>, pressure: Double = 1) throws {
-        guard position.x.isFinite, position.y.isFinite, !isEnded else { return }
+    /// One call puts down at most 4096 dabs. False means that the place was not reached. Call it again with the same place to go on.
+    @discardableResult
+    public func move(to position: SIMD2<Double>, pressure: Double = 1) throws -> Bool {
+        guard position.x.isFinite, position.y.isFinite, !isEnded else { return true }
         let pressure = min(1, max(0, pressure.isFinite ? pressure : 1))
         guard let start = last else {
             started = position
             last = (position, pressure)
             // A tip that follows the stroke waits for a direction.
             if !(brush.followsStroke && brush.tip != nil) { try dab(at: position, pressure: pressure) }
-            return
+            return true
         }
         let way = position - start.position, length = simd_length(way)
-        guard length > 0 else { return }
+        guard length > 0 else { return true }
         heading = way / length
         if dabs == 0, let started, brush.followsStroke { try dab(at: started, pressure: start.pressure) }
         var at = step - travelled, count = 0
@@ -232,11 +234,13 @@ public final class PaintStroke: PaintPreviewSource {
         if at <= length, !isFull {
             // Too far for one step. The next move goes on from here.
             travelled = 0
-            last = (start.position + way * ((at - step) / length), pressure)
-            return
+            let t = (at - step) / length
+            last = (start.position + way * t, start.pressure + (pressure - start.pressure) * t)
+            return false
         }
         travelled = length - (at - step)
         last = (position, pressure)
+        return true
     }
 
     private var isEnded = false
@@ -288,13 +292,14 @@ public final class PaintStroke: PaintPreviewSource {
 
     private var previousMirror: SIMD3<Double>?
 
-    /// Unit vectors in the plane of the brush.
-    private func frame(normal: SIMD3<Double>, across: SIMD3<Double>, turn: Double) -> (SIMD3<Double>, SIMD3<Double>) {
+    /// Unit vectors in the plane of the brush. A reflected frame keeps down where it is on the painted side.
+    private func frame(normal: SIMD3<Double>, across: SIMD3<Double>, turn: Double, reflected: Bool = false) -> (SIMD3<Double>, SIMD3<Double>) {
         var a = across - normal * simd_dot(across, normal)
         if simd_length(a) < 1e-6 { a = simd_cross(normal, abs(normal.x) < 0.8 ? [1, 0, 0] : [0, 1, 0]) }
         a = simd_normalize(a)
         let d = simd_normalize(simd_cross(a, normal))
-        return (a * cos(turn) + d * sin(turn), d * cos(turn) - a * sin(turn))
+        let down = d * cos(turn) - a * sin(turn)
+        return (a * cos(turn) + d * sin(turn), reflected ? -down : down)
     }
 
     private func cell(_ place: PaintPlace) -> Cell? {
@@ -326,11 +331,16 @@ public final class PaintStroke: PaintPreviewSource {
     private func stamp(point: SIMD3<Double>, normal: SIMD3<Double>, across: SIMD3<Double>, turn: Double, radius: Double, flow: Double, mirrored: Bool) throws {
         let patch = try surface.near(slot: slot, center: point, normal: normal, radius: radius * (brush.tip == nil ? 1 : 1.42))
         guard !patch.places.isEmpty else { return }
-        let (a, d) = frame(normal: normal, across: across, turn: turn)
+        // A cross product turns over in a mirror. Round brushes have no up or down, so their frame does not matter.
+        let reflected = mirrored && (brush.tip != nil || brush.picture != nil)
+        let (a, d) = frame(normal: normal, across: across, turn: turn, reflected: reflected)
         func floats(_ v: SIMD3<Double>) -> (Float, Float, Float) { (Float(v.x), Float(v.y), Float(v.z)) }
         var dab = PGPaintDab(center: floats(point - patch.origin), across: floats(a), down: floats(d), radius: Float(radius), hardness: Float(brush.hardness),
                              flow: Float(flow), buildUp: brush.buildsUp, tip: PGPaintPicture(pixels: nil, width: 0, height: 0))
-        let work: [(index: Int, place: PaintPlace, cell: Cell)] = patch.places.enumerated().compactMap { i, p in cell(p).map { (i, p, $0) } }
+        let work: [(index: Int, place: PaintPlace, cell: Cell)] = patch.places.enumerated().compactMap { i, p in
+            // The margin of a piece that ends on the border of a UV square reaches into squares without a map.
+            stack.tiles.contains(p.tile) ? cell(p).map { (i, p, $0) } : nil
+        }
         guard !work.isEmpty else { return }
         let offset: SIMD3<Double>? = mirrored ? previousMirror.map { point - $0 } : lastDab.map { point - $0 }
         if mirrored { previousMirror = point }
@@ -338,8 +348,8 @@ public final class PaintStroke: PaintPreviewSource {
         let changed: [Bool] = try withTip { tip -> [Bool] in
             dab.tip = tip
             switch brush.tool {
-            case .paint, .erase, .clone: return try lay(dab, patch, work, point: point, normal: normal, radius: radius)
-            case .smear, .blur: return pull(dab, patch, work, offset: offset, a: a, d: d, radius: radius)
+            case .paint, .erase, .clone: return try lay(dab, patch, work, point: point, radius: radius, reflected: reflected)
+            case .smear, .blur: return pull(dab, patch, work, offset: offset, a: a, d: d, inward: reflected ? simd_cross(d, a) : simd_cross(a, d), radius: radius)
             }
         }
         for (item, touched) in zip(work, changed) where touched {
@@ -351,8 +361,8 @@ public final class PaintStroke: PaintPreviewSource {
     private func withDab<T>(_ dab: PGPaintDab, _ body: (UnsafePointer<PGPaintDab>) -> T) -> T { withUnsafePointer(to: dab, body) }
 
     private func lay(_ dab: PGPaintDab, _ patch: PaintSurface.Patch, _ work: [(index: Int, place: PaintPlace, cell: Cell)],
-                     point: SIMD3<Double>, normal: SIMD3<Double>, radius: Double) throws -> [Bool] {
-        let source = try cloneSource.flatMap { try copy(from: $0, dab: dab, point: point, radius: radius) }
+                     point: SIMD3<Double>, radius: Double, reflected: Bool) throws -> [Bool] {
+        let source = try cloneSource.flatMap { try copy(from: $0, dab: dab, point: point, radius: radius, reflected: reflected) }
         if cloneSource != nil, source == nil { return work.map { _ in false } }
         let rows = stencil.map { view.kernelRows(origin: patch.origin, u: $0.map.u, v: $0.map.v) }
         let picture = stencil?.picture ?? brush.picture
@@ -380,11 +390,11 @@ public final class PaintStroke: PaintPreviewSource {
     }
 
     /// A picture of the visible result around the place that belongs to this dab.
-    private func copy(from source: PaintSurface.Hit, dab: PGPaintDab, point: SIMD3<Double>, radius: Double) throws -> (cells: [PaintPlane: [Float]], size: Int)? {
+    private func copy(from source: PaintSurface.Hit, dab: PGPaintDab, point: SIMD3<Double>, radius: Double, reflected: Bool) throws -> (cells: [PaintPlane: [Float]], size: Int)? {
         guard let started, let from = view.project(source.point), let now = view.project(point), let ray = view.ray(at: from + now - started),
               let hit = surface.hit(origin: ray.origin, direction: ray.direction), hit.slot == slot, hit.texelSize > 0 else { return nil }
         let patch = try surface.near(slot: slot, center: hit.point, normal: hit.normal, radius: radius * 2.05)
-        let (a, d) = frame(normal: hit.normal, across: SIMD3(Double(dab.across.0), Double(dab.across.1), Double(dab.across.2)), turn: 0)
+        let (a, d) = frame(normal: hit.normal, across: SIMD3(Double(dab.across.0), Double(dab.across.1), Double(dab.across.2)), turn: 0, reflected: reflected)
         var other = dab
         let c = hit.point - patch.origin
         other.center = (Float(c.x), Float(c.y), Float(c.z))
@@ -402,12 +412,12 @@ public final class PaintStroke: PaintPreviewSource {
 
     private func gather(_ dab: PGPaintDab, _ patch: PaintSurface.Patch, reach: Float, size: Int, planes: [PaintPlane],
                         pixels: @escaping (PaintPlane, PaintPlace) -> PaintPixels?) -> [PaintPlane: [Float]] {
-        let count = patch.places.count, parts = min(8, count)
+        let count = patch.places.count, parts = min(8, count), tiles = stack.tiles
         let shared = PaintShared(value: (dab, pixels))
         let grids = paintParallel(parts) { part -> [[Float]] in
             var made = planes.map { _ in [Float](repeating: 0, count: size * size * 5) }
             withUnsafeTemporaryAllocation(of: PGPaintTexel.self, capacity: PaintBlock.texels) { texels in
-                for i in stride(from: part, to: count, by: parts) where patch.read(i, into: texels.baseAddress!) > 0 {
+                for i in stride(from: part, to: count, by: parts) where tiles.contains(patch.places[i].tile) && patch.read(i, into: texels.baseAddress!) > 0 {
                     for (n, plane) in planes.enumerated() {
                         guard let source = shared.value.1(plane, patch.places[i]) else { continue }
                         withDab(shared.value.0) { pg_paint_gather(texels.baseAddress, $0, reach, source.bytes, plane.kernel, &made[n], UInt32(size)) }
@@ -425,7 +435,7 @@ public final class PaintStroke: PaintPreviewSource {
 
     /// Smear drags paint along the stroke. Blur evens it out. Both work on what the layer holds.
     private func pull(_ dab: PGPaintDab, _ patch: PaintSurface.Patch, _ work: [(index: Int, place: PaintPlace, cell: Cell)],
-                      offset: SIMD3<Double>?, a: SIMD3<Double>, d: SIMD3<Double>, radius: Double) -> [Bool] {
+                      offset: SIMD3<Double>?, a: SIMD3<Double>, d: SIMD3<Double>, inward: SIMD3<Double>, radius: Double) -> [Bool] {
         var shift: [Float] = [0, 0]
         if brush.tool == .smear {
             // The first dab only picks up paint.
@@ -434,7 +444,7 @@ public final class PaintStroke: PaintPreviewSource {
             guard abs(shift[0]) + abs(shift[1]) > 1e-6 else { return work.map { _ in false } }
         }
         let reach: Float = brush.tip == nil ? 1 : 1.42
-        let texel = surface.hit(origin: patch.origin + simd_cross(a, d) * radius * 1e-3, direction: -simd_cross(a, d))?.texelSize
+        let texel = surface.hit(origin: patch.origin + inward * radius * 1e-3, direction: -inward)?.texelSize
         let radiusTexels = texel.map { $0 > 0 ? radius / $0 : 128 } ?? 128
         let size = min(brush.tool == .smear ? 256 : 128, max(16, Int(2 * Double(reach) * radiusTexels)))
         let known = Dictionary(uniqueKeysWithValues: work.map { ($0.place, $0.cell) })
@@ -586,8 +596,10 @@ public extension PaintStack {
         var patch: PaintSurface.Patch?
         var list: [PaintPlace] = places
         switch region {
-        // Between the pieces as well, so that smaller mip levels stay clean.
-        case .object: if gradient != nil { patch = try surface.faces(nil, slot: slot) }
+        // Between the pieces as well, so that smaller mip levels stay clean. Tiles that this object never reaches can belong to another one.
+        case .object:
+            if gradient != nil { patch = try surface.faces(nil, slot: slot) }
+            else if isTiled { list = list.filter { mapped.contains($0.tile) } }
         case .faces(let ids):
             guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Select faces to fill them.") }
             patch = try surface.faces(ids, slot: slot)
