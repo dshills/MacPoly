@@ -95,6 +95,13 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
 - **Advanced V1.3–V1.9 modeling, sculpting & repair:** Exact CSG Booleans (`mesh_boolean`), plane bisect (`mesh_bisect`), curve sweep & lathe (`object_add_curve_sweep`, `object_add_lathe`), 3D extruded beveled text (`object_add_3d_text`), SDF voxel remesh (`mesh_voxel_remesh`), quad remesh that follows edge flow (`mesh_quad_remesh`, see [Retopology](RETOPOLOGY.md)), worn edges and crevice dirt baked from the shape (`object_wear`, see [Wear and Dirt](WEAR_AND_DIRT.md)), layered texture painting on the surface (`object_paint`, see [Texture Painting](TEXTURE_PAINTING.md)), QEM decimation (`mesh_decimate`), **One-Click Mesh Auto-Repair (`mesh_auto_repair`)**, **9 Pro Sculpt brushes (`mesh_sculpt_stroke`: draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten)**, and BVH high-to-low map baking (`bake_maps`).
+- **Paint strokes (`object_paint`, action `stroke`):** Besides `radius`, `strength`, `hardness`, `spacing`, `scatter` and `angle`, a brush takes these switches:
+  - `buildUp`: passing a place again in the same stroke adds paint. Off by default.
+  - `randomAngle`: turns every dab at random. Off by default.
+  - `pressureSize`: light pressure paints narrower. On by default.
+  - `pressureStrength`: light pressure paints fainter. Off by default.
+
+  Values of the wrong type are refused before anything changes. So are a `size` or `separateTiles` that existing paint layers cannot follow. A stroke that left something out lists it under `warnings`: it reached its memory limit, or met faces without a place in the UV map.
 - **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array, **SimpleDeform Twist/Bend/Taper**, **3D fBM Noise Displace**) with deterministic evaluation diagnostics.
 
 ### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
