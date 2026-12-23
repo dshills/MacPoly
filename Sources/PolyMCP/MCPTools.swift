@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4472,6 +4472,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_inset": return try await handleMeshInset(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
+            case "object_wear": return try await handleWear(arguments)
             case "mesh_groom": return try await handleGroom(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -13831,14 +13832,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleScenePurgeUnusedMaterials() async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        var used = Set<MaterialID>()
-        for obj in snapshot.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { used.insert(mid) }
-                }
-            }
-        }
+        let used = snapshot.referencedMaterials()
         var cmds: [DocumentCommand] = []
         var purgedNames: [JSONValue] = []
         for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {

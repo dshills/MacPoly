@@ -23,14 +23,7 @@ extension DocumentEditorState {
 
     func removeUnusedMaterials() {
         let snap = snapshot
-        var used = Set<MaterialID>()
-        for obj in snap.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { used.insert(mid) }
-                }
-            }
-        }
+        let used = snap.referencedMaterials()
         let cmds: [DocumentCommand] = snap.materials.values
             .filter { !used.contains($0.id) }
             .map { .deleteMaterial(materialID: $0.id) }

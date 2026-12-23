@@ -17,6 +17,7 @@ final class StudioThumbnails {
         case mesh(@Sendable () throws -> MeshHandle)
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
+        case scene(@Sendable () throws -> DocumentSnapshot)
     }
 
     private var pictures: [String: NSImage] = [:]
@@ -100,6 +101,7 @@ final class StudioThumbnails {
                 add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
                 lens = 70
                 margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
+            case .scene(let make): scene = try make()
             case .sky(let preset):
                 scene.environment.preset = preset
                 scene.environment.hdriVisibleInBackground = true

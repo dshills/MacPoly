@@ -1393,7 +1393,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1492,6 +1492,9 @@ public enum PackageCodec {
             }
             if let spec = o.gameAsset {
                 oObj["gameAsset"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(spec), memberName: member, limits: limits)
+            }
+            if let wear = o.surfaceWear {
+                oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
 
             switch o.kind {
@@ -2126,6 +2129,18 @@ public enum PackageCodec {
                 }
             }
 
+            var surfaceWear: SurfaceWear?
+            if let value = oObj["surfaceWear"] {
+                do {
+                    let wear = try JSONDecoder().decode(SurfaceWear.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    surfaceWear = wear
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed wear settings on \(oName).")
+                }
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -2138,7 +2153,8 @@ public enum PackageCodec {
                 locked: locked,
                 kind: kind,
                 constraints: decodedConstraints,
-                gameAsset: gameAsset
+                gameAsset: gameAsset,
+                surfaceWear: surfaceWear
             )
             objectOrder.append(oid)
 

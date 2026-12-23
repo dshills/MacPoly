@@ -125,6 +125,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var constraints: [ObjectConstraint]
     /// Detail levels and collision for game engines. Nil on ordinary objects.
     public var gameAsset: GameAssetSpec?
+    /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
+    public var surfaceWear: SurfaceWear?
 
     public init(
         id: ObjectID = ObjectID(),
@@ -138,7 +140,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         locked: Bool = false,
         kind: ObjectKind,
         constraints: [ObjectConstraint] = [],
-        gameAsset: GameAssetSpec? = nil
+        gameAsset: GameAssetSpec? = nil,
+        surfaceWear: SurfaceWear? = nil
     ) {
         self.id = id
         self.name = name
@@ -152,11 +155,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = kind
         self.constraints = constraints
         self.gameAsset = gameAsset
+        self.surfaceWear = surfaceWear
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear
     }
 
     public init(from decoder: any Decoder) throws {
@@ -173,6 +177,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
+        self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
     }
 }
 
@@ -559,12 +564,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     }
 
     public func objectsUsingMaterial(_ materialID: MaterialID) -> [ObjectID] {
-        objectOrder.filter { oid in
-            if case .mesh(let m) = objects[oid]?.kind {
-                return m.materialSlots.contains(materialID)
-            }
-            return false
-        }
+        objectOrder.filter { objects[$0]?.referencedMaterialIDs.contains(materialID) == true }
     }
 
     public func materialsUsingImage(_ imageID: ImageID) -> [MaterialID] {
@@ -586,13 +586,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
     public func referencedMaterials() -> Set<MaterialID> {
         var set = Set<MaterialID>()
-        for obj in objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let matID = slot { set.insert(matID) }
-                }
-            }
-        }
+        for obj in objects.values { set.formUnion(obj.referencedMaterialIDs) }
         return set
     }
 
@@ -863,6 +857,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys]
                 if let data = try? encoder.encode(spec) { hasher.update(data: data) }
+            }
+
+            if let wear = o.surfaceWear {
+                feedTag("surfaceWear")
+                if let data = try? LibraryCoding.data(wear) { hasher.update(data: data) }
             }
 
             switch o.kind {

@@ -262,6 +262,7 @@ public final class DocumentEditorState {
     public var paintCloneOffset = SIMD2<Float>(0.1, 0)
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
+    let wear = SurfaceWearSession()
     private(set) var activePaintStroke: TilePaintStroke?
     private var paintRequest: HistoryRequest?
     private var activePaintObjectID: ObjectID?
@@ -550,6 +551,7 @@ public final class DocumentEditorState {
         playbackTask = nil
         isPlaying = false
         cancelMapBake()
+        wear.cancel()
         clearPaintStroke()
         previews.close()
         playbackEvaluation?.cancel()
