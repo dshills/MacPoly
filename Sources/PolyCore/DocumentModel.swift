@@ -129,6 +129,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var surfaceWear: SurfaceWear?
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics?
+    /// Particles that this mesh gives off. Nil on ordinary objects.
+    public var particles: ParticleEmitter?
+    /// The force that this empty object puts into the scene. Nil on ordinary objects.
+    public var forceField: ForceField?
 
     public init(
         id: ObjectID = ObjectID(),
@@ -144,7 +148,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         constraints: [ObjectConstraint] = [],
         gameAsset: GameAssetSpec? = nil,
         surfaceWear: SurfaceWear? = nil,
-        physics: ObjectPhysics? = nil
+        physics: ObjectPhysics? = nil,
+        particles: ParticleEmitter? = nil,
+        forceField: ForceField? = nil
     ) {
         self.id = id
         self.name = name
@@ -160,11 +166,14 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = gameAsset
         self.surfaceWear = surfaceWear
         self.physics = physics
+        self.particles = particles
+        self.forceField = forceField
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics
+        case particles, forceField
     }
 
     public init(from decoder: any Decoder) throws {
@@ -183,6 +192,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
         self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
         self.physics = try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics)
+        self.particles = try c.decodeIfPresent(ParticleEmitter.self, forKey: .particles)
+        self.forceField = try c.decodeIfPresent(ForceField.self, forKey: .forceField)
     }
 }
 
@@ -213,6 +224,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// What holds the pieces of shattered objects together.
+    public var shatterGroups: [ShatterGroup]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -253,6 +266,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         grooms: [ObjectID: GroomResource] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        shatterGroups: [ShatterGroup] = [],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -291,6 +305,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.grooms = grooms
         self.physics = physics
         self.meshMotions = meshMotions
+        self.shatterGroups = shatterGroups
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -773,6 +788,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
         }
+        for group in shatterGroups {
+            feedTag("shatter-group.v1")
+            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
+        }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
             feedString(host.uuidString)
@@ -907,6 +926,14 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let physics = o.physics {
                 feedTag("objectPhysics")
                 if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
+            }
+            if let particles = o.particles {
+                feedTag("objectParticles")
+                if let data = try? LibraryCoding.data(particles) { hasher.update(data: data) }
+            }
+            if let force = o.forceField {
+                feedTag("objectForceField")
+                if let data = try? LibraryCoding.data(force) { hasher.update(data: data) }
             }
 
             switch o.kind {

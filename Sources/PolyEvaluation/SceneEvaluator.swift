@@ -232,14 +232,16 @@ public final class SceneEvaluator: Sendable {
     public let mode: SceneEvaluationMode
     public let resourceBroker: ResourceBroker
     public let priority: ResourcePriority
+    public let particles: ParticlePlayback
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
     private let meshMotions = MeshMotionPlayback()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
-                priority: ResourcePriority = .foreground) {
+                priority: ResourcePriority = .foreground, particles: ParticlePlayback = .waits) {
         self.mode = mode
+        self.particles = particles
         self.resourceBroker = resourceBroker
         self.priority = priority
         self.scheduler = MeshBranchScheduler(width: maxConcurrentBranches)

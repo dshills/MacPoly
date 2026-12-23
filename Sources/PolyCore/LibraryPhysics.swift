@@ -5,8 +5,9 @@ struct LibraryProperties {
     var animation = PropertyAnimation()
     var joints: [PhysicsJoint]?
     var result: LibraryPhysics.Result?
+    var shattered: [ShatterGroup]?
 
-    var isEmpty: Bool { animation.isEmpty && joints == nil && result == nil }
+    var isEmpty: Bool { animation.isEmpty && joints == nil && result == nil && shattered == nil }
 }
 
 /// Physics of one library, renamed for the shot it goes into.

@@ -206,6 +206,14 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Replace particle settings of mesh objects. Nil stops an object from giving off particles.
+    case setParticles(settings: [ObjectID: ParticleEmitter?])
+    /// Replace the forces of empty objects. Nil leaves a plain empty object.
+    case setForceField(settings: [ObjectID: ForceField?])
+    /// Add the pieces of a shattered object and hide the original.
+    case shatter(ShatterResult)
+    /// Newtons per square metre that the bonds of one shattered object withstand.
+    case setShatterStrength(group: UUID, strength: Double)
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -314,6 +322,10 @@ public enum DocumentCommand: Sendable {
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setParticles: return "Edit Particles"
+        case .setForceField: return "Edit Force"
+        case .shatter: return "Shatter"
+        case .setShatterStrength: return "Edit Shatter Strength"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -574,7 +586,9 @@ public enum DocumentReducer {
                             var copy = physics
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
-                        }
+                        },
+                        particles: src.particles?.remapping(oldToNewObject),
+                        forceField: src.forceField
                     )
                     next.objects[newOID] = dupObj
                     next.objectOrder.append(newOID)
@@ -589,6 +603,17 @@ public enum DocumentReducer {
                     joint.first = first
                     joint.second = joint.second.flatMap { oldToNewObject[$0] }
                     next.physics?.joints.append(joint)
+                }
+                // Copied pieces hold on to each other as the first ones do.
+                for var group in next.shatterGroups {
+                    group.bonds = group.bonds.compactMap { bond in
+                        guard let a = oldToNewObject[bond.a], let b = oldToNewObject[bond.b] else { return nil }
+                        return ShatterGroup.Bond(a: a, b: b, area: bond.area)
+                    }
+                    guard !group.bonds.isEmpty else { continue }
+                    group.id = UUID()
+                    group.original = oldToNewObject[group.original] ?? group.original
+                    next.shatterGroups.append(group)
                 }
 
                 nextSelection.selectedObjectIDs = createdObjectIDs
@@ -2041,6 +2066,40 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setParticles(let settings):
+                for (id, particles) in settings {
+                    guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
+                    try ensureUnlocked(id, in: next)
+                    next.objects[id]?.particles = particles
+                }
+                // Later pruning is for objects that go away. A new reference to nothing is a mistake.
+                try next.validateEffects()
+                affectedObjectIDs = settings.keys.sorted()
+            case .setForceField(let settings):
+                for (id, force) in settings {
+                    guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
+                    try ensureUnlocked(id, in: next)
+                    next.objects[id]?.forceField = force
+                }
+                try next.validateEffects()
+                affectedObjectIDs = settings.keys.sorted()
+            case .shatter(let result):
+                try ensureUnlocked(result.original, in: next)
+                var result = result
+                for index in result.pieces.indices {
+                    result.pieces[index].transform = try validateTransform(result.pieces[index].transform)
+                }
+                try next.applyShatter(result)
+                if let material = result.insideMaterial { try validateMaterial(material, in: next) }
+                try next.validateEffects()
+                try next.validatePhysics()
+                createdObjectIDs = result.pieces.map(\.id)
+                affectedObjectIDs = [result.original] + createdObjectIDs
+                nextSelection = SelectionState(selectedObjectIDs: createdObjectIDs, activeObjectID: createdObjectIDs.last)
+            case .setShatterStrength(let group, let strength):
+                affectedObjectIDs = try next.setShatterStrength(strength, of: group)
+                try next.validateEffects()
+
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
                 try next.replaceSurfaceWear(on: objectID, with: wear, materials: materials, images: images)
@@ -2149,6 +2208,10 @@ public enum DocumentReducer {
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
+            }
+            if next.usesEffects {
+                next.pruneEffects()
+                try next.validateEffects()
             }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             try next.propertyAnimation?.validate(in: next)
@@ -2548,6 +2611,9 @@ public enum DocumentReducer {
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256
+        }
+        if before.shatterGroups != after.shatterGroups {
+            bytes += (before.shatterGroups + after.shatterGroups).reduce(0) { $0 + 64 + $1.bonds.count * MemoryLayout<ShatterGroup.Bond>.stride }
         }
         if before.libraryLinks != after.libraryLinks {
             bytes += (try? LibraryCoding.data(before.libraryLinks).count) ?? 0

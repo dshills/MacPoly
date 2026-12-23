@@ -248,7 +248,8 @@ public enum LibraryService {
             .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
             .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
             .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
+            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),
+            .init(optional:"particles",\.particles),.init(optional:"force",\.forceField),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
@@ -306,6 +307,7 @@ public enum LibraryService {
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        target.pruneEffects()
         if !append {
             link.generation = source.generation
             link.path = path
@@ -410,17 +412,20 @@ private extension LibraryMerge {
         let physics = try LibraryPhysics(source:source,ns:ns,clips:Set(old.filter { $0.kind == .action }.map(\.localID)),
                                          destination:destination)
         let incoming = LibraryProperties(animation:ns.remap(source.propertyAnimation ?? .init()),
-                                         joints:physics.joints.isEmpty ? nil : physics.joints,result:physics.result)
+                                         joints:physics.joints.isEmpty ? nil : physics.joints,result:physics.result,
+                                         shattered:try ns.shattered(source.shatterGroups))
         let joined = joints.filter { owners.contains($0.first.rawValue) }
         let ours = LibraryProperties(animation:PropertyAnimation(
             curves:all.curves.filter { owners.contains($0.target.owner) },
             drivers:all.drivers.filter { owners.contains($0.target.owner) },
-            custom:all.custom.filter { owners.contains($0.path.owner) }),joints:joined.isEmpty ? nil : joined,result:physics.local)
+            custom:all.custom.filter { owners.contains($0.path.owner) }),joints:joined.isEmpty ? nil : joined,result:physics.local,
+            shattered:destination.shatterGroups.owned(by:owners))
         let root = DocumentID(link.id)
         var local = ours.isEmpty ? [:] : [root:ours]
         try merge(.properties,remote:incoming.isEmpty ? [:] : [root:incoming],local:&local,fields:[
             .init("curves",\.animation.curves),.init("drivers",\.animation.drivers),.init("custom",\.animation.custom),
-            .init(optional:"joints",\.joints),.init(optional:"solved physics",\.result)
+            .init(optional:"joints",\.joints),.init(optional:"solved physics",\.result),
+            .init(optional:"shattered pieces",\.shattered)
         ],name:{ $0.animation.isEmpty ? "Physics" : "Property animation" }) { value,_ in value }
         // Preserve the original slots among other libraries and local properties.
         // Moving a linked block to the end changes even a no-op resync's hash.
@@ -437,6 +442,7 @@ private extension LibraryMerge {
             custom:replace(all.custom,with:item.animation.custom) { $0.path.owner }
         )
         destination.propertyAnimation = result.isEmpty ? nil : result
+        destination.shatterGroups = replace(destination.shatterGroups,with:item.shattered ?? []) { $0.bonds.first?.a.rawValue ?? $0.id }
         return try physics.place(joints:replace(joints,with:item.joints ?? []) { $0.first.rawValue },result:item.result,
                                  fresh:fresh,in:&destination)
     }

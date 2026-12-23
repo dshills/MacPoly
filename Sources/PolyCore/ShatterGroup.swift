@@ -1,0 +1,156 @@
+import Foundation
+
+/// The bonds that hold the pieces of a shattered object together until something hits them hard enough.
+/// The pieces themselves are ordinary rigid bodies.
+public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
+    /// Two pieces that share a broken face.
+    public struct Bond: Codable, Hashable, Sendable {
+        public var a: ObjectID
+        public var b: ObjectID
+        /// Square metres of the shared face.
+        public var area: Double
+
+        public init(a: ObjectID, b: ObjectID, area: Double) {
+            self.a = a
+            self.b = b
+            self.area = area
+        }
+    }
+
+    public var id: UUID
+    /// The object that was shattered. It is hidden, and may have been deleted since.
+    public var original: ObjectID
+    public var bonds: [Bond]
+    /// The pull that a bond withstands, in N/m². A bond breaks at `strength × area`.
+    public var strength: Double
+
+    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = 10_000) {
+        self.id = id
+        self.original = original
+        self.bonds = bonds
+        self.strength = strength
+    }
+
+    public static let pieceRange = 2...500
+    public static let maximumTriangles = 200_000
+    public static let maximumGroups = 10_000
+    /// For all groups of a document together.
+    public static let maximumBonds = 100_000
+    public static let strengthRange = 0.0...1e12
+
+    static func validate(_ groups: [Self], in snapshot: DocumentSnapshot) throws {
+        guard !groups.isEmpty else { return }
+        func fail(_ message: String) -> PolyCoreError { .invalidOperation("Shattered pieces: " + message) }
+        guard groups.count <= maximumGroups, groups.reduce(0, { $0 + $1.bonds.count }) <= maximumBonds else {
+            throw fail("A project holds up to 10,000 groups with 100,000 bonds in all.")
+        }
+        guard Set(groups.map(\.id)).count == groups.count else { throw fail("Two groups have the same ID.") }
+        for group in groups {
+            guard strengthRange.contains(group.strength) else { throw fail("Strength must be from 0 to 1,000,000,000,000 N/m².") }
+            guard !group.bonds.isEmpty else { throw fail("A group needs at least one bond.") }
+            var pairs = Set<Set<ObjectID>>()
+            for bond in group.bonds {
+                guard snapshot.objects[bond.a]?.kind.meshData != nil, snapshot.objects[bond.b]?.kind.meshData != nil else {
+                    throw fail("A bond holds a piece that does not exist.")
+                }
+                guard bond.a != bond.b, pairs.insert([bond.a, bond.b]).inserted, bond.area > 0, bond.area <= 1e12 else {
+                    throw fail("Each bond joins two different pieces once, with a shared area above zero.")
+                }
+            }
+        }
+    }
+}
+
+/// Everything one shatter adds to a document, ready to commit as one undo step.
+public struct ShatterResult: Sendable {
+    public var original: ObjectID
+    /// New mesh objects. Their physics settings decide whether they wait for a hit.
+    public var pieces: [SceneObject]
+    public var meshes: [MeshHandle]
+    /// Nil when nothing holds the pieces together.
+    public var group: ShatterGroup?
+    /// The material of the broken faces, when it is a new one.
+    public var insideMaterial: MaterialResource?
+
+    public init(original: ObjectID, pieces: [SceneObject], meshes: [MeshHandle], group: ShatterGroup? = nil, insideMaterial: MaterialResource? = nil) {
+        self.original = original
+        self.pieces = pieces
+        self.meshes = meshes
+        self.group = group
+        self.insideMaterial = insideMaterial
+    }
+}
+
+extension DocumentSnapshot {
+    /// Adds the pieces and hides the original. Materials are checked by the caller.
+    mutating func applyShatter(_ result: ShatterResult) throws {
+        func fail(_ message: String) -> PolyCoreError { .invalidOperation("Shatter: " + message) }
+        guard let original = objects[result.original] else { throw PolyCoreError.objectNotFound(result.original) }
+        guard original.kind.meshData != nil else { throw fail("Choose a mesh object.") }
+        guard ShatterGroup.pieceRange.contains(result.pieces.count) else { throw fail("Choose from 2 to 500 pieces.") }
+        if let material = result.insideMaterial {
+            guard materials[material.id] == nil else { throw PolyCoreError.duplicateIdentifier(material.id.uuidString) }
+            materials[material.id] = material
+        }
+        for mesh in result.meshes {
+            guard meshes[mesh.meshID] == nil else { throw PolyCoreError.duplicateIdentifier(mesh.meshID.uuidString) }
+            guard mesh.validate().isValid else { throw fail("A piece has a broken mesh. Repair the original, or use another number of pieces.") }
+            meshes[mesh.meshID] = mesh
+        }
+        let new = Set(result.meshes.map(\.meshID)), ids = Set(result.pieces.map(\.id))
+        for piece in result.pieces {
+            guard objects[piece.id] == nil else { throw PolyCoreError.duplicateIdentifier(piece.id.uuidString) }
+            guard let data = piece.kind.meshData, new.contains(data.meshID) else { throw fail("A piece has no mesh.") }
+            guard collections[piece.collectionID] != nil else { throw PolyCoreError.collectionNotFound(piece.collectionID) }
+            if let parent = piece.parentID, objects[parent] == nil || ids.contains(parent) { throw PolyCoreError.objectNotFound(parent) }
+            for case let material? in data.materialSlots where materials[material] == nil { throw PolyCoreError.materialNotFound(material) }
+            objects[piece.id] = piece
+            objectOrder.append(piece.id)
+            collections[piece.collectionID]?.objectIDs.append(piece.id)
+            meshNames[data.meshID] = piece.name
+        }
+        if let group = result.group {
+            guard group.original == result.original, group.bonds.allSatisfy({ ids.contains($0.a) && ids.contains($0.b) }) else {
+                throw fail("The bonds belong to other pieces.")
+            }
+            if !group.bonds.isEmpty { shatterGroups.append(group) }
+        }
+        objects[result.original]?.viewportVisible = false
+        objects[result.original]?.renderVisible = false
+    }
+
+    mutating func setShatterStrength(_ strength: Double, of id: UUID) throws -> [ObjectID] {
+        guard let index = shatterGroups.firstIndex(where: { $0.id == id }) else {
+            throw PolyCoreError.invalidOperation("These shattered pieces no longer exist.")
+        }
+        shatterGroups[index].strength = strength
+        return Set(shatterGroups[index].bonds.flatMap { [$0.a, $0.b] }).sorted()
+    }
+
+    /// The group that holds this piece.
+    public func shatterGroup(of piece: ObjectID) -> ShatterGroup? {
+        shatterGroups.first { $0.bonds.contains { $0.a == piece || $0.b == piece } }
+    }
+}
+
+// MARK: - Libraries
+
+extension LibraryNamespace {
+    /// Groups share one list per document, so their plain IDs are renamed as well. Nil without any.
+    func shattered(_ groups: [ShatterGroup]) throws -> [ShatterGroup]? {
+        guard !groups.isEmpty else { return nil }
+        return try remap(groups).map {
+            var group = $0
+            group.id = mapJoint(group.id)
+            return group
+        }
+    }
+}
+
+extension [ShatterGroup] {
+    /// The groups whose pieces came with a library. Nil without any.
+    func owned(by owners: Set<UUID>) -> [ShatterGroup]? {
+        let found = filter { $0.bonds.first.map { owners.contains($0.a.rawValue) } ?? false }
+        return found.isEmpty ? nil : found
+    }
+}

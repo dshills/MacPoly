@@ -51,7 +51,7 @@ struct PhysicsSetup {
     // MARK: Dependencies
 
     /// What decides where an object is, one step away.
-    private func holders(of id: ObjectID) -> [ObjectID] {
+    func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
@@ -437,7 +437,7 @@ struct PhysicsShapeReader {
                 scene.objects[id]?.kind = .empty
             }
         }
-        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame), quality: .full)
+        let packet = SceneEvaluator(particles: .hidden).evaluate(snapshot: scene, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame), quality: .full)
         for id in built {
             guard let instance = packet.instances.first(where: { $0.objectID == id }), !instance.hasInvalidModifier,
                   let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else {

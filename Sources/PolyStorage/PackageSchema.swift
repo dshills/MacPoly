@@ -1380,7 +1380,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
+        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1395,7 +1395,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "particles", "forceField"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1499,6 +1499,8 @@ public enum PackageCodec {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+            if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
+            if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
 
             switch o.kind {
             case .empty:
@@ -1697,6 +1699,7 @@ public enum PackageCodec {
         }
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
+        if !snapshot.shatterGroups.isEmpty { sceneObj["shatterGroups"] = try encodeEffect(snapshot.shatterGroups, member: member, limits: limits) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1776,6 +1779,7 @@ public enum PackageCodec {
         let declaredClipIDs: [ClipID]
         let imageDescriptors: [ImageResourceDescriptor]
         let physics: ScenePhysics?
+        let shatterGroups: [ShatterGroup]
         /// The digest of each stored mesh motion.
         let motionDigests: [ObjectID: String]
         let losslessUnknowns: Bool
@@ -2157,6 +2161,12 @@ public enum PackageCodec {
             let physics = try oObj["physics"].map {
                 try decodePhysics(ObjectPhysics.self, from: $0, name: oName, member: member, lossless: &lossless, limits: limits)
             }
+            let particles = try oObj["particles"].map {
+                try decodeEffect(ParticleEmitter.self, from: $0, what: "particle settings on \(oName)", member: member, lossless: &lossless, limits: limits)
+            }
+            let force = try oObj["forceField"].map {
+                try decodeEffect(ForceField.self, from: $0, what: "force field on \(oName)", member: member, lossless: &lossless, limits: limits)
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2172,7 +2182,9 @@ public enum PackageCodec {
                 constraints: decodedConstraints,
                 gameAsset: gameAsset,
                 surfaceWear: surfaceWear,
-                physics: physics
+                physics: physics,
+                particles: particles,
+                forceField: force
             )
             objectOrder.append(oid)
 
@@ -2522,6 +2534,9 @@ public enum PackageCodec {
         let physics = try dict["physics"].map {
             try decodePhysics(ScenePhysics.self, from: $0, name: "the scene", member: member, lossless: &lossless, limits: limits)
         }
+        let shatterGroups = try dict["shatterGroups"].map {
+            try decodeEffect([ShatterGroup].self, from: $0, what: "shattered pieces", member: member, lossless: &lossless, limits: limits)
+        } ?? []
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2551,6 +2566,7 @@ public enum PackageCodec {
             declaredClipIDs: declaredClipIDs,
             imageDescriptors: imageDescriptors,
             physics: physics,
+            shatterGroups: shatterGroups,
             motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
             losslessUnknowns: lossless
         )

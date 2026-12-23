@@ -641,6 +641,7 @@ extension PackageCodec.DecodedScenePayload {
             grooms: self.grooms,
             physics: self.physics,
             meshMotions: motions,
+            shatterGroups: self.shatterGroups,
             objects: self.objects,
             objectOrder: self.objectOrder,
             meshes: meshes,
