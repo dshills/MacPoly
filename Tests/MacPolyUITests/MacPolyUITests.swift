@@ -515,7 +515,7 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(cube.waitForExistence(timeout: 5))
         cube.click()
         app.typeKey(.tab, modifierFlags: [])
-        chooseMenu("Mesh", "Triangulate", in: app)
+        chooseMenu("Mesh", "Triangulate Mesh", in: app)
         app.typeKey(.tab, modifierFlags: [])
         func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
         element("macpoly.mode.sculpt").click()

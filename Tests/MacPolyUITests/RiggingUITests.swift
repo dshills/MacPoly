@@ -28,8 +28,14 @@ final class RiggingUITests: XCTestCase {
         defer { app.terminate() }
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 12))
+        let cube = app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.Cube").firstMatch
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        let section = app.buttons["macpoly.section.Skeleton and Skin"].firstMatch
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        if section.value as? String == "Closed" { section.click() }
         let button = app.buttons["macpoly.inspector.rigging.human"].firstMatch
-        if !button.waitForExistence(timeout: 3) { throw XCTSkip("The Skeleton and Skin section is closed in this layout.") }
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.click()
         let cancel = app.buttons["macpoly.rig.human.cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
