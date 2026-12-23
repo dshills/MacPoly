@@ -25,6 +25,9 @@ struct StudioGuideBar: View {
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName
         now.shortcut = { editor.shortcut($0) }
+        now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
+        now.hasPhysics = editor.activeObject?.physics != nil
+        now.canPin = editor.activeObject?.physics?.isDeformable == true
         if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
             now.subject = switch object.kind {
             case .mesh: .mesh
@@ -52,6 +55,7 @@ struct StudioGuideBar: View {
         .frame(height: AppleStudioMetrics.statusHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
+        .task(id: editor.snapshot.revision) { editor.physics.refresh(from: editor) }
     }
 
     @ViewBuilder private var next: some View {
