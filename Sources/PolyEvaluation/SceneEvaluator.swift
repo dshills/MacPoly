@@ -1117,8 +1117,8 @@ public final class SceneEvaluator: Sendable {
                     skinBinding: meshData.skinBinding, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
-                if input.directDisplay && deformed.positionClone {
-                    positionKey = Self.positionKey(source: input.meshHash, mesh: effectiveBaseMesh)
+                if input.directDisplay, let source = deformed.source {
+                    positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : source.contentHashHex, mesh: effectiveBaseMesh)
                 }
                 if !reference {
                     let deltas = input.shapeKeys.reduce(0) { $0 + $1.vertexDeltas.count }

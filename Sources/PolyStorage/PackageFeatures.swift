@@ -79,7 +79,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, and saved brushes with stamps or automatic protection."
-        case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, and keyed bone scale."
+        case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -204,7 +204,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 features.append(.connectedBones)
             }
         }
-        if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.relations != nil }) ||
+        if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.relations != nil || $0.rigAuthoring?.poses.contains { $0.goals != nil } == true }) ||
             snapshot.clips.values.contains(where: { $0.tracks.contains { if case .jointScale = $0.target { return true }; return false } }) {
             try snapshot.validateRigTargets()
             features.append(.boneRelations)

@@ -657,6 +657,11 @@ PGStatus pg_mesh_replace_positions(
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 );
 
+// The same edit for one frame of a moving mesh. Accepts exactly the positions
+// that pg_mesh_replace_positions accepts, but stops at the first bad face and
+// gives no diagnostics.
+PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh);
+
 // The same edit for a deformer that also turned the authored split normals.
 // One unit normal per corner. Corners without a split normal ignore theirs.
 PGStatus pg_mesh_replace_positions_and_normals(

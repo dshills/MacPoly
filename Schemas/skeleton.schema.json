@@ -42,7 +42,10 @@
         "mode": { "enum": ["edit", "pose", "weight"] },
         "bindRevision": { "type": "integer", "minimum": 0 },
         "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
-        "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"], "properties": {
+          "goals": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["jointID", "offset"], "properties": {
+            "jointID": { "$ref": "#/$defs/id" }, "offset": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } } } } }
+        } } },
         "connectedJoints": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "lockedJoints": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "constraints": { "type": "array", "items": {

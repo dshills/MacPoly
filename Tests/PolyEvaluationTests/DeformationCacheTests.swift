@@ -1,5 +1,6 @@
 import XCTest
 import PolyCore
+import simd
 @testable import PolyEvaluation
 
 final class DeformationCacheTests: XCTestCase {
@@ -49,6 +50,69 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertEqual(stacked.meshHandle.vertexCount, mesh.vertexCount * 2)
         data.modifiers = []
         XCTAssertEqual(try packet(mesh).renderCacheKey, second.renderCacheKey)
+    }
+
+    /// A face folded over itself needs triangles. The split is made once, and the picture is the same as without the cache.
+    func testFoldedQuadsKeepOneSplitAndTheSameResult() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.cube(id: data.meshID, size: [2, 2, 2]), corner = try XCTUnwrap(mesh.vertices.last)
+        let across = SIMD3(-3 * corner.position.x, -corner.position.y, 0)
+        scene.meshes[data.meshID] = mesh
+        let evaluator = SceneEvaluator(mode: .differential)
+        var keys = Set<String>()
+        for weight in [0.95, 1] {
+            data.shapeKeys = [ShapeKey(name: "Bend", weight: weight, vertexDeltas: [corner.id: across])]
+            scene.objects[id]?.kind = .mesh(data)
+            let result = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+            XCTAssertFalse(result.hasBlockingErrors)
+            XCTAssertEqual(result.stats.replayDifferences, [])
+            let shown = try XCTUnwrap(result.instances.first { $0.objectID == id }.flatMap { result.meshes[$0.contentKey] })
+            XCTAssertTrue(shown.renderCacheKey.hasPrefix(EvaluatedRenderMesh.positionNamespace))
+            keys.insert(shown.renderCacheKey)
+            let fresh = SkinningEvaluator.deformMesh(baseMesh: mesh.clone(), meshWorldMatrix: matrix_identity_double4x4, shapeKeys: data.shapeKeys,
+                                                     skinBinding: nil, evaluatedSkeleton: nil, pose: .init())
+            XCTAssertEqual(shown.meshHandle.contentHashHex, fresh.contentHashHex)
+            XCTAssertEqual(shown.meshHandle.faces.count, 12)
+        }
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertTrue(try XCTUnwrap(mesh.splitForBending()) === mesh.splitForBending())
+        XCTAssertNil(try XCTUnwrap(mesh.splitForBending()).splitForBending(), "Triangles need no split.")
+    }
+
+    /// The quick check accepts and refuses exactly what full validation does, from mild bends to folded faces.
+    func testDeformedPositionsAgreeWithFullValidation() throws {
+        var state: UInt64 = 7
+        func random() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double(state >> 40) / Double(1 << 24) * 2 - 1
+        }
+        let pentagons = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [2, 0, 0], [2.5, 0, 1.5], [1, 0, 2.5], [-0.5, 0, 1.5], [1, 0, -2]],
+            faceCornerCounts: [5, 3], faceVertexIndices: [4, 3, 2, 1, 0, 0, 1, 5]).get().mesh
+        var accepted = 0, refused = 0
+        for mesh in [MeshHandle.uvSphere(radius: 1, segments: 12, rings: 8), .cube(size: [1, 1, 1]), .plane(width: 2, depth: 2, segX: 4, segZ: 4), pentagons] {
+            let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            for step in 0..<240 {
+                let size = pow(10, -4 + 4.3 * Double(step) / 240)
+                var moved = rest.map { $0 + SIMD3(random(), random(), random()) * size }
+                if step % 20 == 19 { moved[0] = moved[1] }
+                if step % 80 == 79 { moved[2].y = .nan }
+                let quick = mesh.deformed(to: moved)
+                switch mesh.clone().rebuildingWithPositions(moved) {
+                case .success(let full):
+                    accepted += 1
+                    XCTAssertEqual(quick?.contentHashHex, full.contentHashHex, "\(step)")
+                    XCTAssertEqual(quick?.validate().isValid, true)
+                case .failure:
+                    refused += 1
+                    XCTAssertNil(quick, "\(step)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(accepted, 200)
+        XCTAssertGreaterThan(refused, 100)
+        XCTAssertNil(MeshHandle.cube(size: [1, 1, 1]).deformed(to: []))
     }
 
     func testReplicaStackDefersOnlyTheOutputDigestAndInvalidatesAtConstantRevision() throws {

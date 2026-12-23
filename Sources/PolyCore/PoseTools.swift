@@ -53,13 +53,37 @@ extension RigJointPose {
 }
 
 public extension SkeletonResource {
-    /// Copies the pose of these bones, or of all bones. `current` holds what the artist sees when a clip is playing.
-    func copiedPose(_ bones: Set<JointID>? = nil, current: [JointID: Transform] = [:], name: String = "Copied Pose") throws -> RigPose {
+    /// The working goal of each bone that has one. The last one listed decides, as in the solver.
+    internal var activeGoals: [JointID: IKConstraint] {
+        Dictionary(ikConstraints.filter { $0.weight > 0 }.map { ($0.endEffectorJointID, $0) }, uniquingKeysWith: { $1 })
+    }
+
+    /// Copies the pose of these bones, or of all bones. `current` holds what the artist sees when a clip is playing,
+    /// and `goals` where the IK goals are then. A goal that follows an object is copied only when `goals` has it.
+    func copiedPose(_ bones: Set<JointID>? = nil, current: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:],
+                    name: String = "Copied Pose") throws -> RigPose {
         let chosen = joints.filter { bones?.contains($0.id) ?? true }
         guard !chosen.isEmpty else { throw PolyCoreError.invalidOperation("Select the bones to copy.") }
+        let active = activeGoals, rest = active.isEmpty ? [:] : restWorldMatrices()
+        let places = chosen.compactMap { bone -> RigGoalPose? in
+            guard let goal = active[bone.id], let home = rest[bone.id]?.transformPoint(.zero),
+                  let point = goals[goal.id] ?? (goal.targetObjectID == nil ? goal.targetWorldPosition : nil) else { return nil }
+            return RigGoalPose(jointID: bone.id, offset: point - home)
+        }
         return RigPose(id: UUID(), name: name, joints: chosen.map {
             RigJointPose(current[$0.id] ?? poseOverrides[$0.id] ?? $0.restLocalTransform, relativeTo: $0)
-        })
+        }, goals: places.isEmpty ? nil : places)
+    }
+
+    /// World positions for the goals of this armature that a pose of it holds.
+    internal func goalPlaces(of pose: RigPose) -> [UUID: SIMD3<Double>] {
+        guard let goals = pose.goals, !goals.isEmpty else { return [:] }
+        let active = activeGoals, rest = restWorldMatrices()
+        var result = [UUID: SIMD3<Double>]()
+        for item in goals {
+            if let goal = active[item.jointID], let home = rest[item.jointID]?.transformPoint(.zero) { result[goal.id] = home + item.offset }
+        }
+        return result
     }
 
     /// A pose for these bones, or for all bones it holds. A pose from another armature is matched by the names in `names`.
@@ -69,11 +93,19 @@ public extension SkeletonResource {
         let table = Dictionary(uniqueKeysWithValues: joints.map { ($0.id, $0) })
         let byName = Dictionary(grouping: joints, by: \.name)
         let pairs = mirrored ? mirroredBones() : [:]
-        let worlds = mirrored ? restWorldMatrices() : [:]
+        let worlds = restWorldMatrices(), active = activeGoals
         var change = PoseChange(), unpaired = [String]()
+        func own(_ id: JointID) -> JointNode? {
+            table[id] ?? names[id].flatMap { byName[$0] }.flatMap { $0.count == 1 ? $0[0] : nil }
+        }
+        for item in pose.goals ?? [] {
+            guard let source = own(item.jointID), let id = mirrored ? pairs[source.id] : source.id, let goal = active[id],
+                  bones.map({ $0.contains(source.id) || mirrored && $0.contains(id) }) ?? true,
+                  let home = worlds[id]?.transformPoint(.zero) else { continue }
+            change.goals[goal.id] = home + (mirrored ? [-item.offset.x, item.offset.y, item.offset.z] : item.offset)
+        }
         for item in pose.joints {
-            let named = names[item.jointID].flatMap { byName[$0] }.flatMap { $0.count == 1 ? $0[0] : nil }
-            guard let source = table[item.jointID] ?? named else { continue }
+            guard let source = own(item.jointID) else { continue }
             guard mirrored else {
                 if bones?.contains(source.id) ?? true { change.bones[source.id] = item.applied(to: source) }
                 continue
@@ -93,13 +125,20 @@ public extension SkeletonResource {
         return pinned(change)
     }
 
-    /// Back to rest, for these bones or for all of them.
+    /// Back to rest, for these bones or for all of them. Their IK goals return to where the bones rest.
     func resetting(_ bones: Set<JointID>? = nil) -> PoseChange {
-        PoseChange(bones: Dictionary(uniqueKeysWithValues: joints.filter { bones?.contains($0.id) ?? true }.map { ($0.id, $0.restLocalTransform) }))
+        let active = activeGoals, rest = active.isEmpty ? [:] : restWorldMatrices()
+        var change = PoseChange()
+        for bone in joints where bones?.contains(bone.id) ?? true {
+            change.bones[bone.id] = bone.restLocalTransform
+            if let goal = active[bone.id] { change.goals[goal.id] = rest[bone.id]?.transformPoint(.zero) }
+        }
+        return change
     }
 
     /// Part of the way from `current` to a library pose.
-    func blending(toward poseID: UUID, amount: Double, current: [JointID: Transform] = [:], bones: Set<JointID>? = nil) throws -> PoseChange {
+    func blending(toward poseID: UUID, amount: Double, current: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:],
+                  bones: Set<JointID>? = nil) throws -> PoseChange {
         guard let pose = rigAuthoring?.poses.first(where: { $0.id == poseID }) else { throw PolyCoreError.invalidOperation("Choose a saved pose.") }
         guard (0...1).contains(amount) else { throw PolyCoreError.invalidOperation("Blend between 0 and 1.") }
         let table = Dictionary(uniqueKeysWithValues: joints.map { ($0.id, $0) })
@@ -111,6 +150,11 @@ public extension SkeletonResource {
                 translation: from.translation + (to.translation - from.translation) * amount,
                 rotation: Quatd.slerp(from.rotation, to.rotation, t: amount),
                 scale: from.scale + (to.scale - from.scale) * amount)
+        }
+        let places = goalPlaces(of: pose)
+        for goal in activeGoals.values where bones?.contains(goal.endEffectorJointID) ?? true {
+            guard let to = places[goal.id], let from = goals[goal.id] ?? (goal.targetObjectID == nil ? goal.targetWorldPosition : nil) else { continue }
+            change.goals[goal.id] = amount == 1 ? to : from + (to - from) * amount
         }
         guard !change.bones.isEmpty else { throw PolyCoreError.invalidOperation("The library pose has none of the selected bones.") }
         return pinned(change)
@@ -125,9 +169,21 @@ public extension SkeletonResource {
 }
 
 public extension DocumentSnapshot {
+    /// Where the IK goals of an armature are now. `objects` holds the evaluated world matrices of what is on screen.
+    func goalPositions(of skeletonID: SkeletonID, objects: [ObjectID: simd_double4x4] = [:]) -> [UUID: SIMD3<Double>] {
+        var result = [UUID: SIMD3<Double>]()
+        for goal in skeletons[skeletonID]?.ikConstraints ?? [] {
+            if let id = goal.targetObjectID {
+                if self.objects[id] != nil { result[goal.id] = (objects[id] ?? worldMatrix(objectID: id)).transformPoint(.zero) }
+            } else { result[goal.id] = goal.targetWorldPosition }
+        }
+        return result
+    }
+
     /// One undo step that applies a pose change and, with `keys`, records it.
-    /// `current` holds the pose on screen, so only channels that really moved get keys.
-    func poseCommand(_ change: PoseChange, skeletonID: SkeletonID, current: [JointID: Transform] = [:],
+    /// `current` holds the pose on screen, so only channels that really moved get keys, and `objects` the world
+    /// matrices on screen before the change. A keyed channel belongs to its clip: the pose without a clip stays.
+    func poseCommand(_ change: PoseChange, skeletonID: SkeletonID, current: [JointID: Transform] = [:], objects placed: [ObjectID: simd_double4x4] = [:],
                      keys: PoseKeyTarget? = nil, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
@@ -153,34 +209,40 @@ public extension DocumentSnapshot {
             if turned { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
             if moved { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
             if sized { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
+            guard keys == nil, turned || moved || sized else { continue }
+            var stored = rig.poseOverrides[id] ?? bone.restLocalTransform
+            if turned { stored.rotation = value.rotation }
+            if moved { stored.translation = value.translation }
+            if sized { stored.scale = value.scale }
             // A bone at rest needs no override, and resetting leaves no residue in the file.
-            next.poseOverrides[id] = value == (try? bone.restLocalTransform.normalized()) || value == bone.restLocalTransform ? nil : value
+            next.poseOverrides[id] = stored == (try? bone.restLocalTransform.normalized()) || stored == bone.restLocalTransform ? nil : stored
         }
+        let before = goalPositions(of: skeletonID, objects: placed)
         for (id, point) in change.goals.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             guard let index = next.ikConstraints.firstIndex(where: { $0.id == id }), point.isFinite else {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
             }
             let goal = next.ikConstraints[index]
+            if let old = before[id], simd_distance(old, point) <= 1e-9 { continue }
             if goal.targetObjectID == nil, keys != nil {
                 // A plain point cannot be keyed. Give the goal an object, as an animator would.
                 let taken = Set(objects.values.map(\.name) + commands.compactMap { if case .addObject(let object, _, _) = $0 { return object.name }; return nil })
                 let base = "\(goal.name) Goal"
                 var name = base, number = 2
                 while taken.contains(name) { name = "\(base) \(number)"; number += 1 }
-                let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: point), renderVisible: false, kind: .empty)
+                let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: goal.targetWorldPosition), renderVisible: false, kind: .empty)
                 commands.append(.addObject(object: object))
                 next.ikConstraints[index].targetObjectID = object.id
-                next.ikConstraints[index].targetWorldPosition = point
                 key(.objectTranslation(object.id), .vec3(point))
                 continue
             }
             if let id = goal.targetObjectID {
                 guard let object = objects[id] else { throw PolyCoreError.invalidOperation("The IK goal object is missing.") }
                 try refuseKeyed(.objectTranslation(id), object.name)
-                let parent = object.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+                let parent = object.parentID.map { placed[$0] ?? worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
                 var place = object.transform
                 place.translation = parent.inverse.transformPoint(point)
-                commands.append(.setTransform(objectID: id, transform: place))
+                if keys == nil { commands.append(.setTransform(objectID: id, transform: place)) }
                 key(.objectTranslation(id), .vec3(place.translation))
             } else {
                 next.ikConstraints[index].targetWorldPosition = point

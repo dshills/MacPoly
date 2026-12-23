@@ -21,11 +21,13 @@ Choose **Pose Bones** and click a bone. Hold Shift for several, or drag a box ar
 - A connected bone cannot be moved away from its parent. Turn on **Follow Chain** to turn the bones above it instead.
 - A bone that IK or a constraint fully holds says so when you try to turn it.
 - With **Auto Key** on, each drag stores keys at the playhead. An IK goal without an object gets one, so that it can hold keys.
+- A key belongs to the current clip. The pose in other clips stays as it was.
 - **Add Key** (K) keys the selected bones as they stand.
 - Escape cancels a drag. Escape again leaves the tool.
 
 **Copy**, **Paste** and **Paste Mirrored** work on the selected bones, or on all bones. Poses paste between characters with the same bone names.
-**Reset** puts bones back to rest. **Poses** saves poses and blends toward them. **In-Between** sets a pose between the keys on both sides of the playhead.
+They also carry where hands and feet with IK are.
+**Reset** puts bones back to rest, and their IK goals with them. **Poses** saves poses and blends toward them. **In-Between** sets a pose between the keys on both sides of the playhead.
 
 ## Weights
 
@@ -38,7 +40,7 @@ A part without a bone inside uses the nearest bone. Points without a solution ar
 - **Add**, **Subtract**, **Set** and **Smooth** use Size and Strength. `[` and `]` change the size.
 - **Gradient** goes from full weight at the start of the drag to none at its end.
 - **Mirror** also paints the bone on the other side. **Lock** protects the weights of a bone.
-- **Weight Tools** smooths, sharpens, mirrors, limits or cleans the whole mesh.
+- **Weight Tools** smooths, sharpens, mirrors, limits or cleans the whole mesh. Points a tool had to leave alone are listed, and a button selects them.
 
 Sides are matched by name, such as `Hand.L` and `Hand.R`, and by place. Bones on the center line mirror onto themselves.
 
@@ -63,7 +65,7 @@ Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and e
 
 - GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
 - `.blend` files name each bone constraint they cannot store.
-- Projects with the new constraints need MacPoly 1.14 or newer. Other projects do not change.
+- Projects with the new constraints, keyed bone scale or saved poses with IK goals need MacPoly 1.14 or newer. Other projects do not change.
 
 ## Connected tools
 

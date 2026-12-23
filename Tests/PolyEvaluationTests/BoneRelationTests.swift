@@ -76,6 +76,18 @@ final class BoneRelationTests: XCTestCase {
         XCTAssertLessThan(SkinningEvaluator.extractRotation(try XCTUnwrap(solve(rig).jointWorldMatrices[b.id])).angularDistanceDegrees(to: turn), 1e-6)
     }
 
+    func testEveryCurveIsOfferedAlsoOneNoBoneFollowsYet() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.cube(size: [1, 1, 1])
+        let curve = SceneObject(name: "Tail", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        doc.objects[curve.id] = curve
+        doc.meshes[mesh.meshID] = mesh
+        XCTAssertEqual(doc.curveObjects.count, 0)
+        doc.geometrySources[mesh.meshID] = .curve(CurveSource(points: [CurvePoint(.zero), CurvePoint([1, 0, 0])]))
+        XCTAssertEqual(doc.curveObjects.map(\.id), [curve.id])
+        XCTAssertTrue(doc.rigCurves.isEmpty)
+    }
+
     func testStretchReachesTheTargetAndKeepsVolume() throws {
         var rig = try chain(3, connected: true)
         let bone = rig.joints[1].id, target = SIMD3<Double>(1.2, 0.9, 0.3)

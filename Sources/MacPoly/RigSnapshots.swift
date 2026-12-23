@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import PolyCore
 import PolyEvaluation
+import PolyExchange
 import PolyMetal
 import simd
 
@@ -215,15 +216,27 @@ extension InterfacePicture {
         try expect(raised.headWorld.y > hand.headWorld.y + 0.05, "dragging the hand solves the arm")
         try expect(state.snapshot.clips.values.contains { !$0.tracks.isEmpty }, "Auto Key stored the goal")
         try expect(state.selection.selectedObjectIDs == [id] && state.selection.activeObjectID == id, "Auto Key keeps the selection")
+        let far = try bone("Hand.R", state).headWorld, near = try bone("Hand.L", state).headWorld
+        state.rig.copyPose(editor: state)
+        state.rig.pastePose(mirrored: true, editor: state)
+        try expect(simd_distance(try bone("Hand.R", state).headWorld, [-near.x, near.y, near.z]) < 0.02 && simd_distance(far, [-near.x, near.y, near.z]) > 0.05, "a mirrored pose moves the IK hand")
+        try await undo(state)
         state.currentFrame = 12
         _ = try await view(controller)
         let again = try grip(.yAxis, canvas, state)
         try await gesture([again, NSPoint(x: again.x, y: again.y + 60)], canvas)
+        func output() throws -> ([UInt8], Data) {
+            guard let packet = state.currentPacket else { throw CheckFailure(description: "Check failed: a scene to render") }
+            return (try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: 320, height: 200), try exportGLB(snapshot: state.committedSnapshot, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).data)
+        }
+        let plain = try output()
         state.rig.trails.isOn = true
         state.rig.trails.ghostsPerSide = 2
         _ = state.buildOverlayContext()
         try await Task.sleep(for: .milliseconds(600))
         try expect((state.buildOverlayContext().sketch?.lines.count ?? 0) >= 6, "trails and ghosts are drawn")
+        let shown = try output()
+        try expect(shown == plain && plain.0.contains { $0 != plain.0[0] }, "trails and ghosts change neither the render nor the GLB")
         state.setWorkspace(.render)
         try expect(state.buildOverlayContext().sketch == nil, "the render stage never shows them")
         state.setWorkspace(.model)

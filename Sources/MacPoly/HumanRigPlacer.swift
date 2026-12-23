@@ -12,6 +12,8 @@ final class HumanRigPlacer {
     private(set) var held: HumanRigMarkers.Marker?
     private(set) var hovered: HumanRigMarkers.Marker?
     @ObservationIgnored private var probe: BodyProbe?
+    /// Where the body stood when its markers were placed. Its weights are solved there too.
+    @ObservationIgnored private var world = matrix_identity_double4x4
     @ObservationIgnored private var before: HumanRigMarkers?
     @ObservationIgnored private var run = UUID()
 
@@ -22,6 +24,7 @@ final class HumanRigPlacer {
         guard let data = editor.snapshot.objects[id]?.kind.meshData, let mesh = editor.snapshot.meshes[data.meshID] else { return }
         objectID = id
         let world = editor.currentPacket?.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id), token = run
+        self.world = world
         Task { [weak self, weak editor] in
             do {
                 let found = try await Task.detached(priority: .userInitiated) {
@@ -107,9 +110,9 @@ final class HumanRigPlacer {
     func apply(editor: DocumentEditorState) {
         guard let objectID, let markers else { return }
         if let problem { editor.reportTransientError(problem); return }
-        let document = editor.committedSnapshot
+        let document = editor.committedSnapshot, world = world
         editor.rig.calculate("Add Human Rig", editor: editor) { work, report in
-            try document.humanRigCommand(objectID: objectID, markers: markers, work: work, progress: report)
+            try document.humanRigCommand(objectID: objectID, markers: markers, meshWorldMatrix: world, work: work, progress: report)
         } then: { made in
             guard editor.commit(made.command) else { return }
             editor.rig.startPosing(made.skeletonID, editor: editor)

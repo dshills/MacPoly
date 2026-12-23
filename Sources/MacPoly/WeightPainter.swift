@@ -215,10 +215,17 @@ final class WeightPainter {
         editor.rig.calculate(tool.title, editor: editor) { work, _ in
             try binding.applying(tool, mesh: mesh, world: world, skeleton: rig, work: work)
         } then: { result in
-            guard result.changedVertices > 0 else { editor.statusBannerMessage = "\(tool.title) changed nothing."; return }
+            guard result.changedVertices > 0 else {
+                let skipped = result.skippedVertexIDs
+                editor.rig.unsolved = skipped.isEmpty ? nil : .init(object: id, vertices: skipped, bound: false)
+                editor.statusBannerMessage = "\(tool.title) changed nothing." + (skipped.isEmpty ? "" : " \(skipped.count.formatted()) points could not change: \(RigTool.list(skipped)).")
+                return
+            }
             guard editor.commit(.batch(commands: [.bindMeshToSkeleton(objectID: id, binding: result.binding)], label: tool.title)) else { return }
             var text = "\(tool.title): \(result.changedVertices.formatted()) points changed."
-            if !result.skippedVertexIDs.isEmpty { text += " \(result.skippedVertexIDs.count.formatted()) had no match and stayed as they were." }
+            let skipped = result.skippedVertexIDs
+            editor.rig.unsolved = skipped.isEmpty ? nil : .init(object: id, vertices: skipped, bound: false)
+            if !skipped.isEmpty { text += " \(skipped.count.formatted()) stayed as they were: \(RigTool.list(skipped))." }
             if !result.unpairedBones.isEmpty { text += " No partner for \(result.unpairedBones.prefix(3).joined(separator: ", "))." }
             editor.statusBannerMessage = text
         }
