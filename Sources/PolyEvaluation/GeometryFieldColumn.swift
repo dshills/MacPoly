@@ -40,6 +40,18 @@ enum FieldColumn: Sendable, Equatable, Codable {
         }
     }
 
+    /// A copy of some rows, without a hold on the whole column.
+    func rows(_ range: Range<Int>) -> Self {
+        switch self {
+        case .uniform: self
+        case .floats(let x): .floats(Array(x[range]))
+        case .ints(let x): .ints(Array(x[range]))
+        case .bools(let x): .bools(Array(x[range]))
+        case .vectors(let x): .vectors(Array(x[range]))
+        case .colors(let x): .colors(Array(x[range]))
+        }
+    }
+
     var type: GeometryFieldType? {
         switch self {
         case .uniform(let x): x.fieldType

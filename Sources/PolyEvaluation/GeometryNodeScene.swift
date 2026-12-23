@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import PolyCore
 import simd
 
@@ -170,6 +171,54 @@ public struct GeometryNodeScene: Sendable {
     }
 }
 
+/// Recent blocks of lookup rows, so that a change elsewhere in a graph does not search the same surface again.
+/// Keys name every input, so an entry never goes stale. The least recently used ones leave first.
+final class GeometryLookupMemory: Sendable {
+    static let shared = GeometryLookupMemory(maxBytes: 32 << 20)
+
+    private struct State {
+        var columns: [Data: (column: FieldColumn, bytes: Int, used: UInt64)] = [:]
+        var bytes = 0
+        var clock: UInt64 = 0
+    }
+
+    private let maxBytes: Int
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    init(maxBytes: Int) { self.maxBytes = maxBytes }
+
+    var bytes: Int { state.withLock { $0.bytes } }
+
+    func column(_ key: Data) -> FieldColumn? {
+        state.withLock { state in
+            guard let known = state.columns[key] else { return nil }
+            state.clock += 1
+            state.columns[key]!.used = state.clock
+            return known.column
+        }
+    }
+
+    func store(_ column: FieldColumn, for key: Data) {
+        // Vectors and colors take 32 bytes a row. The rest covers the key and the entry.
+        let stride = switch column {
+        case .vectors, .colors: 32
+        case .bools: 1
+        default: 8
+        }
+        let size = 256 + (column.count ?? 1) * stride
+        guard size <= maxBytes else { return }
+        state.withLock { state in
+            state.clock += 1
+            if let old = state.columns.updateValue((column, size, state.clock), forKey: key) { state.bytes -= old.bytes }
+            state.bytes += size
+            while state.bytes > maxBytes, let oldest = state.columns.min(by: { $0.value.used < $1.value.used }) {
+                state.columns[oldest.key] = nil
+                state.bytes -= oldest.value.bytes
+            }
+        }
+    }
+}
+
 /// Surface queries shared by every field of one evaluation.
 final class GeometrySurfaceLookups {
     struct Target {
@@ -188,6 +237,38 @@ final class GeometrySurfaceLookups {
     init(_ scene: GeometryNodeScene?, maxTriangles: Int) {
         self.scene = scene
         self.maxTriangles = maxTriangles
+    }
+
+    /// Names everything a lookup depends on besides its points: the source, its place and the question.
+    /// Nil when the scene carries no digest to tell its sources apart.
+    func memoryBase(_ node: GeometryFieldNode) throws -> SHA256? {
+        guard let scene, !scene.digest.isEmpty, let id = node.key.flatMap(ObjectID.init(uuidString:)),
+              let source = scene.objects[id] else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var hash = SHA256()
+        for part in [Data(scene.digest.utf8), Data("\(id.uuidString) \(node.op.rawValue) \(maxTriangles)".utf8), try encoder.encode(node.value)] {
+            withUnsafeBytes(of: UInt64(part.count).littleEndian) { hash.update(bufferPointer: $0) }
+            hash.update(data: part)
+        }
+        let matrix = try scene.placement(source.world, relative: true, single: true)
+        withUnsafeBytes(of: matrix) { hash.update(bufferPointer: $0) }
+        return hash
+    }
+
+    /// The name of one block of rows, or nil when a port holds something other than vectors.
+    static func memoryKey(_ base: SHA256, ports: [FieldColumn], rows: Range<Int>) -> Data? {
+        var hash = base
+        withUnsafeBytes(of: UInt64(rows.count).littleEndian) { hash.update(bufferPointer: $0) }
+        for port in ports {
+            guard port.type == .vec3 else { return nil }
+            // SIMD3 storage has a padding lane. It must not enter the key.
+            withUnsafeTemporaryAllocation(of: SIMD4<Double>.self, capacity: rows.count) { block in
+                for (i, row) in rows.enumerated() { block[i] = SIMD4(port[row].vec3Value!, 0) }
+                hash.update(bufferPointer: UnsafeRawBufferPointer(block))
+            }
+        }
+        return Data(hash.finalize())
     }
 
     func target(_ key: String?, reader: String) throws -> Target {

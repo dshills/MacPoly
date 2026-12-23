@@ -719,21 +719,24 @@ public enum GeometryNodeEvaluator {
         var countLE = UInt64(points.count).littleEndian
         withUnsafeBytes(of: &countLE) { hasher.update(bufferPointer: $0) }
 
-        func feedDouble(_ d: Double) {
-            let norm = (d == 0.0) ? 0.0 : d
-            var bits = norm.bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { hasher.update(bufferPointer: $0) }
-        }
-
-        for pt in points {
-            feedDouble(pt.position.x)
-            feedDouble(pt.position.y)
-            feedDouble(pt.position.z)
-            feedDouble(pt.normal.x)
-            feedDouble(pt.normal.y)
-            feedDouble(pt.normal.z)
-            feedDouble(pt.rotationY)
-            feedDouble(pt.scale)
+        func bits(_ d: Double) -> UInt64 { (d == 0.0 ? 0.0 : d).bitPattern.littleEndian }
+        // Eight words per point, in blocks: the same bytes as one update per number, with far fewer calls.
+        withUnsafeTemporaryAllocation(of: UInt64.self, capacity: 512 * 8) { words in
+            for start in stride(from: 0, to: points.count, by: 512) {
+                let count = min(512, points.count - start)
+                for i in 0..<count {
+                    let pt = points[start + i], at = i * 8
+                    words[at] = bits(pt.position.x)
+                    words[at + 1] = bits(pt.position.y)
+                    words[at + 2] = bits(pt.position.z)
+                    words[at + 3] = bits(pt.normal.x)
+                    words[at + 4] = bits(pt.normal.y)
+                    words[at + 5] = bits(pt.normal.z)
+                    words[at + 6] = bits(pt.rotationY)
+                    words[at + 7] = bits(pt.scale)
+                }
+                hasher.update(bufferPointer: UnsafeRawBufferPointer(start: words.baseAddress, count: count * 64))
+            }
         }
         let digest = hasher.finalize()
         return digest.hexText
