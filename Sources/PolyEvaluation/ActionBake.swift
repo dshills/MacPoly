@@ -41,8 +41,6 @@ public extension AnimationEvaluator {
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
         var trackIndices = [TrackTarget: Int]()
-        // A size track is only written for bones that can change size.
-        let scaled = try SkinningEvaluator.scalableJoints(in: snapshot, clip: clip)
         for frame in clip.startFrame...stop {
             let tick = clip.tick(atFrame: frame)
             let result = evaluateWithDiagnostics(snapshot: snapshot, clipID: clipID, tick: tick)
@@ -109,8 +107,14 @@ public extension AnimationEvaluator {
                     if let position = pose.jointTranslations[joint.id] {
                         try append(.jointTranslation(skeleton.id, joint.id), .vec3(position))
                     }
-                    if scaled.contains(joint.id) {
-                        try append(.jointScale(skeleton.id, joint.id), .vec3(pose.jointScales[joint.id] ?? joint.restLocalTransform.scale))
+                    // The size track starts when a size first differs from rest, with rest on the frames before.
+                    let size = TrackTarget.jointScale(skeleton.id, joint.id), rest = joint.restLocalTransform.scale
+                    let known = trackIndices[size] != nil
+                    guard known || pose.jointScales[joint.id] != nil else { continue }
+                    try append(size, .vec3(pose.jointScales[joint.id] ?? rest))
+                    if !known, frame > clip.startFrame, let index = trackIndices[size] {
+                        let before = (clip.startFrame..<frame).map { Keyframe(tick: clip.tick(atFrame: $0), value: .vec3(rest)) }
+                        baked.tracks[index].keyframes.insert(contentsOf: before, at: 0)
                     }
                 }
             }
