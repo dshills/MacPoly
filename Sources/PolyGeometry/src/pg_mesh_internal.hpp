@@ -679,6 +679,11 @@ PGStatus cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID,
                      double firstFraction, double secondFraction, PGMeshRef* outMesh,
                      PGRemapTable* outRemap, PGDiagnosticList* diagnostics);
 
+// Bevel for the edit command (strict) and the modifier. Without `strict`, corners
+// supported since the first version keep their result even where a face folds.
+PGStatus bevelMeshEdges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments,
+                        bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+
 // Affine matrices assembled via inverse(sourceWorld) * targetWorld can
 // accumulate roundoff in their final row. Reject genuine perspective.
 inline bool normalizeAffineRow(PGMat4d& m) {
