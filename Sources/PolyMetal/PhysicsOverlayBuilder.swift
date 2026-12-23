@@ -45,6 +45,7 @@ public final class PhysicsOverlayBuilder {
         }
         let hasJoints = isObjectMode && snapshot.physics?.joints.isEmpty == false
         if !entries.isEmpty { entries = entries.filter { taking.contains($0.key) } }
+        if !matching.isEmpty { matching = matching.filter { taking.contains($0.key) } }
         guard hasJoints || !taking.isEmpty else { return nil }
 
         var state = PhysicsOverlayState(), meshes = [ObjectID: EvaluatedRenderMesh]()
