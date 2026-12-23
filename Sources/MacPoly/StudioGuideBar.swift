@@ -29,6 +29,9 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        if editor.curves.canvas.isDrawing(editor) {
+            now.curve = .drawing(points: editor.curves.canvas.drawnPoints, freehand: editor.curves.canvas.options.style == .freehand)
+        } else if editor.curves.canvas.isEditing(editor) { now.curve = .editing(editor.curves.situation(editor)) }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
@@ -36,7 +39,7 @@ struct StudioGuideBar: View {
         now.shortcut = { editor.shortcut($0) }
         if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
             now.subject = switch object.kind {
-            case .mesh: .mesh
+            case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
             default: .other

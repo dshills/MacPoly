@@ -112,6 +112,10 @@ struct ViewportContainerView: View {
                         RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
                             .frame(width: 0, alignment: .topLeading)
                     }
+                    if CurveHUD.isShown(editorState) {
+                        CurveHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                            .frame(width: 0, alignment: .topLeading)
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { statusBadges }.fixedSize()
                         VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)

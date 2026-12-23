@@ -263,6 +263,7 @@ public final class DocumentEditorState {
     let uv = UVTool()
     let sculptTool = SculptTool()
     let rig = RigTool()
+    let curves = CurveDesk()
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
@@ -479,11 +480,16 @@ public final class DocumentEditorState {
             canUndo: history.canUndo,
             canRedo: history.canRedo,
             hasMetalDevice: isMetalAvailable,
-            isTextFieldFocused: isTextFieldFocused
+            isTextFieldFocused: isTextFieldFocused,
+            curve: curves.situation(self)
         )
     }
 
     public var selectionSummaryText: String {
+        if curves.canvas.isEditing(self), let curve = curves.active(self)?.curve {
+            let count = curves.chosen(in: curve).touched.count
+            return "\(activeObject?.name ?? "Curve"): \(count) \(count == 1 ? "point" : "points") selected"
+        }
         switch selection.mode {
         case .object:
             let count = selection.selectedObjectIDs.count
@@ -4293,6 +4299,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
         default: break
         }

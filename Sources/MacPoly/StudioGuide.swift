@@ -18,9 +18,11 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, other }
+    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, other }
 
     enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
+
+    enum Curve: Equatable { case drawing(points: Int, freehand: Bool), editing(CurveSituation) }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -36,6 +38,8 @@ struct StudioGuide: Equatable {
         var sculptOutline: String?
         /// Set while the canvas works on a rig.
         var rig: Rig?
+        /// Set while the canvas draws a curve or shows its points.
+        var curve: Curve?
         var viewingCamera: String?
         /// Set while a brush paints color onto the object.
         var isPainting = false
@@ -60,6 +64,8 @@ struct StudioGuide: Equatable {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
         } else if let rig = now.rig {
             steps = Self.rigging(rig, now, command)
+        } else if let curve = now.curve, now.workspace != .render {
+            steps = Self.curving(curve, now, command)
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
@@ -88,6 +94,8 @@ struct StudioGuide: Equatable {
                 let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
                             "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
                 steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"), command("Frame", "viewport.frameSelection")]
+            case .curve: steps = [Step("Edit the points to bend it, or set its thickness and profile on the right"), command("Edit Points", "mode.toggleEdit"),
+                                  command("Frame", "viewport.frameSelection")]
             case .camera: steps = [Step("Move the camera here, or set its lens on the right"), command("Frame", "viewport.frameSelection")]
             case .light: steps = [Step("Move the light here, or set its brightness on the right"), command("Frame", "viewport.frameSelection")]
             case .picture:
@@ -95,6 +103,26 @@ struct StudioGuide: Equatable {
             case .lockedPicture: steps = [Step("This picture is locked. Unlock it on the right to change it"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
+        }
+    }
+
+    private static func curving(_ curve: Curve, _ now: Situation, _ command: (String, String) -> Step) -> [Step] {
+        switch curve {
+        case .drawing(let points, true):
+            return points == 0 ? [Step("Drag to draw the curve in one line"), Step("Cancel", key: "⎋")]
+                : [Step("Drag to draw on, or finish the curve"), Step("Finish", key: "↩"), Step("Cancel", key: "⎋")]
+        case .drawing(let points, false):
+            if points == 0 { return [Step("Click where the curve starts. Drag while you click to bend it"), Step("Cancel", key: "⎋")] }
+            let next = points < 3 ? "Click where the curve goes next" : "Click where the curve goes next, or the first point to close it"
+            return [Step(next)] + (points > 1 ? [Step("Finish", key: "↩")] : []) + [Step("Cancel", key: "⎋")]
+        case .editing(let curve):
+            let done = command("Done Editing", "mode.toggleEdit")
+            if curve.chosen.isEmpty { return [Step("Click a point of the curve. Hold Shift to choose more"), done] }
+            let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it", "Scale": "Drag the handles to resize it"][now.tool]
+                ?? "Choose Move, Rotate or Scale on the left"
+            // The step that fits the choice best comes first.
+            let own: CurveCommand = curve.choseOnlyEnds ? .extend : .insert
+            return [Step(verb), command(own == .extend ? "Extend" : "Insert Point", own.rawValue), done]
         }
     }
 
