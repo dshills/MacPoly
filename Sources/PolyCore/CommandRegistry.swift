@@ -326,6 +326,22 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, shortcut, path, tip) in [
+            ("edit.copyObjects", "Copy Objects", KeyShortcut(key: "c", modifiers: [.command]), "Copy", "Copy the selected objects with their children, materials, modifiers and rigs."),
+            ("edit.cutObjects", "Cut Objects", KeyShortcut(key: "x", modifiers: [.command]), "Cut", "Copy the selected objects and remove them from the project."),
+            ("edit.pasteObjects", "Paste Objects", KeyShortcut(key: "v", modifiers: [.command]), "Paste", "Add the copied objects to this project."),
+            ("edit.pasteObjectsInPlace", "Paste Objects in Place", KeyShortcut(key: "v", modifiers: [.command, .shift]), "Paste in Place", "Add the copied objects exactly where they were.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Edit", tooltip: tip, scope: .global,
+                                           defaultShortcut: shortcut, menuPath: "Edit > " + path)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if id != "edit.copyObjects", ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if id.hasPrefix("edit.paste") { return .enabled }
+                if ctx.mode != .object { return .disabled(reason: "Go back to Object mode to copy whole objects.") }
+                return ctx.selection.selectedObjectIDs.isEmpty ? .disabled(reason: "Select objects first.") : .enabled
+            }
+        }
+
         for (id, title, key, tip) in [
             ("select.tool.box", "Box Select", "v", "Drag a box around what you want to select."),
             ("select.tool.lasso", "Lasso Select", "l", "Draw around what you want to select."),

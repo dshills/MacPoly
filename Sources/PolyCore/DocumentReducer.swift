@@ -2472,7 +2472,7 @@ public enum DocumentReducer {
         return result
     }
 
-    private static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
+    static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
         let existing = Set(snapshot.objects.values.map(\.name))
         if !existing.contains(base) { return base }
         var index = 1

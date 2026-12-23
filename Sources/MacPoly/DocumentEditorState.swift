@@ -4109,6 +4109,13 @@ public final class DocumentEditorState {
             return
         }
         if let action = VisibilityAction(rawValue: id) { changeVisibility(action); return }
+        switch id {
+        case "edit.copyObjects": copySelectedObjects(); return
+        case "edit.cutObjects": cutSelectedObjects(); return
+        case "edit.pasteObjects": pasteObjects(); return
+        case "edit.pasteObjectsInPlace": pasteObjects(inPlace: true); return
+        default: break
+        }
         if let shape = SelectionShape(commandID: id) { select.choose(shape, editor: self); return }
         if let shading = MeshShadingAction(rawValue: id) {
             applyMeshOperation(.shading(shading), label: shading.title)

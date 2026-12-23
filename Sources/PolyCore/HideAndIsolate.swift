@@ -198,12 +198,14 @@ public extension MeshHandle {
     /// edit took away every visible face, the rest comes back into view.
     internal func protectingHiddenParts(in edited: MeshHandle) throws -> MeshHandle {
         guard let shown = visibleComponents() else { return edited }
-        func hidden(_ mesh: MeshHandle) -> Set<UInt64> { Set(mesh.faces.lazy.filter { $0.flags & Self.hiddenBit != 0 }.map(\.id)) }
-        let before = hidden(self)
-        guard hidden(edited) == before else {
+        let before = Set(faces.lazy.filter { $0.flags & Self.hiddenBit != 0 }.map(\.id))
+        guard before.isSubset(of: edited.faces.lazy.map(\.id)) else {
             throw PolyCoreError.invalidOperation("This would change hidden faces. Reveal them first.")
         }
-        var result = edited
+        // New faces can take the mark over from a hidden neighbour, but only what was hidden stays hidden.
+        var result = try edited.settingFaceSetValues(zip(edited.faces, edited.faceSetValues).map { face, value in
+            before.contains(face.id) ? value | Self.hiddenBit : value & Self.faceSetBits
+        })
         let own = vertices
         var places: [UInt64: SIMD3<Double>] = [:]
         for vertex in own where !shown.vertices.contains(vertex.id) { places[vertex.id] = SIMD3(pgVec3d: vertex.position) }
@@ -214,7 +216,7 @@ public extension MeshHandle {
             moved = true
             return place
         }
-        if moved { result = try edited.rebuildingWithPositions(positions).get() }
+        if moved { result = try result.rebuildingWithPositions(positions).get() }
         return before.count == edited.faceCount ? try result.revealingParts() : result
     }
 }

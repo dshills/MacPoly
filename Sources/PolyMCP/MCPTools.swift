@@ -4463,6 +4463,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "clipboard_use": return try await handleClipboardUse(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)

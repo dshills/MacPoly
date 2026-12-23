@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PolyCore
 
 extension MCPToolRegistry {
@@ -12,8 +13,56 @@ extension MCPToolRegistry {
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'."),
                 "domain": S.string("Act on mesh parts of this kind. Needs exactly one mesh object.", enumValues: ComponentDomain.allCases.map(\.rawValue)),
                 "ids": S.array(items: S.integer("Component ID."), description: "Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.")
+            ], required: ["action"])),
+        MCPToolSchema(name: "clipboard_use",
+            description: "Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.",
+            inputSchema: S.object(properties: [
+                "action": S.string("What to do.", enumValues: ["copy", "cut", "paste"]),
+                "objects": S.array(items: S.string("Object name or UUID."), description: "Copy and cut: the objects. Default: the current selection."),
+                "offset": S.array(items: S.number("Meters."), description: "Paste: how far to move the copy, as x, y and z. Default: none.")
             ], required: ["action"]))]
     }()
+
+    /// One for all projects of this app, so that a copy from one can be pasted into another.
+    private static let objectClip = OSAllocatedUnfairLock<ObjectClip?>(initialState: nil)
+
+    func handleClipboardUse(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENTS", message: message) }
+        let action = try requireString("action", in: args)
+        guard ["copy", "cut", "paste"].contains(action) else { throw invalid("action must be copy, cut or paste.") }
+        let known: Set = action == "paste" ? ["action", "offset"] : ["action", "objects"]
+        let unknown = args.keys.filter { !known.contains($0) }.sorted()
+        guard unknown.isEmpty else { throw invalid("Remove \(unknown.joined(separator: ", ")). For \(action), use \(known.sorted().joined(separator: " and ")).") }
+        let snapshot = await host.readSnapshot()
+        func listed(_ ids: [ObjectID], in scene: DocumentSnapshot) -> JSONValue {
+            .array(ids.compactMap { id in scene.objects[id].map { .object(["objectID": .string(id.uuidString), "name": .string($0.name)]) } })
+        }
+        if action == "paste" {
+            guard let clip = Self.objectClip.withLock({ $0 }) else { throw MCPToolError(code: "NOTHING_COPIED", message: "Copy objects with action 'copy' first.") }
+            var offset = SIMD3<Double>.zero
+            if let raw = args["offset"] {
+                guard let values = raw.arrayValue?.compactMap(\.doubleValue), values.count == 3 else { throw invalid("offset must be three numbers.") }
+                offset = SIMD3(values[0], values[1], values[2])
+            }
+            let paste = try snapshot.paste(clip, offset: offset)
+            let after = try await host.applyCommand(paste.command, label: paste.command.undoLabel).snapshot
+            return .json(.object(["pasted": listed(paste.objects, in: after), "notes": .array(paste.notes.map(JSONValue.string))]))
+        }
+        var ids = await host.readSelection().selectedObjectIDs
+        if let list = args["objects"] {
+            guard let values = list.arrayValue, !values.isEmpty else { throw invalid("objects must be a list of names or UUIDs.") }
+            ids = try values.map {
+                guard let key = $0.stringValue else { throw invalid("objects must be a list of names or UUIDs.") }
+                return try resolveObject(key, in: snapshot).id
+            }
+        }
+        let clip = try snapshot.copyObjects(ids)
+        if action == "cut" {
+            _ = try await host.applyCommand(.deleteObjects(objectIDs: ids, keepChildren: false), label: ids.count == 1 ? "Cut \(clip.names[0])" : "Cut \(ids.count) Objects")
+        }
+        Self.objectClip.withLock { $0 = clip }
+        return .json(.object([action == "cut" ? "removed" : "copied": listed(clip.objects, in: snapshot)]))
+    }
 
     func handleViewVisibility(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENTS", message: message) }

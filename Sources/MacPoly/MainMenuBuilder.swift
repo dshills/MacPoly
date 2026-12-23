@@ -157,6 +157,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let inPlace = menu.addItem(withTitle: "Paste in Place", action: #selector(StudioWindowController.pasteInPlaceAction(_:)), keyEquivalent: "V")
+        inPlace.keyEquivalentModifierMask = [.command, .shift]
 
         menu.addItem(.separator())
         menu.addItem(withTitle: "Move to Collection…", action: #selector(StudioWindowController.moveToCollectionAction(_:)), keyEquivalent: "")

@@ -1,0 +1,138 @@
+import XCTest
+import simd
+@testable import PolyCore
+
+final class ObjectClipTests: XCTestCase {
+    private struct Scene {
+        var document = DocumentSnapshot.makeEmpty()
+        var body = ObjectID(), child = ObjectID(), cutter = ObjectID(), parent = ObjectID()
+        var material = MaterialID(), rig = SkeletonID(), joint = JointID(), clip = ClipID()
+    }
+
+    /// A skinned, painted, animated body with a child and a boolean cutter, below a parent that moved.
+    private func makeScene() throws -> Scene {
+        var s = Scene()
+        func mesh(_ id: ObjectID, _ name: String, at place: SIMD3<Double>, parent: ObjectID? = nil, edit: (inout MeshObjectData, MeshHandle) -> Void = { _, _ in }) {
+            let shape = MeshHandle.cube()
+            var data = MeshObjectData(meshID: shape.meshID)
+            edit(&data, shape)
+            s.document.meshes[shape.meshID] = shape
+            s.document.meshNames[shape.meshID] = name
+            var object = SceneObject(id: id, name: name, collectionID: s.document.rootCollectionID, parentID: parent, kind: .mesh(data))
+            object.transform.translation = place
+            s.document.objects[id] = object
+            s.document.objectOrder.append(id)
+            s.document.collections[s.document.rootCollectionID]?.objectIDs.append(id)
+        }
+        let material = MaterialResource(id: s.material, name: "Paint", metallicFactor: 0.3, roughnessFactor: 0.4)
+        s.document.materials[material.id] = material
+        let joint = JointNode(id: s.joint, name: "Root")
+        s.document.skeletons[s.rig] = SkeletonResource(id: s.rig, name: "Rig", joints: [joint])
+        mesh(s.parent, "Parent", at: [10, 0, 0])
+        mesh(s.cutter, "Cutter", at: [0, 5, 0])
+        mesh(s.body, "Body", at: [1, 2, 3], parent: s.parent) { data, shape in
+            data.materialSlots = [material.id]
+            data.modifiers = [ModifierSpec(name: "Cut", kind: .boolean(operation: .difference, targetObjectID: s.cutter))]
+            data.skinBinding = MeshSkinBinding(skeletonID: s.rig, vertexWeights: Dictionary(uniqueKeysWithValues: shape.vertices.map {
+                ($0.id, VertexSkinInfluence(jointIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0]))
+            }))
+        }
+        mesh(s.child, "Child", at: [0, 1, 0], parent: s.body)
+        s.document.clips[s.clip] = AnimationClip(id: s.clip, name: "Walk", tracks: [
+            AnimationTrack(target: .jointRotation(s.rig, s.joint), keyframes: [Keyframe(tick: 0, value: .quat(.identity))]),
+            AnimationTrack(target: .objectTranslation(s.child), keyframes: [Keyframe(tick: 0, value: .vec3([0, 1, 0]))]),
+            AnimationTrack(target: .objectTranslation(s.parent), keyframes: [Keyframe(tick: 0, value: .vec3([10, 0, 0]))])
+        ])
+        s.document.propertyAnimation = PropertyAnimation(custom: [CustomProperty(objectID: s.child, key: "Mood", value: 2)])
+        try s.document.validateLibraryClosure()
+        return s
+    }
+
+    private func apply(_ paste: ObjectPaste, to document: DocumentSnapshot) throws -> (scene: DocumentSnapshot, selection: SelectionState) {
+        let result = try DocumentReducer.apply(command: paste.command, to: document, selection: SelectionState()).get()
+        return (result.snapshot, result.selection)
+    }
+
+    func testPasteInTheSameProjectSharesMaterialsAndTargets() throws {
+        let s = try makeScene()
+        let paste = try s.document.paste(s.document.copyObjects([s.body]), offset: [0.5, 0, 0])
+        let (after, selection) = try apply(paste, to: s.document)
+        XCTAssertEqual(paste.objects.count, 2)
+        XCTAssertEqual(after.objects.count, 6)
+        XCTAssertEqual(selection.selectedObjectIDs, paste.objects)
+        let copies = paste.objects.compactMap { after.objects[$0] }
+        let body = try XCTUnwrap(copies.first { $0.name.hasPrefix("Body") }), child = try XCTUnwrap(copies.first { $0.name.hasPrefix("Child") })
+        XCTAssertEqual(body.parentID, s.parent)
+        XCTAssertEqual(child.parentID, body.id)
+        XCTAssertEqual(body.transform.translation, [1.5, 2, 3])
+        XCTAssertEqual(child.transform.translation, [0, 1, 0])
+        let data = try XCTUnwrap(body.kind.meshData)
+        XCTAssertEqual(data.materialSlots, [s.material])
+        XCTAssertEqual(after.materials.count, s.document.materials.count)
+        XCTAssertEqual(data.modifiers.first?.kind.targetObjectID, s.cutter)
+        XCTAssertNotEqual(data.meshID, s.document.objects[s.body]?.kind.meshData?.meshID)
+        // The copy has a rig of its own, and it moves in the same action.
+        let rig = try XCTUnwrap(data.skinBinding?.skeletonID)
+        XCTAssertNotEqual(rig, s.rig)
+        XCTAssertNotNil(after.skeletons[rig])
+        XCTAssertEqual(after.clips.count, 1)
+        XCTAssertEqual(after.clips[s.clip]?.tracks.count, 5)
+        XCTAssertEqual(Set(after.clips[s.clip]!.tracks.map(\.id)).count, 5)
+        XCTAssertEqual(after.propertyAnimation?.custom.count, 2)
+    }
+
+    func testPasteInAnotherProjectBringsEverythingAndStaysInPlace() throws {
+        let s = try makeScene(), other = DocumentSnapshot.makeEmpty()
+        let clip = try s.document.copyObjects([s.body])
+        XCTAssertFalse(clip.overlapsOriginals(in: other))
+        let paste = try other.paste(clip)
+        let (after, _) = try apply(paste, to: other)
+        XCTAssertEqual(paste.objects.count, 2)
+        XCTAssertEqual(after.objects.count, 3, "the cutter comes along")
+        XCTAssertFalse(after.objects.values.contains { $0.name == "Parent" })
+        let body = try XCTUnwrap(after.objects.values.first { $0.name == "Body" })
+        XCTAssertNil(body.parentID)
+        XCTAssertLessThan(simd_distance(after.worldMatrix(objectID: body.id).columns.3, SIMD4(11, 2, 3, 1)), 1e-9)
+        let data = try XCTUnwrap(body.kind.meshData)
+        XCTAssertEqual(after.materials[try XCTUnwrap(data.materialSlots.first ?? nil)]?.roughnessFactor, 0.4)
+        XCTAssertEqual(data.modifiers.first?.kind.targetObjectID.flatMap { after.objects[$0]?.name }, "Cutter")
+        XCTAssertEqual(after.skeletons.count, 1)
+        XCTAssertEqual(after.clips.values.first?.tracks.count, 2, "the parent's own track stays behind")
+        XCTAssertEqual(after.renderSettings.activeClipID, after.clips.keys.first)
+        try after.validateLibraryClosure()
+
+        // A second paste shares the material, and a material that changed since is not touched.
+        let (twice, _) = try apply(after.paste(clip), to: after)
+        XCTAssertEqual(twice.materials.count, after.materials.count)
+        XCTAssertEqual(twice.objects.count, 6)
+        var changed = after
+        for id in changed.materials.keys { changed.materials[id]?.roughnessFactor = 0.9 }
+        let (third, _) = try apply(changed.paste(clip), to: changed)
+        XCTAssertEqual(Set(third.materials.values.map(\.roughnessFactor)).intersection([0.4, 0.9]), [0.4, 0.9])
+    }
+
+    func testCutAndPasteIsWholeAndUndoes() throws {
+        let s = try makeScene()
+        let clip = try s.document.copyObjects([s.body, s.cutter])
+        let history = TransactionHistory(initialSnapshot: s.document)
+        XCTAssertTrue(history.commit(command: .deleteObjects(objectIDs: [s.body, s.cutter], keepChildren: false)).isCommitted)
+        XCTAssertFalse(clip.overlapsOriginals(in: history.currentSnapshot))
+        XCTAssertTrue(history.commit(command: try history.currentSnapshot.paste(clip).command).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.objects.count, 4)
+        XCTAssertEqual(Set(history.currentSnapshot.objects.values.map(\.name)), ["Parent", "Body", "Child", "Cutter"])
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.objects.count, 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), s.document.semanticHash())
+    }
+
+    func testRefusals() throws {
+        var s = try makeScene()
+        XCTAssertThrowsError(try s.document.copyObjects([]))
+        let clip = try s.document.copyObjects([s.child])
+        s.document.collections[s.document.rootCollectionID]?.locked = true
+        XCTAssertThrowsError(try s.document.paste(clip))
+        s.document.isReadOnly = true
+        XCTAssertThrowsError(try s.document.paste(clip))
+    }
+}

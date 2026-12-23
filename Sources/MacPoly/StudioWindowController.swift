@@ -108,6 +108,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
         // A sheet covers the scene, so nothing behind it may change.
         if menuItem.action == #selector(selectAllAction(_:)) { return window?.attachedSheet == nil }
+        if let known = validateClipboardItem(menuItem) { return known }
         if menuItem.action == #selector(changeVisibilityAction(_:)) { return validateVisibilityItem(menuItem) }
         if menuItem.action == #selector(chooseSelectShapeAction(_:)) { return validateSelectShapeItem(menuItem) }
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }

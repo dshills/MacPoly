@@ -50,7 +50,7 @@ private func stableLayers(_ scene: SceneDefinition) throws -> String {
     return LibraryCoding.digest(try LibraryCoding.data(digest))
 }
 
-private struct MeshBundle {
+struct MeshBundle {
     let mesh: MeshHandle
     let sculpt: MultiresSculpt?
     let geometry: GeometrySource?
