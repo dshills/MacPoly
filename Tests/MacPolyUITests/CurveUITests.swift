@@ -10,7 +10,7 @@ final class CurveUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
         app.menuBars.menuBarItems["Add"].click()
-        let entry = app.menuBars.menuItems["Bézier Circle"].firstMatch
+        let entry = app.menuBars.menuBarItems["Add"].menuItems["Bézier Circle"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 4))
         entry.click()
         XCTAssertTrue(app.descendants(matching: .any)["macpoly.inspector.curve"].firstMatch.waitForExistence(timeout: 5))
@@ -71,8 +71,10 @@ final class CurveUITests: XCTestCase {
 
     @MainActor
     private func choose(_ menu: String, _ item: String, in app: XCUIApplication) {
-        app.menuBars.menuBarItems[menu].click()
-        let entry = app.menuBars.menuItems[item].firstMatch
+        let bar = app.menuBars.menuBarItems[menu]
+        bar.click()
+        // "Draw Curve" also stands in the Add menu, so look only inside the menu that is open.
+        let entry = bar.menuItems[item].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 4), "\(menu) must offer \(item).")
         entry.click()
     }
