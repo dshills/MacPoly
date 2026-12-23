@@ -199,20 +199,20 @@ private struct ModifierCard: View {
     @ViewBuilder private var fields: some View {
         switch modifier {
         case .affine(let scale, let offset):
-            CurveNumber("Scale", scale) { change(.set(.affine(scale: $0, offset: offset))) }
-            CurveNumber("Offset", offset) { change(.set(.affine(scale: scale, offset: $0))) }
+            MotionNumber("Scale", scale) { change(.set(.affine(scale: $0, offset: offset))) }
+            MotionNumber("Offset", offset) { change(.set(.affine(scale: scale, offset: $0))) }
         case .limit(let low, let high):
-            CurveNumber("Lowest", low) { change(.set(.limit(minimum: $0, maximum: high))) }
-            CurveNumber("Highest", high) { change(.set(.limit(minimum: low, maximum: $0))) }
+            MotionNumber("Lowest", low) { change(.set(.limit(minimum: $0, maximum: high))) }
+            MotionNumber("Highest", high) { change(.set(.limit(minimum: low, maximum: $0))) }
         case .wave(let height, let hertz):
-            CurveNumber("Height", height) { change(.set(.wave(amplitude: $0, hertz: hertz))) }
-            CurveNumber("A second", hertz) { change(.set(.wave(amplitude: height, hertz: $0))) }
+            MotionNumber("Height", height) { change(.set(.wave(amplitude: $0, hertz: hertz))) }
+            MotionNumber("A second", hertz) { change(.set(.wave(amplitude: height, hertz: $0))) }
         case .noise(let height, let hertz, let seed):
-            CurveNumber("Height", height) { change(.set(.noise(amplitude: $0, hertz: hertz, seed: seed))) }
-            CurveNumber("A second", hertz) { change(.set(.noise(amplitude: height, hertz: $0, seed: seed))) }
+            MotionNumber("Height", height) { change(.set(.noise(amplitude: $0, hertz: hertz, seed: seed))) }
+            MotionNumber("A second", hertz) { change(.set(.noise(amplitude: height, hertz: $0, seed: seed))) }
             button("Try Another Pattern", "dice") { change(.set(.noise(amplitude: height, hertz: hertz, seed: .random(in: 1...999_999)))) }
         case .stepped(let ticks):
-            CurveNumber("Hold for", clip.frame(atTick: ticks), unit: "frames") { frames in
+            MotionNumber("Hold for", clip.frame(atTick: ticks), unit: "frames") { frames in
                 let ticks = frames.isFinite ? (min(max(frames, 0), 1e6) / clip.preciseFPS * Double(TimeClock.ticksPerSecond)).rounded() : 0
                 change(.set(.stepped(ticks: max(1, Int64(ticks)))))
             }
@@ -221,7 +221,7 @@ private struct ModifierCard: View {
 }
 
 /// A number that becomes one edit when the artist leaves the field or presses Return.
-private struct CurveNumber: View {
+private struct MotionNumber: View {
     let title: String
     let value: Double
     let unit: String?

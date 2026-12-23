@@ -214,7 +214,7 @@ public struct CollectionExportPlan: Sendable {
             }
             for mid in mesh.materialSlots.compactMap({ $0 }) {
                 guard let mat = snapshot.materials[mid],
-                      mat.referencedImageIDs.allSatisfy({ snapshot.images[$0]?.isMissingOrCorrupt == false }) else {
+                      mat.withoutVisualNodes.referencedImageIDs.allSatisfy({ snapshot.images[$0]?.isMissingOrCorrupt == false }) else {
                     throw ExchangeError.invalidInput("Repair the material or texture on ‘\(object.name)’.")
                 }
             }

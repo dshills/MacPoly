@@ -338,6 +338,7 @@ private extension DocumentCommand {
         case .removeShapeKey: return "Remove Shape Key"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
+        case .setMaterialNodes: return "Edit Material Nodes"
         case .selectObjects: return "Select Objects"
         case .requireRevision: return "Verify Document Revision"
         case .batch(let commands,_): return "Batch of \(commands.count) commands"

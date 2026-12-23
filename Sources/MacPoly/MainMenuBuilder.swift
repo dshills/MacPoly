@@ -14,6 +14,7 @@ public enum MainMenuBuilder {
         mainMenu.addItem(buildEditMenu())
         mainMenu.addItem(buildAddMenu())
         mainMenu.addItem(buildObjectMeshMenu())
+        mainMenu.addItem(buildCurveMenu())
         mainMenu.addItem(buildViewMenu())
         mainMenu.addItem(buildWindowMenu(appDelegate: appDelegate))
         mainMenu.addItem(buildHelpMenu(appDelegate: appDelegate))
@@ -245,6 +246,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Torus", action: #selector(StudioWindowController.addTorusAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "3D Text…", action: #selector(StudioWindowController.add3DTextAction(_:)), keyEquivalent: "")
+        curveItem(.draw, in: menu)
         menu.addItem(withTitle: "Curve Pipe / Handle", action: #selector(StudioWindowController.addCurveSweepAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bézier Circle", action: #selector(StudioWindowController.addCurveCircleAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Metaballs", action: #selector(StudioWindowController.addMetaballsAction(_:)), keyEquivalent: "")
@@ -352,6 +354,26 @@ public enum MainMenuBuilder {
 
         item.submenu = menu
         return item
+    }
+
+    // MARK: - Curve Menu
+
+    private static func buildCurveMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Curve")
+        for group: [CurveCommand] in [[.draw], [.extend, .insert, .delete, .split], [.join, .close, .reverse], [.smooth, .aligned, .free, .straight],
+                                      [.radius, .tilt], [.useAsProfile, .textOnCurve]] {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group { curveItem(command, in: menu) }
+        }
+        item.submenu = menu
+        return item
+    }
+
+    private static func curveItem(_ command: CurveCommand, in menu: NSMenu) {
+        let item = menu.addItem(withTitle: command.title, action: #selector(StudioWindowController.curveCommandAction(_:)), keyEquivalent: "")
+        item.representedObject = command.rawValue
+        item.toolTip = command.tooltip
     }
 
     // MARK: - View Menu

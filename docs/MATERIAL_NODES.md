@@ -1,0 +1,150 @@
+# Material Nodes
+
+Build a surface from patterns, pictures and colors, and watch the material change while you work. MacPoly turns the nodes into ordinary images for color, metal, roughness, bumps and glow, so the result looks the same in every view and travels to other apps.
+
+## Your first material
+
+1. Select a shape and give it a material. Open the node editor and choose its material graph.
+2. Add a **Noise** node. It makes soft clouds.
+3. Add a **Color Ramp** and connect the noise to it. Pick two or three colors, such as rust and steel.
+4. Connect the ramp to **Color** on the **Surface** node. The shape changes at once.
+5. Connect the same noise to a **Bump** node, and the bump to **Bumps** on the Surface node. Now the pattern has depth.
+
+You can also start from a ready material and change it. Each is an ordinary set of nodes.
+
+Every change is one undo step. An input of the Surface node without a connection stays a plain value and makes no image.
+
+## Nodes
+
+### Inputs
+
+| Node | What it does |
+| --- | --- |
+| Texture Coordinates | Where a point lies, on the UV map or on the object itself. |
+| Fresnel | How strongly a surface facing you reflects. |
+| Number | One number to use in several places. |
+| Color | One color to use in several places. |
+
+### Patterns and Images
+
+| Node | What it does |
+| --- | --- |
+| Noise | Soft clouds, grime and natural variation. |
+| Voronoi Cells | Cells, scales, cracks, pebbles and dots. |
+| Checker | Two colors in alternating squares. |
+| Wave | Bands or rings, for wood grain, marble and ripples. |
+| Image | A picture from this project. |
+| Gradient | A smooth fade in a line, a circle or a ball. |
+| Bricks | Rows of bricks or tiles with mortar. |
+| Magic | Swirling psychedelic colors. |
+| White Noise | A random number or color for every point or cell. |
+
+### Color
+
+| Node | What it does |
+| --- | --- |
+| Color Ramp | Turns a number into colors along a gradient. |
+| Mix Colors | Blends two colors, such as Multiply, Screen or Overlay. |
+| Color Curves | Reshapes brightness or each color channel with a curve. |
+| Hue and Saturation | Shifts hue, strength of color and brightness. |
+| Brightness and Contrast | Makes a color lighter, darker, stronger or flatter. |
+| Gamma | Darkens or lightens the middle tones. |
+| Invert | Swaps light and dark. |
+| Separate Color | Splits a color into three numbers. |
+| Combine Color | Builds a color from three numbers. |
+| Color to Gray | The brightness of a color as a number. |
+
+### Bumps
+
+| Node | What it does |
+| --- | --- |
+| Bump | Raises and lowers the surface from light and dark. |
+| Normal Map | Reads fine surface detail from a normal map image. |
+
+### Placement
+
+| Node | What it does |
+| --- | --- |
+| Mapping | Moves, turns and stretches a pattern. |
+| Separate XYZ | Splits a position into X, Y and Z. |
+| Combine XYZ | Builds a position from X, Y and Z. |
+| Vector Math | One calculation on positions or directions. |
+
+### Numbers
+
+| Node | What it does |
+| --- | --- |
+| Math | One calculation on up to three numbers. |
+| Map Range | Stretches one range of numbers onto another. |
+| Clamp | Keeps a number between two limits. |
+
+### Surface
+
+| Node | What it does |
+| --- | --- |
+| Surface | The finished surface: color, metal, roughness, bumps, glow and see-through areas. |
+
+A Color Ramp holds 1 to 32 colors. A Color Curves node has one curve for all channels and one each for red, green and blue, with 2 to 16 points. Colors in automation are linear.
+
+## Following a shape
+
+Patterns normally lie on the flat UV map, so they can break at a seam. Choose an object to follow, and patterns use its real shape instead and run across seams.
+
+The object needs a UV map in which every face has its own place. If it has none, allow MacPoly to make one. When the shape changes later, the material says that it is out of date. Update it to make the images again. If the object is deleted, the material keeps its look and says which shape is missing.
+
+## Image size
+
+Choose 256, 512, 1024, 2048 or 4096 pixels. 1024 suits most objects. Larger images show finer detail, take longer and make the project bigger.
+
+## Copies and removal
+
+- A duplicate starts with the same images. Changing one leaves the other as it is.
+- A material that comes from a library brings its nodes, pictures and images along. When both you and the library changed it, you choose one version as a whole.
+- Replacing a picture that an Image node uses needs an update of the material.
+- Removing the nodes keeps the look as ordinary images.
+
+## Files
+
+The nodes stay in MacPoly. Exports carry the images made from them and say so. A picture inside an Image node is not exported by itself.
+
+| Format | Color and opacity | Metal and roughness | Bumps | Glow |
+| --- | --- | --- | --- | --- |
+| GLB | Image | Image | Image | Image |
+| USD | Image | Image | Image | Image |
+| Blender | Image | Image | Image | Image |
+| FBX | Image | Average value | Image | Image |
+| OBJ | Color image | Average value | No | No |
+
+USD and OBJ hold one UV map for each mesh. MacPoly writes the one that the images use. USD refuses a mesh whose images use different maps. GLB limits glow colors to 1 and says when it does.
+
+A project with live nodes, a picture inside a node or one of the newer nodes needs MacPoly 1.14.0 or later to open. Other projects are unchanged.
+
+## Limits
+
+- The result is a set of images. Effects that change with the viewing angle, volumes and real displacement are not included.
+- Up to 512 nodes and 2,048 connections in one material.
+- An Image node reads one picture, not a set of UDIM tiles.
+- Nodes cannot be grouped.
+
+## Automation
+
+| MCP tool | Use |
+| --- | --- |
+| `material_nodes_catalog` | List nodes with their sockets, settings, ranges and choices, and the ready materials |
+| `material_nodes_get` | Read the nodes, image size, followed object and problems of a material |
+| `material_nodes_set` | Build a material from a list of nodes and links |
+| `material_nodes_edit` | Add, change, connect, disconnect and remove nodes as one undo step |
+| `material_nodes_apply_ready` | Apply a ready material |
+| `material_nodes_update` | Make the images again |
+| `material_nodes_remove` | Remove the nodes and keep the look |
+
+```json
+{"material": "Paint", "resolution": 1024, "followObject": "Crate", "unwrap": true,
+ "nodes": [
+   {"id": "noise", "kind": "noiseTexture", "settings": {"scale": 12}},
+   {"id": "ramp", "kind": "colorRamp", "ramp": [{"position": 0, "color": [0.2, 0.05, 0.02]}, {"position": 1, "color": [0.6, 0.6, 0.6]}]},
+   {"id": "out", "kind": "principledOutput"}],
+ "links": [{"from": "noise.Fac", "to": "ramp.Fac"}, {"from": "ramp.Color", "to": "out.BaseColor"}]}
+```
+
+`unwrap` is off unless requested. The command-line tool has no commands for materials. Use `macpoly mcp` instead.

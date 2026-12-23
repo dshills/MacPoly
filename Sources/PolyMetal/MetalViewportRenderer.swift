@@ -144,6 +144,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
     private var displayedToken: PickContextToken?
+    private var shownSerial: UInt64 = 0
     private var viewportTable: ViewportDrawTable?
     private var inputTime: Double?
     public private(set) var inputSerial: UInt64 = 0
@@ -159,11 +160,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return inputSerial
     }
 
-    func presented(_ frame: SubmittedFrame, at time: Double) {
-        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
-        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+    /// Lets the canvas take input again when the frame shows the newest packet.
+    @discardableResult
+    private func markShown(_ frame: SubmittedFrame) -> Bool {
+        shownSerial = frame.serial
         let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
         displayedToken = current ? frame.token : nil
+        return current
+    }
+
+    func presented(_ frame: SubmittedFrame, at time: Double) {
+        // macOS can report 0 for a frame that is on screen. It has no timing to record, but the canvas must take clicks on it.
+        if time == 0, frame.serial > shownSerial { markShown(frame) }
+        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
+        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+        let current = frame.serial >= shownSerial ? markShown(frame) : false
         let sample = ViewportPresentation(
             documentID: frame.documentID, revision: frame.revision, packetIdentity: frame.packetIdentity,
             packetSerial: frame.token.packetSerial, inputSerial: frame.inputSerial, frameSerial: frame.serial,

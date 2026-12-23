@@ -111,6 +111,13 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
+        if menuItem.action == #selector(curveCommandAction(_:)) {
+            guard let id = menuItem.representedObject as? String, let command = CurveCommand(rawValue: id) else { return false }
+            let now = state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext)
+            // The tooltip says what to do before the command can run.
+            menuItem.toolTip = now.disabledReason ?? command.tooltip
+            return now.isEnabled && window?.attachedSheet == nil
+        }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -204,7 +211,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - File / Exchange Actions
 
     @objc public func saveCopyAction(_ sender: Any?) {
-        _ = macPolyDocument.runSaveCopyPanel()
+        macPolyDocument.afterMaterialEdits { [weak self] in _ = self?.macPolyDocument.runSaveCopyPanel() }
     }
 
     @objc public func motionCaptureAction(_ sender: Any?) {
@@ -223,7 +230,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func exchangeProfilesAction(_ sender: Any?) {
-        presentExchangeProfiles()
+        macPolyDocument.afterMaterialEdits { [weak self] in self?.presentExchangeProfiles() }
     }
 
     func presentExchangeProfiles(source: (format: ExchangeFormat, url: URL)? = nil) {
@@ -376,6 +383,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func deliverAssetPackageAction(_ sender: Any?) {
+        macPolyDocument.afterMaterialEdits { [weak self] in self?.deliverAssetPackage() }
+    }
+
+    private func deliverAssetPackage() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -600,6 +611,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func addCurveSweepAction(_ sender: Any?) {
         state.addDefaultCurveSweep()
+    }
+
+    @objc public func curveCommandAction(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { state.executeCommand(id: id) }
     }
 
     @objc public func addCurveCircleAction(_ sender: Any?) {

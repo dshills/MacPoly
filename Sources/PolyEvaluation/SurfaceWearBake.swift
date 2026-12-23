@@ -92,7 +92,7 @@ public enum SurfaceWearBaker {
         return nil
     }
 
-    private struct Target {
+    struct Target {
         let mesh: MeshHandle
         let slots: [Int]
         let layer: UInt32?
@@ -101,15 +101,17 @@ public enum SurfaceWearBaker {
     }
 
     /// Finds a UV map to bake into: the one used before, then the render map, then any other.
-    private static func target(for id: ObjectID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator) throws -> Target {
+    /// `only` limits the check to the faces of some slots.
+    static func target(for id: ObjectID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator, only: Set<Int>? = nil,
+                       prefer: UInt32? = nil) throws -> Target {
         let mesh = try surface(of: id, in: snapshot, evaluator: evaluator)
-        let slots = usedSlots(mesh)
+        let slots = usedSlots(mesh).filter { only?.contains($0) != false }
         guard slots.count <= SurfaceWear.maximumSlots else {
             throw PolyCoreError.invalidOperation("Wear supports up to \(SurfaceWear.maximumSlots) materials on one object.")
         }
         let present = Set(mesh.uvLayers.map(\.id))
         var order = [UInt32]()
-        for layer in [snapshot.objects[id]?.surfaceWear?.uvLayerID, mesh.renderUVLayerID] + mesh.uvLayers.map({ Optional($0.id) }) {
+        for layer in [prefer ?? snapshot.objects[id]?.surfaceWear?.uvLayerID, mesh.renderUVLayerID] + mesh.uvLayers.map({ Optional($0.id) }) {
             if let layer, present.contains(layer), !order.contains(layer) { order.append(layer) }
         }
         var first: String?
@@ -121,11 +123,11 @@ public enum SurfaceWearBaker {
         }
         // Mirrored and repeated copies share the UVs of a mesh that is fine by itself.
         if let data = snapshot.objects[id]?.kind.meshData, let base = snapshot.meshes[data.meshID], base.faceCount > 0, base !== mesh {
-            let own = Set(base.uvLayers.map(\.id)), baseSlots = usedSlots(base)
+            let own = Set(base.uvLayers.map(\.id)), baseSlots = usedSlots(base).filter { only?.contains($0) != false }
             for layer in order where own.contains(layer) {
                 if try problem(with: base, layer: layer, slots: baseSlots) == nil {
                     return Target(mesh: mesh, slots: slots, layer: layer, problem: nil,
-                                  notes: ["Modifiers make parts that share one place in the UV map, so those parts share their wear."])
+                                  notes: ["Modifiers make parts that share one place in the UV map, so those parts look the same."])
                 }
             }
         }
@@ -229,7 +231,7 @@ public enum SurfaceWearBaker {
             guard let flat = try? attempt(), try problem(with: flat, layer: layer, slots: slots) == nil else { continue }
             return .replaceMesh(meshID: data.meshID, newMesh: try flat.activatingUVLayer(active), label: "Unwrap for \(purpose)")
         }
-        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then \(purpose == "Wear" ? "add wear" : "paint").")
+        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then \(purpose == "Wear" ? "add wear" : purpose == "Paint" ? "paint" : "try again").")
     }
 
     /// Splits the surface into patches that face within `spread` degrees of their first face. Such a patch
@@ -589,7 +591,7 @@ struct SurfaceSource: Sendable {
                 notes.append("The nodes of ‘\(material.name)’ were turned into images.")
             }
             material = ir.resolvedMaterial(from: material)
-        } else if let graph, material.baseColorTexture == nil {
+        } else if let graph, graph.maps == nil, material.baseColorTexture == nil {
             let side = min(size, 2048)
             let maps = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: side, height: side).get()
             func plane(_ png: Data, srgb: Bool) throws -> Bound {

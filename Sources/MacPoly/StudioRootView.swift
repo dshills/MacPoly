@@ -17,7 +17,8 @@ public struct StudioRootView: View {
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @Bindable private var chrome: StudioChrome
     @State private var revealAfterInfo = false
-    @State private var nodeDrawerHeight: CGFloat = 300
+    /// Nil until the artist drags the edge.
+    @State private var nodeDrawerHeight: CGFloat?
     @State private var nodeDrawerDragBaseHeight: CGFloat?
 
     init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared,
@@ -131,8 +132,10 @@ public struct StudioRootView: View {
             let maxNodeHForLayout: CGFloat = wantTimeline
                 ? max(minNodeDrawerH, availableBottomH - desiredTimelineH)
                 : availableBottomH
+            // Material cards are tall, so they get more of a large window.
+            let usualNodeH = editorState.nodeEditorMode == .shader ? max(300, totalH * 0.42) : 300
             let effectiveNodeH: CGFloat = allowNodeEditor
-                ? min(max(nodeDrawerHeight, minNodeDrawerH), maxNodeHForLayout)
+                ? min(max(nodeDrawerHeight ?? usualNodeH, minNodeDrawerH), maxNodeHForLayout)
                 : 0
             let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= min(desiredTimelineH, 180))
             let timelineH: CGFloat = allowTimeline ? min(desiredTimelineH, availableBottomH - effectiveNodeH) : 0
@@ -157,6 +160,7 @@ public struct StudioRootView: View {
 
                 if allowNodeEditor {
                     nodeDrawerResizeHandle(
+                        height: effectiveNodeH,
                         minHeight: minNodeDrawerH,
                         maxHeight: max(minNodeDrawerH, availableBottomH - (allowTimeline ? timelineH : 0))
                     )
@@ -341,7 +345,7 @@ public struct StudioRootView: View {
         return kerr == KERN_SUCCESS ? info.resident_size : 0
     }
 
-    private func nodeDrawerResizeHandle(minHeight: CGFloat, maxHeight: CGFloat) -> some View {
+    private func nodeDrawerResizeHandle(height: CGFloat, minHeight: CGFloat, maxHeight: CGFloat) -> some View {
         ZStack {
             Color.clear
             Capsule()
@@ -356,9 +360,9 @@ public struct StudioRootView: View {
             DragGesture(minimumDistance: 1)
                 .onChanged { value in
                     if nodeDrawerDragBaseHeight == nil {
-                        nodeDrawerDragBaseHeight = nodeDrawerHeight
+                        nodeDrawerDragBaseHeight = height
                     }
-                    let base = nodeDrawerDragBaseHeight ?? nodeDrawerHeight
+                    let base = nodeDrawerDragBaseHeight ?? height
                     nodeDrawerHeight = min(maxHeight, max(minHeight, base - value.translation.height))
                 }
                 .onEnded { _ in

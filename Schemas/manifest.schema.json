@@ -169,11 +169,15 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1", "curve-tools.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.16", "1.16.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["geometry-scene.v1", "paint-layers.v1", "sculpt-tools.v1", "bone-relations.v1"] } } } },
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"] } } }
+    },
+    {
+      "if": { "properties": { "requiredFeatures": { "contains": { "const": "material-nodes.v1" } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"] } } }
     },
     {

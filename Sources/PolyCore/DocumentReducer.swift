@@ -222,6 +222,8 @@ public enum DocumentCommand: Sendable {
     // Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
     case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
     case setShaderGraph(materialID: MaterialID, graph: ShaderNodeGraph?)
+    /// The material with its nodes and the images made from them. Images of the previous result go when nothing shows them.
+    case setMaterialNodes(material: MaterialResource, images: [ImageResource], label: String = "Edit Material Nodes")
 
     // Atomic multi-command transaction (V2.2)
     /// Preserve an explicit final selection in the same undo step as its edits.
@@ -324,6 +326,7 @@ public enum DocumentCommand: Sendable {
         case .removeShapeKey: return "Remove Shape Key"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
+        case .setMaterialNodes(_, _, let label): return label
         case .selectObjects: return "Select Objects"
         case .requireRevision: return "Verify Document Revision"
         case .batch(_, let label): return label
@@ -573,6 +576,7 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
+                next.retargetCurveLinks(oldToNewMesh)
                 nextSelection.selectedObjectIDs = createdObjectIDs
                 nextSelection.activeObjectID = createdObjectIDs.last
                 nextSelection.clearComponentSelection()
@@ -629,7 +633,7 @@ public enum DocumentReducer {
                         }
                     }
                     let mesh = try source.generateMesh(id: id)
-                    guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
+                    guard mesh.validateForModifierApplication().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
                     next.meshes[id] = mesh
                     next.geometrySources[id] = source
                     nextSelection.clearComponentSelection()
@@ -2074,6 +2078,10 @@ public enum DocumentReducer {
                 try validateMaterial(mat, in: next)
                 next.materials[materialID] = mat
 
+            case .setMaterialNodes(let material, let images, _):
+                try next.replaceMaterialNodes(with: material, images: images)
+                try validateMaterial(material, in: next)
+
             case .requireRevision(let document, let revision):
                 guard next.documentID == document, next.revision == revision else {
                     throw PolyCoreError.invalidOperation("The document changed. Review this request against the current revision.")
@@ -2087,6 +2095,8 @@ public enum DocumentReducer {
             case .batch:
                 throw PolyCoreError.invalidOperation("Expected an individual document command.")
             }
+
+            diagnostics += next.reconcileCurveLinks(from: snapshot)
 
             if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
                snapshot.unknownOptionalJSON["manifest:sourceInventory"] != data || snapshot.images != next.images {
@@ -2517,8 +2527,7 @@ public enum DocumentReducer {
         }
         for id in Set(before.geometrySources.keys).union(after.geometrySources.keys)
             where before.geometrySources[id] != after.geometrySources[id] {
-            bytes += (try? before.geometrySources[id]?.encoded().count) ?? 0
-            bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
+            bytes += (before.geometrySources[id]?.estimatedBytes ?? 0) + (after.geometrySources[id]?.estimatedBytes ?? 0)
         }
 
         if before.textBlocks != after.textBlocks {
