@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["paint-layers.v1", "sculpt-tools.v1", "bone-relations.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["geometry-scene.v1", "paint-layers.v1", "sculpt-tools.v1", "bone-relations.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0"] } } }
     },
     {
