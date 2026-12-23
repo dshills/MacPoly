@@ -6,7 +6,7 @@ import SwiftUI
 /// The canvas where a material is built from connected cards. Every change shows on the object by itself.
 struct MaterialNodeEditor: View {
     static let space = "materialNodeCanvas"
-    static let zooms: ClosedRange<CGFloat> = 0.35...1.6
+    static let zooms: ClosedRange<CGFloat> = 0.15...1.6
 
     private struct Wire {
         var source: MaterialSocketID
@@ -45,6 +45,7 @@ struct MaterialNodeEditor: View {
     @State private var showsCode = false
     /// The cards are brought into view when another set of them appears.
     @State private var fitted: NodeGraphID?
+    @State private var deleteTarget = MaterialDeleteTarget()
 
     init(editor: DocumentEditorState, isList: Bool = false) {
         self.editor = editor
@@ -69,6 +70,8 @@ struct MaterialNodeEditor: View {
                 Divider()
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                .environment(\.materialDeleteTarget, deleteTarget)
+                .background(MaterialDeleteKey(target: deleteTarget) { removeChosen() })
         }
         .background(colors.window)
         .onChange(of: material?.id) { (wire, loop, drop, chosen) = (nil, nil, nil, nil) }
@@ -429,10 +432,21 @@ struct MaterialNodeEditor: View {
                     session.edit(id, label: "Duplicate Node") { chosen = $0.duplicate(node.id, at: spot) }
                 },
                 disconnect: { session.edit(id, label: "Disconnect Node") { $0.links.removeAll { $0.fromNodeID == node.id || $0.toNodeID == node.id } } },
-                remove: {
-                    if wire?.source.node == node.id { wire = nil }
-                    session.edit(id, label: "Remove \(node.name)") { $0.remove(node.id) }
-                }))
+                remove: { remove(node, from: id) }))
+    }
+
+    private func remove(_ node: ShaderNode, from id: MaterialID) {
+        if wire?.source.node == node.id { wire = nil }
+        if chosen == node.id { chosen = nil }
+        session.edit(id, label: "Remove \(node.name)") { $0.remove(node.id) }
+    }
+
+    private func removeChosen() -> Bool {
+        guard let material, let graph, graph.program == nil, let chosen, let node = graph.node(chosen) else { return false }
+        if node.kind == .principledOutput {
+            editor.statusBannerMessage = "The Surface node stays, because it is the material. Remove Nodes is in the More menu."
+        } else { remove(node, from: material.id) }
+        return true
     }
 
     /// Images that were made by nodes are results, not something to start from.

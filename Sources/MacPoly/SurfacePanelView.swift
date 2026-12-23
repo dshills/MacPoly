@@ -356,6 +356,7 @@ struct SurfacePanelView: View {
             StudioCaption("Ready Materials").padding(.top, 4)
             MaterialStarterGrid(minimum: 82, height: 62) { session.use($0, on: mat.id) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.materials.shaderNodes")
         .task(id: SurfaceCheck(id: mat.id, revision: editorState.snapshot.revision)) { await session.checkSurface(of: mat.id) }
     }

@@ -8,6 +8,8 @@ struct MaterialNodeMenu: View {
     var accepts: (ShaderNodeKind) -> Bool = { _ in true }
     let add: (ShaderNodeKind) -> Void
     @State private var search = ""
+    /// The row the arrow keys are on. Without one, Return takes the best match.
+    @State private var picked: ShaderNodeKind?
     @FocusState private var searching: Bool
 
     nonisolated static func matches(_ text: String, _ accepts: (ShaderNodeKind) -> Bool = { _ in true }) -> [(category: ShaderNodeCategory, kinds: [ShaderNodeKind])] {
@@ -24,23 +26,28 @@ struct MaterialNodeMenu: View {
     }
 
     var body: some View {
-        let groups = Self.matches(search, accepts)
+        let groups = Self.matches(search, accepts), kinds = groups.flatMap(\.kinds)
+        let current = picked.flatMap { kinds.contains($0) ? $0 : nil } ?? kinds.best(for: search)
         VStack(alignment: .leading, spacing: 8) {
             StudioSearchField(prompt: "Find a node", text: $search)
                 .focused($searching)
-                .onSubmit {
-                    let all = groups.flatMap(\.kinds), word = search.lowercased()
-                    if !word.isEmpty, let kind = all.first(where: { $0.title.lowercased().hasPrefix(word) }) ?? all.first { add(kind) }
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    picked = kinds.step(from: current, by: press.key == .upArrow ? -1 : 1)
+                    return .handled
                 }
+                .onChange(of: search) { picked = nil }
+                .onSubmit { if let current { add(current) } }
                 .accessibilityIdentifier("macpoly.nodeEditor.shaderNodeSearch")
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(groups, id: \.category) { group in
                         StudioCaption(group.category.rawValue).padding(.top, 8).padding(.leading, 8).accessibilityAddTraits(.isHeader)
-                        ForEach(group.kinds, id: \.self) { kind in MaterialNodeMenuRow(kind: kind) { add(kind) } }
+                        ForEach(group.kinds, id: \.self) { kind in MaterialNodeMenuRow(kind: kind, isPicked: kind == current) { add(kind) }.id(kind) }
                     }
                     if groups.isEmpty { StudioHint("No node matches “\(search)”.").padding(8) }
                 }
+            }
+            .onChange(of: current) { _, row in if let row { reader.scrollTo(row) } }
             }
         }
         .padding(12).frame(width: 340, height: 460)
@@ -50,7 +57,9 @@ struct MaterialNodeMenu: View {
 
 private struct MaterialNodeMenuRow: View {
     let kind: ShaderNodeKind
+    let isPicked: Bool
     let action: () -> Void
+    @Environment(\.studioColors) private var colors
     @State private var hovering = false
 
     var body: some View {
@@ -65,11 +74,11 @@ private struct MaterialNodeMenuRow: View {
                 .multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(isPicked ? colors.accent.opacity(0.28) : Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovering = $0 }
-        .accessibilityLabel(kind.title).accessibilityHint(kind.summary)
+        .accessibilityLabel(kind.title).accessibilityHint(kind.summary).accessibilityAddTraits(isPicked ? .isSelected : [])
         .accessibilityIdentifier("macpoly.nodeEditor.addShader.\(kind.rawValue)")
     }
 }

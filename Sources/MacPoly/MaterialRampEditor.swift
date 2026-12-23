@@ -12,6 +12,10 @@ struct MaterialRampEditor: View {
     @State private var chosen = 0
     @State private var held: (ramp: ShaderColorRamp, index: Int)?
     @FocusState private var focus: Int?
+    @Environment(\.materialDeleteTarget) private var deleteTarget
+    @State private var owner = UUID()
+
+    private struct Held: Equatable { let focus: Int?, ramp: ShaderColorRamp }
 
     private var index: Int { min(chosen, ramp.stops.count - 1) }
 
@@ -59,6 +63,8 @@ struct MaterialRampEditor: View {
         }
         .padding(.vertical, 6)
         .onChange(of: focus) { _, new in if let new { chosen = new } }
+        .onChange(of: Held(focus: focus, ramp: ramp), initial: true) { _, now in deleteTarget?.set(owner, now.focus == nil ? nil : { remove() }) }
+        .onDisappear { deleteTarget?.set(owner, nil) }
         .onDisappear { if held != nil { change(ramp, .done) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.nodeEditor.ramp")
@@ -98,7 +104,7 @@ struct MaterialRampEditor: View {
         .focusEffectDisabled()
         .onKeyPress(.leftArrow) { nudge(i, -0.01); return .handled }
         .onKeyPress(.rightArrow) { nudge(i, 0.01); return .handled }
-        .onKeyPress(.delete) { chosen = i; remove(); return .handled }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in chosen = i; remove(); return .handled }
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("ramp"))
             .onChanged { drag in
                 if held == nil { held = (ramp, i); chosen = i; focus = i }
@@ -167,6 +173,7 @@ struct MaterialRampEditor: View {
         var stops = ramp.stops
         stops.remove(at: index)
         chosen = max(0, index - 1)
+        if focus != nil { focus = chosen }
         change(ShaderColorRamp(stops: stops), .done)
     }
 

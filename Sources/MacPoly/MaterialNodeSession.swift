@@ -83,7 +83,10 @@ final class MaterialNodeSession {
     /// A new material is on its way into the project.
     var isMaking: Bool { drafts.contains { $0.value.makes($0.key) } }
     /// True while an edit is on its way into the document.
-    var isBusy: Bool { !working.isEmpty || drafts.values.contains { $0.problem == nil } }
+    var isBusy: Bool { isChoosing || !working.isEmpty || drafts.values.contains { $0.problem == nil } }
+
+    /// A change the project would lose if it closed now.
+    var hasUnfinished: Bool { isBusy || !drafts.isEmpty }
 
     /// Materials with a change that is not in the document.
     var unfinishedNames: [String] {
@@ -182,6 +185,8 @@ final class MaterialNodeSession {
         drafts[id] = nil
         if looks.removeValue(forKey: id) != nil { editor?.reevaluateScene() }
     }
+
+    func discardAll() { for id in Array(drafts.keys) { discard(id) } }
 
     /// Undo takes back edits that are not in the document yet before it touches the document.
     func stepBack() -> Bool {

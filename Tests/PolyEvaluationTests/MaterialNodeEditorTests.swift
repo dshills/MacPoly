@@ -91,6 +91,13 @@ final class MaterialNodeEditTests: XCTestCase {
         }
         XCTAssertNil(line.adding([0.41, 0.5]), "Too close to another point.")
     }
+    func testMenuKeys() {
+        let rows: [ShaderNodeKind] = [.rgb, .noiseTexture, .colorRamp, .mixColor]
+        XCTAssertNil(rows.best(for: " ")); XCTAssertEqual(rows.best(for: "col"), .rgb); XCTAssertEqual(rows.best(for: "soft"), .rgb)
+        XCTAssertEqual(rows.step(from: .rgb, by: 1), .noiseTexture); XCTAssertEqual(rows.step(from: .mixColor, by: 1), .mixColor)
+        XCTAssertEqual(rows.step(from: .rgb, by: -1), .rgb); XCTAssertEqual(rows.step(from: nil, by: 1), .rgb)
+        XCTAssertNil([ShaderNodeKind]().step(from: nil, by: 1))
+    }
     func testRebaseKeepsBothEdits() throws {
         let base = MaterialNodeStarter.marble.graph()
         var mine = base, theirs = base
@@ -131,6 +138,14 @@ final class MaterialNodeEditTests: XCTestCase {
         for i in 2...12 { set(e, Double(i)); try? await Task.sleep(for: .milliseconds(3)) }
         await e.materialNodes.settled()
         XCTAssertEqual(scale(e), .float(12)); XCTAssertEqual(e.history.undoCount, 2); XCTAssertFalse(e.materialNodes.isBusy)
+    }
+    func testWaitingForAnEditBringsItIntoTheDocument() async {
+        let e = await editor(); set(e, 7); set(e, 9, .moving)
+        XCTAssertTrue(e.materialNodes.hasUnfinished); XCTAssertNotEqual(scale(e), .float(9))
+        await e.materialNodes.settled(within: .seconds(60))
+        XCTAssertFalse(e.materialNodes.hasUnfinished); XCTAssertEqual(scale(e), .float(9))
+        set(e, 3); e.materialNodes.discardAll()
+        XCTAssertFalse(e.materialNodes.hasUnfinished); XCTAssertEqual(scale(e), .float(9))
     }
     func testSliderShowsQuickLooksAndCommitsOnce() async {
         let e = await editor(), before = e.snapshot.revision, scenes = e.scenes

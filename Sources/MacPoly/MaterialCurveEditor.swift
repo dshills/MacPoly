@@ -12,6 +12,10 @@ struct MaterialCurveEditor: View {
     @State private var chosen = 0
     @State private var held: (curves: ShaderColorCurves, index: Int)?
     @FocusState private var focus: Int?
+    @Environment(\.materialDeleteTarget) private var deleteTarget
+    @State private var owner = UUID()
+
+    private struct Held: Equatable { let focus: Int?, curves: ShaderColorCurves, channel: ShaderColorCurves.Channel }
 
     private var points: [SIMD2<Double>] { curves[channel] }
     private var index: Int { min(chosen, points.count - 1) }
@@ -57,6 +61,8 @@ struct MaterialCurveEditor: View {
         .padding(.vertical, 6)
         .onChange(of: channel) { chosen = 0 }
         .onChange(of: focus) { _, new in if let new { chosen = new } }
+        .onChange(of: Held(focus: focus, curves: curves, channel: channel), initial: true) { _, now in deleteTarget?.set(owner, now.focus == nil ? nil : { remove() }) }
+        .onDisappear { deleteTarget?.set(owner, nil) }
         .onDisappear { if held != nil { change(curves, .done) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.nodeEditor.curves")
@@ -111,7 +117,7 @@ struct MaterialCurveEditor: View {
                 move(curves, i, to: points[i] + way, phase: .streaming)
                 return .handled
             }
-            .onKeyPress(.delete) { chosen = i; remove(); return .handled }
+            .onKeyPress(keys: [.delete, .deleteForward]) { _ in chosen = i; remove(); return .handled }
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curves"))
                 .onChanged { drag in
                     if held == nil { held = (curves, i); chosen = i; focus = i }
@@ -185,6 +191,7 @@ struct MaterialCurveEditor: View {
         kept.remove(at: index)
         next[channel] = kept
         chosen = max(0, index - 1)
+        if focus != nil { focus = chosen }
         change(next, .done)
     }
 }

@@ -881,6 +881,7 @@
 		F3DB37450C6D3E0132DD1BDE /* SharedShaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFE4338BF2332F14F8603B7 /* SharedShaders.swift */; };
 		F3EB4BA6E3AF8FA31ED40C16 /* ViewportNSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D8920F667963AFAEAAD09B /* ViewportNSView.swift */; };
 		F45737F3C5DF3C5AE6CCFC9C /* SequenceRevisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2572F169B22FAB47EA3BD224 /* SequenceRevisionTests.swift */; };
+		F4C0E6A48DAAE1EB7B9EA6F0 /* MaterialDeleteKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C97F80E255D18DF7CB025D0 /* MaterialDeleteKey.swift */; };
 		F4D41DBA9A40DCA69C11BF27 /* pg_primitives.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6297B2BAA7C76182DD2AD130 /* pg_primitives.cpp */; };
 		F4E5FBDF7DEC9F2ED87EFAF6 /* MaterialNodeEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80CE1428AFE965ACD1BA2BD9 /* MaterialNodeEditorTests.swift */; };
 		F517935FE1D7FCE314E42A33 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
@@ -1963,6 +1964,7 @@
 		7AC8DCCB4B868097D21F4FCA /* GeometrySourceCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometrySourceCodec.swift; sourceTree = "<group>"; };
 		7B78581EE222496AD5641E03 /* ModifierCertificateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierCertificateTests.swift; sourceTree = "<group>"; };
 		7BCA173B3B65399A63A01B96 /* TerrainGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerrainGenerator.swift; sourceTree = "<group>"; };
+		7C97F80E255D18DF7CB025D0 /* MaterialDeleteKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialDeleteKey.swift; sourceTree = "<group>"; };
 		7CAB8A5CBB68F5268029458C /* PolyGeometryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PolyGeometryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7CF2924FEAA2D17DF6548618 /* SimulationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationDelivery.swift; sourceTree = "<group>"; };
 		7D068B26ADFF2AE7165026F5 /* StorageLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageLimits.swift; sourceTree = "<group>"; };
@@ -2699,6 +2701,7 @@
 				C2A58292C4A0105514F9C21E /* MacPolyDocument.swift */,
 				8E90F32A9CBE7E92479E76F5 /* MainMenuBuilder.swift */,
 				E5D18DD1B725B49DA5C82B41 /* MaterialCurveEditor.swift */,
+				7C97F80E255D18DF7CB025D0 /* MaterialDeleteKey.swift */,
 				202A6371BFA44F1944731644 /* MaterialNodeCards.swift */,
 				29E265A3B6806432E6377FE8 /* MaterialNodeEditor.swift */,
 				D4A4DCA4AA23D229B89EE244 /* MaterialNodeEdits.swift */,
@@ -5222,6 +5225,7 @@
 				D5B101A1CB8E9F90536E1DE1 /* MacPolyDocument.swift in Sources */,
 				B3EC347B6C31406956CA9DE8 /* MainMenuBuilder.swift in Sources */,
 				47F3890D62B5FFA8928D7AC0 /* MaterialCurveEditor.swift in Sources */,
+				F4C0E6A48DAAE1EB7B9EA6F0 /* MaterialDeleteKey.swift in Sources */,
 				09236C7F195DD953B093DBDE /* MaterialNodeCards.swift in Sources */,
 				8F7C308CC9252E9B43CD3B27 /* MaterialNodeEditor.swift in Sources */,
 				1928B02854D577E7ADC295EF /* MaterialNodeEdits.swift in Sources */,

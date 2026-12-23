@@ -237,3 +237,17 @@ extension ShaderNodeGraph {
         return notes
     }
 }
+
+/// Finding a node in the menu without the mouse.
+extension [ShaderNodeKind] {
+    /// What Return adds while no row was picked with the arrow keys.
+    func best(for text: String) -> ShaderNodeKind? {
+        let word = text.lowercased().trimmingCharacters(in: .whitespaces)
+        return word.isEmpty ? nil : first { $0.title.lowercased().hasPrefix(word) } ?? first
+    }
+
+    func step(from row: ShaderNodeKind?, by step: Int) -> ShaderNodeKind? {
+        guard let row, let at = firstIndex(of: row) else { return step > 0 ? first : last }
+        return self[Swift.min(count - 1, Swift.max(0, at + step))]
+    }
+}
