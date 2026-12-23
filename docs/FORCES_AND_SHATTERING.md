@@ -1,0 +1,89 @@
+# Forces and Shattering
+
+Force fields blow, turn, pull and stir everything that physics moves. Shattering breaks a closed object into pieces that fall as rigid bodies, and can hold them together until something hits them.
+
+Lengths are in meters, masses in kilograms and forces in newtons.
+
+## Force fields
+
+A force field belongs to an empty object. Its place and its turn aim the force. Its scale does not count.
+
+| Kind | What it does | Strength |
+|---|---|---|
+| Wind | Air that blows along the object's -Z axis | Meters per second |
+| Vortex | Air that turns about the object's Y axis, counterclockwise from above | Meters per second |
+| Attraction | A pull toward the object. A negative strength pushes away. | Meters per second squared |
+| Turbulence | Air that swirls irregularly and changes over time | Meters per second |
+
+`radius` is where a force ends. Without one it reaches everywhere. `falloff` says how it fades on the way there: 0 is even, 1 fades in a straight line, and higher numbers keep it near the object. Particles, rigid bodies, cloth and soft bodies each have a switch.
+
+Fields can have keys, constraints and parents. A field that rides on a body that physics moves pulls from where that body is.
+
+### How bodies feel them
+
+- Attraction gives everything the same acceleration, light or heavy.
+- Moving air takes a body along through drag. A large light body follows it quickly, a small heavy one hardly at all, and none gets faster than the air. The size that counts is about that of the body's shadow. Air that a field moves pushes on the middle of a body and does not turn it.
+- Cloth and soft bodies feel the air on each face, scaled by the fabric's air drag, and attraction at each point.
+- The wind of the physics scene works as before: rigid bodies feel it only through their damping.
+- A resting body wakes when the force on it changes. A body that starts asleep waits for something to touch it, and a field does not count as a touch.
+
+Fields act in a run from the first physics frame. Particles are described on their own page.
+
+## Shattering
+
+A closed mesh of up to 200,000 triangles becomes 2 to 500 pieces. The original is hidden, its physics is turned off, and one undo brings it back.
+
+| Setting | Meaning |
+|---|---|
+| Pieces | How many. Loose parts of one piece become pieces of their own, so there may be a few more. |
+| Seed | Another number breaks the object along other lines. |
+| Focus | A point where the pieces are smaller, and how much smaller |
+| Inside material | For the broken faces. Without one, a new rough material takes the color of the outside. |
+| Hold | Whether the pieces stay together until something hits them |
+| Strength | The pull that a broken face withstands, in newtons per square meter |
+
+The object breaks as it looks at the first physics frame, with its modifiers, shape keys and sculpting. The pieces have no modifiers, keys or parent. The outside keeps its materials, maps, vertex colors and shading, so nothing shows until the pieces part. The broken faces are flat and mapped in meters.
+
+The pieces share the mass of the original, by volume. An object without physics is given the weight of water, 1,000 kg per cubic meter.
+
+### What is refused
+
+| Message | What to do |
+|---|---|
+| Only a closed mesh can shatter | Use Auto-Repair Mesh, or give a sheet a thickness with Solidify |
+| Inside out | Recalculate Normals Outward |
+| More than 200,000 triangles | Decimate |
+| Passes through itself | Remesh |
+
+Separate closed shells that overlap are fine. Only a shell that crosses its own surface can be refused, and only where a cut runs through the crossing.
+
+### Holding together
+
+Pieces that share a broken face are bonded. They wait where they are, even in the air, until something touches one of them. From then on bonded pieces move as one solid.
+
+A bond breaks when the force on it is above strength × shared area:
+
+- A pull and a sideways force count in full.
+- Pressure counts as a tenth, because brittle things are far stronger that way. Otherwise a tall column would crumble under its own weight.
+- Twisting and bending alone do not count, so a long overhang can hold better than it would in life.
+
+| Strength | Holds like |
+|---|---|
+| 0 | Nothing. The first touch lets every piece go. |
+| 10,000 | Dry sand or crumbly soil |
+| 1,000,000 | Weak mortar |
+| 100,000,000 | It hardly breaks at all |
+
+The hulls that pieces collide with can reach into each other when the pieces are curved or hollow. Such pairs ignore each other until they are clear, so breaking never throws them apart.
+
+## For developers
+
+`pg_mesh_shatter` in `Sources/PolyGeometry/src/pg_shatter.cpp` cuts the mesh into Voronoi cells. Each cell starts from the whole mesh and loses what lies beyond one plane after another, nearest first. A point has one side for each plane, shared by all faces around it, so the border that a plane leaves is always made of closed loops and filling them closes the piece again. When a plane runs through an existing point, the cell is cut again with its planes moved by about a ten-millionth of the size. Every piece is checked to be closed, and all volumes must sum to that of the original within 0.01 %. The boolean and bisect operations are not used, because both can leave open edges.
+
+The work happens on a background queue. The calling thread only asks whether to go on, so cancelling does not wait for a long step.
+
+`Shatter.result` prepares everything `DocumentCommand.shatter` needs. Cuts are made in world space, so areas and volumes are in meters whatever the scale of the object.
+
+`ForceSampler` tells the air speed and the push at a point. `RigidWorld.feel` takes them for each body before a step, and `ClothBody.step` takes them as a closure. `RigidJoint.bond` marks a fixed joint as a bond. After each step the pieces that bonds connect get the motion of one solid. That keeps their momentum and stops hundreds of bonds in a row from springing like rubber.
+
+A run without fields and bonds takes the same path as before, and gives the same digest and the same result bit for bit. Fields and bonds go into the digest only when something in the run feels them. Timeline markers are left out of it.

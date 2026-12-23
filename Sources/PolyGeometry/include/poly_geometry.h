@@ -1332,7 +1332,7 @@ PGStatus pg_mesh_auto_repair(
 );
 
 typedef struct PGShatterBond {
-    uint32_t a, b; // Indices of two seeds.
+    uint32_t a, b; // Indices of two pieces.
     double area;   // Of the face their pieces share, in the mesh's units.
 } PGShatterBond;
 
@@ -1341,12 +1341,19 @@ typedef struct PGShatterBondList {
     size_t count;
 } PGShatterBondList;
 
+typedef struct PGShatterPieceList {
+    PGMeshRef* items;
+    size_t count;
+} PGShatterPieceList;
+
 // Cuts a closed mesh of up to 200,000 triangles into the Voronoi cells of 2 to 500 seeds. Broken faces get `insideSlot`.
-// `outPieces` has room for `count` meshes, which the caller releases. It holds null for a cell that misses the mesh.
+// A cell that misses the mesh gives no piece, and one that cuts off several loose parts gives several, up to 500 in all.
+// The pieces carry the UUID of the mesh. Retain those that outlive the list, and free it with pg_shatter_pieces_free.
 // `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
 // On an error there are no pieces and no bonds. Free the bonds with pg_shatter_bonds_free.
 PGStatus pg_mesh_shatter(PGMeshRef mesh, const PGVec3d* seeds, size_t count, uint32_t insideSlot, bool (*keepGoing)(void* context),
-                         void* context, PGMeshRef* outPieces, PGShatterBondList* outBonds, PGDiagnosticList* outDiagnostics);
+                         void* context, PGShatterPieceList* outPieces, PGShatterBondList* outBonds, PGDiagnosticList* outDiagnostics);
+void pg_shatter_pieces_free(PGShatterPieceList* pieces);
 void pg_shatter_bonds_free(PGShatterBondList* bonds);
 
 // Bounded Zstandard decoder. Sizing returns zero for unreadable, unknown,

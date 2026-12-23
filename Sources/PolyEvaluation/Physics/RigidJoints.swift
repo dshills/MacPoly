@@ -11,6 +11,8 @@ struct RigidJoint: Sendable {
     var second: Int?
     var frameA: PhysicsPose
     var frameB: PhysicsPose
+    /// Square metres of broken face that this holds together, for the pieces of a shattered object.
+    var bond: Double?
 }
 
 /// One direction in which a joint acts. Its speed is `push · (vB - vA) + armB · spinB - armA · spinA`.
@@ -30,6 +32,7 @@ struct RigidJointState: Sendable {
     let settings: PhysicsJoint
     let first: Int
     let second: Int?
+    let bond: Double?
     private let frameA: PhysicsPose
     private let frameB: PhysicsPose
     var isBroken = false
@@ -67,6 +70,7 @@ struct RigidJointState: Sendable {
         settings = joint.settings
         first = joint.first
         second = joint.second
+        bond = joint.bond
         func fail(_ message: String) -> SimulationCacheError { SimulationCacheError("Joint ‘\(joint.settings.name)’: " + message) }
         guard states.indices.contains(joint.first), joint.second.map({ states.indices.contains($0) }) ?? true, joint.first != joint.second else {
             throw fail("Choose two different objects that take part in physics.")
@@ -112,6 +116,8 @@ struct RigidJointState: Sendable {
         upperImpulse *= share
         motorImpulse *= share
     }
+
+    mutating func scaleImpulses(_ share: Double) { for index in 0..<6 { impulses[index] *= share } }
 
     private func mover(_ movers: UnsafeMutableBufferPointer<RigidMover>) -> (RigidMover, RigidMover) {
         let world = RigidMover(velocity: .zero, spin: .zero, inverseInertia: simd_double3x3(), inverseMass: 0)
@@ -351,6 +357,16 @@ struct RigidJointState: Sendable {
             giving = softness.impulse
         }
         return max(impulse - freeMass * mass * (speed + bias) - giving * impulse, 0)
+    }
+
+    /// What counts toward the breaking force. Broken pieces are far stronger against pressure than against a pull, so
+    /// only a tenth of what presses two of them together counts. Else a tall object would crumble under its own weight.
+    func load(_ states: [PhysicsBodyState]) -> Double {
+        guard bond != nil, let second else { return simd_length(reaction) }
+        let between = states[second].pose.position - states[first].pose.position, distance = simd_length(between)
+        guard distance > 1e-12 else { return simd_length(reaction) }
+        let along = between / distance, pressure = max(simd_dot(reaction, along), 0)
+        return simd_length(reaction - along * (0.9 * pressure))
     }
 
     /// Adds the force on the anchor. The passes leave the impulse of one small step.
