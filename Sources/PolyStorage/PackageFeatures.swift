@@ -154,11 +154,6 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.usesPhysics { features.append(.physics) }
         if snapshot.usesVolumes {
             try snapshot.validateVolumes()
-            // The settings are part of scene.json. The baked frames need a member of their own, which is not written yet.
-            guard snapshot.volumeBakes.isEmpty else {
-                throw StorageError.schemaValidationFailed(member: "scene.json",
-                    detail: "Baked smoke and fire cannot be saved yet. Clear the bakes, then save.")
-            }
             features.append(.volumes)
         }
         if !snapshot.libraryLinks.isEmpty {

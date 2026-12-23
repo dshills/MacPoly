@@ -22,6 +22,13 @@ private struct Field<Row> {
         isOptional = true
     }
 
+    init(optional name: String, hash: @escaping (Row) -> String?, retain: @escaping (inout Row,Row) -> Void) {
+        self.name = name
+        self.hash = hash
+        self.retain = retain
+        isOptional = true
+    }
+
     init(_ name: String, hash: @escaping (Row) throws -> String, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
         self.name = name
         self.hash = hash
@@ -41,6 +48,12 @@ private func stableLayers(_ scene: SceneDefinition) throws -> String {
         return try [LibraryCoding.digest(LibraryCoding.data(shell)),stableDictionary(layer.collections)]
     }
     return LibraryCoding.digest(try LibraryCoding.data(digest))
+}
+
+/// An object with the smoke that was baked for it.
+private struct ObjectBundle {
+    var object: SceneObject
+    var bake: VolumeBake?
 }
 
 private struct MeshBundle {
@@ -244,12 +257,17 @@ public enum LibraryService {
             if node.id == source.rootCollectionID { value.parentID = root; value.name = source.name }
             return value
         }
-        try merge.merge(.object,remote:source.objects,local:&target.objects,fields:[
-            .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
-            .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
-            .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
-        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+        var objects = destination.objects.mapValues { ObjectBundle(object:$0,bake:destination.volumeBakes[$0.id]) }
+        try merge.merge(.object,remote:source.objects.mapValues { ObjectBundle(object:$0,bake:source.volumeBakes[$0.id]) },local:&objects,fields:[
+            .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
+            .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
+            .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
+            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
+            .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
+            .init("data",hash:{ try meshObjectDigest($0.object) },retain:{ $0.object.kind = $1.object.kind; $0.object.surfaceWear = $1.object.surfaceWear })
+        ],name:{ $0.object.name }) { value,_ in ObjectBundle(object:try ns.remap(value.object),bake:value.bake) }
+        target.objects = objects.mapValues(\.object)
+        target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
             .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring)
@@ -306,6 +324,7 @@ public enum LibraryService {
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        notes += target.pruneLibraryVolumes(source:source,before:destination,namespace:ns)
         if !append {
             link.generation = source.generation
             link.path = path
@@ -565,7 +584,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
 
 private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
     var ids = Set<[String]>()
-    if let graph = (resource as? SceneObject)?.kind.meshData?.geometryGraph {
+    if let graph = (resource as? ObjectBundle)?.object.kind.meshData?.geometryGraph {
         for node in graph.nodes {
             let key = node.id.uuidString
             ids.insert([key])

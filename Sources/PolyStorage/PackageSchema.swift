@@ -406,7 +406,7 @@ public enum PackageCodec {
         let inventoryLossless = invArr.allSatisfy { $0.objectValue?.count == 3 } && entries.allSatisfy { entry in
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
-                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || MotionMember.isMember(path) ||
+                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || MotionMember.isMember(path) || VolumeMember.isMember(path) ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(
@@ -1380,7 +1380,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
+        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "volumeBakes",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1698,6 +1698,7 @@ public enum PackageCodec {
         }
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
+        if !snapshot.volumeBakes.isEmpty { sceneObj["volumeBakes"] = encodeVolumeIndex(snapshot.volumeBakes) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1779,6 +1780,8 @@ public enum PackageCodec {
         let physics: ScenePhysics?
         /// The digest of each stored mesh motion.
         let motionDigests: [ObjectID: String]
+        /// The digest of each stored bake of smoke or fire.
+        let volumeDigests: [ObjectID: String]
         let losslessUnknowns: Bool
     }
 
@@ -2559,6 +2562,7 @@ public enum PackageCodec {
             imageDescriptors: imageDescriptors,
             physics: physics,
             motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
+            volumeDigests: try decodeVolumeIndex(dict["volumeBakes"], objects: objects, member: member),
             losslessUnknowns: lossless
         )
     }

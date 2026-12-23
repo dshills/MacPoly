@@ -141,6 +141,7 @@ public struct PackageReader: Sendable {
         var verifiedImageData: [String: (data: Data, header: ImageHeaderInfo)] = [:]
         var damagedImageReasons: [String: String] = [:]
         var motions: [ObjectID: MotionMember.Loaded] = [:]
+        var volumes: [ObjectID: VolumeMember.Loaded] = [:]
         var cumulativeDecodedTextureBytes: UInt64 = 0
         var workingBytes: UInt64 = 0
 
@@ -160,6 +161,9 @@ public struct PackageReader: Sendable {
         for entry in rawInventory where MotionMember.isMember(entry.path) && entry.bytes <= MotionMember.maximumBytes {
             try reserve(entry.bytes, member: entry.path)
         }
+        for entry in rawInventory where VolumeMember.isMember(entry.path) && entry.bytes <= VolumeMember.maximumBytes {
+            try reserve(entry.bytes, member: entry.path)
+        }
         try reserve(manifestAttrs.size, member: "manifest.json")
         for entry in rawInventory where entry.path.hasSuffix(".json") {
             try reserve(entry.bytes, member: entry.path)
@@ -173,6 +177,8 @@ public struct PackageReader: Sendable {
                     meshes[id] = mesh
                 case .motion(let id, let motion):
                     motions[id] = motion
+                case .volume(let id, let volume):
+                    volumes[id] = volume
                 case .json(let values):
                     verifiedJSONMembers[entry.path] = values
                 case .damagedImage(let reason):
@@ -391,9 +397,11 @@ public struct PackageReader: Sendable {
             ))
         }
 
+        let (bakes, volumeProblems) = decodedScene.bakes(from: volumes)
+        diagnostics += volumeProblems
         let snapshot = try decodedScene.snapshot(
             documentID: manifest.documentID, generation: manifest.generation, revision: 0,
-            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, images: images, clips: clips, skeletons: skeletons,
+            meshes: meshes, motions: decodedScene.motions(from: motions), bakes: bakes, materials: materials, images: images, clips: clips, skeletons: skeletons,
             renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
             readOnly: !allUnknownsLossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
@@ -417,6 +425,7 @@ public struct PackageReader: Sendable {
     private enum VerifiedMember: Sendable {
         case mesh(MeshID, MeshHandle)
         case motion(ObjectID, MotionMember.Loaded)
+        case volume(ObjectID, VolumeMember.Loaded)
         case json([String: CanonicalJSONValue])
         case image(Data, ImageHeaderInfo)
         case damagedImage(String)
@@ -426,6 +435,15 @@ public struct PackageReader: Sendable {
     /// Each independent member is checked before decode. The raw data for a
     /// mesh or JSON document leaves scope as soon as its decoded value is ready.
     private func verify(_ entry: InventoryEntry, in packageURL: URL) throws -> VerifiedMember {
+        if VolumeMember.isMember(entry.path) {
+            let id = try VolumeMember.objectID(of: entry.path)
+            guard entry.bytes <= VolumeMember.maximumBytes else { return .volume(id, .damaged("The file is too large.")) }
+            do { return try verifyMember(entry, in: packageURL) } catch StorageError.inventoryMismatch(_, let detail) {
+                return .volume(id, .damaged(detail))
+            } catch StorageError.missingRequiredMember {
+                return .volume(id, .damaged("The file is missing."))
+            }
+        }
         guard MotionMember.isMember(entry.path) else { return try verifyMember(entry, in: packageURL) }
         let id = try MotionMember.objectID(of: entry.path)
         guard entry.bytes <= MotionMember.maximumBytes else { return .motion(id, .damaged("The file is too large.")) }
@@ -498,6 +516,9 @@ public struct PackageReader: Sendable {
             case .failure(let err):
                 throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
             }
+        }
+        if VolumeMember.isMember(path) {
+            return .volume(try VolumeMember.objectID(of: path), StoragePipeline.measure("VolumeCheck") { VolumeMember.load(data) })
         }
         if MotionMember.isMember(path) {
             let id = try MotionMember.objectID(of: path)
@@ -603,7 +624,7 @@ extension PackageCodec.DecodedScenePayload {
     /// Both the package reader and the recovery reader restore every scene
     /// feature here. The caller selects the identity of the recovered copy.
     func snapshot(documentID: DocumentID, generation: UInt64, revision: UInt64,
-                  meshes: [MeshID: MeshHandle], motions: [ObjectID: MeshMotion], materials: [MaterialID: MaterialResource],
+                  meshes: [MeshID: MeshHandle], motions: [ObjectID: MeshMotion], bakes: [ObjectID: VolumeBake], materials: [MaterialID: MaterialResource],
                   images: [ImageID: ImageResource], clips: [ClipID: AnimationClip],
                   skeletons: [SkeletonID: SkeletonResource], renderSettings: RenderSettings,
                   unknownOptionalJSON: [String: Data], readOnly: Bool,
@@ -641,6 +662,7 @@ extension PackageCodec.DecodedScenePayload {
             grooms: self.grooms,
             physics: self.physics,
             meshMotions: motions,
+            volumeBakes: bakes,
             objects: self.objects,
             objectOrder: self.objectOrder,
             meshes: meshes,
