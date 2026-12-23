@@ -163,7 +163,7 @@ public struct SculptPanelView: View {
                         VStack(spacing: 5) {
                             Image(systemName: icon(for: brush)).font(.system(size: 16, weight: .medium)).frame(height: 20)
                             Text(brush.displayName).font(.system(size: 10.5, weight: chosen ? .semibold : .medium))
-                                .lineLimit(1).minimumScaleFactor(0.85)
+                                .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
                         }
                         .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.85))
                         .frame(maxWidth: .infinity).frame(height: 54)

@@ -156,8 +156,8 @@ public struct DocumentChangeSet: Sendable {
             }
         }
         for id in changes(old.sculpts, new.sculpts) {
-            let a = old.sculpts[id]?.visibleMesh ?? old.meshes[id]
-            let b = new.sculpts[id]?.visibleMesh ?? new.meshes[id]
+            let a = old.sculpts[id]?.visibleSurface ?? old.meshes[id]
+            let b = new.sculpts[id]?.visibleSurface ?? new.meshes[id]
             let change = MeshChange.compare(a, b, revision: toRevision)
             meshes[id] = change
             record(.mesh, id.rawValue, .geometry, change.domains.contains(.topology) ? .topology : .positions)

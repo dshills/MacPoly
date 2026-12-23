@@ -46,6 +46,31 @@ final class SculptToolsStorageTests: XCTestCase {
         XCTAssertEqual(reopened.sculpts[cage.meshID]?.faceSetNames, [1: "Nose", 9: "Set 9"])
     }
 
+    func testFoldedLevelsSurviveSaving() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cage = try XCTUnwrap(scene.meshes.values.first), file = url(), flat = try MultiresSculpt(cage: cage, levels: 4)
+        let points = flat.activeMesh.vertices.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        let top = points.max { $0.z + 0.2 * $0.x < $1.z + 0.2 * $1.x }!, size = (top * top).sum().squareRoot()
+        let folded = try flat.applying(MultiresBrush(kind: .twist, radius: 0.4 * size, strength: 1),
+                                       samples: .init(repeating: SculptSample(position: top, normal: top / size, pressure: 1), count: 30), cage: cage)
+        XCTAssertTrue(folded.activeMesh.hasFolds)
+        scene.sculpts[cage.meshID] = flat
+        XCTAssertEqual(try PackageWriter().write(snapshot: scene, to: file).manifest.requiredFeatures, ["multires-sculpt.v1"])
+        scene.sculpts[cage.meshID] = folded
+        let manifest = try PackageWriter().write(snapshot: scene, to: file).manifest
+        XCTAssertEqual(manifest.requiredFeatures, ["multires-sculpt.v1", "sculpt-tools.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.14.0")
+        let reopened = try PackageReader().read(at: file).snapshot
+        XCTAssertFalse(reopened.isReadOnly)
+        XCTAssertEqual(reopened.sculpts[cage.meshID], folded)
+        XCTAssertEqual(reopened.sculpts[cage.meshID]?.surface.contentHashHex, folded.surface.contentHashHex)
+        // A detail copy is an ordinary mesh.
+        scene.sculpts[cage.meshID] = nil
+        scene.meshes[cage.meshID] = folded.surface
+        _ = try PackageWriter().write(snapshot: scene, to: file)
+        XCTAssertEqual(try PackageReader().read(at: file).snapshot.meshes[cage.meshID]?.contentHashHex, folded.surface.contentHashHex)
+    }
+
     func testSavedBrushOptions() throws {
         var scene = DocumentSnapshot.makeDefault()
         let cage = try XCTUnwrap(scene.meshes.values.first), file = url()

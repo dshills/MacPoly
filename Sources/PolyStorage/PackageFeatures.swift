@@ -74,7 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
-        case .sculptTools: return "Keep face sets on meshes, and saved brushes with stamps or automatic protection."
+        case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -214,7 +214,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.multires)
         }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
-            snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
+            snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.folded == true || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
             features.append(.sculptTools)
         }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)

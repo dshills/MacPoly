@@ -17,6 +17,7 @@ struct PGSculptStampOpaque {
 };
 
 struct PGSculptSessionOpaque {
+    bool level{false}; // of a multiresolution sculpt
     PGMeshOpaque* original{nullptr};
     PGMeshOpaque* working{nullptr};
     pg::TriangleBVH bvh;

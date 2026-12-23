@@ -568,6 +568,7 @@ static PGStatus beginSculpt(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDi
         auto sess = std::make_unique<PGSculptSessionOpaque>();
         pg_mesh_retain(mesh);
         sess->original = mesh;
+        sess->level = multires;
         sess->working = pg_mesh_clone(mesh);
         if (!sess->working) {
             return PG_ERR_OUT_OF_MEMORY;
@@ -846,7 +847,7 @@ PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh
         // own their vertex buffers independently, so no final clone is needed.
         std::unique_ptr<PGMeshOpaque> result(session->working);
         session->working = nullptr;
-        PGStatus st = publishSculptClone(*session->original, std::move(result), outMesh, outDiagnostics);
+        PGStatus st = publishSculptClone(*session->original, std::move(result), outMesh, outDiagnostics, session->level);
         delete session;
         return st;
     } catch (const std::exception& e) {
