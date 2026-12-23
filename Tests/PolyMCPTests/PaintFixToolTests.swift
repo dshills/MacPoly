@@ -1,4 +1,5 @@
 @testable import PolyCore
+import PolyEvaluation
 @testable import PolyMCP
 import XCTest
 
@@ -172,5 +173,68 @@ final class PaintFixToolTests: XCTestCase {
         XCTAssertTrue("\(refused)".contains("spacing"), "\(refused)")
         let last = await host.readSnapshot()
         XCTAssertEqual(last.revision, after.revision)
+    }
+
+    /// Faces are named on the shape that is edited. Levels and modifiers make new faces with IDs of their own.
+    func testFacesAreFoundOnTheFinishedShape() async throws {
+        let cube = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        let top = try XCTUnwrap(cube.faces.first { face in
+            let corners = cube.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
+            return corners.allSatisfy { id in cube.vertices.contains { $0.id == id && $0.position.y > 0 } }
+        })
+        let split = ModifierKind.subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true)
+        let cases: [(name: String, levels: Int, modifiers: [ModifierKind])] = [
+            ("plain", 0, []), ("levels", 2, []), ("subdivide", 0, [split]), ("solidify", 0, [.solidify(thickness: 0.05, offset: 0, createRim: true)]),
+            ("array", 0, [.array(count: 2, offset: [3, 0, 0], rotationDegrees: .zero, scale: .one)]), ("bevel", 0, [.bevel(width: 0.1, segments: 2, filter: .all, angleDegrees: 30)]),
+            ("mirror", 0, [.mirror(axis: .x, weldCenter: false, weldTolerance: 0.001, bisect: false)]), ("decimate", 0, [split, .decimate(ratio: 0.5, preserveBoundaries: true)])]
+        // XCTest leaves out some failures of one line in an async test, so they are gathered.
+        var wrong = [String]()
+        for (name, levels, modifiers) in cases {
+            for action in ["fill", "gradient", "mask"] {
+                var (scene, _, _) = start(cube)
+                let id = scene.objectOrder[0]
+                guard var data = scene.objects[id]?.kind.meshData else { return XCTFail() }
+                data.modifiers = modifiers.map { ModifierSpec(kind: $0) }
+                scene.objects[id]?.kind = .mesh(data)
+                if levels > 0 { scene.sculpts[cube.meshID] = try MultiresSculpt(cage: cube, levels: levels) }
+                let host = InMemoryMCPDocumentHost(initialSnapshot: scene), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+                var input: [String: JSONValue] = ["region": .string("faces"), "faces": .array([.int(Int64(top.id))]), "color": red]
+                if action == "gradient" {
+                    // The same color at both ends, so that the whole region has to show it.
+                    input["points"] = .array([point(0.1, 0.5), point(0.9, 0.5)])
+                    input["endColor"] = red
+                }
+                if action == "mask" {
+                    let base = await call(registry, "fill", ["size": .int(256), "color": red]), masked = await call(registry, "mask", ["mask": .string("hide")])
+                    XCTAssertFalse(base.isError || masked.isError, "\(name): \(base) \(masked)")
+                    input["color"] = nil
+                    input["maskValue"] = .double(1)
+                } else { input["size"] = .int(256) }
+                let done = await call(registry, action == "gradient" ? "gradient" : "fill", input)
+                guard !done.isError else { wrong.append("\(name) \(action): \(done.content)"); continue }
+                let made = await host.readSnapshot(), target = try PaintTarget(objectID: id, slot: 0, in: made), surface = try target.surface(in: made)
+                let stack = try XCTUnwrap(made.paintStacks[target.materialID]), layer = try XCTUnwrap(stack.layers.last)
+                func shows(_ origin: SIMD3<Double>, _ direction: SIMD3<Double>) throws -> Bool {
+                    let hit = try XCTUnwrap(surface.hit(origin: origin, direction: direction), name), side = PaintBlock.side
+                    let place = PaintPlace(tile: try XCTUnwrap(hit.tile), x: hit.x / side, y: hit.y / side), texel = (hit.y % side) * side + hit.x % side
+                    let block = action == "mask" ? layer.planes[.mask]?[place] : layer.planes[.color]?[place]
+                    return (block?.pixels.bytes[texel * 4 + (action == "mask" ? 0 : 3)] ?? 0) > 200
+                }
+                for (x, z) in [(0.1, 0.12), (-0.21, 0.17), (0.23, -0.19)] {
+                    if try !shows([x, 5, z], [0, -1, 0]) { wrong.append("\(name) \(action) at \(x) \(z)") }
+                    if try shows([x, z, 5], [0, 0, -1]) { wrong.append("\(name) \(action) front at \(x) \(z)") }
+                    if try shows([x, -5, z], [0, 1, 0]) { wrong.append("\(name) \(action) bottom at \(x) \(z)") }
+                }
+            }
+        }
+        XCTAssertEqual(wrong, [])
+    }
+
+    func testUnknownFacesAreRefused() async throws {
+        let (_, host, registry) = start(try MeshHandle.cube().uvSmartUnwrap().get().mesh)
+        let refused = await call(registry, "fill", ["size": .int(256), "color": red, "faces": .array([.int(987_654)])])
+        XCTAssertTrue(refused.isError, "\(refused)")
+        let after = await host.readSnapshot()
+        XCTAssertTrue(after.paintStacks.isEmpty)
     }
 }

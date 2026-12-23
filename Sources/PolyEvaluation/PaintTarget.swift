@@ -241,6 +241,74 @@ public struct PaintTarget: Sendable {
         return (low, high)
     }
 
+    // MARK: Faces
+
+    /// The faces that faces of the edited shape became on the painted one. Sculpt levels and modifiers make faces with IDs of
+    /// their own, which can equal those of other faces. Material slots go through all of them, so the chosen faces get a slot
+    /// that nothing else has, and the shape is made once more.
+    /// - Parameter painted: The shape that is painted on. Nil takes the one from `surface(in:)`.
+    public static func faces(_ ids: Set<UInt64>, of objectID: ObjectID, on painted: MeshHandle? = nil, in document: DocumentSnapshot,
+                             evaluator: SceneEvaluator = SceneEvaluator()) throws -> Set<UInt64> {
+        guard let object = document.objects[objectID], var data = object.kind.meshData, let cage = document.meshes[data.meshID] else {
+            throw PolyCoreError.invalidOperation("Select a mesh object first.")
+        }
+        let chosen = withExtendedLifetime(cage) { cage.faces.filter { ids.contains($0.id) } }
+        guard chosen.count == ids.count else { throw PolyCoreError.invalidOperation("Some of these faces are not on ‘\(object.name)’. Name faces of the shape as it is edited, without its modifiers.") }
+        if ids.isEmpty || data.modifiers.allSatisfy({ !$0.enabled }) && data.geometryGraph == nil && document.sculpts[data.meshID] == nil { return ids }
+        let shape = try painted ?? SurfaceWearBaker.surface(of: objectID, in: document, evaluator: evaluator)
+        func highest(_ mesh: MeshHandle) -> UInt32 { withExtendedLifetime(mesh) { mesh.faces.reduce(0) { max($0, $1.materialSlot) } } }
+        let last = max(highest(cage), highest(shape))
+        guard last < UInt32.max / 2 else { throw PolyCoreError.invalidOperation("‘\(object.name)’ has damaged material slots.") }
+        let first = last + 1
+        var tagged = cage
+        for (slot, faces) in Dictionary(grouping: chosen, by: \.materialSlot) {
+            tagged = try tagged.setFaceAttributes(faceIDs: faces.map(\.id), materialSlot: first + slot).get().mesh
+        }
+        var scene = document
+        scene.meshes[data.meshID] = tagged
+        if let sculpt = document.sculpts[data.meshID] { scene.sculpts[data.meshID] = try MultiresSculpt(cage: tagged, record: sculpt.record) }
+        // Steps that write slots would take the mark off.
+        for i in data.modifiers.indices {
+            guard case .surface(.transfer(var settings)) = data.modifiers[i].kind, settings.channels.contains(.materialSlot) else { continue }
+            settings.channels.remove(.materialSlot)
+            data.modifiers[i].kind = .surface(.transfer(settings))
+            if settings.channels.isEmpty { data.modifiers[i].enabled = false }
+        }
+        if var graph = data.geometryGraph {
+            for i in graph.nodes.indices where graph.nodes[i].kind == .setMaterial { graph.nodes[i].muted = true }
+            data.geometryGraph = graph
+        }
+        var copy = object
+        copy.kind = .mesh(data)
+        scene.objects[objectID] = copy
+
+        // Poses move the points only. Equal IDs alone prove nothing, because some steps number their faces anew.
+        func isSame(_ a: MeshHandle, _ b: MeshHandle) -> Bool {
+            withExtendedLifetime((a, b)) { a.faceCount == b.faceCount && a.vertexCount == b.vertexCount && a.cornerCount == b.cornerCount
+                && zip(a.faces, b.faces).allSatisfy { $0.id == $1.id && $0.cornerStart == $1.cornerStart && $0.cornerCount == $1.cornerCount }
+                && zip(a.corners, b.corners).allSatisfy { $0.vertexID == $1.vertexID && $0.uv.x == $1.uv.x && $0.uv.y == $1.uv.y } }
+        }
+        func marked(_ mesh: MeshHandle) -> Set<UInt64> { withExtendedLifetime(mesh) { Set(mesh.faces.lazy.filter { $0.materialSlot >= first }.map(\.id)) } }
+        // The canvas can show a lighter version of the shape than a file gets.
+        let qualities: [EvaluationQuality] = [.full, .viewportFull, .viewport, .interactive]
+        var found: Set<UInt64>?
+        for quality in qualities where found == nil {
+            try Task.checkCancellation()
+            if let made = try? SurfaceWearBaker.surface(of: objectID, in: scene, evaluator: evaluator, quality: quality), isSame(made, shape) { found = marked(made) }
+        }
+        // Steps that keep slots apart, like Decimate, cut the marked shape in another way. The nearest place on it tells.
+        for quality in qualities where found == nil {
+            try Task.checkCancellation()
+            guard let plain = try? SurfaceWearBaker.surface(of: objectID, in: document, evaluator: evaluator, quality: quality), isSame(plain, shape),
+                  let made = try? SurfaceWearBaker.surface(of: objectID, in: scene, evaluator: evaluator, quality: quality) else { continue }
+            found = marked(try plain.transferAttributes(from: made.makeSurfaceIndex().get(), channels: .materialSlot).get().mesh)
+        }
+        guard let found, !found.isEmpty else {
+            throw PolyCoreError.invalidOperation("The modifiers of ‘\(object.name)’ replace the selected faces, so they cannot be found on the finished shape. Fill a UV island or a similar color instead, or apply the modifiers.")
+        }
+        return found
+    }
+
     // MARK: Command
 
     /// One undo step that takes the document to these layers, with all setup in it.

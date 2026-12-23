@@ -484,20 +484,21 @@ final class PaintTool {
 
     // MARK: - Fill
 
-    /// Selected faces of the shown surface. Modifiers make faces that nobody can select.
+    /// Selected faces of the edited shape.
     var selectedFaces: Set<UInt64> { Set(editor?.selection.selectedFaceIDs ?? []) }
 
     private func fill(at hit: PaintSurface.Hit, gradient: PaintGradient?, view: PaintView?) {
-        guard let ready else { return }
+        guard let ready, let document = editor?.committedSnapshot else { return }
+        let selected = reach == .faces ? selectedFaces : nil
         let region: PaintRegion = switch reach {
-        case .object: .object
-        case .faces: .faces(selectedFaces)
+        case .object, .faces: .object
         case .island: .island(hit)
         case .similar: .similar(hit, tolerance: tolerance)
         }
         let layer = layerID(in: ready.stack), values = values, mask = paintsMask ? maskValue : nil, strength = brush.strength, slot = activeSlot
         activeLayerIDQuietly(layer)
         run { stop in
+            let region = try selected.map { PaintRegion.faces(try PaintTarget.faces($0, of: ready.target.objectID, on: ready.mesh, in: document)) } ?? region
             let made = try ready.stack.filling(region, layer: layer, values: values, mask: mask, strength: strength, gradient: gradient, view: view,
                                                surface: ready.surface, slot: slot, compositor: ready.compositor, isCancelled: stop)
             return try ready.target.command(gradient == nil ? "Fill" : "Gradient", to: made, compositor: ready.compositor, isCancelled: stop)

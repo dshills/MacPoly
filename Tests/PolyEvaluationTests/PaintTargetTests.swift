@@ -1,5 +1,5 @@
-import PolyCore
-import PolyEvaluation
+@testable import PolyCore
+@testable import PolyEvaluation
 import XCTest
 import simd
 
@@ -105,5 +105,70 @@ final class PaintTargetTests: XCTestCase {
         doc.objects[id]?.locked = true
         XCTAssertThrowsError(try PaintTarget(objectID: id, slot: 0, in: doc))
         XCTAssertThrowsError(try PaintTarget(objectID: ObjectID(), slot: 0, in: doc))
+    }
+
+    /// The same scene has to give the same shape every time, or faces could not be followed on it.
+    func testTheFinishedShapeIsTheSameEveryTime() throws {
+        let cube = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        var (doc, id) = scene(cube, MaterialResource(name: "Clay"))
+        guard var data = doc.objects[id]?.kind.meshData else { return XCTFail() }
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))]
+        doc.objects[id]?.kind = .mesh(data)
+        var counts = [Int](), ids = Set<Set<UInt64>>()
+        for _ in 0..<30 {
+            let mesh = try SurfaceWearBaker.surface(of: id, in: doc, evaluator: SceneEvaluator())
+            counts.append(mesh.faceCount)
+            ids.insert(Set(mesh.faces.map(\.id)))
+        }
+        XCTAssertEqual(Set(counts), [96])
+        XCTAssertEqual(ids.count, 1)
+        XCTAssertTrue(ids.first?.isDisjoint(with: cube.faces.map(\.id)) ?? false, "\(cube.faces.map(\.id)) \(ids.first?.sorted().prefix(12) ?? [])")
+    }
+
+    /// Fills on the finished shape, and tells at which of six sides the paint shows.
+    private func sides(_ region: (PaintSurface) throws -> PaintRegion, of id: ObjectID, in doc: DocumentSnapshot, gradient: Bool = false) throws -> [String] {
+        let target = try PaintTarget(objectID: id, slot: 0, in: doc, size: 256), surface = try target.surface(in: doc), layer = PaintLayer(name: "Paint")
+        let view = PaintView(viewProjection: simd_double4x4(diagonal: [0.5, 0.5, 0.1, 1]), size: [100, 100])
+        let stack = try target.stack.applying(.add(layer)).filling(region(surface), layer: layer.id, values: PaintValues(color: [1, 0, 0]),
+            gradient: gradient ? PaintGradient(isRadial: false, start: [10, 50], end: [90, 50], endColor: [1, 0, 0]) : nil, view: gradient ? view : nil,
+            surface: surface, slot: 0, compositor: PaintCompositor(images: target.images))
+        let made = try XCTUnwrap(stack.layers.last), side = PaintBlock.side
+        let ways: [(String, SIMD3<Double>)] = [("top", [0, 1, 0]), ("bottom", [0, -1, 0]), ("front", [0, 0, 1]), ("back", [0, 0, -1]), ("right", [1, 0, 0]), ("left", [-1, 0, 0])]
+        return try ways.filter { _, way in
+            let hit = try XCTUnwrap(surface.hit(origin: way * 5 + [0.11, 0.12, 0.13], direction: -way))
+            let block = made.planes[.color]?[PaintPlace(tile: try XCTUnwrap(hit.tile), x: hit.x / side, y: hit.y / side)]
+            return (block?.pixels.bytes[((hit.y % side) * side + hit.x % side) * 4 + 3] ?? 0) > 200
+        }.map(\.0)
+    }
+
+    func testRegionsFollowLevelsAndNodes() throws {
+        let cube = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        let top = try XCTUnwrap(withExtendedLifetime(cube) { cube.faces.first { face in
+            let corners = cube.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
+            return corners.allSatisfy { id in cube.vertices.contains { $0.id == id && $0.position.y > 0 } }
+        }?.id })
+        let (plain, id) = scene(cube, MaterialResource(name: "Clay"))
+        var levels = plain, nodes = plain, split = plain
+        levels.sculpts[cube.meshID] = try MultiresSculpt(cage: cube, levels: 2)
+        guard var data = plain.objects[id]?.kind.meshData else { return XCTFail() }
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))]
+        split.objects[id]?.kind = .mesh(data)
+        // The node writes slots, which are also what follows the faces.
+        let start = NodeID(), slot = NodeID(), end = NodeID()
+        data.geometryGraph = GeometryNodeGraph(nodes: [GeometryNode(id: start, name: "In", kind: .groupInput),
+            GeometryNode(id: slot, name: "Slot", kind: .setMaterial, parameters: ["materialSlot": .int(0)]), GeometryNode(id: end, name: "Out", kind: .groupOutput)],
+            links: [NodeLink(fromNodeID: start, fromSocket: "Geometry", toNodeID: slot, toSocket: "Geometry"), NodeLink(fromNodeID: slot, fromSocket: "Geometry", toNodeID: end, toSocket: "Geometry")])
+        nodes.objects[id]?.kind = .mesh(data)
+        for (name, doc) in [("plain", plain), ("levels", levels), ("subdivide", split), ("nodes", nodes)] {
+            for gradient in [false, true] {
+                func hit(_ surface: PaintSurface) throws -> PaintSurface.Hit { try XCTUnwrap(surface.hit(origin: [0.1, 5, 0.1], direction: [0, -1, 0])) }
+                XCTAssertEqual(try sides({ _ in .faces(try PaintTarget.faces([top], of: id, in: doc)) }, of: id, in: doc, gradient: gradient), ["top"], "\(name) faces \(gradient)")
+                XCTAssertEqual(try sides({ .island(try hit($0)) }, of: id, in: doc, gradient: gradient).contains("top"), true, "\(name) island \(gradient)")
+                XCTAssertEqual(try sides({ .island(try hit($0)) }, of: id, in: doc, gradient: gradient), try sides({ .island(try hit($0)) }, of: id, in: plain, gradient: gradient), "\(name) island \(gradient)")
+                XCTAssertEqual(try sides({ .similar(try hit($0), tolerance: 0.1) }, of: id, in: doc, gradient: gradient),
+                               try sides({ .similar(try hit($0), tolerance: 0.1) }, of: id, in: plain, gradient: gradient), "\(name) similar \(gradient)")
+            }
+        }
+        XCTAssertThrowsError(try PaintTarget.faces([987_654], of: id, in: levels))
     }
 }

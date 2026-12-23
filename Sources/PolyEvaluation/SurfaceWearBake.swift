@@ -39,7 +39,7 @@ public enum SurfaceWearBaker {
     // MARK: - Surface
 
     /// The full-detail shape at rest, in the object's own space. Poses and shape keys never move wear around.
-    static func surface(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator) throws -> MeshHandle {
+    static func surface(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator, quality: EvaluationQuality = .full) throws -> MeshHandle {
         guard let object = source.objects[id], let data = object.kind.meshData, let base = source.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation("Select a mesh object first.")
         }
@@ -59,7 +59,7 @@ public enum SurfaceWearBaker {
             scene.grooms = [:]
             scene.skeletons = [:]
         }
-        guard let mesh = GameAssetRealization.restMeshes([id], in: scene, evaluator: evaluator)[id], mesh.faceCount > 0 else {
+        guard let mesh = GameAssetRealization.restMeshes([id], in: scene, evaluator: evaluator, quality: quality)[id], mesh.faceCount > 0 else {
             throw PolyCoreError.invalidOperation("‘\(object.name)’ has no surface of its own to wear. Repair its modifiers, or turn its instances into a mesh.")
         }
         return mesh
