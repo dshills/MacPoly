@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyGeometry
 import simd
 
 // What the physics controls decide, without interface code, so that the unit tests can check it.
@@ -107,6 +108,34 @@ struct PhysicsSelection {
 
     func choosing(_ kind: ObjectPhysics.Kind) -> [ObjectID: ObjectPhysics?] {
         Dictionary(uniqueKeysWithValues: objects.map { ($0.id, .starting(as: kind, from: $0.physics)) })
+    }
+
+    /// Gives every object this kind. A flat sheet that becomes cloth is shaded smooth too, or its folds would look like tiles.
+    func command(choosing kind: ObjectPhysics.Kind, in snapshot: DocumentSnapshot) -> DocumentCommand {
+        let settings = DocumentCommand.setObjectPhysics(settings: choosing(kind))
+        guard kind == .cloth else { return settings }
+        var smoothed = [DocumentCommand](), seen = Set<MeshID>()
+        for object in objects where object.physics?.kind != .cloth {
+            guard let id = object.kind.meshData?.meshID, seen.insert(id).inserted, let mesh = snapshot.meshes[id], Self.isFlatSheet(mesh),
+                  let smooth = try? mesh.setFaceAttributes(faceIDs: mesh.faces.map(\.id), smooth: true).get().mesh else { continue }
+            let command = DocumentCommand.replaceMesh(meshID: id, newMesh: smooth, label: "Shade Smooth")
+            // Some meshes, such as text, cannot be edited directly. They still become cloth.
+            if case .success = DocumentReducer.apply(command: command, to: snapshot, selection: .init()) { smoothed.append(command) }
+        }
+        return smoothed.isEmpty ? settings : .batch(commands: [settings] + smoothed, label: "Edit Physics")
+    }
+
+    /// All faces are shaded flat and lie in one plane, so that smooth shading changes nothing until it folds.
+    private static func isFlatSheet(_ mesh: MeshHandle) -> Bool {
+        withExtendedLifetime(mesh) {
+            guard mesh.faces.count > 1, mesh.faces.allSatisfy({ $0.flags & UInt32(PG_FACE_SMOOTH.rawValue) == 0 }) else { return false }
+            let points = mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }, start = points[0]
+            func far(_ measure: (SIMD3<Double>) -> Double) -> SIMD3<Double> { points.max { measure($0) < measure($1) }! - start }
+            let along = far { simd_length_squared($0 - start) }
+            let across = simd_cross(along, far { simd_length_squared(simd_cross($0 - start, along)) }), size = simd_length(across)
+            guard size > 0 else { return false }
+            return points.allSatisfy { abs(simd_dot($0 - start, across)) <= 1e-4 * size * simd_length(along) }
+        }
     }
 
     func changing(_ change: (inout ObjectPhysics) -> Void) -> [ObjectID: ObjectPhysics?] {

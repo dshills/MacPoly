@@ -50,7 +50,8 @@ enum PhysicsColliders {
         let thin = PhysicsHullData.thickness(for: extent) / 2
         if shape == .box { return .box(half: simd_max(size / 2, SIMD3(repeating: thin)), center: center) }
         if shape == .sphere { return .sphere(radius: points.reduce(0) { max($0, simd_distance($1, center)) }, center: center) }
-        let axis = size.y >= size.x && size.y >= size.z ? 1 : (size.x >= size.z ? 0 : 2)
+        let axis = shape == .cylinder ? PhysicsOutline.cylinderAxis(points, center: center, size: size)
+            : size.y >= size.x && size.y >= size.z ? 1 : (size.x >= size.z ? 0 : 2)
         func across(_ p: SIMD3<Double>) -> Double { var d = p - center; d[axis] = 0; return simd_length(d) }
         let radius = max(points.reduce(0) { max($0, across($1)) }, thin), basis = upright(axis)
         if shape == .cylinder { return .cylinder(radius: radius, half: max(size[axis] / 2, thin), center: center, basis: basis) }

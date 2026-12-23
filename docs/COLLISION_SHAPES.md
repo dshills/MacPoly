@@ -6,7 +6,7 @@ Physics does not test the visible mesh of a moving object. It uses a simpler sha
 |---|---|
 | Automatic | A good start. Moving objects get a hull, obstacles their exact surface |
 | Box, Sphere | Crates, books, balls. The fastest choice |
-| Capsule, Cylinder | Rods, cans, wheels. They run along the longest side of the object. Cylinders are truly round, so they roll smoothly |
+| Capsule, Cylinder | Rods, cans, wheels. A capsule runs along the longest side of the object, and a cylinder the way it fits closest. Cylinders are truly round, so they roll smoothly |
 | Hull | Anything else without deep hollows. It wraps the object like cling film, with up to 128 corners |
 | Exact surface | Obstacles only: floors, stairs, bowls, terrain |
 | Game Asset shapes | Objects with hollows that move, such as a mug or a chair. Add boxes, balls and hulls in **Game Asset** and they act as one body. Where they overlap, their weight counts once |

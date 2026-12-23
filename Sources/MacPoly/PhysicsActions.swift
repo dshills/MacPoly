@@ -35,6 +35,12 @@ extension DocumentEditorState: PhysicsHost {
     }
 
     @discardableResult
+    func choosePhysics(_ kind: ObjectPhysics.Kind) -> Bool {
+        let chosen = physicsSelection
+        return chosen.objects.isEmpty ? true : commit(chosen.command(choosing: kind, in: snapshot))
+    }
+
+    @discardableResult
     func setPhysicsWorld(_ change: (inout PhysicsWorld) -> Void) -> Bool {
         let old = snapshot.physics ?? ScenePhysics()
         var world = old.world
@@ -92,7 +98,7 @@ extension DocumentEditorState: PhysicsHost {
         if let kind = ObjectPhysics.Kind(rawValue: name) {
             guard !chosen.objects.isEmpty else { return reportTransientError("Physics needs a shape. Lights and cameras cannot take part.") }
             showInspector = true
-            setPhysics(chosen.choosing(kind))
+            choosePhysics(kind)
         } else if name.hasPrefix("join."), let kind = PhysicsJoint.Kind(rawValue: String(name.dropFirst(5))) {
             addPhysicsJoint(kind)
         } else {

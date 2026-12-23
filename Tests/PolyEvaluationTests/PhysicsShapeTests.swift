@@ -291,6 +291,26 @@ final class PhysicsShapeTests: XCTestCase {
         }
     }
 
+    /// The outline on the canvas is the shape that the solver uses, whatever the proportions.
+    func testOutlinesMatchTheShapesOfTheSolver() throws {
+        let meshes: [(String, MeshHandle, Int)] = [("table", .cylinder(radius: 0.6, height: 1), 1), ("coin", .cylinder(radius: 1, height: 0.1), 1),
+                                                   ("rod", .cylinder(radius: 0.1, height: 2), 1), ("cube", .cube(size: .one), 1), ("beam", .cube(size: [5, 1, 1]), 0)]
+        for (name, mesh, axis) in meshes {
+            let points = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) } }
+            for shape in [ObjectPhysics.Shape.box, .sphere, .capsule, .cylinder, .hull] {
+                let real = try PhysicsColliders.make(shape, isObstacle: false, points: points, triangles: [], gameAsset: [], scale: [1, 1, 1]).bounds(.init())
+                let drawn = try PhysicsOutline.make(shape, isObstacle: false, mesh: mesh).segments
+                let low = drawn.reduce(drawn[0], simd_min), high = drawn.reduce(drawn[0], simd_max)
+                // Circles are drawn with 64 sides.
+                XCTAssertLessThan(simd_distance(low, real.lower), 5e-3 * simd_distance(low, high), "\(name) \(shape)")
+                XCTAssertLessThan(simd_distance(high, real.upper), 5e-3 * simd_distance(low, high), "\(name) \(shape)")
+                if shape == .cylinder {
+                    XCTAssertEqual((real.upper - real.lower)[axis], (points.reduce(points[0], simd_max) - points.reduce(points[0], simd_min))[axis], accuracy: 1e-6, "\(name) stands on its face")
+                }
+            }
+        }
+    }
+
     func testMassMatchesFormulas() throws {
         func make(_ s: ObjectPhysics.Shape, _ p: [V]) throws -> any PhysicsCollider {
             try PhysicsColliders.make(s, isObstacle: false, points: p, triangles: [], gameAsset: [], scale: [1, 1, 1])

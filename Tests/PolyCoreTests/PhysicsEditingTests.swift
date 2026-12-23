@@ -1,4 +1,5 @@
 import PolyCore
+import PolyGeometry
 import XCTest
 import simd
 
@@ -39,6 +40,28 @@ final class PhysicsEditingTests: XCTestCase {
         XCTAssertEqual(ObjectPhysics.starting(as: .soft, from: nil).fabric.preset, .jelly)
         let cloth = ObjectPhysics.starting(as: .cloth, from: ObjectPhysics(kind: .rigid, fabric: PhysicsFabric().applying(.silk)))
         XCTAssertEqual(cloth.fabric.preset, .silk)
+    }
+
+    func testASheetThatBecomesClothIsShadedSmooth() throws {
+        let smooth = UInt32(PG_FACE_SMOOTH.rawValue)
+        var doc = DocumentSnapshot.makeEmpty()
+        let sheet = MeshHandle.plane(width: 1, depth: 1, segX: 3, segZ: 3), box = MeshHandle.cube(size: .one)
+        let ids = try [sheet, box].map { mesh in
+            let object = SceneObject(name: "Shape", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+            doc = try run(doc, .addObject(object: object, mesh: mesh))
+            return object.id
+        }
+        func isSmooth(_ mesh: MeshHandle, _ doc: DocumentSnapshot) -> Bool { doc.meshes[mesh.meshID]!.faces.contains { $0.flags & smooth != 0 } }
+        for kind in ObjectPhysics.Kind.allCases {
+            let next = try run(doc, PhysicsSelection(doc, selected: ids, active: nil).command(choosing: kind, in: doc))
+            XCTAssertEqual(ids.map { next.objects[$0]?.physics?.kind }, [kind, kind])
+            XCTAssertEqual(isSmooth(sheet, next), kind == .cloth)
+            XCTAssertFalse(isSmooth(box, next), "A shape with corners keeps them.")
+        }
+        // Someone who then wants flat shading keeps it.
+        var flat = doc
+        flat = try run(flat, .setObjectPhysics(settings: [ids[0]: ObjectPhysics(kind: .cloth)]))
+        XCTAssertFalse(isSmooth(sheet, try run(flat, PhysicsSelection(flat, selected: [ids[0]], active: nil).command(choosing: .cloth, in: flat))))
     }
 
     func testMixedValuesAndSharedEdits() throws {

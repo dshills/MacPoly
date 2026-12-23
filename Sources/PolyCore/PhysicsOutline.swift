@@ -164,11 +164,23 @@ public struct PhysicsOutline: Sendable, Equatable {
         return lines.map(place.transformPoint)
     }
 
-    /// The smallest upright cylinder about the longest side of the bounds.
+    /// The side of the bounds, 0 to 2, that a round cylinder around these points runs along: the one that wastes least room.
+    /// A table top or a coin stands on its face and a rod runs lengthwise. Y wins when sides are as good as each other.
+    public static func cylinderAxis(_ points: [SIMD3<Double>], center: SIMD3<Double>, size: SIMD3<Double>) -> Int {
+        var reach = SIMD3<Double>.zero
+        for point in points {
+            let d = (point - center) * (point - center)
+            reach = simd_max(reach, [d.y + d.z, d.z + d.x, d.x + d.y])
+        }
+        let thin = max(size.max() * 1e-6, 1e-12), volume = simd_max(size, .init(repeating: thin)) * reach
+        return [1, 0, 2].reduce(1) { volume[$1] < volume[$0] * 0.999 ? $1 : $0 }
+    }
+
+    /// The smallest cylinder about one side of the bounds.
     static func cylinder(_ points: [SIMD3<Double>]) throws -> [SIMD3<Double>] {
         guard case .box(let size) = try CollisionShape.fitting(.box, to: points).geometry else { return [] }
         let centre = BoundingBox3d(points: points).center
-        let axis = size.y >= size.x && size.y >= size.z ? 1 : (size.x >= size.z ? 0 : 2)
+        let axis = cylinderAxis(points, center: centre, size: size)
         var radius = 1e-3
         for point in points {
             var d = point - centre

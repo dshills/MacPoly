@@ -81,7 +81,7 @@ private struct PhysicsSettings: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: compact ? 6 : 8), count: compact ? 4 : 2), spacing: 8) {
             ForEach(ObjectPhysics.Kind.allCases, id: \.self) { item in
                 PhysicsKindButton(kind: item, compact: compact, isChosen: kind == item) {
-                    if kind != item { editor.setPhysics(chosen.choosing(item)) }
+                    if kind != item { editor.choosePhysics(item) }
                 }
             }
         }
