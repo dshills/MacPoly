@@ -352,6 +352,8 @@ targets:
       - path: Tests/PolyCoreTests
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
       - target: PolyCore
       - target: PolyGeometry
@@ -377,6 +379,8 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/PhysicsController.swift
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift

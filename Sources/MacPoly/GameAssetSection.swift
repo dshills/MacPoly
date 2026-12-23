@@ -77,8 +77,6 @@ struct GameAssetSection: View {
                             Text(editor.snapshot.objects[id]?.name ?? "Missing").lineLimit(1)
                         }
                         Spacer()
-                        PercentField(title: "Below", value: level.screenCoverage) { value in edit { $0.levels[index].screenCoverage = value } }
-                            .help("Shown when the object is smaller than this share of the screen height")
                         Menu {
                             if case .reduced(let ratio, let preserve) = level.source {
                                 Toggle("Keep Open Borders", isOn: Binding(get: { preserve }, set: { keep in
@@ -92,6 +90,8 @@ struct GameAssetSection: View {
                         .menuStyle(.borderlessButton).fixedSize()
                         .accessibilityLabel("LOD\(index + 1) actions")
                     }
+                    PercentField(title: "Below", value: level.screenCoverage) { value in edit { $0.levels[index].screenCoverage = value } }
+                        .help("Shown when the object is smaller than this share of the screen height")
                 }
             }
             if !spec.levels.isEmpty {
@@ -229,7 +229,7 @@ private struct PercentField: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.secondary).fixedSize()
             TextField(title, value: Binding(get: { value }, set: { if abs($0 - value) > 0.0005 { set($0) } }), format: .percent.precision(.fractionLength(0...1)))
                 .textFieldStyle(.roundedBorder).controlSize(.mini).frame(width: 52)
                 .multilineTextAlignment(.trailing).labelsHidden().accessibilityLabel(title)

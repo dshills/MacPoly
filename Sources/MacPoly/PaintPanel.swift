@@ -185,7 +185,10 @@ struct PaintPanel: View {
             Text("Similar color").tag(PaintTool.Reach.similar)
         }
         .accessibilityIdentifier("macpoly.paint.reach")
-        if paint.reach == .faces, paint.selectedFaces.isEmpty { StudioHint("No faces are selected. Select them in Edit mode first.") }
+        if paint.reach == .faces {
+            let count = paint.selectedFaces.count
+            StudioHint(count == 0 ? PaintTool.noFaces : count == 1 ? "Fills the face you selected in Edit mode." : "Fills the \(count) faces you selected in Edit mode.")
+        }
         if paint.reach == .similar {
             percent("Tolerance", paint.tolerance, "tolerance") { paint.tolerance = $0 }.help("How different a neighbor may look and still be filled")
         }

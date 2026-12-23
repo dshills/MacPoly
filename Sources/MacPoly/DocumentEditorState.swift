@@ -277,6 +277,11 @@ public final class DocumentEditorState {
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
+    let physicsCanvas = PhysicsCanvas()
+    /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
+    public var selectedPhysicsJointID: UUID? {
+        didSet { if oldValue != selectedPhysicsJointID { onRequestViewportRedraw?() } }
+    }
     // V1.9 Weight Heatmap overlay state
     public var showWeightHeatmap: Bool = false
     public var weightHeatmapJointIndex: Int = 0
@@ -284,6 +289,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
+    let physics = PhysicsController()
     let materialNodes = MaterialNodeSession()
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
@@ -501,6 +507,7 @@ public final class DocumentEditorState {
         case .object:
             let count = selection.selectedObjectIDs.count
             if let picture = references.selected(in: self) { return "Picture: \(picture.name)" }
+            if let joint = physicsCanvas.selected(in: self) { return "Joint: \(joint.name)" }
             if count == 0 { return "Nothing selected" }
             if count == 1, let name = activeObject?.name {
                 return "Object: \(name)"
@@ -589,6 +596,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        physics.close()
         materialNodes.close()
         rig.close()
         paint.close()
@@ -921,54 +929,6 @@ public final class DocumentEditorState {
         }
     }
 
-    /// V2.0 Run deterministic rigid-body drop simulation on visible mesh objects and bake into an undoable AnimationClip.
-    public func simulateAndBakeRigidBodies(frameCount: Int = 60, fps: Int = 24) {
-        let meshIDs = snapshot.objectOrder.filter { oid in
-            guard let o = snapshot.objects[oid], o.viewportVisible else { return false }
-            return o.kind.meshData != nil
-        }
-        guard !meshIDs.isEmpty else {
-            reportTransientError("No visible mesh objects to simulate.")
-            return
-        }
-        let bodies = meshIDs.map { RigidBodyConfig(objectID: $0) }
-        let baked = PhysicsSimulator.simulateRigidBodies(
-            snapshot: snapshot,
-            bodies: bodies,
-            options: RigidBodySimulationOptions(frameCount: frameCount, fps: fps, clipName: "PhysicsSim")
-        )
-        if let error = baked.failure {
-            reportTransientError(error)
-            return
-        }
-        if commit(.createClip(clip: baked.clip)) {
-            statusBannerMessage = "Baked Rigid-Body Physics '\(baked.clip.name)' (\(baked.dynamicObjectCount) bodies, \(baked.totalCollisionContacts) contacts)"
-        }
-    }
-
-    /// V2.0 Drape active mesh object as deterministic XPBD cloth (full undo support).
-    public func drapeActiveMeshAsCloth(steps: Int = 90) {
-        guard let oid = selection.activeObjectID,
-              let obj = snapshot.objects[oid],
-              case .mesh(let mData) = obj.kind,
-              let baseMesh = snapshot.meshes[mData.meshID] else {
-            reportTransientError("Select a subdivided mesh object before draping cloth.")
-            return
-        }
-        do {
-            let res = try PhysicsSimulator.simulateClothDrape(
-                mesh: baseMesh,
-                worldMatrix: snapshot.worldMatrix(objectID: oid),
-                options: ClothSimulationOptions(steps: steps)
-            )
-            if commit(.replaceMesh(meshID: mData.meshID, newMesh: res.drapedMesh, label: "Simulate Cloth Drape")) {
-                statusBannerMessage = String(format: "Draped Cloth '%@' (%d pinned, max disp %.3fm)", obj.name, res.pinnedVertexCount, res.maxDisplacementMeters)
-            }
-        } catch {
-            reportTransientError("Cloth simulation failed: \(error.localizedDescription)")
-        }
-    }
-
     // MARK: - Single Undo Authority & Committed Mutations (EDIT-01 / PLAT-02)
 
     @discardableResult
@@ -1266,6 +1226,7 @@ public final class DocumentEditorState {
         var next = history.currentSelection
         mutate(&next)
         if !next.selectedObjectIDs.isEmpty { references.deselect() }
+        selectedPhysicsJointID = nil
         history.updateSelection(next)
         reevaluateScene()
     }
@@ -1327,6 +1288,7 @@ public final class DocumentEditorState {
             }
         }
         var next = history.currentSelection
+        if next.mode == .edit, newMode != .edit { paint.keepFaces(of: next) }
         if newMode == .edit {
             guard next.mode != .edit else { return }
             do { try next.beginMeshEditing(in: snapshot) }
@@ -1626,8 +1588,10 @@ public final class DocumentEditorState {
 
         let label = gizmoActionLabel(for: session.tool)
 
-        if rig.isPosing(self) || references.selected(in: self) != nil {
-            guard rig.isPosing(self) ? rig.beginDrag(session, in: self) : references.beginDrag(in: self) else { return false }
+        // Posing owns the canvas, and a joint counts as chosen only while nothing else does.
+        let poses = rig.isPosing(self), holdsJoint = !poses && physicsCanvas.selected(in: self) != nil
+        if poses || holdsJoint || references.selected(in: self) != nil {
+            guard poses ? rig.beginDrag(session, in: self) : holdsJoint ? physicsCanvas.beginDrag(in: self) : references.beginDrag(in: self) else { return false }
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
@@ -1699,6 +1663,10 @@ public final class DocumentEditorState {
         }
         if references.isDragging {
             references.drag(delta, session: session, in: self)
+            return
+        }
+        if physicsCanvas.isDragging {
+            physicsCanvas.drag(delta, session: session, in: self)
             return
         }
         let label = gizmoActionLabel(for: session.tool)
@@ -1807,6 +1775,7 @@ public final class DocumentEditorState {
         clearGizmoDragState()
         if rig.isDragging { return rig.endDrag(in: self) }
         if references.isDragging { return references.endDrag(in: self) }
+        if physicsCanvas.isDragging { return physicsCanvas.endDrag(in: self) }
 
         let result = history.commitPreview(policy: .warn)
         let committed: Bool
@@ -1838,6 +1807,7 @@ public final class DocumentEditorState {
         clearGizmoDragState()
         references.cancelDrag()
         rig.cancelDrag()
+        physicsCanvas.cancelDrag()
         history.cancelPreview()
         statusBannerMessage = nil
         reevaluateScene()
@@ -2050,7 +2020,8 @@ public final class DocumentEditorState {
                 }
                 do {
                     snapScene = try SnapScene(snapshot: history.committedSnapshot, evaluated: targets,
-                                              excluding: Set(selection.selectedObjectIDs), settings: snapSettings)
+                                              excluding: physicsCanvas.isDragging ? [] : Set(selection.selectedObjectIDs),
+                                              settings: snapSettings)
                 } catch {
                     editPreviewError = error.localizedDescription
                     statusBannerMessage = editPreviewError
@@ -2090,6 +2061,16 @@ public final class DocumentEditorState {
         }
         guard isMetalAvailable else {
             reportTransientError("Editing is disabled until a valid Metal device is available.")
+            return
+        }
+        if let joint = physicsCanvas.selected(in: self) {
+            // The keys that move objects bring up the handles instead, so that they never move the object behind a joint.
+            switch kind {
+            case .move: setActiveGizmoTool(.translate)
+            case .rotate where joint.hasTwoEnds: reportTransientError("Move the two ends of this joint to change its direction.")
+            case .rotate: setActiveGizmoTool(.rotate)
+            default: reportTransientError("A joint has no size. Move or turn it.")
+            }
             return
         }
         if kind == .extrudeEdges {
@@ -2828,6 +2809,7 @@ public final class DocumentEditorState {
         if knife.owns(self) { knife.removeLast(editor: self); return }
         if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
         if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
+        if let joint = physicsCanvas.selected(in: self) { physicsCanvas.remove(joint.id, in: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
@@ -4228,6 +4210,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         default: break
         }
     }
@@ -4302,6 +4285,7 @@ public final class DocumentEditorState {
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
         if rig.owns(self) { return rig.pivot(in: self) }
         if let picture = references.selected(in: self) { return references.pivot(of: picture) }
+        if physicsCanvas.selected(in: self) != nil { return physicsCanvas.pivot(in: self) }
         if pivotMode == .cursor3D {
             return selection.cursor3D
         }
@@ -4359,6 +4343,7 @@ public final class DocumentEditorState {
         if let picture = references.selected(in: self), transformSpace == .local || activeGizmoTool == .scale {
             return picture.frame
         }
+        if transformSpace == .local, let pose = physicsCanvas.pose(in: self) { return pose.rotation.toMatrix3x3() }
         if transformSpace == .custom, let customBasis { return customBasis }
         if transformSpace == .local, let activeID = selection.activeObjectID,
            let m = currentPacket?.worldMatrices[activeID]?.upperLeft3x3 {
