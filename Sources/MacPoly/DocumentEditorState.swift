@@ -1277,6 +1277,7 @@ public final class DocumentEditorState {
             }
         }
         var next = history.currentSelection
+        if next.mode == .edit, newMode != .edit { paint.keepFaces(of: next) }
         if newMode == .edit {
             guard next.mode != .edit else { return }
             do { try next.beginMeshEditing(in: snapshot) }

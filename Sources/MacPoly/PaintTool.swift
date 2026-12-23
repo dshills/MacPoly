@@ -484,8 +484,24 @@ final class PaintTool {
 
     // MARK: - Fill
 
-    /// Selected faces of the edited shape.
-    var selectedFaces: Set<UInt64> { Set(editor?.selection.selectedFaceIDs ?? []) }
+    nonisolated static let noFaces = "No faces are selected. Press Tab for Edit mode, select faces, then press Tab again."
+
+    /// Faces that were selected when Edit mode was left, by object. Object mode has no face selection, but painting needs it.
+    private var pickedFaces: [ObjectID: Set<UInt64>] = [:]
+
+    func keepFaces(of selection: SelectionState) {
+        for id in selection.selectedObjectIDs {
+            let faces = selection.components(for: id).faces
+            pickedFaces[id] = faces.isEmpty ? nil : faces
+        }
+    }
+
+    /// Selected faces of the edited shape, or those selected when Edit mode was left.
+    var selectedFaces: Set<UInt64> {
+        guard let selection = editor?.selection else { return [] }
+        if selection.mode == .edit || !selection.selectedFaceIDs.isEmpty { return selection.selectedFaceIDs }
+        return selection.activeObjectID.flatMap { pickedFaces[$0] } ?? []
+    }
 
     private func fill(at hit: PaintSurface.Hit, gradient: PaintGradient?, view: PaintView?) {
         guard let ready, let document = editor?.committedSnapshot else { return }
@@ -498,7 +514,13 @@ final class PaintTool {
         let layer = layerID(in: ready.stack), values = values, mask = paintsMask ? maskValue : nil, strength = brush.strength, slot = activeSlot
         activeLayerIDQuietly(layer)
         run { stop in
-            let region = try selected.map { PaintRegion.faces(try PaintTarget.faces($0, of: ready.target.objectID, on: ready.mesh, in: document)) } ?? region
+            let region = try selected.map { faces -> PaintRegion in
+                // An edit since then may have removed some of them.
+                let cage = document.objects[ready.target.objectID]?.kind.meshData.flatMap { document.meshes[$0.meshID] }
+                let left = cage.map { mesh in withExtendedLifetime(mesh) { faces.intersection(mesh.faces.map(\.id)) } } ?? []
+                guard !left.isEmpty else { throw PolyCoreError.invalidOperation(Self.noFaces) }
+                return .faces(try PaintTarget.faces(left, of: ready.target.objectID, on: ready.mesh, in: document))
+            } ?? region
             let made = try ready.stack.filling(region, layer: layer, values: values, mask: mask, strength: strength, gradient: gradient, view: view,
                                                surface: ready.surface, slot: slot, compositor: ready.compositor, isCancelled: stop)
             return try ready.target.command(gradient == nil ? "Fill" : "Gradient", to: made, compositor: ready.compositor, isCancelled: stop)

@@ -62,7 +62,7 @@ Paint goes below wear. The wear is hidden while the brush is on. Afterwards **We
 - All images of a project together can take up to 1 GB when opened, which is sixteen 4096 pixel images. Painting that would go past it is refused with a message, because the project could not be saved.
 - Patterns under **Coat, Glass and Pattern**, ray portals, and missing or HDR images cannot be turned into images.
 - Generated shapes need **Convert Copy to Mesh** first.
-- Selected faces are the faces you select in Edit Mode. The fill covers everything that sculpt levels and modifiers make of them. If a modifier replaces them completely, MacPoly says so and paints nothing.
+- Selected faces are the faces you select in Edit Mode. They stay chosen for painting when you go back to Object Mode. The fill covers everything that sculpt levels and modifiers make of them. If a modifier replaces them completely, MacPoly says so and paints nothing.
 - Images that repeat as mirrored tiles are painted as if they repeat normally.
 - Smear, Blur and Clone work on layers, not on masks.
 
