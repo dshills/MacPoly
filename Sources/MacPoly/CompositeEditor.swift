@@ -13,7 +13,7 @@ extension DocumentEditorState: CompositeHost {
         func camera(_ id: ObjectID) -> Bool { scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil }
         return CompositeShot(snapshot: scene, clip: clip?.id, tick: clip?.tick(atFrame: currentFrame) ?? TimeClock.frameToTicks(frame: currentFrame, fps: 24),
                              camera: settings.activeCameraID.flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera),
-                             width: settings.width, height: settings.height, engine: renderEngine, tracing: pathTracerSettings, isTransparent: settings.transparentBackground)
+                             width: settings.width, height: settings.height, engine: renderEngine, tracing: pathTracerSettings, samples: settings.samplesPerPixel, isTransparent: settings.transparentBackground)
     }
 
     func store(_ graph: CompositeGraph?) -> Bool { commit(.setCompositeGraph(graph)) }
@@ -225,18 +225,17 @@ struct CompositeEditor: View {
         } menu: { drop in
             CompositeAddMenu(canvas: graph.canvas, accepts: { fits($0, drop.source, graph) }) { add($0, at: drop) }
         } notices: {
-            if graph.isActive != true {
-                HStack(spacing: 8) {
+            EmptyView()
+        } status: {
+            HStack(spacing: 8) {
+                if graph.isActive == true {
+                    Image(systemName: "hand.draw").foregroundStyle(.secondary)
+                    Text("Drag from dot to dot to connect. Click Show on a card to see its result.").foregroundStyle(.secondary)
+                } else {
                     Image(systemName: "info.circle.fill").foregroundStyle(colors.accent)
                     Text("Renders do not use these cards yet.")
-                    Button("Use in Renders") { session.setActive(true) }.controlSize(.small)
+                    Button("Use in Renders") { session.setActive(true) }.controlSize(.small).accessibilityIdentifier("macpoly.compositing.activate")
                 }
-                .font(.system(size: 11.5)).padding(.horizontal, 12).frame(height: 34).studioGlassCapsule()
-            }
-        } status: {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.draw").foregroundStyle(.secondary)
-                Text("Drag from dot to dot to connect. Click Show on a card to see its result.").foregroundStyle(.secondary)
             }
             .font(.system(size: 11.5))
         }

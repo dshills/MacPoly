@@ -179,7 +179,8 @@ struct DeliveryPanel: View {
             let settings = snapshot.renderSettings
             let plan = DeliveryPlan(package: "Source.macpoly", generation: generation, width: settings.width,
                 height: settings.height, shots: shots, rate: try RationalRate(numerator, denominator),
-                transparent: settings.transparentBackground, samples: settings.samplesPerPixel, filename: filename)
+                transparent: settings.transparentBackground, samples: settings.samplesPerPixel, filename: filename,
+                engine: editor.renderEngine == .pathTracer ? .pathTracer : nil, tracing: editor.renderEngine == .pathTracer ? editor.pathTracerSettings : nil)
             try plan.validate()
             let panel = NSOpenPanel()
             panel.canChooseFiles = false

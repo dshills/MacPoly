@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import PolyCore
 import PolyEvaluation
 import PolyMetal
@@ -211,6 +212,17 @@ import XCTest
         XCTAssertNil(session.shown)
     }
 
+    func testThePlainShotIsShownBeforeThereAreCards() async throws {
+        session.open()
+        try await settled()
+        XCTAssertNil(session.graph)
+        XCTAssertEqual(host.stored, 0)
+        let shows = session.shows
+        session.refresh()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(session.shows, shows)
+    }
+
     func testTheFullPictureFollowsTheQuickOne() async throws {
         (host.width, host.height) = (1200, 675)
         session.open()
@@ -335,5 +347,60 @@ import XCTest
         let reds = (0..<64).map { data[$0 * step + 1] }
         XCTAssertEqual(reds, reds.sorted())
         XCTAssertGreaterThan(reds.last!, 200)
+    }
+
+    // MARK: - With the real renderer, small and Quick
+
+    func testTheFullPictureIsTheOneThatRendersMake() async throws {
+        host.scene = .makeDefault()
+        host.engine = .raster
+        session = CompositeSession(films: SceneFilmSource())
+        session.host = host
+        session.rest = .milliseconds(60)
+        session.open()
+        session.begin()
+        let id = try add("exposure"), key = try XCTUnwrap(operation("exposure").info.settings.first?.key)
+        session.edit { try $0.change(id) { try $0.set(key, .float(-0.8)) } }
+        try await settled()
+        let shot = try XCTUnwrap(host.compositeShot), graph = try XCTUnwrap(session.graph)
+        let png = try CompositeRenderer().png(graph, of: shot.request(shot.canvas, engine: .raster, tracing: shot.tracing, isDraft: false))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil)), image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(try bytes(session.picture), try XCTUnwrap(image.dataProvider?.data as Data?))
+    }
+
+    func testAClickInThePictureChoosesWhatIsThere() async throws {
+        host.scene = .makeDefault()
+        session.open()
+        session.begin()
+        let mask = try add("objectMask"), cube = try XCTUnwrap(host.scene.objectOrder.first { host.scene.objects[$0]?.kind.meshData != nil })
+        session.picking = mask
+        func targets() -> [UUID] { if case .effect(let effect)? = session.graph?.node(mask)?.operation { effect.targets } else { [] } }
+        await session.pick(at: [0.5, 0.5])
+        XCTAssertEqual(targets(), [cube.rawValue], host.errors.last ?? "")
+        await session.pick(at: [0.5, 0.5])
+        XCTAssertEqual(targets(), [])
+        await session.pick(at: [0.001, 0.001])
+        XCTAssertEqual(host.errors.count, 1)
+    }
+
+    func testDraftsAreQuickAndFullPicturesAreNot() async throws {
+        session.open()
+        try await settled()
+        XCTAssertTrue(films.requests.contains { $0.quality == .viewport })
+        XCTAssertTrue(films.requests.contains { $0.quality == .full })
+    }
+
+    // MARK: - Render region (COMP-09)
+
+    func testARegionIsWholePixelsInsideThePicture() {
+        XCTAssertNil(FilmRegion(part: nil, width: 100, height: 50))
+        XCTAssertNil(FilmRegion(part: CGRect(x: 0, y: 0, width: 1, height: 1), width: 100, height: 50))
+        XCTAssertEqual(FilmRegion(part: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.5), width: 100, height: 50), FilmRegion(x: 25, y: 25, width: 50, height: 25))
+        for (a, b) in [(CGPoint(x: 0.9, y: 0.8), CGPoint(x: -4, y: 0.1)), (CGPoint(x: 1, y: 1), CGPoint(x: 1, y: 1)), (CGPoint(x: 7, y: -3), CGPoint(x: 8, y: -2))] {
+            for size in [(16, 16), (1920, 1080), (4097, 33)] {
+                XCTAssertTrue(FilmRegion(part: .part(from: a, to: b), width: size.0, height: size.1)?.fits(size.0, size.1) ?? true)
+            }
+        }
+        XCTAssertEqual(CGRect.part(from: CGPoint(x: 0.75, y: 0.5), to: CGPoint(x: 0.25, y: 0.25)), CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.25))
     }
 }

@@ -119,7 +119,11 @@ struct CompositeNodeCard: View {
                 } else { Color.clear.frame(width: 1, height: 26) }
                 Spacer(minLength: 0)
                 Button(action: actions.show) {
-                    Label(isShown ? "Shown" : "Show", systemImage: "eye").font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye").font(.system(size: 9.5, weight: .semibold))
+                        Text(isShown ? "Shown" : "Show").font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .fixedSize()
                         .foregroundStyle(isShown ? colors.onAccent : .primary.opacity(0.8))
                         .padding(.horizontal, 7).frame(height: 20)
                         .background(isShown ? AnyShapeStyle(colors.accent) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())

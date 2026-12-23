@@ -50,7 +50,8 @@ struct QuickRenderRequest: Sendable {
                   tracing: tracing, camera: selected,
                   view: selected == nil ? editor.editorCamera.cameraOverride(aspectRatio: settings.aspectRatio) : nil,
                   clip: useCamera && shot != nil ? settings.activeClipID : editor.activeClip?.id,
-                  blocked: editor.requiresRepair)
+                  blocked: editor.requiresRepair,
+                  region: FilmRegion(part: editor.renderRegion, width: settings.width, height: settings.height))
     }
 }
 

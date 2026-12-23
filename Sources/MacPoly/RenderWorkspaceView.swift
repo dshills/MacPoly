@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
 import PolyJobs
+import PolyMetal
 
 // MARK: - Render Workspace Panel & Global Job Queue (REND-02 / REND-03)
 
@@ -262,6 +263,7 @@ struct RenderWorkspaceView: View {
                     dimension("Height", \.height)
                 }
             }
+            if !isMovie { RenderRegionControl(editor: editorState) }
             if isMovie {
                 row("File") {
                     Picker("Output Format", selection: $outputFormat) {
@@ -636,11 +638,12 @@ struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(editorState.committedSnapshot.name)-\(String(format: "%04d", editorState.currentFrame)).png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let request = RenderJobRequest(
+        var request = RenderJobRequest(
             snapshot: editorState.committedSnapshot,
             target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
+        request.region = FilmRegion(part: editorState.renderRegion, width: settings.width, height: settings.height)
         let engine = editorState.renderEngine
         let ptSettings = editorState.pathTracerSettings
         let aovDir: URL? = (engine == .pathTracer && ptSettings.enableAOVExport)

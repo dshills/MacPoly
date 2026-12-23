@@ -45,6 +45,8 @@ import PolyMetal
     /// Where looks focus and haze starts.
     private(set) var distance: Double?
 
+    /// The shot without any steps, for as long as there is no graph.
+    @ObservationIgnored private var plain: CompositeGraph?
     @ObservationIgnored private var pending: CompositeJob?
     @ObservationIgnored private var quick: Task<Void, Never>?
     @ObservationIgnored private var full: Task<Void, Never>?
@@ -56,7 +58,7 @@ import PolyMetal
     private struct Origin: Equatable {
         let graph: CompositeGraph, scene: DocumentSnapshot, settings: RenderSettings
         let clip: ClipID?, camera: ObjectID?, tick: Int64
-        let engine: RenderEngineKind, tracing: PathTracerSettings, isTransparent: Bool
+        let engine: RenderEngineKind, tracing: PathTracerSettings, samples: Int, isTransparent: Bool
         let showing: NodeID?
 
         init(_ job: CompositeJob) {
@@ -64,7 +66,7 @@ import PolyMetal
             (graph.layout, graph.isActive) = (nil, nil)
             let shot = job.shot
             (self.graph, scene, settings) = (graph, CompositeFilmShelf.scene(of: shot.snapshot), shot.snapshot.renderSettings)
-            (clip, camera, tick, engine, tracing, isTransparent, showing) = (shot.clip, shot.camera, shot.tick, shot.engine, shot.tracing, shot.isTransparent, job.showing)
+            (clip, camera, tick, engine, tracing, samples, isTransparent, showing) = (shot.clip, shot.camera, shot.tick, shot.engine, shot.tracing, shot.samples, shot.isTransparent, job.showing)
         }
     }
     @ObservationIgnored private var origin: Origin?
@@ -184,12 +186,18 @@ import PolyMetal
     /// - Parameter again: Also when nothing changed, after something went wrong.
     func refresh(again: Bool = false) {
         guard isOpen, let host else { return }
-        guard let graph, let shot = host.compositeShot else {
+        // Before there are cards, the plain shot is on show.
+        guard let shot = host.compositeShot else {
             full?.cancel()
             (pending, origin, problem) = (nil, nil, nil)
             (picture, pictures, isWorking) = (nil, [:], false)
             return
         }
+        if graph == nil {
+            if plain?.canvas != shot.canvas { plain = .starter(canvas: shot.canvas) }
+            pictures = [:]
+        }
+        guard let graph = graph ?? plain else { return }
         if let shown, graph.node(shown) == nil { self.shown = nil }
         if let picking, graph.node(picking) == nil { self.picking = nil }
         let job = CompositeJob(graph: graph, shot: shot, showing: shown), wanted = Origin(job)
@@ -212,7 +220,7 @@ import PolyMetal
             await self?.quick?.value
             guard let self, !Task.isCancelled else { return }
             guard self.problem == nil else { return self.isWorking = false }
-            self.drawCards(job)
+            if self.graph != nil { self.drawCards(job) }
             var sharp = job
             sharp.isDraft = false
             await self.make(sharp)

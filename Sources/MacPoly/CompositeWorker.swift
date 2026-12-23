@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import PolyCore
 import PolyEvaluation
 import PolyMetal
@@ -14,7 +15,17 @@ struct CompositeShot: Sendable {
     var width, height: Int
     var engine: RenderEngineKind
     var tracing = PathTracerSettings()
+    /// Edge smoothing of Quick, 1 or 4.
+    var samples = 4
     var isTransparent = false
+
+    func request(_ canvas: CompositeCanvas, engine: RenderEngineKind, tracing: PathTracerSettings, isDraft: Bool) -> FrameFilmRequest {
+        var request = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: tick, camera: camera, width: canvas.width, height: canvas.height, engine: engine, tracing: tracing,
+                                       isTransparent: isTransparent)
+        request.quality = isDraft ? .viewport : .full
+        request.samplesPerPixel = samples > 1 ? 4 : 1
+        return request
+    }
 
     var canvas: CompositeCanvas { CompositeCanvas(width: width, height: height) }
 
@@ -48,7 +59,8 @@ actor CompositeFilmShelf {
         let clip: ClipID?, camera: ObjectID?
         let engine: RenderEngineKind
         let tracing: Data
-        let isTransparent: Bool
+        let samples: Int
+        let isTransparent, isDraft: Bool
         /// Masks are rendered on their own, so that choosing another object does not trace the picture again.
         let mask: CompositeMaskRequest?
     }
@@ -81,7 +93,7 @@ actor CompositeFilmShelf {
         return scene
     }
 
-    func films(_ wanted: [CompositeRequirement], shot: CompositeShot, canvas: CompositeCanvas, tracing: PathTracerSettings) async throws
+    func films(_ wanted: [CompositeRequirement], shot: CompositeShot, canvas: CompositeCanvas, tracing: PathTracerSettings, isDraft: Bool) async throws
         -> (films: [CompositeInput: LinearFilm], identities: [CompositeInput: String]) {
         let now = Self.scene(of: shot.snapshot)
         if let scene, scene != now {
@@ -93,8 +105,8 @@ actor CompositeFilmShelf {
         var found: [(CompositeInput, Entry)] = []
         for need in wanted {
             let input = CompositeInput(need.source, frameOffset: need.frameOffset)
-            if !need.passes.isEmpty { found.append((input, entry(need, passes: need.passes, mask: nil, shot, canvas, tracing, settings))) }
-            for mask in need.masks { found.append((input, entry(need, passes: [], mask: mask, shot, canvas, tracing, settings))) }
+            if !need.passes.isEmpty { found.append((input, entry(need, passes: need.passes, mask: nil, shot, canvas, tracing, settings, isDraft))) }
+            for mask in need.masks { found.append((input, entry(need, passes: [], mask: mask, shot, canvas, tracing, settings, isDraft))) }
         }
         while entries.count > Self.most, let oldest = entries.indices.min(by: { entries[$0].used < entries[$1].used }) { entries.remove(at: oldest) }
         var result: [CompositeInput: LinearFilm] = [:], names: [CompositeInput: String] = [:]
@@ -113,11 +125,11 @@ actor CompositeFilmShelf {
     }
 
     private func entry(_ need: CompositeRequirement, passes: Set<String>, mask: CompositeMaskRequest?, _ shot: CompositeShot, _ canvas: CompositeCanvas,
-                       _ tracing: PathTracerSettings, _ settings: Data) -> Entry {
+                       _ tracing: PathTracerSettings, _ settings: Data, _ isDraft: Bool) -> Entry {
         // Coverage needs no light. A plain picture under it is quick, unless the edges have to be blurred like those of the render.
         let engine = mask != nil && tracing.motionBlurShutter == 0 && tracing.apertureFStop == 0 ? .raster : shot.engine
         let key = Key(source: need.binding, name: need.binding == nil ? need.source : "", offset: need.frameOffset, width: canvas.width, height: canvas.height, tick: shot.tick,
-                      clip: shot.clip, camera: shot.camera, engine: engine, tracing: settings, isTransparent: shot.isTransparent, mask: mask)
+                      clip: shot.clip, camera: shot.camera, engine: engine, tracing: settings, samples: shot.samples, isTransparent: shot.isTransparent, isDraft: isDraft, mask: mask)
         clock += 1
         let old = entries.firstIndex { $0.key == key }
         if let old, passes.isSubset(of: entries[old].passes) {
@@ -128,8 +140,7 @@ actor CompositeFilmShelf {
         (request.passes, request.masks) = (passes.union(["Combined"]), mask.map { [$0] } ?? [])
         // One render with everything instead of one for each pass.
         if let old, case .render = need.binding { request.passes.formUnion(entries[old].passes) }
-        let base = FrameFilmRequest(snapshot: shot.snapshot, clip: shot.clip, tick: shot.tick, camera: shot.camera, width: canvas.width, height: canvas.height,
-                                    engine: engine, tracing: tracing, isTransparent: shot.isTransparent)
+        let base = shot.request(canvas, engine: engine, tracing: tracing, isDraft: isDraft)
         made += 1
         let task = Task.detached(priority: .userInitiated) { [films, request] in
             let result = try CompositeFilms.gather([request], base: base, from: films, cancelled: { Task.isCancelled })
@@ -152,10 +163,15 @@ final class CompositeWorker: Sendable {
     let shelf: CompositeFilmShelf
     private let processor: CompositeProcessor
     private let small: CompositeProcessor
-    private let evaluator = SceneEvaluator()
+    /// Makes the full picture exactly like a render. Without Metal the display step of the drafts has to do.
+    private let finisher: CompositeRenderer?
+    private let evaluator: SceneEvaluator
 
     init(films: any FrameFilmSource, usesMetal: Bool) {
         shelf = CompositeFilmShelf(films: films)
+        let evaluator = SceneEvaluator()
+        self.evaluator = evaluator
+        finisher = usesMetal ? CompositeRenderer(films: films, resolve: films as? SceneFilmSource ?? SceneFilmSource(evaluator: evaluator), evaluator: evaluator) : nil
         // Without Metal the CPU gives the same result, only slower.
         processor = CompositeProcessor(kernel: usesMetal ? try? MetalCompositeKernel() : nil)
         small = CompositeProcessor(cacheBytes: 48 << 20)
@@ -177,8 +193,15 @@ final class CompositeWorker: Sendable {
         let canvas = job.shot.size(limit: job.isDraft ? Self.draftSide : Self.fullSide)
         let node = job.showing ?? job.graph.outputs[0].node
         let resolution = try job.graph.resolution(for: canvas, showing: node)
-        let (films, names) = try await shelf.films(resolution.requirements, shot: job.shot, canvas: canvas, tracing: tracing(job))
+        let (films, names) = try await shelf.films(resolution.requirements, shot: job.shot, canvas: canvas, tracing: tracing(job), isDraft: job.isDraft)
         try Task.checkCancellation()
+        if !job.isDraft, let finisher {
+            let request = job.shot.request(canvas, engine: job.shot.engine, tracing: tracing(job), isDraft: false)
+            let data = try finisher.png(job.graph, of: request, showing: job.showing, inputs: films, cancelled: { Task.isCancelled })
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { throw CompositeError("The picture could not be shown.") }
+            return CompositeMade(image: image, canvas: canvas)
+        }
         let tile = try processor.render(graph: job.graph, frame: frame(job.shot), inputs: films, showing: node, canvas: canvas, tileSize: 1024, identities: names,
                                         cancelled: { Task.isCancelled })
         guard let image = CompositeDisplay.image(tile, look: Self.look(job.graph, node, job.shot.snapshot)) else { throw CompositeError("The picture could not be shown.") }
@@ -193,7 +216,7 @@ final class CompositeWorker: Sendable {
         -> (films: [CompositeInput: LinearFilm], identities: [CompositeInput: String]) {
         var draft = job
         draft.isDraft = true
-        var (films, names) = try await shelf.films(requirements, shot: job.shot, canvas: job.shot.size(limit: Self.draftSide), tracing: tracing(draft))
+        var (films, names) = try await shelf.films(requirements, shot: job.shot, canvas: job.shot.size(limit: Self.draftSide), tracing: tracing(draft), isDraft: true)
         for (input, film) in films {
             films[input] = CompositeDisplay.small(film, width: canvas.width, height: canvas.height)
             names[input] = (names[input] ?? "") + ".small"

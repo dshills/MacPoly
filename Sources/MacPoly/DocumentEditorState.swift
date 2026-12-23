@@ -275,6 +275,8 @@ public final class DocumentEditorState {
     @ObservationIgnored private var showedPaint = false
     let materialNodes = MaterialNodeSession()
     let compositing = CompositeSession()
+    /// The part of the picture that stills and the preview render, from 0 to 1 across and down. Nil renders all of it.
+    var renderRegion: CGRect?
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {

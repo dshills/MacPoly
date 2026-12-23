@@ -121,3 +121,23 @@ enum CompositeDisplay {
         return out
     }
 }
+
+extension FilmRegion {
+    /// A part of a picture, given from 0 to 1, in whole pixels. Nil when it is all of it.
+    init?(part: CGRect?, width: Int, height: Int) {
+        guard let part, width > 0, height > 0 else { return nil }
+        let left = min(width - 1, max(0, Int((part.minX * CGFloat(width)).rounded()))), top = min(height - 1, max(0, Int((part.minY * CGFloat(height)).rounded())))
+        let right = min(width, max(left + 1, Int((part.maxX * CGFloat(width)).rounded()))), bottom = min(height, max(top + 1, Int((part.maxY * CGFloat(height)).rounded())))
+        guard right - left < width || bottom - top < height else { return nil }
+        self.init(x: left, y: top, width: right - left, height: bottom - top)
+    }
+}
+
+extension CGRect {
+    /// Two corners in any order, inside the picture and large enough to see.
+    static func part(from a: CGPoint, to b: CGPoint) -> CGRect {
+        func limited(_ x: CGFloat) -> CGFloat { min(1, max(0, x)) }
+        let left = min(0.98, limited(min(a.x, b.x))), top = min(0.98, limited(min(a.y, b.y)))
+        return CGRect(x: left, y: top, width: max(0.02, limited(max(a.x, b.x)) - left), height: max(0.02, limited(max(a.y, b.y)) - top))
+    }
+}
