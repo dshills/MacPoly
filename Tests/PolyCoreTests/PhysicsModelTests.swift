@@ -39,6 +39,15 @@ final class PhysicsModelTests: XCTestCase {
         }
     }
 
+    func testWorldLimitsAreValidated() throws {
+        let doc = scene(1).doc
+        XCTAssertNoThrow(try run(doc, .setScenePhysics(world: .init(startFrame: -50, endFrame: 9_949), joints: [])))
+        for bad in [PhysicsWorld(startFrame: -1, endFrame: .max), PhysicsWorld(startFrame: .min, endFrame: 1), PhysicsWorld(startFrame: 5, endFrame: 5),
+                    PhysicsWorld(endFrame: 10_000), PhysicsWorld(gravity: [0, .nan, 0]), PhysicsWorld(substeps: 0), PhysicsWorld(timeScale: 0)] {
+            XCTAssertThrowsError(try run(doc, .setScenePhysics(world: bad, joints: [])))
+        }
+    }
+
     func testJointsFollowTheirObjects() throws {
         var (doc, ids) = scene()
         let joint = PhysicsJoint(name: "Hinge", kind: .hinge, first: ids[0], second: ids[1], lowerLimit: -1, upperLimit: 1)

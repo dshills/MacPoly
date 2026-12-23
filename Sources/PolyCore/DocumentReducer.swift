@@ -2036,7 +2036,7 @@ public enum DocumentReducer {
                 try next.validatePhysics()
             case .setPhysicsResult(let bake):
                 try next.setPhysicsResult(bake)
-                affectedObjectIDs = (bake?.motions ?? snapshot.meshMotions).keys.sorted()
+                affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
