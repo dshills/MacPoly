@@ -328,4 +328,112 @@ final class ModelLookTests: XCTestCase {
         own.dressModels()
         XCTAssertEqual(own.materials, before)
     }
+
+    /// The models of the Library's Models page. Each part that has faces needs a finish of its own.
+    func testEveryLibraryModelHasAFinishForEachPart() async throws {
+        let models: [(String, @Sendable () throws -> MeshHandle)] = [
+            ("ConcertGrandPiano", { try AcousticInstrumentGenerators.concertGrandPiano() }),
+            ("BrilliantDiamond", { try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.45, restOnY0: true) }),
+            ("GothicArch", { try PrecisionStructuralGenerators.archway(style: .gothic) }),
+            ("GeodesicDome", { try PrecisionStructuralGenerators.geodesicDome(radius: 1.1, subdivisions: 2, hemisphere: true) }),
+            ("VenetianBridge", { try ArchitecturalBridgeGenerator.archedBridge() }),
+            ("MidCenturyChair", { try ProductDesignGenerators.midCenturyChair() }),
+            ("BrassPendant", { try ProductDesignGenerators.pendantLamp() }),
+            ("CoastalLighthouse", { try CoastalLighthouseGenerator.lighthouseTower() }),
+            ("TieredFountain", { try BotanicalConservatoryGenerators.tieredFountain() }),
+            ("OrnatePlanter", { try BotanicalConservatoryGenerators.ornatePlanter() }),
+            ("PagodaRoof", { try JapaneseArchitectureGenerators.pagodaRoof() }),
+            ("ToriiGate", { try JapaneseArchitectureGenerators.toriiGate() }),
+            ("CeramicTeapot", { try SculpturalAtelierGenerators.ceramicTeapot() }),
+            ("PillarCandle", { try SculpturalAtelierGenerators.pillarCandle() }),
+            ("ConceptSupercar", { try AutomotiveDesignGenerators.conceptSupercar() }),
+            ("AlloyWheel", { try AutomotiveDesignGenerators.alloyWheel() }),
+            ("CastleTower", { try MedievalArchitectureGenerators.castleTower() }),
+            ("BattlementWall", { try MedievalArchitectureGenerators.battlementWall() }),
+            ("RangefinderCamera", { try OpticalEquipmentGenerators.vintageCamera() }),
+            ("PrimeCinemaLens", { try OpticalEquipmentGenerators.cameraLens() }),
+            ("StradivariusViolin", { try StringInstrumentGenerators.classicalViolin() }),
+            ("ViolinBow", { try StringInstrumentGenerators.violinBow() }),
+            ("SailingYacht", { try MaritimeVesselGenerators.sailingYacht() }),
+            ("HarborPier", { try MaritimeVesselGenerators.harborPier() }),
+            ("ArtDecoTower", { try ArtDecoMetropolisGenerators.artDecoSkyscraper() }),
+            ("RetroRocket", { try ArtDecoMetropolisGenerators.retroRocketShip() }),
+            ("SteamLocomotive", { try RailwayHeritageGenerators.steamLocomotive() }),
+            ("StoneViaduct", { try RailwayHeritageGenerators.stoneViaduct() }),
+            ("GreatPyramid", { try AncientMonumentGenerators.steppedPyramid() }),
+            ("AncientObelisk", { try AncientMonumentGenerators.ancientObelisk() }),
+            ("HotAirBalloon", { try SteampunkAviationGenerators.hotAirBalloon() }),
+            ("CrystalChandelier", { try SteampunkAviationGenerators.ornateChandelier() }),
+            ("GrandBookshelf", { try PalaceAtelierGenerators.grandBookshelf() }),
+            ("OrnateFireplace", { try PalaceAtelierGenerators.ornateFireplace() }),
+            ("DeepSeaSubmersible", { try DeepSeaExplorationGenerators.bathysphereSubmersible() }),
+            ("CoralReefCluster", { try DeepSeaExplorationGenerators.coralReefCluster() }),
+            ("DamascusKatana", { try MasterCraftGenerators.katanaSword() }),
+            ("AntiqueGlobe", { try MasterCraftGenerators.antiqueGlobe() }),
+            ("OrbitalSatellite", { try OrbitalAerospaceGenerators.orbitalSatellite() }),
+            ("LunarRover", { try OrbitalAerospaceGenerators.lunarRover() }),
+            ("GrandClockTower", { try VictorianHeritageGenerators.clockTower() }),
+            ("VintageStreetcar", { try VictorianHeritageGenerators.vintageStreetcar() }),
+            ("VintageBiplane", { try GoldenAgeAtelierGenerators.vintageBiplane() }),
+            ("TiffanyLamp", { try GoldenAgeAtelierGenerators.tiffanyLamp() }),
+            ("ConcertGrandHarp", { try SymphonyAtelierGenerators.concertHarp() }),
+            ("ObservatoryDome", { try SymphonyAtelierGenerators.observatoryDome() }),
+            ("SteampunkAirship", { try MaritimeFantasyGenerators.steampunkAirship() }),
+            ("TreasureGalleon", { try MaritimeFantasyGenerators.medievalGalleon() }),
+            ("GrandPipeOrgan", { try CathedralHeritageGenerators.grandPipeOrgan() }),
+            ("GothicRoseWindow", { try CathedralHeritageGenerators.gothicRoseWindow() }),
+            ("ArtNouveauGazebo", { try RoyalPavilionGenerators.artNouveauGazebo() }),
+            ("ImperialMoonBridge", { try RoyalPavilionGenerators.japanesePagodaBridge() }),
+            ("MayanTemplePyramid", { try AncientCivilizationsGenerators.mayanTemplePyramid() }),
+            ("VintageGramophone", { try AncientCivilizationsGenerators.vintageGramophone() }),
+            ("WurlitzerJukebox", { try JazzAgeAtelierGenerators.vintageJukebox() }),
+            ("ItalianEspressoMachine", { try JazzAgeAtelierGenerators.classicEspressoMachine() }),
+            ("CyberHoverBike", { try CyberpunkMetropolisGenerators.hoverBike() }),
+            ("NeoTokyoKiosk", { try CyberpunkMetropolisGenerators.cyberKiosk() }),
+            ("MarsHabitatDome", { try MarsFrontierGenerators.marsHabitatDome() }),
+            ("ExoMechWalker", { try MarsFrontierGenerators.mechWalker() }),
+            ("VikingLongship", { try NordicFantasyGenerators.vikingLongship() }),
+            ("NordicMeadHall", { try NordicFantasyGenerators.nordicMeadHall() }),
+            ("CelestialAstrolabe", { try MythicRelicGenerators.celestialAstrolabe() }),
+            ("ParisianCarousel", { try MythicRelicGenerators.victorianCarousel() }),
+            ("SantoriniVilla", { try MediterraneanHeritageGenerators.mediterraneanVilla() }),
+            ("BaroqueCarriage", { try MediterraneanHeritageGenerators.baroqueCarriage() }),
+            ("AtlantisTemple", { try AtlantisSanctuaryGenerators.atlantisTridentTemple() }),
+            ("GuardianDragon", { try AtlantisSanctuaryGenerators.guardianDragonStatue() }),
+            ("VintageMotorcycle", { try GoldenAgeTransportGenerators.vintageMotorcycle() }),
+            ("SwissChalet", { try GoldenAgeTransportGenerators.swissChalet() }),
+            ("TajMahalPavilion", { try GrandWondersGenerators.tajMahalPavilion() }),
+            ("SuspensionBridge", { try GrandWondersGenerators.suspensionBridge() }),
+            ("ImperialGate", { try GrandWondersGenerators.imperialLanternGate() }),
+            ("RoyalCrown", { try GrandWondersGenerators.royalCrownJewel() }),
+            ("DutchWindmill", { try MonumentalEngineeringGenerators.dutchWindmill() }),
+            ("CrystalFountain", { try MonumentalEngineeringGenerators.crystalFountain() }),
+            ("TulipFlowerBed", { try PastoralWondersGenerators.tulipFlowerBed() }),
+            ("RomanAqueduct", { try PastoralWondersGenerators.romanAqueduct() }),
+            ("CyberMonorail", { try CyberMetropolisGenerators.cyberMonorailTrain() }),
+            ("HoloBillboardTower", { try CyberMetropolisGenerators.holoBillboardTower() }),
+            ("VenetianPalazzo", { try VenetianHeritageGenerators.venetianPalazzoFacade() }),
+            ("BellCampanile", { try VenetianHeritageGenerators.grandBellCampanile() }),
+            ("EiffelIronTower", { try MythicLandmarkGenerators.eiffelIronTower() }),
+            ("AstralPortal", { try MythicLandmarkGenerators.crystalAstralPortal() }),
+            ("IncaSunTemple", { try AndeanSanctuaryGenerators.incaSunTemple() }),
+            ("SuspensionRopeBridge", { try AndeanSanctuaryGenerators.suspensionRopeBridge() }),
+            ("PetraTreasury", { try DesertWondersGenerators.petraTreasuryFacade() }),
+            ("DesertCaravanTent", { try DesertWondersGenerators.desertCaravanTent() }),
+            ("JapaneseTeaHouse", { try JapaneseGardenGenerators.japaneseTeaHouse() }),
+            ("SakuraCherryTree", { try JapaneseGardenGenerators.sakuraCherryTree() }),
+        ]
+        let problems = await withTaskGroup(of: String?.self) { group in
+            for (name, make) in models {
+                group.addTask {
+                    guard ModelLooks.covers(name) else { return "\(name) has no finishes" }
+                    guard let mesh = try? make() else { return "\(name) cannot be made" }
+                    let parts = Set(mesh.faces.map { Int($0.materialSlot) }), looks = ModelLooks.materials(for: name).count
+                    return parts == Set(0..<looks) ? nil : "\(name) has parts \(parts.sorted()) and \(looks) finishes"
+                }
+            }
+            return await group.reduce(into: [String]()) { if let problem = $1 { $0.append(problem) } }
+        }
+        XCTAssertEqual(problems.sorted(), [])
+    }
 }
