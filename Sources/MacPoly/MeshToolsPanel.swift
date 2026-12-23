@@ -103,6 +103,8 @@ struct MeshToolsPanel: View {
 
     private func run(_ item: MeshToolItem) {
         close()
+        // Typed values and Return belong to the tool from the start.
+        editor.workspaceSplit.focusViewport()
         switch item.action {
         case .instant(_, let run): run(editor)
         case .tool(let tool): editor.startMeshTool(tool)

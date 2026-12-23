@@ -175,7 +175,7 @@ struct MeshToolControls: View {
 
     var body: some View {
         Text(tool.summary).font(.caption).foregroundStyle(.secondary)
-        ForEach(editor.shownParameters(tool)) { control($0).help($0.help) }
+        ForEach(editor.shownParameters(tool)) { control($0).help($0.help).accessibilityIdentifier("macpoly.meshTool.\($0.id)") }
         if tool.parameters.contains(where: \.isContinuous) {
             Text("Drag in the canvas or type a value. Tab moves to the next value.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -194,9 +194,9 @@ struct MeshToolControls: View {
             let unit = editor.snapshot.displayUnit, reach = max(0.5, abs(values[parameter]))
             slider("\(parameter.title) (\(unit.symbol))",
                    Binding(get: { unit.fromMeters(value.wrappedValue) }, set: { value.wrappedValue = unit.toMeters($0) }),
-                   in: unit.fromMeters(max(range.lowerBound, -reach))...unit.fromMeters(reach))
-        case .degrees(let range): slider("\(parameter.title) (°)", value, in: range)
-        case .fraction: slider(parameter.title, value, in: 0...1)
+                   in: unit.fromMeters(max(range.lowerBound, -reach))...unit.fromMeters(reach), id: parameter.id)
+        case .degrees(let range): slider("\(parameter.title) (°)", value, in: range, id: parameter.id)
+        case .fraction: slider(parameter.title, value, in: 0...1, id: parameter.id)
         case .count(let range):
             Stepper("\(parameter.title): \(Int(values[parameter]))", value: value, in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
         case .flag:
@@ -208,13 +208,15 @@ struct MeshToolControls: View {
         }
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+    private func slider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>, id: String) -> some View {
         HStack {
             Text(title).lineLimit(1).fixedSize()
             Slider(value: value, in: range).accessibilityLabel(title)
             TextField(title, value: value, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 72)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("macpoly.meshTool.\(id).value")
         }
     }
 }
