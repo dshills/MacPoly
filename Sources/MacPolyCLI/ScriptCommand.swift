@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import PolyJobs
 import PolyStorage
 
 struct ScriptOptions: Sendable, Equatable {

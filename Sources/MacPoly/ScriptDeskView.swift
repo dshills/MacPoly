@@ -1,0 +1,272 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import PolyCore
+
+/// Write a script, run it, and see what it did, beside the scene it changes.
+struct ScriptDeskView: View {
+    @Bindable var desk: ScriptDesk
+    let editor: DocumentEditorState
+    @Environment(\.colorScheme) private var scheme
+    @State private var next: Step?
+
+    /// What happens after the person decides about unsaved words.
+    private enum Step: Equatable { case start(ScriptDesk.Language), example(URL), open }
+
+    private var colors: StudioColors { editor.preferences.appearance.palette(scheme: scheme) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            VStack(spacing: 10) {
+                TextStudioBuffer(text: $desk.text, language: desk.language?.coloring, commands: desk.commands,
+                                 help: "Command R runs this script.", label: "Script", identifier: "scripts.source", indents: true)
+                    .clipShape(shape).overlay(shape.strokeBorder(.primary.opacity(0.10)))
+                    .frame(minHeight: 160)
+                    .layoutPriority(1)
+                if let question = desk.question { ask(question) }
+                if let result = desk.result { report(result) }
+                console
+            }
+            .padding([.horizontal, .bottom], 14)
+        }
+        .frame(minWidth: 480, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
+        .background(colors.sidebar)
+        .environment(\.studioColors, colors)
+        .tint(colors.accent)
+        .animation(.easeOut(duration: 0.18), value: desk.question)
+        .animation(.easeOut(duration: 0.18), value: desk.result)
+        .alert("Save your changes to \(desk.name)?", isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), presenting: next) { step in
+            Button("Save") { if save() { take(step) } }
+            Button("Don’t Save", role: .destructive) { take(step) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("They are lost if you open another script without saving.") }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 9, style: .continuous) }
+
+    // MARK: Parts
+
+    private var toolbar: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Section("New") {
+                    ForEach(ScriptDesk.Language.allCases, id: \.self) { language in
+                        Button("\(language.title) Script") { go(.start(language)) }
+                    }
+                }
+                Section("Examples") {
+                    ForEach(ScriptDesk.examples, id: \.self) { example in
+                        Button(Self.title(example)) { go(.example(example)) }
+                    }
+                }
+                Divider()
+                Button("Open…") { go(.open) }
+                Button("Save As…") { _ = saveAs() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(desk.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    if desk.isEdited { Circle().fill(.secondary).frame(width: 5, height: 5).accessibilityLabel("Not saved") }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(desk.isRunning)
+            .accessibilityIdentifier("scripts.file")
+            Spacer(minLength: 8)
+            Button("Save") { save() }.keyboardShortcut("s").disabled(desk.isRunning || (desk.file != nil && !desk.isEdited))
+            if desk.isRunning {
+                Button("Stop", systemImage: "stop.fill") { desk.stop() }
+                    .buttonStyle(.studioPrimary).keyboardShortcut(".", modifiers: .command)
+                    .accessibilityIdentifier("scripts.stop")
+            } else {
+                Button("Run", systemImage: "play.fill") { desk.start() }
+                    .buttonStyle(.studioPrimary).keyboardShortcut("r")
+                    .help(desk.file == nil ? "Run this script on the open project" : "Save this script and run it on the open project")
+                    .disabled(desk.question != nil || desk.text.isEmpty)
+                    .accessibilityIdentifier("scripts.run")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private func ask(_ question: ScriptDesk.Question) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "hand.raised.fill").foregroundStyle(colors.accent).font(.system(size: 15)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                switch question {
+                case .trust:
+                    Text("Do you trust \(desk.name)?").font(.system(size: 13, weight: .semibold))
+                    StudioHint("A script is a full program. It can read and change files on this Mac, not only this project. Run it if you know where it comes from.")
+                case .permissions(let permissions):
+                    Text("\(desk.name) wants to work on this project").font(.system(size: 13, weight: .semibold))
+                    StudioHint(Self.sentence(permissions))
+                }
+                HStack {
+                    Button(question == .trust ? "Run Script" : "Allow") { desk.answer(true) }
+                        .buttonStyle(.studioPrimary).accessibilityIdentifier("scripts.allow")
+                    Button(question == .trust ? "Cancel" : "Don’t Allow") { desk.answer(false) }.keyboardShortcut(.cancelAction)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(colors.field, in: shape)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scripts.question")
+    }
+
+    private func report(_ result: ScriptDesk.Result) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            switch result {
+            case .changed(let text, _):
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                Text(text)
+                Spacer(minLength: 8)
+                if desk.canUndoResult { Button("Undo") { desk.undoResult() } }
+            case .unchanged(let text):
+                Image(systemName: "circle.dashed").foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(text)
+                Spacer(minLength: 8)
+            case .failed(let text, let line):
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                Text(text)
+                Spacer(minLength: 8)
+                if let line { Button("Show Line \(line)") { desk.commands.reveal(line) } }
+            }
+        }
+        .font(.system(size: 12.5))
+        .fixedSize(horizontal: false, vertical: true)
+        .controlSize(.small)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scripts.result")
+    }
+
+    private var console: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                StudioCaption("Output")
+                if desk.isRunning { ProgressView().controlSize(.mini) }
+                Spacer()
+                if !desk.output.isEmpty { Button("Clear") { desk.clearOutput() }.buttonStyle(.borderless).controlSize(.small) }
+            }
+            ScrollView {
+                Group {
+                    if desk.output.isEmpty { Text("What the script prints shows here.").foregroundStyle(.secondary) } else { Text(printed) }
+                }
+                .font(.system(size: 11.5, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+            }
+            .defaultScrollAnchor(desk.output.isEmpty ? .topLeading : .bottomLeading)
+            .background(colors.field, in: shape)
+            .accessibilityIdentifier("scripts.output")
+        }
+        .frame(minHeight: 90, idealHeight: 130, maxHeight: 180)
+    }
+
+    private var printed: AttributedString {
+        desk.output.reduce(into: AttributedString()) { all, piece in
+            var part = AttributedString(piece.text)
+            if piece.isError { part.foregroundColor = colors.isLight ? Color(red: 0.70, green: 0.12, blue: 0.10) : Color(red: 1, green: 0.58, blue: 0.54) }
+            all += part
+        }
+    }
+
+    // MARK: Files
+
+    private func go(_ step: Step) { if desk.isEdited { next = step } else { take(step) } }
+
+    private func take(_ step: Step) {
+        switch step {
+        case .start(let language): desk.start(language)
+        case .example(let file): desk.openExample(file)
+        case .open:
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = Self.types
+            panel.message = "Choose a Python or Go script."
+            if panel.runModal() == .OK, let file = panel.url { desk.open(file) }
+        }
+    }
+
+    @discardableResult private func save() -> Bool { desk.file == nil ? saveAs() : desk.save() }
+
+    private func saveAs() -> Bool {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = desk.name
+        panel.allowedContentTypes = desk.language.flatMap { UTType(filenameExtension: $0.rawValue) }.map { [$0] } ?? Self.types
+        guard panel.runModal() == .OK, let file = panel.url else { return false }
+        return desk.save(to: file)
+    }
+
+    private static let types = ScriptDesk.Language.allCases.compactMap { UTType(filenameExtension: $0.rawValue) }
+
+    // MARK: Words
+
+    static func title(_ example: URL) -> String {
+        let name = example.deletingPathExtension().lastPathComponent.capitalized
+        return ScriptDesk.Language(file: example.lastPathComponent).map { "\(name) in \($0.title)" } ?? name
+    }
+
+    /// "It can look at objects and shapes, and change objects, shapes and materials."
+    static func sentence(_ permissions: [ExtensionPermission]) -> String {
+        let names: [(String, ExtensionPermission, ExtensionPermission)] = [
+            ("objects", .read, .edit), ("shapes", .meshRead, .meshEdit), ("materials", .materialRead, .materialEdit), ("modifiers", .modifierRead, .modifierEdit)]
+        let edits = names.filter { permissions.contains($0.2) }.map(\.0)
+        let reads = names.filter { permissions.contains($0.1) && !permissions.contains($0.2) }.map(\.0)
+        func list(_ words: [String]) -> String {
+            words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
+        }
+        let parts = [reads.isEmpty ? nil : "look at \(list(reads))", edits.isEmpty ? nil : "add, change and remove \(list(edits))"].compactMap { $0 }
+        return "It asks to \(parts.joined(separator: ", and to ")). You can undo everything it does in one step."
+    }
+}
+
+/// The Scripts window. It stays above its project, and the project stays the main window.
+final class ScriptWindow: NSPanel {
+    let desk: ScriptDesk
+
+    init(editor: DocumentEditorState) {
+        desk = ScriptDesk(editor: editor)
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled, .closable, .resizable],
+                   backing: .buffered, defer: false)
+        title = "Scripts"
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        collectionBehavior = [.fullScreenAuxiliary]
+        contentViewController = NSHostingController(rootView: ScriptDeskView(desk: desk, editor: editor))
+        contentMinSize = NSSize(width: 480, height: 420)
+        setContentSize(NSSize(width: 560, height: 640))
+    }
+
+    /// Undo in the text is about the text, not the scene.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let field = firstResponder as? NSTextView, event.charactersIgnoringModifiers?.lowercased() == "z",
+           case let keys = event.modifierFlags.intersection([.command, .shift, .option, .control]), keys == .command || keys == [.command, .shift] {
+            if keys == .command { field.undoManager?.undo() } else { field.undoManager?.redo() }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func close() {
+        desk.stop()
+        desk.keep()
+        parent?.removeChildWindow(self)
+        super.close()
+    }
+}
+
+extension StudioWindowController {
+    @objc func scriptsAction(_ sender: Any?) {
+        guard let window else { return }
+        let panel = scriptWindow ?? ScriptWindow(editor: macPolyDocument.editorState)
+        if scriptWindow == nil {
+            scriptWindow = panel
+            panel.setFrameTopLeftPoint(NSPoint(x: window.frame.maxX - panel.frame.width - 24, y: window.frame.maxY - 92))
+        }
+        if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
+        panel.makeKeyAndOrderFront(nil)
+    }
+}

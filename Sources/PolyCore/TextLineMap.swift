@@ -4,19 +4,27 @@ import Foundation
 /// the empty last line after a terminal newline, as in the console parser.
 public struct TextLineMap: Sendable {
     public enum Style: Sendable { case keyword, string, number, comment }
+    /// The languages with colored text.
+    public enum Language: Sendable { case python, go }
     public private(set) var starts = [0]
     public private(set) var tokens: [(NSRange, Style)] = []
     public let length: Int
 
-    public init(_ body: String, colorPython: Bool = false) {
+    public init(_ body: String, colorPython: Bool = false) { self.init(body, language: colorPython ? .python : nil) }
+
+    public init(_ body: String, language: Language?) {
         let units = Array(body.utf16)
         length = units.count
         for i in units.indices where units[i] == 10 || (units[i] == 13 && (i+1 == length || units[i+1] != 10)) {
             starts.append(i+1)
         }
-        guard colorPython, length <= 32768 else { return }
-        let keywords: Set<String> = ["import","for","in","bpy","range","print","len","str","True","False","None",
-                                     "if","else","elif","from","as","while","try","except","class","def","return"]
+        guard let language, length <= 32768 else { return }
+        let keywords: Set<String> = switch language {
+        case .python: ["import","for","in","bpy","range","print","len","str","True","False","None","with","and","or","not",
+                       "if","else","elif","from","as","while","try","except","class","def","return"]
+        case .go: ["package","import","func","return","var","const","type","struct","map","range","for","if","else","switch",
+                   "case","default","break","continue","defer","go","nil","true","false"]
+        }
         func word(_ c: UInt16) -> Bool { (65...90).contains(c) || (97...122).contains(c) || c == 95 }
         func digit(_ c: UInt16) -> Bool { (48...57).contains(c) }
         var i = 0
@@ -24,9 +32,14 @@ public struct TextLineMap: Sendable {
             let start = i, c = units[i]
             i += 1
             var style: Style?
-            if c == 35 {
+            if language == .python ? c == 35 : c == 47 && i < length && units[i] == 47 {
                 while i < length && units[i] != 10 && units[i] != 13 { i += 1 }
                 style = .comment
+            } else if language == .go && c == 96 {
+                // Text between backquotes can hold line breaks.
+                while i < length && units[i] != 96 { i += 1 }
+                i = min(i+1,length)
+                style = .string
             } else if c == 39 || c == 34 {
                 while i < length && units[i] != 10 && units[i] != 13 {
                     let char = units[i]

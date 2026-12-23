@@ -1,0 +1,55 @@
+import XCTest
+@testable import PolyCore
+
+final class ScriptReportTests: XCTestCase {
+    private func run(_ commands: String, on snapshot: DocumentSnapshot) throws -> DocumentSnapshot {
+        let request = Data(#"{"version":1,"commands":[\#(commands)]}"#.utf8)
+        let plan = try AutomationRegistry.prepare(request, snapshot: snapshot, selection: .init())
+        let history = TransactionHistory(initialSnapshot: snapshot)
+        if let command = plan.command { _ = history.commit(command: command) }
+        return history.committedSnapshot
+    }
+
+    func testChangesAreCountedInPlainWords() throws {
+        let empty = DocumentSnapshot.makeDefault()
+        let ids = (0..<2).map { _ in ObjectID().uuidString }
+        let two = try run(ids.map { #"{"op":"object.add","id":"\#($0)","meshID":"\#(MeshID().uuidString)","name":"A","primitive":"cube"}"# }
+            .joined(separator: ","), on: empty)
+        XCTAssertEqual(ScriptReport.changes(from: empty, to: empty), "Finished. Nothing in the project changed.")
+        XCTAssertTrue(ScriptReport.changes(from: empty, to: two).hasPrefix("Added 2 objects"))
+        let moved = try run(#"{"op":"object.transform","id":"\#(ids[0])","translation":[1,2,3]}"#, on: two)
+        XCTAssertEqual(ScriptReport.changes(from: two, to: moved), "Changed 1 object.")
+        // The object itself stays the same when only its shape changes.
+        let shaped = try run(#"{"op":"mesh.edit","id":"\#(ids[1])","operation":"subdivide","target":"all"}"#, on: moved)
+        XCTAssertEqual(ScriptReport.changes(from: moved, to: shaped), "Changed 1 object.")
+        let gone = try run(#"{"op":"object.remove","ids":["\#(ids[0])"]}"#, on: shaped)
+        XCTAssertEqual(ScriptReport.changes(from: shaped, to: gone), "Removed 1 object.")
+    }
+
+    func testFindsTheFailingLine() {
+        let python = """
+        Traceback (most recent call last):
+          File "/tmp/x/stool.py", line 9, in <module>
+            build()
+          File "/tmp/x/stool.py", line 4, in build
+            scene.add("x")
+          File "/Apps/macpoly/script.py", line 200, in add
+        ValueError: no
+        """
+        XCTAssertEqual(ScriptReport.line(in: python, file: "stool.py"), 4)
+        XCTAssertEqual(ScriptReport.line(in: "# command-line-arguments\n./stool.go:12:3: undefined: x\n./stool.go:20:1: y", file: "stool.go"), 12)
+        XCTAssertEqual(ScriptReport.line(in: "goroutine 1:\n\t/tmp/x/stool.go:31 +0x1d", file: "stool.go"), 31)
+        XCTAssertNil(ScriptReport.line(in: "footstool.go:3: no", file: "stool.go"))
+        XCTAssertNil(ScriptReport.line(in: "failed", file: "stool.py"))
+    }
+
+    func testColorsGo() {
+        let source = "// note\nfunc a() { x := `b\nc`; return 1 }"
+        let words = TextLineMap(source, language: .go).tokens.map { ((source as NSString).substring(with: $0.0), $0.1) }
+        XCTAssertEqual(words.map(\.0), ["// note", "func", "`b\nc`", "return", "1"])
+        XCTAssertEqual(words.map(\.1), [.comment, .keyword, .string, .keyword, .number])
+        // An unfinished string reaches the end and no further.
+        XCTAssertEqual(TextLineMap("`ab", language: .go).tokens.map(\.0), [NSRange(location: 0, length: 3)])
+        XCTAssertTrue(TextLineMap("a / b", language: .go).tokens.isEmpty)
+    }
+}

@@ -80,4 +80,4 @@ An executable file with a first line such as `#!/usr/bin/env ruby` runs as it is
 
 The changes are made after `session.finish`, once the script has ended without an error. The socket is private to you and exists only while the script runs.
 
-[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. `macpoly script describe` prints the same. The Python and Go commands are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.
+[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. IDs are UUIDs, and MacPoly answers with them in lowercase. `macpoly script describe` prints the same. The Python and Go commands are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.

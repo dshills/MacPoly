@@ -49,7 +49,7 @@ final class ScriptingTests: XCTestCase {
 
     func testAScriptIsOneUndoStepAcrossBatches() throws {
         var session = try opened()
-        let id = UUID().uuidString, material = UUID().uuidString
+        let id = UUID().uuidString, material = UUID().uuidString.lowercased()
         _ = try run(&session, [["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Seat", "primitive": "cube"]])
         let read = try run(&session, [["op": "object.get", "id": id]])
         XCTAssertEqual(read[0]["name"] as? String, "Seat")

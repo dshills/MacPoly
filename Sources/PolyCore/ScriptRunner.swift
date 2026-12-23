@@ -56,10 +56,25 @@ public struct ScriptProgram: Sendable, Equatable {
         }
         guard let program = places.map({ URL(filePath: $0).appending(path: command[0]) })
             .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
-            throw ScriptRunError.start("This script needs \(command[0]), which was not found on this Mac.")
+            throw ScriptRunError.start(Self.missing(command[0]))
         }
+        if program.path == "/usr/bin/python3", !Self.hasDeveloperTools { throw ScriptRunError.start(Self.missing(command[0])) }
         executable = program
         self.arguments = command.dropFirst() + [script.path] + arguments
+    }
+
+    private static func missing(_ command: String) -> String {
+        switch command {
+        case "python3": "This script needs Python, which is not on this Mac yet. You can get it from python.org."
+        case "go": "This script needs Go, which is not on this Mac yet. You can get it from go.dev."
+        default: "This script needs \(command), which was not found on this Mac."
+        }
+    }
+
+    /// Without Apple's developer tools, /usr/bin/python3 only offers to install them.
+    private static var hasDeveloperTools: Bool {
+        ["/Library/Developer/CommandLineTools", "/var/db/xcode_select_link", "/Applications/Xcode.app"]
+            .contains { FileManager.default.fileExists(atPath: $0) }
     }
 
     /// Installed languages come before the older ones that macOS brings.

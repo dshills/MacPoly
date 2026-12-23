@@ -1,0 +1,400 @@
+import AppKit
+import Observation
+import PolyCore
+import PolyEvaluation
+
+/// The script a window is working on, and its latest run.
+@MainActor
+@Observable
+final class ScriptDesk {
+    enum Language: String, CaseIterable, Codable {
+        case python = "py", go
+        var title: String { self == .python ? "Python" : "Go" }
+        var coloring: TextLineMap.Language { self == .python ? .python : .go }
+
+        init?(file name: String) {
+            guard let match = Self.allCases.first(where: { name.lowercased().hasSuffix("." + $0.rawValue) }) else { return nil }
+            self = match
+        }
+    }
+
+    enum Question: Equatable {
+        /// The file came from outside this window.
+        case trust
+        case permissions([ExtensionPermission])
+    }
+
+    enum Result: Equatable {
+        case changed(String, revision: UInt64)
+        case unchanged(String)
+        case failed(String, line: Int?)
+    }
+
+    struct Output: Equatable {
+        let isError: Bool
+        var text: String
+    }
+
+    var text: String { didSet { if text != oldValue { textChanged() } } }
+    private(set) var name: String
+    private(set) var file: URL?
+    private(set) var savedText: String?
+    private(set) var isRunning = false
+    private(set) var question: Question?
+    private(set) var result: Result?
+    private(set) var output = [Output]()
+
+    @ObservationIgnored let commands = TextStudioCommands()
+    @ObservationIgnored private weak var editor: DocumentEditorState?
+    @ObservationIgnored private var run: ScriptRun?
+    /// What this script may do in each project. Opening another script clears it.
+    @ObservationIgnored private var allowed = [DocumentID: Set<ExtensionPermission>]()
+    /// False for a file from outside until the person agrees to run it.
+    @ObservationIgnored private var isTrusted: Bool
+    @ObservationIgnored private var keeping: Task<Void, Never>?
+
+    var language: Language? { Language(file: name) }
+    var isEdited: Bool { file == nil ? text != Self.starter(language ?? .python) && !text.isEmpty : text != savedText }
+    var canUndoResult: Bool {
+        guard case .changed(_, let revision) = result, let editor else { return false }
+        return editor.committedSnapshot.revision == revision && editor.canUndo
+    }
+
+    init(editor: DocumentEditorState) {
+        self.editor = editor
+        let draft = Draft.load()
+        file = draft?.file
+        name = draft?.name ?? "Untitled.py"
+        text = draft?.text ?? Self.starter(.python)
+        isTrusted = draft?.file == nil
+        savedText = draft?.file.flatMap { try? Self.read($0) }
+    }
+
+    // MARK: Files
+
+    static func starter(_ language: Language) -> String {
+        switch language {
+        case .python: """
+            import macpoly
+
+            with macpoly.script("Add a sphere", needs=["document.edit"]) as scene:
+                scene.add("Sphere", "sphere", position=(0, 1, 0))
+                print("Added a sphere")
+
+            """
+        case .go: """
+            package main
+
+            import (
+            \t"fmt"
+
+            \tmacpoly "macpoly.com/scripting"
+            )
+
+            func main() {
+            \tmacpoly.Main("Add a sphere", build, macpoly.EditDocument)
+            }
+
+            func build(scene *macpoly.Scene) error {
+            \tball, err := scene.Add("Sphere", "sphere")
+            \tif err != nil {
+            \t\treturn err
+            \t}
+            \tfmt.Println("Added a sphere")
+            \treturn ball.Move(macpoly.Place{Position: &macpoly.Vector{0, 1, 0}})
+            }
+
+            """
+        }
+    }
+
+    /// Example scripts that come with the app.
+    static var examples: [URL] {
+        guard let folder = Bundle.main.resourceURL?.appending(path: "Examples/Scripting") else { return [] }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { Language(file: $0.lastPathComponent) != nil }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    func start(_ language: Language) { show(Self.starter(language), name: "Untitled.\(language.rawValue)", file: nil) }
+
+    /// Opens a copy, so the example inside the app stays as it is.
+    func openExample(_ example: URL) {
+        do { show(try Self.read(example), name: example.lastPathComponent, file: nil) } catch { fail(error) }
+    }
+
+    func open(_ file: URL) {
+        do { show(try Self.read(file), name: file.lastPathComponent, file: file) } catch { fail(error) }
+    }
+
+    @discardableResult
+    func save(to destination: URL? = nil) -> Bool {
+        guard let target = destination ?? file else { return false }
+        do {
+            if target == file, let current = try? Self.read(target), current != savedText {
+                throw ScriptRunError.start("\(name) was changed in another app. Save a copy under a new name, or open it again to see the change.")
+            }
+            try Data(text.utf8).write(to: target, options: .atomic)
+            file = target
+            name = target.lastPathComponent
+            savedText = text
+            keep()
+            return true
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    private func show(_ text: String, name: String, file: URL?) {
+        stop()
+        self.name = name
+        self.file = file
+        savedText = file == nil ? nil : text
+        self.text = text
+        output = []
+        result = nil
+        isTrusted = file == nil
+        allowed = [:]
+        keep()
+    }
+
+    private static func read(_ file: URL) throws -> String {
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        guard data.count <= TextBlock.maximumBytes, !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            throw ScriptRunError.start("\(file.lastPathComponent) is not a text file, or it is larger than \(TextBlock.maximumBytes >> 10) KB.")
+        }
+        return text
+    }
+
+    private func textChanged() {
+        keeping?.cancel()
+        keeping = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.keep() }
+        }
+    }
+
+    /// Remembers unsaved words, so closing a window never loses them.
+    func keep() {
+        keeping?.cancel()
+        Draft(file: file, name: name, text: text).store()
+    }
+
+    // MARK: Running
+
+    /// Runs what is in the window. A script with its own file is saved first,
+    /// because it can use other files beside it.
+    func start() {
+        guard !isRunning, question == nil, let editor else { return }
+        output = []
+        result = nil
+        guard !ExtensionHost.shared.safeMode else {
+            result = .failed("Safe mode is on, so scripts cannot run. You can turn it off in Extensions.", line: nil)
+            return
+        }
+        guard !editor.hasActivePreview else {
+            result = .failed("Finish or cancel the change you are making in the scene first.", line: nil)
+            return
+        }
+        // Another editor may have saved a newer version.
+        if let file, text == savedText, let current = try? Self.read(file), current != text {
+            savedText = current
+            text = current
+        }
+        guard isTrusted else {
+            question = .trust
+            return
+        }
+        launch(editor)
+    }
+
+    func answer(_ yes: Bool) {
+        guard let asked = question else { return }
+        question = nil
+        switch asked {
+        case .trust:
+            guard yes, let editor else { return }
+            isTrusted = true
+            launch(editor)
+        case .permissions(let permissions):
+            if yes, let run { allowed[run.project, default: []].formUnion(permissions) }
+            run?.answer(yes)
+        }
+    }
+
+    func stop() {
+        run?.stop()
+        question = nil
+    }
+
+    func undoResult() {
+        guard canUndoResult else { return }
+        editor?.performUndo()
+        result = .unchanged("Undone.")
+    }
+
+    func clearOutput() { output = [] }
+
+    private func launch(_ editor: DocumentEditorState) {
+        if file != nil, isEdited, !save() { return }
+        let snapshot = editor.committedSnapshot
+        let run = ScriptRun(project: snapshot.documentID)
+        run.changed = { [weak self, weak run] in
+            guard let self, let run, self.run === run else { return }
+            self.output = run.output()
+        }
+        run.ask = { [weak self, weak run] wanted in
+            guard let self, let run, self.run === run else { return }
+            if Set(wanted).isSubset(of: self.allowed[run.project] ?? []) { run.answer(true) }
+            else { self.question = .permissions(wanted) }
+        }
+        run.ended = { [weak self, weak run] ending in
+            guard let self, let run, self.run === run else { return }
+            self.output = run.output()
+            self.run = nil
+            self.isRunning = false
+            self.question = nil
+            self.finish(ending)
+        }
+        self.run = run
+        isRunning = true
+        run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection)
+    }
+
+    private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
+        do {
+            switch try ending.get() {
+            case .stopped: result = .unchanged("Stopped. Nothing in the project changed.")
+            case .nothing: result = .unchanged("The script ended without changing the project.")
+            case .failed(let status):
+                let printed = output.filter(\.isError).map(\.text).joined()
+                let line = ScriptReport.line(in: printed, file: name)
+                result = .failed("The script stopped with an error\(line.map { " at line \($0)" } ?? " (code \(status))"). Nothing in the project changed.",
+                                 line: line)
+            case .finished(let outcome):
+                guard let editor else { return }
+                let before = editor.committedSnapshot
+                try editor.applyScript(outcome)
+                let summary = ScriptReport.changes(from: before, to: editor.committedSnapshot)
+                result = outcome.command == nil ? .unchanged(summary) : .changed(summary, revision: editor.committedSnapshot.revision)
+            }
+        } catch { fail(error) }
+    }
+
+    private func fail(_ error: any Error) { result = .failed(error.localizedDescription, line: nil) }
+
+    /// One unfinished script, kept outside any project.
+    private struct Draft: Codable {
+        var file: URL?
+        var name: String
+        var text: String
+        static let place = "macpoly.scripts.draft"
+
+        @MainActor static func load() -> Draft? {
+            UserPreferences.shared.defaults.data(forKey: place).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+        }
+        @MainActor func store() {
+            if let data = try? JSONEncoder().encode(self) { UserPreferences.shared.defaults.set(data, forKey: Self.place) }
+        }
+    }
+}
+
+extension DocumentEditorState {
+    /// Makes a finished script's changes, as one undo step.
+    func applyScript(_ outcome: ScriptOutcome) throws {
+        guard !hasActivePreview, outcome.documentID == committedSnapshot.documentID, outcome.revision == committedSnapshot.revision else {
+            throw ScriptError(.projectChanged, "The project changed while the script was running, so its changes were left out. Run it again.")
+        }
+        if let command = outcome.command {
+            _ = try executeCommand(command)
+        } else if selection != outcome.selection {
+            setSelectionDirectly(outcome.selection)
+        }
+    }
+}
+
+/// One run on a thread of its own. The script waits there for the person's
+/// answer, and the app stays free.
+private final class ScriptRun: @unchecked Sendable {
+    static let shownBytes = 64 << 10
+
+    let project: DocumentID
+    @MainActor var changed: () -> Void = {}
+    @MainActor var ask: ([ExtensionPermission]) -> Void = { _ in }
+    @MainActor var ended: (Result<ScriptResult, any Error>) -> Void = { _ in }
+
+    private let lock = NSCondition()
+    // All below are guarded by `lock`.
+    private var stopped = false
+    private var reply: Bool?
+    private var pieces = [(isError: Bool, data: Data)]()
+    private var size = 0
+    private var wasCut = false
+    private var isTold = false
+
+    init(project: DocumentID) { self.project = project }
+
+    func stop() { lock.withLock { stopped = true; lock.broadcast() } }
+    func answer(_ yes: Bool) { lock.withLock { reply = yes; lock.broadcast() } }
+
+    @MainActor
+    func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState) {
+        let thread = Thread { [self] in
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection) }
+            DispatchQueue.main.async { self.ended(ending) }
+        }
+        thread.name = "MacPoly script"
+        // Commands such as remeshing need more than the usual 512 KB.
+        thread.stackSize = 8 << 20
+        thread.start()
+    }
+
+    private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState) throws -> ScriptResult {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var script = file
+        if script == nil {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            script = folder.appending(path: name)
+            try Data(text.utf8).write(to: script!)
+        }
+        let program = try ScriptProgram(script: script!, libraries: Bundle.main.resourceURL?.appending(path: "Scripting"))
+        return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
+                                    label: (name as NSString).deletingPathExtension, services: .evaluated(),
+                                    approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
+    }
+
+    private func approve(_ permissions: [ExtensionPermission]) -> Bool {
+        DispatchQueue.main.async { self.ask(permissions) }
+        return lock.withLock {
+            while reply == nil, !stopped { lock.wait() }
+            return reply == true && !stopped
+        }
+    }
+
+    private func note(_ stream: ScriptRunner.Stream, _ data: Data) {
+        let isError = stream == .error
+        let tell = lock.withLock {
+            if pieces.last?.isError == isError { pieces[pieces.count - 1].data.append(data) } else { pieces.append((isError, data)) }
+            size += data.count
+            while size > Self.shownBytes {
+                let extra = size - Self.shownBytes
+                wasCut = true
+                if pieces[0].data.count <= extra { size -= pieces.removeFirst().data.count }
+                else { pieces[0].data = Data(pieces[0].data.dropFirst(extra)); size -= extra }
+            }
+            defer { isTold = true }
+            return !isTold
+        }
+        // A script that prints without end must not flood the app.
+        if tell { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.changed() } }
+    }
+
+    func output() -> [ScriptDesk.Output] {
+        lock.withLock {
+            isTold = false
+            return (wasCut ? [.init(isError: false, text: "Earlier lines are not shown.\n")] : [])
+                + pieces.map { .init(isError: $0.isError, text: String(decoding: $0.data, as: UTF8.self)) }
+        }
+    }
+}
