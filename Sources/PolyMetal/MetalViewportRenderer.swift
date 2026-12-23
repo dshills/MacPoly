@@ -116,6 +116,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
     private var referenceRenderer: ReferencePictureRenderer?
+    private var physicsRenderer: PhysicsOverlayRenderer?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, let device, let resourceCache {
@@ -144,6 +145,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
     private var displayedToken: PickContextToken?
+    private var shownSerial: UInt64 = 0
     private var viewportTable: ViewportDrawTable?
     private var inputTime: Double?
     public private(set) var inputSerial: UInt64 = 0
@@ -159,11 +161,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return inputSerial
     }
 
-    func presented(_ frame: SubmittedFrame, at time: Double) {
-        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
-        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+    /// Lets the canvas take input again when the frame shows the newest packet.
+    @discardableResult
+    private func markShown(_ frame: SubmittedFrame) -> Bool {
+        shownSerial = frame.serial
         let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
         displayedToken = current ? frame.token : nil
+        return current
+    }
+
+    func presented(_ frame: SubmittedFrame, at time: Double) {
+        // macOS can report 0 for a frame that is on screen. It has no timing to record, but the canvas must take clicks on it.
+        if time == 0, frame.serial > shownSerial { markShown(frame) }
+        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
+        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+        let current = frame.serial >= shownSerial ? markShown(frame) : false
         let sample = ViewportPresentation(
             documentID: frame.documentID, revision: frame.revision, packetIdentity: frame.packetIdentity,
             packetSerial: frame.token.packetSerial, inputSerial: frame.inputSerial, frameSerial: frame.serial,
@@ -377,6 +389,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         resourceCache = nil
         sceneEncoder = nil
         referenceRenderer = nil
+        physicsRenderer = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -733,7 +746,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 overlayContext: overlayContext,
                 xRay: xRay,
                 pixelsPerPoint: Float(viewportMetrics.backingScaleY),
-                viewportTable: drawing
+                viewportTable: drawing,
+                beforeHandles: physicsPass(packet: packet, color: drawable.texture)
             )
         }
 
@@ -799,6 +813,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         referenceRenderer?.onReady = { [weak self] in self?.requestRedraw() }
         referenceRenderer?.encode(references, camera: packet.activeCamera, commandBuffer: commandBuffer,
                                   color: color, depth: depth, xRay: xRay)
+    }
+
+    var visiblePhysics: PhysicsOverlayState? { isShotPreview || !overlayContext.options.showPhysics ? nil : overlayContext.physics }
+
+    /// Physics covers the outline of the selection, which often runs along the same edges, and stays under the handles.
+    private func physicsPass(packet: RenderPacket, color: any MTLTexture) -> ((any MTLRenderCommandEncoder) -> Void)? {
+        guard let physics = visiblePhysics, let cache = resourceCache else {
+            physicsRenderer?.releaseShapes()
+            return nil
+        }
+        let renderer = physicsRenderer.flatMap { $0.cache === cache ? $0 : nil } ?? PhysicsOverlayRenderer(cache: cache)
+        physicsRenderer = renderer
+        let size = SIMD2(Float(color.width), Float(color.height)), points = Float(viewportMetrics.backingScaleY)
+        let halo = PhysicsOverlayStyle(backdrop: overlayContext.backdrop).halo
+        return { renderer.encode(physics, camera: packet.activeCamera, in: $0, size: size, pixelsPerPoint: points, halo: halo) }
     }
 
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)

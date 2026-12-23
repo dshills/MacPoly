@@ -10,6 +10,7 @@ public extension DocumentSnapshot {
         try validateSculpts()
         try validateActions()
         try propertyAnimation?.validate(in:self)
+        do { try validatePhysics() } catch { throw LibraryError(error.localizedDescription) }
         guard Set(objectOrder) == Set(objects.keys), objectOrder.count == objects.count,
               collections[rootCollectionID]?.parentID == nil, collections[rootCollectionID] != nil else {
             throw LibraryError("Incomplete library hierarchy or duplicate object order.")

@@ -13,7 +13,10 @@ public extension SceneEvaluator {
         let plain = data.modifiers.allSatisfy { !$0.enabled } && data.shapeKeys.isEmpty && data.skinBinding == nil
             && data.geometryGraph == nil && snapshot.sculpts[data.meshID] == nil
         if plain { return base }
-        let packet = evaluate(snapshot: snapshot, frame: 0, quality: .full)
+        // The authored surface, not where cloth lies in the active clip.
+        var rest = snapshot
+        rest.meshMotions = [:]
+        let packet = evaluate(snapshot: rest, frame: 0, quality: .full)
         guard let instance = packet.instances.first(where: { $0.objectID == objectID }), !instance.hasInvalidModifier,
               let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else {
             throw PolyCoreError.invalidOperation("'\(object.name)' has a modifier that cannot be evaluated. Fix or disable it first.")

@@ -84,6 +84,7 @@ public enum ExchangeRegistry {
         if snapshot.compositeGraph != nil { extras.append("Compositor") }
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
+        if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
         return extras
     }
 
