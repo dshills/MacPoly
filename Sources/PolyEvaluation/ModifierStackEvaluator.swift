@@ -142,11 +142,14 @@ public struct ModifierTargetMeshInfo: Sendable {
     public let mesh: MeshHandle
     public let worldMatrix: simd_double4x4
     public let meshHash: String
+    /// The editable curve behind the mesh, for modifiers that follow it.
+    public let curve: CurveSource?
 
-    public init(mesh: MeshHandle, worldMatrix: simd_double4x4, meshHash: String) {
+    public init(mesh: MeshHandle, worldMatrix: simd_double4x4, meshHash: String, curve: CurveSource? = nil) {
         self.mesh = mesh
         self.worldMatrix = worldMatrix
         self.meshHash = meshHash
+        self.curve = curve
     }
 }
 
@@ -292,7 +295,7 @@ public struct ModifierStackEvaluator: Sendable {
                     feedInt64(Int64(sceneContext?.materialSlotCount ?? 0))
                 }
                 if let target = op.target, let ctx = sceneContext, let info = ctx.targets[target] {
-                    feedTag(info.meshHash)
+                    if mod.kind.isCurveModifier { feedTag(curveSignature(info.curve)) } else { feedTag(info.meshHash) }
                     let relative = ctx.hostWorldMatrix.inverse * info.worldMatrix
                     for c in 0..<4 { for r in 0..<4 { feedDouble(relative[c][r]) } }
                 }
@@ -524,7 +527,8 @@ public struct ModifierStackEvaluator: Sendable {
             guard let id = modifier.kind.targetObjectID, id != host, targets[id] == nil,
                   let target = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[target.meshID],
                   let matrix = matrices[id] else { continue }
-            targets[id] = ModifierTargetMeshInfo(mesh: mesh, worldMatrix: matrix, meshHash: mesh.contentHashHex)
+            targets[id] = ModifierTargetMeshInfo(mesh: mesh, worldMatrix: matrix, meshHash: mesh.contentHashHex,
+                                                 curve: snapshot.curveSource(for: id))
         }
         guard !targets.isEmpty || timeDependent else { return nil }
         return ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
@@ -951,6 +955,11 @@ public struct ModifierStackEvaluator: Sendable {
                         resourceBroker: resourceBroker, priority: priority, documentID: documentID).get()
                     return .success(mesh: result.mesh, diagnostics: result.diagnostics)
                 }
+                if modifier.kind.isCurveModifier {
+                    let result = try evaluateCurve(op, mesh: mesh, context: sceneContext, maxTriangles: maxTriangles,
+                                                   resourceBroker: resourceBroker, priority: priority, documentID: documentID)
+                    return .success(mesh: result, diagnostics: [])
+                }
                 guard let target = op.target, let context = sceneContext, let info = context.targets[target] else {
                     return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SURFACE_TARGET",
                         message: "The target mesh is missing or is the edited object.",
@@ -969,7 +978,7 @@ public struct ModifierStackEvaluator: Sendable {
                         result.mesh.faces.contains(where: { Int($0.materialSlot) >= context.materialSlotCount }) {
                         throw PolyCoreError.invalidOperation("Add material slots on the receiving object before copying slot indices.")
                     }
-                case .lattice, .weightedNormal, .weld:
+                case .lattice, .weightedNormal, .weld, .curve, .curveArray:
                     throw PolyCoreError.invalidOperation("This operation has no surface target.")
                 }
                 guard result.matchedCount > 0 else {

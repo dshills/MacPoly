@@ -75,6 +75,9 @@ struct SurfaceModifierView: View {
                 Toggle("Connected only", isOn: binding(settings, \.connectedOnly, SurfaceModifier.weld))
             case .lattice(let settings):
                 lattice(settings)
+            case .curve, .curveArray:
+                // CurveModifierView shows these.
+                EmptyView()
             }
         }.controlSize(.small)
     }

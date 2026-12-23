@@ -232,7 +232,7 @@ final class AutomationAuthoringTests: XCTestCase {
     func testModifierDescriptionsRoundTrip() throws {
         let other = ObjectID()
         for kind in AutomationModifiers.kinds {
-            let needsTarget = ["boolean", "shrinkwrap", "transfer"].contains(kind)
+            let needsTarget = ["boolean", "shrinkwrap", "transfer", "curve", "curveArray"].contains(kind)
             let made = try AutomationModifiers.make(kind, settings: needsTarget ? ["targetObject": .text(other.uuidString)] : [:],
                                                     context: "test", target: { _ in other })
             let described = AutomationModifiers.describe(made)

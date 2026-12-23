@@ -84,6 +84,8 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
     case lattice(LatticeSettings)
     case weightedNormal(WeightedNormalSettings)
     case weld(WeldSettings)
+    case curve(CurveDeformSettings)
+    case curveArray(CurveArraySettings)
 
     public var name: String {
         switch self {
@@ -92,6 +94,8 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
         case .lattice: return "Lattice"
         case .weightedNormal: return "Weighted Normal"
         case .weld: return "Weld"
+        case .curve: return "Curve"
+        case .curveArray: return "Array"
         }
     }
 
@@ -99,12 +103,16 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
         switch self {
         case .shrinkwrap(let s): return s.target
         case .transfer(let s): return s.target
+        case .curve(let s): return s.target
+        case .curveArray(let s): return s.target
         case .lattice, .weightedNormal, .weld: return nil
         }
     }
 
     public func validate() throws {
         switch self {
+        case .curve(let s): try s.validate()
+        case .curveArray(let s): try s.validate()
         case .shrinkwrap(let s):
             guard s.offset.isFinite, s.maxDistance.isFinite, s.maxDistance >= 0,
                   (0...1).contains(s.strength) else {

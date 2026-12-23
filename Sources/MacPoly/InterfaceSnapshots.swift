@@ -164,7 +164,49 @@ struct InterfacePicture {
         }
     }
 
+    /// Replaces the default cube with `mesh` and leaves it selected.
+    private static func replaceCube(_ state: DocumentEditorState, name: String, with mesh: MeshHandle) -> ObjectID {
+        let meshes = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [state.snapshot.materials.keys.sorted().first])
+        let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, kind: .mesh(data))
+        _ = state.commit(.batch(commands: [.deleteObjects(objectIDs: meshes, keepChildren: false), .addObject(object: object, mesh: mesh),
+                                           .selectObjects(ids: [object.id])], label: "Set Up Picture"))
+        return object.id
+    }
+
+    /// A chain made from one pair of links, repeated along a curve.
+    private static func chain(_ state: DocumentEditorState) throws {
+        let link = try MeshHandle.torus(majorRadius: 0.3, minorRadius: 0.07).applyTransform(Transform(scale: [1.4, 1, 1]).matrix).get().mesh
+        let turn = Transform(translation: [0.74, 0, 0], rotation: Quatd(axis: [1, 0, 0], angleRadians: .pi / 2)).matrix
+        let pair = try link.join(secondary: link, secondaryToPrimary: turn).get().mesh
+        let host = replaceCube(state, name: "Chain", with: pair)
+        let points: [SIMD3<Double>] = [[-4, 2.4, 0], [-1.8, 0.4, 1], [1.2, 0.9, -1], [3.8, 3, 0]]
+        let curve = CurveSource(points: points.map { CurvePoint($0) }, basis: .nurbs, bevelRadius: 0.01, profileSides: 6)
+        let path = SceneObject(name: "Chain Path", collectionID: state.snapshot.rootCollectionID, renderVisible: false,
+                               kind: .mesh(.init(meshID: MeshID(), materialSlots: [nil])))
+        let array = ModifierSpec(kind: .surface(.curveArray(.init(target: path.id, spacing: .fit, gap: -0.29))))
+        _ = state.commit(.batch(commands: [.addGeometry(object: path, source: .curve(curve)), .addModifier(objectID: host, modifier: array),
+                                           .selectObjects(ids: [host])], label: "Set Up Picture"))
+        state.frameVisibleScene()
+    }
+
     static let all: [InterfacePicture] = [
+        InterfacePicture("curve-chain") { try chain(editor($0)) },
+        InterfacePicture("curve-chain-light", appearance: .light) { try chain(editor($0)) },
+        InterfacePicture("curve-missing", appearance: .light) { controller in
+            let state = editor(controller)
+            let host = replaceCube(state, name: "Pod", with: .uvSphere(radius: 0.6))
+            _ = state.commit(.addModifier(objectID: host, modifier: ModifierSpec(kind: .surface(.curve(.init(target: nil))))))
+        },
+        InterfacePicture("curve-guide") { controller in
+            let state = editor(controller)
+            let rod = try MeshHandle.uvSphere(radius: 0.4, segments: 48, rings: 32).applyTransform(Transform(scale: [5, 1, 1]).matrix).get().mesh
+            let host = replaceCube(state, name: "Horn", with: rod)
+            let bend = ModifierSpec(kind: .surface(.curve(.init(target: nil, stretch: true))))
+            _ = state.commit(.addModifier(objectID: host, modifier: bend))
+            state.addGuideCurve(for: host, modifier: bend)
+            state.frameVisibleScene()
+        },
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),

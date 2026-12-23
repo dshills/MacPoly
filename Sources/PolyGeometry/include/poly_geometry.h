@@ -644,6 +644,13 @@ PGStatus pg_mesh_replace_positions(
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 );
 
+// The same edit for a deformer that also turned the authored split normals.
+// One unit normal per corner. Corners without a split normal ignore theirs.
+PGStatus pg_mesh_replace_positions_and_normals(
+    PGMeshRef mesh, const PGVec3d* positions, size_t count, const PGVec3f* cornerNormals, size_t cornerCount,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+);
+
 // cuts == 0 pokes faces at their centers. Positive cuts split shared edges
 // on all incident faces and refine the selected interiors.
 PGStatus pg_mesh_refine_faces(
@@ -903,6 +910,13 @@ PGStatus pg_modifier_array(
     uint64_t maxTriangles,
     PGMeshRef* outMesh,
     PGDiagnosticList* outDiagnostics
+);
+
+// An array with a free transform for each copy. The first must be the identity,
+// because copy 0 keeps the source records and their IDs.
+PGStatus pg_modifier_array_placements(
+    PGMeshRef mesh, const PGMat4d* placements, uint32_t count, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 );
 
 PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles);

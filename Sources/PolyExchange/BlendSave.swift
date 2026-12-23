@@ -270,6 +270,8 @@ struct BlendSavePlan {
                             (1...1000).contains(count) && rotation == .zero && scale == SIMD3(repeating: 1) &&
                             (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }):
                         break
+                    case .surface(.curve), .surface(.curveArray):
+                        errors.insert("Apply Curve and curve Array modifiers first. Their result can be saved, the live link to the curve cannot.")
                     default:
                         errors.insert("Apply unsupported modifiers first. Keep boundary-preserving Catmull–Clark (0–6 levels), single-axis Mirror without bisect (tolerance 0–1) or translation-only Array (1–1,000 copies).")
                         continue

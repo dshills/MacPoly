@@ -99,7 +99,7 @@ public struct CurveSource: Codable, Sendable, Hashable {
         }
     }
 
-    private var segmentCount: Int {
+    var segmentCount: Int {
         if cyclic { return points.count }
         return points.count - (basis == .nurbs ? degree : 1)
     }
@@ -192,10 +192,11 @@ public struct CurveSource: Codable, Sendable, Hashable {
     }
 
     /// A closed frame list repeats its first position at the end. Arc distance
-    /// includes the closing segment and measures local-space meters.
-    public func frames() throws -> [Frame] {
+    /// includes the closing segment and measures local-space meters. The sweep
+    /// uses the display resolution. `samplesPerSegment` asks for another one.
+    public func frames(samplesPerSegment: Int? = nil) throws -> [Frame] {
         try validate()
-        let intervals = segmentCount * (basis == .poly ? 1 : resolution)
+        let intervals = segmentCount * max(1, samplesPerSegment ?? (basis == .poly ? 1 : resolution))
         var parameters = [trimStart]
         for i in 1..<intervals {
             let t = Double(i) / Double(intervals)

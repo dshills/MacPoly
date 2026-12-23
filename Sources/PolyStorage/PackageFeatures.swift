@@ -38,9 +38,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometrySources = "geometry-sources.v1"
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
+    case curveModifiers = "curve-modifiers.v1"
 
     public var minimumReader: String {
         switch self {
+        case .curveModifiers: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .textBlocks: return "1.12.0"
@@ -66,6 +68,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
@@ -235,9 +238,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if extended { features.append(.extendedModifiers) }
         if snapshot.objects.values.contains(where: { object in
             guard let data = object.kind.meshData else { return false }
-            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier })
+            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier && !$0.kind.isCurveModifier })
         }) {
             features.append(.surfaceModifiers)
+        }
+        if snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isCurveModifier } == true }) {
+            features.append(.curveModifiers)
         }
         if !snapshot.geometrySources.isEmpty {
             guard snapshot.geometrySources.keys.allSatisfy({ snapshot.meshes[$0] != nil }) else {

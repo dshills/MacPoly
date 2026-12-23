@@ -348,14 +348,14 @@ internal struct MCPToolRegistry: Sendable {
         // 28-30: Modifiers
         MCPToolSchema(
             name: "modifier_add",
-            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw) to a mesh object.",
+            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw"]),
+                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"]),
                     "name": MCPSchemaBuilder.string("Optional custom modifier name."),
                     "enabled": MCPSchemaBuilder.boolean("Enable modifier immediately (default true)."),
-                    "axis": MCPSchemaBuilder.string("Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface.", enumValues: ["x", "y", "z"]),
+                    "axis": MCPSchemaBuilder.string("Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x).", enumValues: ["x", "y", "z"]),
                     "deformMode": MCPSchemaBuilder.string("SimpleDeform mode.", enumValues: ["twist", "bend", "taper"]),
                     "factor": MCPSchemaBuilder.number("SimpleDeform taper factor or Smooth factor [0..1]."),
                     "strength": MCPSchemaBuilder.number("Displacement in meters or shrinkwrap and lattice influence from 0 to 1."),
@@ -363,7 +363,7 @@ internal struct MCPToolRegistry: Sendable {
                     "octaves": MCPSchemaBuilder.integer("Displace noise octaves 1..8 (default 4)."),
                     "seed": MCPSchemaBuilder.integer("Displace deterministic seed (default 421)."),
                     "booleanOp": MCPSchemaBuilder.string("Boolean modifier op.", enumValues: ["union", "difference", "intersect"]),
-                    "targetObject": MCPSchemaBuilder.string("Boolean, shrinkwrap or transfer target mesh name or UUID."),
+                    "targetObject": MCPSchemaBuilder.string("Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID."),
                     "negativeDirection": MCPSchemaBuilder.boolean("Project along the negative axis."),
                     "bidirectional": MCPSchemaBuilder.boolean("Try both projection directions (default true)."),
                     "surfaceOffset": MCPSchemaBuilder.number("Shrinkwrap offset along the target normal."),
@@ -386,7 +386,13 @@ internal struct MCPToolRegistry: Sendable {
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
-                    "count": MCPSchemaBuilder.integer("Array: total copy count (default 3)."),
+                    "count": MCPSchemaBuilder.integer("Array: total copy count (default 3). curveArray with count spacing (default 8)."),
+                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
+                    "distance": MCPSchemaBuilder.number("curveArray: meters between copies with distance spacing (default 1)."),
+                    "gap": MCPSchemaBuilder.number("curveArray: meters between fitted copies (default 0). Negative overlaps them."),
+                    "curveOffset": MCPSchemaBuilder.number("curve and curveArray: meters along the curve before the start (default 0)."),
+                    "rollDegrees": MCPSchemaBuilder.number("curve and curveArray: turn around the curve in degrees (default 0)."),
+                    "stretch": MCPSchemaBuilder.boolean("curve: scale the mesh to the whole length of the curve (default false)."),
                     "offset": MCPSchemaBuilder.vec3("Array: per-copy translation offset [dx,dy,dz]."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Array: per-copy Euler rotation [rx,ry,rz] in degrees."),
                     "scale": MCPSchemaBuilder.vec3("Array: per-copy scale [sx,sy,sz]."),
@@ -6157,6 +6163,8 @@ internal struct MCPToolRegistry: Sendable {
                 }
                 modKind = .surface(.transfer(.init(target: target.id, channels: channel, maxDistance: distance)))
             }
+        case "curve", "curvearray":
+            modKind = try curveModifier(kindStr, args: args, host: obj, in: snapshot)
         case "lattice":
             var fit = try LatticeSource.fitting(hostMesh)
             let index = args["latticeIndex"]?.intValue ?? 0
@@ -6203,7 +6211,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(
                 code: "INVALID_MODIFIER_KIND",
                 message: "Unknown modifier kind '\(kindStr)'.",
-                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, or screw."
+                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, or curveArray."
             )
         }
 

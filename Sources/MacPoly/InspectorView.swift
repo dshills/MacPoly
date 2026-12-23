@@ -967,6 +967,13 @@ public struct InspectorView: View {
                         let kind = ModifierKind.surface(.weld(.init()))
                         _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
                     }
+                    Button("Curve") {
+                        let curve = editorState.followableCurves(for: obj.id).first?.id
+                        let kind = ModifierKind.surface(.curve(.init(target: curve)))
+                        _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                    }
+                    .help("Bend this object along a curve")
+                    .accessibilityIdentifier("macpoly.inspector.addModifier.curve")
                     Button("Shrinkwrap") {
                         let kind = ModifierKind.surface(.shrinkwrap(.init(target: target)))
                         _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
@@ -1142,6 +1149,11 @@ public struct InspectorView: View {
             }
 
         case .array(let count, let offset, let rot, let scl):
+            ArrayArrangementPicker(kind: modifier.kind, firstCurve: editorState.followableCurves(for: obj.id).first?.id) { kind in
+                var copy = modifier
+                copy.kind = kind
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+            }
             Stepper("Copies: \(count)", value: Binding(
                 get: { count },
                 set: { c in
@@ -1344,6 +1356,20 @@ public struct InspectorView: View {
             ), in: 1...6)
             .font(.caption)
 
+        case .surface(let settings) where modifier.kind.isCurveModifier:
+            let curves = editorState.followableCurves(for: obj.id)
+            let update = { (kind: ModifierKind) in
+                var copy = modifier
+                copy.kind = kind
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+            }
+            if case .curveArray = settings {
+                ArrayArrangementPicker(kind: modifier.kind, firstCurve: curves.first?.id, update: update)
+            }
+            CurveModifierView(operation: settings, curves: curves, problem: editorState.modifierProblem(modifier.id, on: obj.id),
+                              update: { update(.surface($0)) },
+                              addCurve: { editorState.addGuideCurve(for: obj.id, modifier: modifier) })
+                .id(modifier.id)
         case .surface(let settings):
             let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
                 .filter { $0.id != obj.id && $0.kind.meshData != nil }
