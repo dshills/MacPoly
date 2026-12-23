@@ -34,6 +34,7 @@ struct StudioGuideBar: View {
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
+        if let joint = editor.physicsCanvas.selected(in: editor) { now.subject = joint.hasTwoEnds ? .spring : .joint }
         return StudioGuide(now)
     }
 
