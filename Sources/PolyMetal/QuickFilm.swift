@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import Metal
 import PolyCore
@@ -26,19 +27,22 @@ extension OffscreenRenderer {
                 let color = try copy(scene.color, bytesPerPixel: half ? 8 : 16, commands)
                 try commands.finish("Unknown GPU execution error")
                 var pixels = [SIMD4<Float>](repeating: .zero, count: count)
-                rows(of: color, width: width, height: height, bytesPerPixel: half ? 8 : 16) { row, i in
-                    for x in 0..<width {
-                        pixels[i + x] = half ? SIMD4<Float>(row.loadUnaligned(fromByteOffset: x * 8, as: SIMD4<Float16>.self))
-                            : row.loadUnaligned(fromByteOffset: x * 16, as: SIMD4<Float>.self)
-                        // An opaque picture ignores what blending left in the alpha channel. A film view divides by it, so there it stays.
-                        if !scene.isTransparent && packet.filmColor == nil { pixels[i + x].w = 1 }
+                pixels.withUnsafeMutableBytes { target in
+                    rows(of: color, width: width, height: height, bytesPerPixel: half ? 8 : 16) { row, i in
+                        let to = target.baseAddress! + i * 16
+                        if half { PixelCopy.floats(row, to: to, count: width * 4) } else { to.copyMemory(from: row, byteCount: width * 16) }
+                    }
+                    // An opaque picture ignores what blending left in the alpha channel. A film view divides by it, so there it stays.
+                    if !scene.isTransparent && packet.filmColor == nil {
+                        var one: Float = 1
+                        vDSP_vfill(&one, target.baseAddress!.assumingMemoryBound(to: Float.self) + 3, 4, vDSP_Length(count))
                     }
                 }
                 var film = CompositeIO.film(width: width, height: height, pixels: pixels)
                 let screens = depths.map { buffer in
                     var values = [Float](repeating: 1, count: count)
-                    rows(of: buffer, width: width, height: height, bytesPerPixel: 4) { row, i in
-                        for x in 0..<width { values[i + x] = row.loadUnaligned(fromByteOffset: x * 4, as: Float.self) }
+                    values.withUnsafeMutableBytes { target in
+                        rows(of: buffer, width: width, height: height, bytesPerPixel: 4) { row, i in (target.baseAddress! + i * 4).copyMemory(from: row, byteCount: width * 4) }
                     }
                     return values
                 }

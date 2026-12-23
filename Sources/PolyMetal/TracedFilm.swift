@@ -58,8 +58,8 @@ extension MetalPathTracer {
     func denoise(_ planes: inout TracedPlanes) throws {
         let width = planes.width, height = planes.height
         let input = try upload(planes.beauty, width, height, .rgba32Float, "MacPoly.PT.Film.Beauty")
-        let albedo = try upload(planes.albedo.map { SIMD4<Float16>($0) }, width, height, .rgba16Float, "MacPoly.PT.Film.Albedo")
-        let normal = try upload(planes.normal.map { SIMD4<Float16>($0) }, width, height, .rgba16Float, "MacPoly.PT.Film.Normal")
+        let albedo = try upload(PixelCopy.halves(planes.albedo), width, height, .rgba16Float, "MacPoly.PT.Film.Albedo")
+        let normal = try upload(PixelCopy.halves(planes.normal), width, height, .rgba16Float, "MacPoly.PT.Film.Normal")
         let depth = try upload(planes.depth, width, height, .r32Float, "MacPoly.PT.Film.Depth")
         let first = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.PT.Film.DenoiseA")
         let second = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.PT.Film.DenoiseB")
