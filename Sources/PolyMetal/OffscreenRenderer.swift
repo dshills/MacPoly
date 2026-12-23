@@ -253,8 +253,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
             cmdBuf.commit()
             cmdBuf.waitUntilCompleted()
             for commands in submitted + [cmdBuf] where commands.status != .completed {
-                throw TraceBatchFailure(cause: commands.error as NSError?,
-                                        message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+                let failure = TraceBatchFailure(cause: commands.error as NSError?,
+                                                message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+                TraceBatchFailure.report(failure)
+                throw failure
             }
         }
 
