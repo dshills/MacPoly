@@ -2,6 +2,7 @@ import Foundation
 import os
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import PolyStorage
 
 // MARK: - Cancellation Token
@@ -162,6 +163,14 @@ public enum RenderJobRunner {
             }
             startFrame = start
             endFrame = end
+        }
+        if let region = request.region {
+            guard case .singleFrame = request.target else {
+                throw RenderJobError.invalidDimensions("A render region works for single pictures only. Clear the region to render frames or a movie.")
+            }
+            guard region.fits(settings.width, settings.height) else {
+                throw RenderJobError.invalidDimensions("The render region reaches outside the picture. Draw it again, or clear it.")
+            }
         }
         guard endFrame <= Int(Int64.max / TimeClock.ticksPerSecond) else {
             throw RenderJobError.invalidFrameRange("Render frame is outside the supported tick range.")
@@ -430,6 +439,8 @@ public enum RenderJobRunner {
         cancellationToken: RenderCancellationToken = RenderCancellationToken(),
         onProgress: (@Sendable (RenderJobProgress) -> Void)? = nil
     ) -> RenderJobProgress {
+        // Every kind of job goes through here, so every kind uses the project's compositing graph.
+        let backend = backend as? CompositedFrameBackend ?? CompositedFrameBackend(wrapping: backend, source: SceneFilmSource(evaluator: evaluator))
         let startTime = CFAbsoluteTimeGetCurrent()
         let settings = request.settings
         let totalFrames = preflight.totalFrames
@@ -640,11 +651,11 @@ public enum RenderJobRunner {
             let pngData: Data
             do {
                 pngData = try backend.renderFrame(
+                    request: FrameFilmRequest(snapshot: request.snapshot, clip: preflight.resolvedClipID, tick: packet.evaluatedTick,
+                                              camera: preflight.resolvedCameraID, width: settings.width, height: settings.height,
+                                              region: request.region, isTransparent: settings.transparentBackground),
                     packet: packet,
-                    width: settings.width,
-                    height: settings.height,
                     samplesPerPixel: settings.samplesPerPixel,
-                    transparentBackground: settings.transparentBackground,
                     cancellationToken: cancellationToken
                 )
             } catch {

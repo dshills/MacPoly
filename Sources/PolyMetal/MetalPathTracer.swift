@@ -1765,7 +1765,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    private func encodeAtrousDenoiser(
+    func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -1824,7 +1824,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return currentOutput
     }
 
-    private func encodeResolveSRGB(
+    func encodeResolveSRGB(
         commandBuffer: any MTLCommandBuffer,
         linearBeauty: any MTLTexture,
         outputSRGB: any MTLTexture,
@@ -2142,7 +2142,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Low-Level Metal Resource Helpers
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,

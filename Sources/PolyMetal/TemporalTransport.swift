@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import Metal
 import PolyCore
@@ -15,13 +16,11 @@ public enum TemporalTransport {
     public static func render(
         snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
         plan: PathTraceTilePlan, backend: String, evaluator: SceneEvaluator = SceneEvaluator(),
-        strata: Int = 8, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        strata: Int = 8, cameraObjectID: ObjectID? = nil, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void,
         trace: Trace
     ) throws -> PathTraceTileMetrics {
-        try plan.validate(settings: settings)
-        guard (1...64).contains(strata), (0...1).contains(settings.motionBlurShutter),
-              (-1_000_000_000...1_000_000_000).contains(frame) else {
+        guard (-1_000_000_000...1_000_000_000).contains(frame) else {
             throw PolyCoreError.invalidOperation("Invalid shutter interval, frame index or temporal sample count.")
         }
         let id = clipID ?? snapshot.renderSettings.activeClipID
@@ -29,20 +28,48 @@ public enum TemporalTransport {
         if let id, clip == nil { throw PolyCoreError.clipNotFound(id) }
         let start = clip?.tick(atFrame: frame) ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         let end = clip?.tick(atFrame: frame + 1) ?? TimeClock.frameToTicks(frame: frame + 1, fps: 24)
+        let aspect = Double(plan.width) / Double(plan.height)
+        return try render(start: start, next: end, settings: settings, plan: plan, backend: backend, evaluator: evaluator, documentID: snapshot.documentID,
+                          strata: strata, checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume, trace: trace) { tick, camera in
+            evaluator.evaluate(snapshot: snapshot, clipID: id, tick: tick, quality: .full, cameraObjectID: camera ?? cameraObjectID, aspectRatio: aspect)
+        }
+    }
+
+    /// The shutter opens at `start` and stays open for `settings.motionBlurShutter` of the time to `next`.
+    /// `evaluate` receives the camera that the shutter opened with. A cut in between must not change it.
+    /// `motion` holds two times whose positions give the Vector pass of a picture without blur.
+    @discardableResult
+    static func render(
+        start: Int64, next end: Int64, settings: PathTracerSettings, plan: PathTraceTilePlan, backend: String, evaluator: SceneEvaluator,
+        documentID: DocumentID?, strata: Int, motion: (before: Int64, after: Int64)? = nil, checkpointDirectory: URL? = nil,
+        isCancelled: @Sendable () -> Bool, progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void,
+        trace: Trace, evaluate: (_ tick: Int64, _ camera: ObjectID?) throws -> RenderPacket
+    ) throws -> PathTraceTileMetrics {
+        try plan.validate(settings: settings)
+        guard (1...64).contains(strata), (0...1).contains(settings.motionBlurShutter), end >= start else {
+            throw PolyCoreError.invalidOperation("Invalid shutter interval, frame index or temporal sample count.")
+        }
         let duration = Double(end - start) * settings.motionBlurShutter
         let total = settings.samplesPerPixel
         let steps = duration > 0 ? min(total, strata) : 1
-        let aspect = Double(plan.width) / Double(plan.height)
+        // Every tile sees the same times, so each one is evaluated once.
+        var packets = [Int64: RenderPacket]()
+        var camera: ObjectID?
         func packet(at tick: Int64) throws -> RenderPacket {
             guard !isCancelled() else { throw CancellationError() }
-            let value = evaluator.evaluate(snapshot: snapshot, clipID: id, tick: tick, quality: .full, aspectRatio: aspect)
+            if let known = packets[tick] { return known }
+            let value = try evaluate(tick, camera)
             guard !value.hasBlockingErrors else {
                 throw PolyCoreError.invalidOperation("Shutter evaluation failed at tick \(tick).")
             }
+            packets[tick] = value
             return value
         }
         let opening = try packet(at: start)
-        let closing = settings.enableAOVExport && duration > 0 ? try packet(at: start + Int64(duration.rounded())) : nil
+        camera = opening.activeCamera.objectID
+        let span = settings.enableAOVExport ? (duration > 0 ? (before: start, after: start + Int64(duration.rounded())) : motion) : nil
+        let compared = try span.map { (open: try packet(at: $0.before), close: try packet(at: $0.after)) }
+        var vectors: TemporalVectors?
         let calibrated = opening.calibratedLighting || plan.calibrated
         let revision = backend == "cpu" ? (calibrated ? "v7" : "v3") : (calibrated ? "v6" : "v2")
         let identity = "temporal-\(revision)-\(backend)-\(steps)-\(opening.calibratedLighting)"
@@ -54,7 +81,7 @@ public enum TemporalTransport {
                 throw PolyCoreError.invalidOperation("Temporal accumulation exceeds the tile budget. Reduce the tile size.")
             }
             let lease = try evaluator.resourceBroker.acquire(.init(cpuScratchBytes: scratch), priority: .background,
-                                                             documentID: snapshot.documentID)
+                                                             documentID: documentID)
             defer { lease.release() }
             var accumulated = Accumulator(count: n)
             for i in 0..<steps {
@@ -82,9 +109,10 @@ public enum TemporalTransport {
                 guard let tile = received else { throw PolyCoreError.invalidOperation("Temporal renderer did not deliver a tile.") }
                 let center = i == steps / 2
                 try accumulated.add(tile, weight: Float(last - first) / Float(total), center: center)
-                if center, let closing, let ids = tile.passes["ObjectID"], let positions = tile.passes["Position"] {
-                    let motion = TemporalVectors(packet: sample, open: opening, close: closing,
-                                                 broker: evaluator.resourceBroker, plan: plan)
+                if center, let compared, let ids = tile.passes["ObjectID"], let positions = tile.passes["Position"] {
+                    let motion = vectors ?? TemporalVectors(packet: sample, open: compared.open, close: compared.close,
+                                                            broker: evaluator.resourceBroker, plan: plan)
+                    vectors = motion
                     accumulated.vectors = try motion.vectors(ids: ids, positions: positions, isCancelled: isCancelled)
                 }
             }
@@ -114,19 +142,31 @@ public enum TemporalTransport {
                 throw PolyCoreError.invalidOperation("Inconsistent temporal film planes.")
             }
             names = keys
-            for i in 0..<n {
-                beauty[i] += tile.beauty[i] * weight
-                albedo[i] += tile.albedo[i] * weight
-                normal[i] += tile.normal[i] * weight
-                depth[i] += tile.depth[i] * weight
-            }
+            var scaled = [Float](repeating: 0, count: n * 4)
+            Self.add(tile.beauty, weight, to: &beauty, &scaled)
+            Self.add(tile.albedo, weight, to: &albedo, &scaled)
+            Self.add(tile.normal, weight, to: &normal, &scaled)
+            Self.add(tile.depth, weight, to: &depth, &scaled)
             for (name, values) in tile.passes {
                 if name == "ObjectID" || name == "MaterialID" || name == "Position" || name == "Vector" {
                     if center { passes[name] = values }
                 } else {
                     var plane = passes.removeValue(forKey: name) ?? .init(repeating: .zero, count: n)
-                    for i in 0..<n { plane[i] += values[i] * weight }
+                    Self.add(values, weight, to: &plane, &scaled)
                     passes[name] = plane
+                }
+            }
+        }
+
+        /// Multiplies and adds in two rounded steps. A fused step could differ with the place of a pixel in its tile.
+        private static func add<T>(_ values: [T], _ weight: Float, to sum: inout [T], _ scaled: inout [Float]) {
+            let count = vDSP_Length(values.count * MemoryLayout<T>.stride / MemoryLayout<Float>.stride)
+            values.withUnsafeBytes { source in
+                sum.withUnsafeMutableBytes { target in
+                    guard let from = source.baseAddress?.assumingMemoryBound(to: Float.self),
+                          let to = target.baseAddress?.assumingMemoryBound(to: Float.self) else { return }
+                    withUnsafePointer(to: weight) { vDSP_vsmul(from, 1, $0, &scaled, 1, count) }
+                    vDSP_vadd(to, 1, scaled, 1, to, 1, count)
                 }
             }
         }
@@ -157,11 +197,11 @@ extension MetalPathTracer {
     public func renderTemporalTiles(
         snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
         plan: PathTraceTilePlan, evaluator: SceneEvaluator = SceneEvaluator(), strata: Int = 8,
-        checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        cameraObjectID: ObjectID? = nil, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
         try TemporalTransport.render(snapshot: snapshot, clipID: clipID, frame: frame, settings: settings,
-            plan: plan, backend: "metal-\(device.registryID)", evaluator: evaluator, strata: strata,
+            plan: plan, backend: "metal-\(device.registryID)", evaluator: evaluator, strata: strata, cameraObjectID: cameraObjectID,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) {
                 packet, batch, crop, deliver in
             _ = try renderTiles(packet: packet, settings: batch, plan: crop, isCancelled: isCancelled, consume: deliver)
@@ -172,7 +212,7 @@ extension MetalPathTracer {
 /// Project the same material point at shutter close and open. XY are forward
 /// pixel offsets from the reference sample, ZW are backward offsets. Missing
 /// correspondences have no vector, while their radiance is still integrated.
-private struct TemporalVectors {
+final class TemporalVectors {
     let packet: RenderPacket
     let open: RenderPacket
     let close: RenderPacket
@@ -184,23 +224,91 @@ private struct TemporalVectors {
         let mesh: EvaluatedRenderMesh
     }
 
-    func subject(_ pick: UInt32, in scene: RenderPacket) -> Subject? {
-        guard let id = packet.objectID(forPickID: pick) else { return nil }
-        if let selected = packet.placement(forPickID: pick) {
-            for batch in scene.instanceBatches where batch.prototype.objectID == id {
+    /// Particles bring up to 100,000 copies, so nothing here is searched in a list.
+    private struct Index {
+        struct Batch {
+            let world: simd_double4x4
+            let mesh: EvaluatedRenderMesh
+            let first: UInt32?
+            let placements: [RenderPlacement]
+            let positions: [UInt64: Int]
+        }
+        var batches = [ObjectID: [Batch]]()
+        var objects = [ObjectID: Subject]()
+
+        init(_ scene: RenderPacket) {
+            for batch in scene.instanceBatches {
                 guard let mesh = scene.meshes[batch.prototype.contentKey] else { continue }
-                let same = scene.placement(forPickID: pick)
-                let match = same?.stableID == selected.stableID && scene.batch(forPickID: pick)?.placements.first?.pickID == batch.placements.first?.pickID
-                    ? same : batch.placements.first { $0.stableID == selected.stableID }
-                if let match {
-                    return Subject(world: batch.prototype.worldMatrix * match.localMatrix.placementMatrix, mesh: mesh)
+                batches[batch.prototype.objectID, default: []].append(Batch(
+                    world: batch.prototype.worldMatrix, mesh: mesh, first: batch.placements.first?.pickID, placements: batch.placements,
+                    positions: Dictionary(batch.placements.enumerated().map { ($0.element.stableID, $0.offset) }, uniquingKeysWith: { first, _ in first })))
+            }
+            for instance in scene.instances where objects[instance.objectID] == nil {
+                objects[instance.objectID] = scene.meshes[instance.contentKey].map { Subject(world: instance.worldMatrix, mesh: $0) }
+            }
+        }
+
+        func subject(_ id: ObjectID, _ copy: RenderPlacement?) -> Subject? {
+            guard let copy else { return objects[id] }
+            for batch in batches[id] ?? [] {
+                // The same place in the list wins, because copies may share an identity.
+                var found: Int?
+                if let first = batch.first, copy.pickID >= first, Int(copy.pickID - first) < batch.placements.count,
+                   batch.placements[Int(copy.pickID - first)].stableID == copy.stableID { found = Int(copy.pickID - first) }
+                if let i = found ?? batch.positions[copy.stableID] {
+                    return Subject(world: batch.world * batch.placements[i].localMatrix.placementMatrix, mesh: batch.mesh)
                 }
             }
             return nil
         }
-        guard let instance = scene.instances.first(where: { $0.objectID == id }),
-              let mesh = scene.meshes[instance.contentKey] else { return nil }
-        return Subject(world: instance.worldMatrix, mesh: mesh)
+    }
+
+    /// Where the points of a changing mesh are before and after.
+    private final class Deformation {
+        let surface: MeshSurfaceIndex
+        let corners: [UInt64: UInt64]
+        let first, last: [UInt64: SIMD3<Double>]
+        let lease: ResourceLease
+
+        init(_ mesh: MeshHandle, _ opening: MeshHandle, _ closing: MeshHandle, _ broker: ResourceBroker, _ document: DocumentID?) throws {
+            lease = try broker.acquire(.init(cpuScratchBytes: 96 * (mesh.cornerCount + opening.vertexCount + closing.vertexCount)),
+                                       priority: .background, documentID: document)
+            surface = try mesh.makeSurfaceIndex(resourceBroker: broker, priority: .background, documentID: document).get()
+            corners = Dictionary(uniqueKeysWithValues: mesh.corners.map { ($0.id, $0.vertexID) })
+            func points(_ handle: MeshHandle) -> [UInt64: SIMD3<Double>] {
+                Dictionary(uniqueKeysWithValues: handle.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            }
+            first = points(opening)
+            last = points(closing)
+        }
+    }
+
+    private lazy var now = Index(packet)
+    private lazy var before = Index(open)
+    private lazy var after = Index(close)
+    private var deformations = [[String]: Deformation]()
+
+    init(packet: RenderPacket, open: RenderPacket, close: RenderPacket, broker: ResourceBroker, plan: PathTraceTilePlan) {
+        self.packet = packet
+        self.open = open
+        self.close = close
+        self.broker = broker
+        self.plan = plan
+    }
+
+    private func deformation(_ middle: EvaluatedRenderMesh, _ before: EvaluatedRenderMesh, _ after: EvaluatedRenderMesh) throws -> Deformation? {
+        let key = [middle.evaluatedMeshHash, before.evaluatedMeshHash, after.evaluatedMeshHash]
+        guard key[0] != key[1] || key[0] != key[2] else { return nil }
+        if let known = deformations[key] { return known }
+        func make() throws -> Deformation { try Deformation(middle.meshHandle, before.meshHandle, after.meshHandle, broker, packet.documentID) }
+        let made: Deformation
+        do { made = try make() } catch where !deformations.isEmpty {
+            // Kept surfaces hold memory. Without them there may be room for this one.
+            deformations.removeAll()
+            made = try make()
+        }
+        deformations[key] = made
+        return made
     }
 
     func project(_ point: SIMD3<Double>, in scene: RenderPacket) -> SIMD2<Double>? {
@@ -217,38 +325,24 @@ private struct TemporalVectors {
         let groups = Dictionary(grouping: ids.indices, by: { ids[$0].x.bitPattern })
         for (pick, pixels) in groups where pick != 0 {
             guard !isCancelled() else { throw CancellationError() }
-            guard let middle = subject(pick, in: packet), let before = subject(pick, in: open),
-                  let after = subject(pick, in: close) else { continue }
+            guard let id = packet.objectID(forPickID: pick) else { continue }
+            let copy = packet.placement(forPickID: pick)
+            guard let middle = now.subject(id, copy), let before = before.subject(id, copy),
+                  let after = after.subject(id, copy) else { continue }
             let inverse = middle.world.inverse
-            let deforming = middle.mesh.evaluatedMeshHash != before.mesh.evaluatedMeshHash ||
-                            middle.mesh.evaluatedMeshHash != after.mesh.evaluatedMeshHash
-            let mesh = middle.mesh.meshHandle
-            let opening = before.mesh.meshHandle
-            let closing = after.mesh.meshHandle
-            let bytes = deforming ? 96 * (mesh.cornerCount + opening.vertexCount + closing.vertexCount) : 0
-            let lease = try broker.acquire(.init(cpuScratchBytes: bytes), priority: .background,
-                                           documentID: packet.documentID)
-            defer { lease.release() }
-            let index = deforming ? try mesh.makeSurfaceIndex(resourceBroker: broker, priority: .background,
-                                                               documentID: packet.documentID).get() : nil
-            let corners: [UInt64:UInt64] = deforming ? Dictionary(uniqueKeysWithValues: mesh.corners.map { ($0.id,$0.vertexID) }) : [:]
-            func points(_ handle: MeshHandle) -> [UInt64:SIMD3<Double>] {
-                Dictionary(uniqueKeysWithValues: handle.vertices.map { ($0.id,SIMD3<Double>(pgVec3d: $0.position)) })
-            }
-            let first = deforming ? points(opening) : [:]
-            let last = deforming ? points(closing) : [:]
+            let deformation = try deformation(middle.mesh, before.mesh, after.mesh)
             pixel: for i in pixels {
                 let p = positions[i]
                 let point = SIMD3<Double>(Double(p.x),Double(p.y),Double(p.z))
                 let local = inverse.transformPoint(point)
                 var from = local
                 var to = local
-                if let index {
-                    guard let hit = index.nearest(to: local) else { continue }
+                if let deformation {
+                    guard let hit = deformation.surface.nearest(to: local) else { continue }
                     from = .zero
                     to = .zero
                     for k in 0..<3 {
-                        guard let id = corners[hit.cornerIDs[k]], let a = first[id], let b = last[id] else { continue pixel }
+                        guard let id = deformation.corners[hit.cornerIDs[k]], let a = deformation.first[id], let b = deformation.last[id] else { continue pixel }
                         from += a * hit.barycentric[k]
                         to += b * hit.barycentric[k]
                     }

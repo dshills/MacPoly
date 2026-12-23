@@ -59,7 +59,12 @@ public struct FilmRegion: Sendable, Equatable {
         self.width = width
         self.height = height
     }
-    func fits(_ w: Int, _ h: Int) -> Bool {
+    public func fits(_ w: Int, _ h: Int) -> Bool {
         width > 0 && height > 0 && width <= w && height <= h && x >= 0 && y >= 0 && x <= w-width && y <= h-height
+    }
+    /// The region with a border, cut off at the edges of the picture.
+    public func grown(by border: Int, width w: Int, height h: Int) -> Self {
+        let l = max(0, x-border), t = max(0, y-border)
+        return Self(x: l, y: t, width: min(w, x+width+border) - l, height: min(h, y+height+border) - t)
     }
 }
