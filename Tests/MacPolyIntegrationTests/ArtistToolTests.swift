@@ -508,32 +508,36 @@ final class ArtistToolTests: XCTestCase {
         let made = try project(), id = try XCTUnwrap(made.scene.objects[made.body]?.kind.meshData?.meshID)
         let history = TransactionHistory(initialSnapshot: made.scene)
         var hashes = [made.scene.semanticHash()]
-        func step(_ make: (DocumentSnapshot) throws -> DocumentCommand) throws {
+        func step(_ name: String, _ make: (DocumentSnapshot) throws -> DocumentCommand) throws {
             let result = history.commit(command: try make(history.currentSnapshot))
             XCTAssertTrue(result.isCommitted, "\(result)")
-            hashes.append(history.currentSnapshot.semanticHash())
+            let hash = history.currentSnapshot.semanticHash()
+            XCTAssertFalse(hashes.contains(hash), "‘\(name)’ changed nothing.")
+            hashes.append(hash)
         }
         func paintStep(_ color: SIMD3<Double>) throws {
-            try step { scene in
+            try step("paint") { scene in
                 let target = try PaintTarget(objectID: made.body, slot: 0, in: scene), compositor = PaintCompositor(images: target.images), layer = try XCTUnwrap(target.stack.layers.last)
                 return try target.command("Paint", to: target.stack.filling(.object, layer: layer.id, values: .init(color: color), surface: target.surface(in: scene), slot: 0, compositor: compositor), compositor: compositor)
             }
         }
         try paintStep([0, 0, 1])
-        try step { scene in
+        try step("pack") { scene in
             let mesh = try XCTUnwrap(scene.meshes[id])
-            return .replaceMesh(meshID: id, newMesh: try UVEdit.pack(.init()).apply(to: mesh, selection: .init()).mesh, label: "Pack UV Pieces")
+            // The map is packed already. Packing alone would give the same layout again.
+            let all = UVSelection(corners: Set(mesh.corners.map(\.id)))
+            let turned = try UVEdit.transform(move: .zero, radians: 0.5, scale: [1, 0.6], pivot: nil).apply(to: mesh, selection: all).mesh
+            return .replaceMesh(meshID: id, newMesh: try UVEdit.pack(.init()).apply(to: turned, selection: .init()).mesh, label: "Pack UV Pieces")
         }
-        try step { try $0.sculptSurface(id).editing(.fromParts) }
-        try step { scene in
+        try step("face sets") { try $0.sculptSurface(id).editing(.fromParts) }
+        try step("relations") { scene in
             var rig = try XCTUnwrap(scene.skeletons[made.rig])
             try rig.setRelations(Array(rig.relations.prefix(1)))
             return .updateSkeleton(skeleton: rig)
         }
-        try step { _ in .setGeometryGraph(objectID: made.fence, graph: GeometryStarter.vine.graph(path: .object(made.path))) }
+        try step("nodes") { _ in .setGeometryGraph(objectID: made.fence, graph: GeometryStarter.vine.graph(path: .object(made.path))) }
         try paintStep([1, 1, 0])
-        try step { scene in .setPaintLayers(.remove(try XCTUnwrap(scene.paintStacks[made.clay]), from: made.clay, keepingMaps: false)) }
-        XCTAssertEqual(Set(hashes).count, hashes.count)
+        try step("remove paint") { scene in .setPaintLayers(.remove(try XCTUnwrap(scene.paintStacks[made.clay]), from: made.clay, keepingMaps: false)) }
         for hash in hashes.dropLast().reversed() { XCTAssertNoThrow(try history.undo().get()); XCTAssertEqual(history.currentSnapshot.semanticHash(), hash) }
         for hash in hashes.dropFirst() { XCTAssertNoThrow(try history.redo().get()); XCTAssertEqual(history.currentSnapshot.semanticHash(), hash) }
     }
