@@ -287,9 +287,26 @@ public struct ActionChannel: Sendable, Hashable, Codable {
     /// Whether files that hold this channel need a reader that knows eases and the newer modifiers.
     public var usesAnimationEditing: Bool { eases != nil || modifiers.contains(where: \.isAnimationEditing) }
 
+    /// Whether every item belongs to a key of its own, in the order of the keys. This needs no hashing.
+    fileprivate static func follow<Item>(_ items: [Item], _ id: KeyPath<Item, KeyID>, _ keys: [Keyframe],
+                                         _ fits: (Keyframe) -> Bool = { _ in true }) -> Bool {
+        var i = 0
+        for item in items {
+            while i < keys.count, keys[i].id != item[keyPath: id] { i += 1 }
+            guard i < keys.count, fits(keys[i]) else { return false }
+            i += 1
+        }
+        return true
+    }
+
     /// Drops handles and eases of keys that are gone, and eases of segments that are no longer linear.
     public mutating func prune(to keys: [Keyframe]) {
         guard !handles.isEmpty || eases != nil else { return }
+        // Nothing to drop is the common case, once for every step of a drag.
+        if Self.follow(handles, \.keyID, keys), Self.follow(eases ?? [], \.keyID, keys, { $0.interpolation == .linear }) {
+            if eases?.isEmpty == true { eases = nil }
+            return
+        }
         var linear = [KeyID: Bool](minimumCapacity: keys.count)
         for key in keys { linear[key.id] = key.interpolation == .linear }
         handles.removeAll { linear[$0.keyID] == nil }
@@ -329,9 +346,20 @@ public extension AnimationClip {
     }
 
     var requiresActionBake: Bool {
-        if tracks.contains(where: { $0.extrapolation == .continueSlope || $0.extrapolation == .cycleOffset }) { return true }
+        if tracks.contains(where: repeatsInRange) { return true }
         guard let action else { return false }
         return !action.layers.isEmpty || action.channels.contains { !$0.handles.isEmpty || !$0.modifiers.isEmpty || $0.eases != nil }
+    }
+
+    /// Files that hold plain keys would lose the motion outside them.
+    private func repeatsInRange(_ track: AnimationTrack) -> Bool {
+        switch track.extrapolation {
+        case .constant: return false
+        case .continueSlope, .cycleOffset: return true
+        case .cycle, .pingPong:
+            guard track.keyframes.count > 1, let first = track.keyframes.first, let last = track.keyframes.last else { return false }
+            return first.tick > tick(atFrame: startFrame) || last.tick < tick(atFrame: terminalKeyFrame ?? endFrame)
+        }
     }
 
     /// A self-reference means this clip's raw channels, never recursive evaluation.
@@ -472,17 +500,16 @@ public extension ActionChannel {
         if isQuaternion && (!modifiers.allSatisfy(steps) || !handles.isEmpty) {
             throw fail("Quaternion channels use shortest-path interpolation and cannot take scalar modifiers.")
         }
-        let keys = Set(keys.map(\.id))
-        var handled = Set<KeyID>()
-        for handle in handles {
-            guard keys.contains(handle.keyID), handled.insert(handle.keyID).inserted,
-                  (0...1).contains(handle.incoming), (0...1).contains(handle.outgoing) else {
+        if let handle = handles.first(where: { !(0...1).contains($0.incoming) || !(0...1).contains($0.outgoing) }) {
+            throw fail("Invalid weighted handle [\(handle.keyID.uuidString)].")
+        }
+        if !Self.follow(handles, \.keyID, keys) || !Self.follow(eases ?? [], \.keyID, keys) {
+            let keys = Set(keys.map(\.id))
+            var handled = Set<KeyID>(), eased = Set<KeyID>()
+            for handle in handles where !keys.contains(handle.keyID) || !handled.insert(handle.keyID).inserted {
                 throw fail("Invalid weighted handle [\(handle.keyID.uuidString)].")
             }
-        }
-        var eased = Set<KeyID>()
-        for ease in eases ?? [] {
-            guard keys.contains(ease.keyID), eased.insert(ease.keyID).inserted else {
+            for ease in eases ?? [] where !keys.contains(ease.keyID) || !eased.insert(ease.keyID).inserted {
                 throw fail("Missing or repeated key for an ease [\(ease.keyID.uuidString)].")
             }
         }
