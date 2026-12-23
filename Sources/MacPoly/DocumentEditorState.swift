@@ -3417,6 +3417,8 @@ public final class DocumentEditorState {
     // MARK: - Painting
 
     public func setTexturePaintMode(_ enabled: Bool) {
+        // Both work in Object mode and would take the same clicks. Starting a rig tool turns painting off in turn.
+        if enabled { rig.stop(editor: self) }
         paint.setOn(enabled, in: self)
         if enabled && (shadingMode == .solid || shadingMode == .wireframe) {
             shadingMode = .materialPreview
