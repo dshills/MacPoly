@@ -117,9 +117,6 @@ public extension GeometryNodeGraph {
                   input.minimum ?? -.infinity <= input.maximum ?? .infinity else {
                 throw inputFailure("The smallest value of “\(input.name)” is above its largest.")
             }
-            guard input.accepts(input.value) else {
-                throw inputFailure("The default of “\(input.name)” has the wrong type or is outside its range.")
-            }
             guard input.targets.count <= 64 else { throw inputFailure("“\(input.name)” feeds too many settings.") }
             for target in input.targets {
                 guard used.insert(target).inserted else {
@@ -132,13 +129,23 @@ public extension GeometryNodeGraph {
                     throw inputFailure("“\(input.name)” cannot feed “\(target.key)”, which needs another type.")
                 }
             }
+            guard narrowed(input).accepts(input.value) else { throw refusal(of: "default", for: input) }
         }
         for (id, value) in inputValues {
             guard let input = known[id] else { throw inputFailure("There is no input with the ID “\(id)”.") }
-            guard input.accepts(value) else {
-                throw inputFailure("The value of “\(input.name)” has the wrong type or is outside its range.")
-            }
+            guard narrowed(input).accepts(value) else { throw refusal(of: "value", for: input) }
         }
+    }
+
+    private func refusal(of what: String, for input: GeometryGraphInput) -> PolyCoreError {
+        let known = narrowed(input)
+        let limits = switch (known.minimum, known.maximum) {
+        case (let low?, let high?): low <= high ? " It takes \(low.formatted()) to \(high.formatted())." : " Its range and the range of its setting do not meet."
+        case (let low?, nil): " It takes at least \(low.formatted())."
+        case (nil, let high?): " It takes at most \(high.formatted())."
+        default: ""
+        }
+        return inputFailure("The \(what) of “\(input.name)” has the wrong type or is outside its range.\(limits)")
     }
 
     /// The input kinds a setting takes, or nil when the setting does not exist.
@@ -180,7 +187,7 @@ public extension GeometryNodeGraph {
         var row: [NodeID: Int] = [:]
         for (i, node) in nodes.enumerated() { row[node.id] = i }
         for input in inputs {
-            let value = input.clamped(value(of: input))
+            let value = clamped(value(of: input), for: input)
             for target in input.targets {
                 guard let i = row[target.nodeID] else { continue }
                 switch target.place {
@@ -327,9 +334,9 @@ public extension GeometryNodeGraph {
         guard let (input, part) = animated(key), number.isFinite else { return }
         switch value(of: input) {
         case .bool: inputValues[input.id] = .bool(number >= 0.5)
-        case .int: inputValues[input.id] = input.clamped(.int(Int(max(-1e15, min(1e15, number)).rounded())))
-        case .float: inputValues[input.id] = input.clamped(.float(number))
-        case .vec3(var v): v[part] = number; inputValues[input.id] = input.clamped(.vec3(v))
+        case .int: inputValues[input.id] = clamped(.int(Int(max(-1e15, min(1e15, number)).rounded())), for: input)
+        case .float: inputValues[input.id] = clamped(.float(number), for: input)
+        case .vec3(var v): v[part] = number; inputValues[input.id] = clamped(.vec3(v), for: input)
         case .color(var c): c[part] = number; inputValues[input.id] = .color(c)
         case .string: break
         }
@@ -338,7 +345,7 @@ public extension GeometryNodeGraph {
     /// Take the structure of another graph and keep this object's choices that still fit.
     func adoptingStructure(of other: GeometryNodeGraph) -> GeometryNodeGraph {
         var result = other
-        result.inputValues = inputValues.filter { id, value in other.inputs.first { $0.id == id }?.accepts(value) == true }
+        result.inputValues = inputValues.filter { id, value in other.inputs.first { $0.id == id }.map(other.narrowed)?.accepts(value) == true }
         return result
     }
 
@@ -378,9 +385,12 @@ public extension GeometryNodeGraph {
         if let input = inputs.first(where: { $0.targets.contains(target) }) {
             let same: NodeValue = if input.kind == .float, let x = value.floatValue { .float(x) }
                 else if input.kind == .int, let x = value.floatValue, let whole = Int(exactly: x.rounded()) { .int(whole) } else { value }
-            result.inputValues[input.id] = input.clamped(same)
-        } else if target.place == .setting, let i = nodes.firstIndex(where: { $0.id == target.nodeID }) {
-            result.nodes[i].parameters[target.key] = value
+            result.inputValues[input.id] = clamped(same, for: input)
+        } else if let i = nodes.firstIndex(where: { $0.id == target.nodeID }) {
+            if target.place == .setting { result.nodes[i].parameters[target.key] = value }
+            else if target.place == .field, let j = nodes[i].fields?.sockets.firstIndex(where: { $0.id == target.key }) {
+                result.nodes[i].fields?.sockets[j].value = value
+            }
         }
         return result
     }
@@ -436,12 +446,10 @@ public extension DocumentSnapshot {
     }
 
     /// One undo step that gives `targets` the graph of `id`. Each keeps its own input values that still fit.
-    func sharingGeometryGraph(from id: ObjectID, to targets: [ObjectID]) -> DocumentCommand? {
-        guard let graph = objects[id]?.kind.meshData?.geometryGraph, !targets.isEmpty else { return nil }
-        return .batch(commands: targets.map { target in
-            let own = objects[target]?.kind.meshData?.geometryGraph
-            return .setGeometryGraph(objectID: target, graph: own?.adoptingStructure(of: graph) ?? graph)
-        }, label: "Share Geometry Nodes")
+    func sharingGeometryGraph(from id: ObjectID, to targets: [ObjectID], removingKeys: Bool = false) throws -> DocumentCommand? {
+        let graphs = try geometryGraphs(sharedBy: id, with: targets)
+        guard !graphs.isEmpty else { return nil }
+        return .batch(commands: [settingGeometryGraphs(graphs, label: "Share Geometry Nodes", removingKeys: removingKeys)], label: "Share Geometry Nodes")
     }
 
     /// Objects whose finished geometry a graph reads.

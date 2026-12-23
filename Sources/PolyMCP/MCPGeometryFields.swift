@@ -70,11 +70,15 @@ extension MCPToolRegistry {
             guard data.count <= 1_048_576 else { throw invalid("Requested program or checkpoint exceeds the 1 MiB transfer limit.") }
             return .string(String(decoding: data, as: UTF8.self))
         }
-        func applySpacing(_ node: inout GeometryNode) throws {
+        func applySpacing(_ graph: inout GeometryNodeGraph, _ id: NodeID) throws {
             guard let raw = args["distanceMin"] else { return }
-            guard node.kind == .distributePointsOnFaces, let distance = raw.doubleValue,
+            guard let i = graph.nodes.firstIndex(where: { $0.id == id }), graph.nodes[i].kind == .distributePointsOnFaces, let distance = raw.doubleValue,
                   distance.isFinite, distance >= 0 else { throw invalid("Use nonnegative distanceMin on a distribution.") }
-            node.parameters["distanceMin"] = distance > 0 ? .float(distance) : nil
+            let target = GeometryGraphInput.Target(id, key: "distanceMin")
+            if let input = graph.inputs.first(where: { $0.targets.contains(target) }) {
+                guard graph.narrowed(input).accepts(.float(distance)) else { throw invalid("distanceMin is outside the range set on the object.") }
+                graph = graph.setting(.float(distance), for: target)
+            } else { graph.nodes[i].parameters["distanceMin"] = distance > 0 ? .float(distance) : nil }
         }
         var graph: GeometryNodeGraph
         if name == "geo_nodes_create_forest" {
@@ -88,7 +92,7 @@ extension MCPToolRegistry {
             }
             graph = .makeForestPreset(seed: seed, count: count, coverage: coverage, density: density)
             if let index = graph.nodes.firstIndex(where: { $0.kind == .distributePointsOnFaces }) {
-                try applySpacing(&graph.nodes[index])
+                try applySpacing(&graph, graph.nodes[index].id)
                 if args["growth"]?.boolValue == true {
                     graph.nodes[index].fields = .growingForest(seed: seed, coverage: coverage, density: density)
                 }
@@ -108,7 +112,9 @@ extension MCPToolRegistry {
                 guard let key else { return n.kind == .distributePointsOnFaces }
                 return n.name == key || n.id.uuidString.lowercased() == key.lowercased()
             }
-            guard let node = matches.first, key == nil || matches.count == 1 else {
+            // What the node uses now, with the values that the object chose.
+            guard let match = matches.first, key == nil || matches.count == 1,
+                  let node = graph.applyingInputs().nodes.first(where: { $0.id == match.id }) else {
                 throw invalid("Choose an unambiguous geometry node by name or UUID.")
             }
             if name == "geo_nodes_spreadsheet" {
@@ -134,9 +140,10 @@ extension MCPToolRegistry {
                 }
                 return .json(.object(response))
             }
-            try graph.editNode(node.id) { item in
-                try applySpacing(&item)
-                if let muted = args["muted"]?.boolValue { item.muted = muted }
+            let before = graph
+            try applySpacing(&graph, node.id)
+            var item = node
+            do {
                 if let program = try decode(GeometryFieldProgram.self, "programJSON") { item.fields = program }
                 if let socketID = args["socket"]?.stringValue {
                     let group = args["group"]?.stringValue
@@ -147,8 +154,11 @@ extension MCPToolRegistry {
                     try program.editSocket(id: socketID, group: group, label: args["label"]?.stringValue, value: value)
                     item.fields = program
                 }
-                guard item != node else { throw invalid("No field or mute value changed.") }
             }
+            if item.fields != node.fields { graph = try graph.replacingFields(of: node.id, with: item.fields) }
+            if let muted = args["muted"]?.boolValue { try graph.editNode(node.id) { $0.muted = muted } }
+            guard graph != before else { throw invalid("No field or mute value changed.") }
+            graph.formatVersion = 2
         default: break
         }
         try graph.validateForEvaluation()

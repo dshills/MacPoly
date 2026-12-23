@@ -59,7 +59,9 @@ private struct PropertyChoice: Identifiable {
                 }
                 for node in data.geometryGraph?.nodes ?? [] {
                     for key in node.parameters.keys.sorted() {
-                        guard case .float = node.parameters[key] else { continue }
+                        // A setting offered on the object is listed there. The node's own copy is not read.
+                        guard case .float = node.parameters[key],
+                              data.geometryGraph?.inputs.contains(where: { $0.targets.contains(.init(node.id, key: key)) }) != true else { continue }
                         add(owner, object.name + " · " + node.name, [.geometryInput], element: node.id.rawValue, key: key)
                     }
                 }

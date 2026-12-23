@@ -111,7 +111,7 @@ final class GeometryGraphInputTests: XCTestCase {
         let other = try XCTUnwrap(doc.objects[b]?.kind.meshData?.geometryGraph)
         XCTAssertEqual(other.nodes, changed.nodes)
         XCTAssertEqual(other.inputValues, ["radius": .float(0.2)])
-        XCTAssertNil(doc.sharingGeometryGraph(from: a, to: []))
+        XCTAssertNil(try doc.sharingGeometryGraph(from: a, to: []))
     }
 
     func testCopiesFollowCopiedSourcesAndJoiningASourceIsRefused() throws {
@@ -141,5 +141,78 @@ final class GeometryGraphInputTests: XCTestCase {
             }
         }
         XCTAssertEqual(Set(GeometryNodeKind.allCases.map(\.title)).count, GeometryNodeKind.allCases.count)
+    }
+
+    // MARK: Keys, drivers and sharing
+
+    private func clip() -> AnimationClip { AnimationClip(name: "Move", endFrame: 10) }
+
+    func testOfferingAKeyedSettingTakesItsKeysAndDriversAlong() throws {
+        var (doc, a, b, _) = try pair(shared: false)
+        var (graph, line, _) = graph()
+        graph.nodes[1].parameters["radius"] = nil
+        let clip = clip(), node = AnimatedPath(a.rawValue, .geometryInput, element: line.rawValue, key: "radius")
+        let reader = AnimatedPath(b.rawValue, .locationX)
+        let curve = PropertyCurve(clipID: clip.id, target: node, keys: [.init(tick: 0, value: .scalar(0.2), interpolation: .linear)])
+        doc = try DocumentReducer.apply(command: .batch(commands: [
+            .setGeometryGraph(objectID: a, graph: graph), .createClip(clip: clip),
+            .setPropertyAnimation(.init(curves: [curve], drivers: [.init(target: reader, expression: "r * 2", variables: ["r": node])]))], label: "Key"),
+            to: doc, selection: .init()).get().snapshot
+        try graph.expose(.init(line, key: "radius"), name: "Thickness")
+        let next = try DocumentReducer.apply(command: .setGeometryGraph(objectID: a, graph: graph), to: doc, selection: .init()).get().snapshot
+        let input = AnimatedPath(a.rawValue, .geometryInput, element: graph.id.rawValue, key: "radius")
+        XCTAssertEqual(next.propertyAnimation?.curves.map(\.target), [input])
+        XCTAssertEqual(next.propertyAnimation?.curves.first?.id, curve.id)
+        XCTAssertEqual(next.propertyAnimation?.curves.first?.keys, curve.keys)
+        XCTAssertEqual(next.propertyAnimation?.drivers.first?.variables, ["r": input])
+        // A key set on the node afterwards reaches the input too.
+        let again = try DocumentReducer.apply(command: .setPropertyAnimation(.init(drivers: [.init(target: node, expression: "0.3")])), to: next, selection: .init()).get().snapshot
+        XCTAssertEqual(again.propertyAnimation?.drivers.map(\.target), [input])
+    }
+
+    func testSharingRefusesALoop() throws {
+        var (doc, a, b, _) = try pair(shared: false)
+        doc = try DocumentReducer.apply(command: .setGeometryGraph(objectID: a, graph: GeometryStarter.scatterAvoiding.graph(avoiding: b)), to: doc, selection: .init()).get().snapshot
+        XCTAssertThrowsError(try doc.sharingGeometryGraph(from: a, to: [b])) { XCTAssertTrue($0.localizedDescription.contains("Object 1"), $0.localizedDescription) }
+    }
+
+    func testTakingAwayAKeyedValueIsRefusedOrTakesItsKeysInTheSameStep() throws {
+        var (doc, a, b, _) = try pair()
+        let clip = clip()
+        doc = try DocumentReducer.apply(command: .createClip(clip: clip), to: doc, selection: .init()).get().snapshot
+        for id in [a, b] {
+            doc = try DocumentReducer.apply(command: doc.keyingGeometryInput("radius", to: .float(0.3), of: id, clip: clip.id, tick: 0), to: doc, selection: .init()).get().snapshot
+        }
+        XCTAssertThrowsError(try doc.keyingGeometryInput("radius", to: .float(-3), of: a, clip: clip.id, tick: 0))
+        XCTAssertThrowsError(try doc.keyingGeometryInput("ghost", to: .float(1), of: a, clip: clip.id, tick: 0))
+        let keyed = try XCTUnwrap(doc.objects[a]?.kind.meshData?.geometryGraph)
+        var hidden = keyed, gone = keyed
+        hidden.removeInput("radius")
+        gone.nodes.removeFirst()
+        gone.links.removeAll { $0.fromNodeID == keyed.nodes[0].id }
+        gone.pruneInputs()
+        // Stop showing it, delete its node, clear the graph, or replace the graph.
+        for next in [hidden, gone, nil, graph().0] {
+            guard case .failure(let error) = DocumentReducer.apply(command: .setGeometryGraph(objectID: a, graph: next), to: doc, selection: .init()) else { XCTFail("Keys were lost"); continue }
+            XCTAssertTrue(error.localizedDescription.contains("Thickness on Object 0"), error.localizedDescription)
+            XCTAssertFalse(error.localizedDescription.contains(a.uuidString))
+            XCTAssertEqual(doc.geometryKeysLost(to: [(a, next)])?.names, ["Thickness on Object 0"])
+            let done = try DocumentReducer.apply(command: doc.settingGeometryGraphs([(a, next)], label: "Edit", removingKeys: true), to: doc, selection: .init()).get().snapshot
+            XCTAssertEqual(done.objects[a]?.kind.meshData?.geometryGraph, next)
+            XCTAssertEqual(done.propertyAnimation?.curves.map(\.target.owner), [b.rawValue], "Only the keys of this object go")
+        }
+        // A graph of its own that is shared onto a keyed object.
+        var other = doc
+        let plain = graph().0
+        let c = SceneObject(name: "Plain", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: MeshHandle.cube(size: .one).meshID)))
+        let mesh = MeshHandle.cube(id: c.kind.meshData!.meshID, size: .one)
+        other = try DocumentReducer.apply(command: .batch(commands: [.addObject(object: c, mesh: mesh), .setGeometryGraph(objectID: c.id, graph: plain)], label: "Add"), to: other, selection: .init()).get().snapshot
+        let refused = try XCTUnwrap(other.sharingGeometryGraph(from: c.id, to: [a, b]))
+        guard case .failure = DocumentReducer.apply(command: refused, to: other, selection: .init()) else { return XCTFail("Keys were lost") }
+        let allowed = try XCTUnwrap(other.sharingGeometryGraph(from: c.id, to: [a, b], removingKeys: true))
+        XCTAssertNil(try DocumentReducer.apply(command: allowed, to: other, selection: .init()).get().snapshot.propertyAnimation)
+        // Sharing a graph with the same input keeps the keys.
+        let same = try XCTUnwrap(doc.sharingGeometryGraph(from: a, to: [b]))
+        XCTAssertEqual(try DocumentReducer.apply(command: same, to: doc, selection: .init()).get().snapshot.propertyAnimation, doc.propertyAnimation)
     }
 }

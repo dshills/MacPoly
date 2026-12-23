@@ -383,6 +383,38 @@ final class GeometrySceneNodeTests: XCTestCase {
         XCTAssertEqual(table.total, 5)
         XCTAssertEqual(table.rows.compactMap { $0.values["position"]?.vec3Value?.x }.max() ?? 0, 4, accuracy: 1e-9)
     }
+
+    func testASimulationBakeReadsOtherObjectsAndCurves() throws {
+        let wall = try add("Wall", .cube(size: .one), at: [0, 3, 0]), host = try add("Host", .cube(size: .one))
+        let grow = GeometryFieldGroup(id: "grow", name: "Grow", sockets: [.init(id: "state", name: "State", value: .float(0)), .init(id: "step", name: "Step", value: .int(0)),
+                                                                          .init(id: "gap", name: "Gap", value: .float(0))],
+                                      nodes: [.init("s", .input, key: "state"), .init("g", .input, key: "gap"), .init("sum", .add, inputs: ["a": "s", "b": "g"])], output: "sum")
+        func program(_ reader: GeometryFieldNode) -> GeometryFieldProgram {
+            .init(nodes: [.init("p", .position), reader, .init("start", .constant, value: .float(0.5)),
+                          .init("zone", .simulationZone, inputs: ["initial": "start", "gap": "gap"], key: "grow")], groups: [grow], outputs: ["scale": "zone"])
+        }
+        func check(_ graph: GeometryNodeGraph, _ node: GeometryNodeKind, line: UInt = #line) throws {
+            try apply(.setGeometryGraph(objectID: host, graph: graph))
+            let base = try XCTUnwrap(scene.objects[host]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+            let surroundings = try SceneEvaluator().geometryScene(for: host, graph: graph, snapshot: scene)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let id = try XCTUnwrap(graph.nodes.first { $0.kind == node }?.id)
+            func page(_ cache: SimulationCache?) throws -> GeometrySpreadsheet {
+                try .inspect(graph: graph, input: base, nodeID: id, domain: .point, frame: 4, simulationCache: cache, scene: surroundings)
+            }
+            let baked = try page(SimulationCache(directory: folder)), live = try page(nil)
+            XCTAssertEqual(baked.rows, live.rows, line: line)
+            XCTAssertTrue(live.rows.contains { ($0.values["field.scale"]?.floatValue ?? 0) > 0.5 }, line: line)
+        }
+        let near = program(.init("gap", .nearestDistance, inputs: ["vector": "p"], key: wall.uuidString))
+        try check(GraphSketch(nodes: [("In", .groupInput, [:], nil), ("Points", .distributePointsOnFaces, ["count": .int(9)], nil), ("Cube", .primitiveCube, [:], nil),
+                                      ("Copies", .instanceOnPoints, [:], near), ("Out", .groupOutput, [:], nil)],
+                              links: ["In.Geometry > Points.Geometry", "Points.Points > Copies.Points", "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph(), .instanceOnPoints)
+        try check(GraphSketch(nodes: [("Line", .curveLine, [:], nil), ("Points", .curveToPoints, ["count": .int(5)], nil), ("Cube", .primitiveCube, [:], nil),
+                                      ("Copies", .instanceOnPoints, [:], program(.init("gap", .curveParameter))), ("Out", .groupOutput, [:], nil)],
+                              links: ["Line.Curve > Points.Curve", "Points.Points > Copies.Points", "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph(), .instanceOnPoints)
+    }
 }
 
 private extension GeometryNodeGraph {

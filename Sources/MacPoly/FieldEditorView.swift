@@ -278,20 +278,7 @@ struct FieldEditorView: View {
 
     /// Values that the object offers in the inspector stay the object's own.
     private func replacingFields(with fields: GeometryFieldProgram?) throws -> GeometryNodeGraph {
-        var draft = graph
-        guard let i = draft.nodes.firstIndex(where: { $0.id == node.id }) else { throw PolyCoreError.invalidOperation("The node is gone. Reopen this sheet.") }
-        draft.nodes[i].fields = fields
-        draft.pruneInputs()
-        for input in draft.inputs {
-            for target in input.targets where target.nodeID == node.id {
-                let value: NodeValue? = switch target.place {
-                case .field: fields?.sockets.first { $0.id == target.key }?.value
-                case .lookup: fields?.nodes.first { $0.id == target.key }.map { .string($0.key ?? "") }
-                case .setting: nil
-                }
-                if let value, value != graph.value(of: input) { draft = draft.setting(value, for: target) }
-            }
-        }
+        let draft = try graph.replacingFields(of: node.id, with: fields)
         try draft.validateForEvaluation()
         return draft
     }
@@ -302,7 +289,7 @@ struct FieldEditorView: View {
                 throw PolyCoreError.invalidOperation("The graph changed while editing. Reopen this sheet.")
             }
             let draft = try replacingFields(with: fields)
-            if editor.commit(.setGeometryGraph(objectID: objectID, graph: draft)) { dismiss() }
+            if editor.commitGeometryGraphs([(objectID, draft)], label: "Edit Geometry Nodes") { dismiss() }
         } catch { self.error = error.localizedDescription }
     }
 
