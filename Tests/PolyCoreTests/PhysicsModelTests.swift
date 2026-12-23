@@ -51,15 +51,17 @@ final class PhysicsModelTests: XCTestCase {
     func testJointsFollowTheirObjects() throws {
         var (doc, ids) = scene()
         let joint = PhysicsJoint(name: "Hinge", kind: .hinge, first: ids[0], second: ids[1], lowerLimit: -1, upperLimit: 1)
-        doc = try run(doc, .setScenePhysics(world: .init(), joints: [joint, PhysicsJoint(name: "Nail", kind: .fixed, first: ids[0])]))
+        doc = try run(doc, .setScenePhysics(world: .init(), joints: [joint, PhysicsJoint(name: "Nail", kind: .fixed, first: ids[0]),
+            PhysicsJoint(name: "Rope", kind: .distance, first: ids[0], second: ids[1], secondPosition: [0, 1, 0])]))
         let copied = try run(doc, .duplicateObjects(objectIDs: ids, linked: false, offset: .zero))
-        XCTAssertEqual(copied.physics?.joints.count, 4)
-        XCTAssertFalse(ids.contains(copied.physics!.joints[2].first))
+        XCTAssertEqual(copied.physics?.joints.count, 6)
+        XCTAssertFalse(ids.contains(copied.physics!.joints[3].first))
         // Copying one end of a joint leaves the joint alone.
-        XCTAssertEqual(try run(doc, .duplicateObjects(objectIDs: [ids[1]], linked: false, offset: .zero)).physics?.joints.count, 2)
+        XCTAssertEqual(try run(doc, .duplicateObjects(objectIDs: [ids[1]], linked: false, offset: .zero)).physics?.joints.count, 3)
         XCTAssertEqual(try run(doc, .deleteObjects(objectIDs: [ids[1]], keepChildren: false)).physics?.joints.map(\.name), ["Nail"])
         for bad in [PhysicsJoint(name: "A", kind: .ball, first: ids[0], second: ids[0]), PhysicsJoint(name: "", kind: .ball, first: ids[0]),
                     PhysicsJoint(name: "A", kind: .hinge, first: ids[0], lowerLimit: 1, upperLimit: 0),
+                    PhysicsJoint(name: "A", kind: .hinge, first: ids[0], secondPosition: .zero),
                     PhysicsJoint(name: "A", kind: .ball, first: ObjectID())] {
             XCTAssertThrowsError(try run(doc, .setScenePhysics(world: .init(), joints: [bad])))
         }
