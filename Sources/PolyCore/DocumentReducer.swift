@@ -1610,7 +1610,7 @@ public enum DocumentReducer {
                 case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
                     switch target {
-                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID), .jointScale(let skelID, let jointID):
                         guard let skel = next.skeletons[skelID], skel.joints.contains(where: { $0.id == jointID }) else {
                             throw PolyCoreError.invalidOperation("Target skeleton/joint not found.")
                         }
@@ -2079,6 +2079,10 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
+            case .createSkeleton, .updateSkeleton, .deleteObjects, .convertGeometry, .reviseGeometry: try next.validateRigTargets()
+            default: break
+            }
+            switch command {
             case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
                 try next.validateChildOf()
             default: break
@@ -2346,7 +2350,7 @@ public enum DocumentReducer {
         }
         var out = key
         switch (target, key.value) {
-        case (.objectScale, .vec3(let s)):
+        case (.objectScale, .vec3(let s)), (.jointScale, .vec3(let s)):
             if abs(s.x) < Transform.minScaleMagnitude || abs(s.y) < Transform.minScaleMagnitude || abs(s.z) < Transform.minScaleMagnitude {
                 throw PolyCoreError.invalidTransform(.degenerateScale(axis: "XYZ", magnitude: min(abs(s.x), min(abs(s.y), abs(s.z))), minimum: Transform.minScaleMagnitude))
             }

@@ -89,6 +89,8 @@ public struct RigAuthoring: Sendable, Codable, Hashable {
     /// intentionally left unconnected, so old poses and clips play unchanged.
     public var connectedJoints: [JointID]? = nil
     public var constraints: [BoneConstraint]
+    /// Absent until a bone follows something, so older files keep their bytes.
+    public var relations: [BoneRelation]? = nil
     public var correctives: [RigCorrective]
 
     public init(mode: RigMode = .edit, bindRevision: UInt64 = 0, collections: [BoneCollection] = [],
@@ -173,6 +175,7 @@ public extension SkeletonResource {
                   (0.001...180).contains($0.falloffDegrees) && (0...1).contains($0.amplitude) }) else {
             throw PolyCoreError.invalidOperation("Invalid bone collection, lock, pose, corrective or constraint reference.")
         }
+        try validateRelations()
     }
 
     /// Keep rest edits atomic. Existing bindings retain their exact joint indices.

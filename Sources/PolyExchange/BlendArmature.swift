@@ -89,6 +89,11 @@ struct BlendArmature {
         let restWorlds = skeleton.restWorldMatrices()
         let lookup = Dictionary(uniqueKeysWithValues:skeleton.joints.enumerated().map { ($1.id,$0) })
         let connected = Set(skeleton.rigAuthoring?.connectedJoints ?? []), locked = Set(skeleton.rigAuthoring?.lockedJoints ?? [])
+        // Spline IK can lift a connected head. Blender would pin it, so the bone is saved unconnected.
+        let freed = skeleton.headsMovedByRelations.intersection(connected)
+        if !freed.isEmpty {
+            lost.insert("\(label): \(skeleton.joints.filter { freed.contains($0.id) }.map(\.name).joined(separator:", ")) are saved unconnected, because Spline IK places their heads.")
+        }
         var used = Set<String>(), names = [String](), worlds = [simd_double4x4](), scales = [Double]()
         var moved = false, scaled = false
         for joint in skeleton.joints {
@@ -124,7 +129,7 @@ struct BlendArmature {
             let parent = joint.parentJointID.flatMap { lookup[$0] }
             let local = try Transform.decompose(matrix:(parent.map { worlds[$0].inverse } ?? matrix_identity_double4x4)*worlds[i])
             let reach = parent.map { skeleton.joints[$0].boneLength*scales[$0] } ?? 0
-            let joins = connected.contains(joint.id) && parent != nil &&
+            let joins = connected.contains(joint.id) && !freed.contains(joint.id) && parent != nil &&
                 simd_distance(local.translation,[0,reach,0]) <= 1e-5*max(1,reach)
             built.append(.init(id:joint.id,name:names[i],parent:parent,rest:BlendAxes.basis.inverse*worlds[i],
                                restRotation:local.rotation,restTranslation:local.translation,scale:scales[i],
@@ -159,7 +164,7 @@ struct BlendArmature {
     /// The local transform of a joint before animation.
     func rest(_ i: Int, _ skeleton: SkeletonResource) -> Transform {
         var local = skeleton.poseOverrides[bones[i].id] ?? self.skeleton.joints[i].restLocalTransform
-        if self.skeleton.rigAuthoring?.connectedJoints?.contains(bones[i].id) == true {
+        if self.skeleton.isConnected(bones[i].id), !self.skeleton.headsMovedByRelations.contains(bones[i].id) {
             local.translation = self.skeleton.joints[i].restLocalTransform.translation
         }
         return local

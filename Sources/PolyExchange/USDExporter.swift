@@ -197,7 +197,7 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation, .jointRotation, .shapeKeyWeight: return true
+            case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
             default: return false
             }
         }) {

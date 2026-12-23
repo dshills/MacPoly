@@ -609,8 +609,8 @@ public extension MeshEditOperation {
                 throw PolyCoreError.invalidOperation("The geometry nodes of “\(object.name)” read a joined object. Choose another object there first.")
             }
         }
-        for rig in snapshot.skeletons.values where !deleting.isDisjoint(with: rig.ikConstraints.compactMap(\.targetObjectID)) {
-            throw PolyCoreError.invalidOperation("Reassign inverse kinematics targets before joining these objects.")
+        for rig in snapshot.skeletons.values where !deleting.isDisjoint(with: rig.ikConstraints.compactMap(\.targetObjectID) + rig.relations.compactMap(\.kind.objectID)) {
+            throw PolyCoreError.invalidOperation("Reassign inverse kinematics and bone constraint targets before joining these objects.")
         }
         let (_, data, base) = try snapshot.partitionSource(active)
         guard snapshot.objectsUsingMesh(data.meshID).allSatisfy({ $0 == active || deleting.contains($0) }) else {
