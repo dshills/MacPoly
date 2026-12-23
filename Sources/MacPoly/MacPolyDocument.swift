@@ -144,6 +144,9 @@ public final class MacPolyDocument: NSDocument {
                 if let view {
                     self.editorState.editorCamera = view
                     self.editorState.reevaluateScene()
+                } else if let view = LastViews.camera(of: loadResult.snapshot.documentID) {
+                    self.editorState.editorCamera = view
+                    self.editorState.reevaluateScene()
                 } else { self.editorState.adoptOpeningView() }
             }
             self.replaceEditorState(
@@ -374,6 +377,7 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override func close() {
+        LastViews.remember(self)
         editorState.closeEvaluation()
         recoveryTimer?.invalidate()
         recoveryTimer = nil

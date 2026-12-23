@@ -337,6 +337,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.forEach(LastViews.remember)
         LiveMCPBridgeCoordinator.shared.stop()
     }
 
