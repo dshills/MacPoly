@@ -184,17 +184,30 @@ struct USDReader {
     }
 
     /// The value at the first time in a set of samples.
-    func firstSample(_ range: Range<Int>) -> Range<Int>? {
+    func firstSample(_ range: Range<Int>) -> Range<Int>? { samples(range, limit: 1).first?.value }
+
+    /// The values of a set of samples with their times, in the order of the file. Times without a value are left out.
+    func samples(_ range: Range<Int>, limit: Int = .max) -> [(time: Double, value: Range<Int>)] {
         data.withUnsafeBytes { bytes in
-            var parser = Parser(bytes: bytes.bindMemory(to: UInt8.self))
+            var parser = Parser(bytes: bytes.bindMemory(to: UInt8.self)), result = [(time: Double, value: Range<Int>)]()
             parser.at = range.lowerBound + 1
-            parser.space()
-            while parser.at < range.upperBound, parser.bytes[parser.at] != 58 { parser.at += 1 }
-            guard parser.at < range.upperBound - 1 else { return nil }
-            parser.at += 1
-            parser.space()
-            return try? parser.value()
+            while result.count < limit {
+                parser.space()
+                let start = parser.at
+                while parser.at < range.upperBound, parser.bytes[parser.at] != 58 { parser.at += 1 }
+                guard parser.at < range.upperBound - 1, let time = numbers(start..<parser.at, limit: 1).first else { break }
+                parser.at += 1
+                parser.space()
+                guard let value = try? parser.value() else { break }
+                if time.isFinite, value.count != 4 || !parser.bytes[value].elementsEqual("None".utf8) { result.append((time, value)) }
+            }
+            return result
         }
+    }
+
+    /// Whether two values are written the same way.
+    func same(_ a: Range<Int>, _ b: Range<Int>) -> Bool {
+        a.count == b.count && data.withUnsafeBytes { memcmp($0.baseAddress! + a.lowerBound, $0.baseAddress! + b.lowerBound, a.count) == 0 }
     }
 }
 

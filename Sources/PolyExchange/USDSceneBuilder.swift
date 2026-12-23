@@ -10,7 +10,7 @@ struct USDImage {
 /// Turns one composed USD layer into a document.
 struct USDSceneBuilder {
     /// A prim with the prims it refers to inside the same layer, strongest first.
-    private struct Node {
+    struct Node {
         let prims: [USDPrim]
         var prim: USDPrim { prims[0] }
         var type: String { prims.first { !$0.type.isEmpty }?.type ?? "" }
@@ -22,28 +22,35 @@ struct USDSceneBuilder {
 
     private struct Shape {
         let mesh: MeshID
+        /// The point of the file behind each vertex.
+        let points: [Int]
         /// Colors that the whole mesh shares.
         let tint: SIMD4<Double>?
     }
 
-    private let layer: USDReader
+    let layer: USDReader
+    let samples: USDSamples
+    /// Turns the file's up axis to Y.
+    var up = matrix_identity_double4x4
+    var places = [Place](), rigs = [Rig](), skinned = [Skinned](), settings = [Setting](), shapeWeights = [ShapeWeight]()
+    var restWorlds = [Int: simd_double4x4]()
     private let images: [String: USDImage]
     /// The images go by the name of a copy instead of the path in the file.
     private let usesCopies: Bool
-    private let unit: Double
-    private var snapshot: DocumentSnapshot
+    let unit: Double
+    var snapshot: DocumentSnapshot
     private var warnings: [String]
     private var said: Set<String>
     private var omitted = [String: [String]]()
     private var materials = [String: MaterialID](), textures = [String: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
     private var maps = [MaterialID: String]()
     private var shapes = [String: Shape?]()
-    private var moving = Set<String>()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
 
     init(layer: USDReader, images: [String: USDImage], usesCopies: Bool, name: String, warnings: [String]) {
         self.layer = layer
+        samples = USDSamples(layer)
         self.images = images
         self.usesCopies = usesCopies
         self.warnings = []
@@ -55,7 +62,7 @@ struct USDSceneBuilder {
         for text in warnings { warn(text) }
     }
 
-    private mutating func warn(_ text: String) { if said.insert(text).inserted { warnings.append(text) } }
+    mutating func warn(_ text: String) { if said.insert(text).inserted { warnings.append(text) } }
 
     // MARK: - Lookup
 
@@ -69,7 +76,7 @@ struct USDSceneBuilder {
         return Node(prims: all)
     }
 
-    private func children(_ parent: Node) -> [Node] {
+    func children(_ parent: Node) -> [Node] {
         if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
         var order = [String](), named = [String: [USDPrim]]()
         for prim in parent.prims { for child in prim.children {
@@ -80,7 +87,7 @@ struct USDSceneBuilder {
     }
 
     /// The prim at a path, which may lead through a reference.
-    private func locate(_ path: String) -> Node? {
+    func locate(_ path: String) -> Node? {
         if let prim = layer.prims[path] { return node([prim]) }
         var current = Node(prims: [layer.root])
         for name in path.split(separator: "/").prefix(ExchangeLimits.maxHierarchyDepth) {
@@ -90,9 +97,12 @@ struct USDSceneBuilder {
         return current
     }
 
-    private func number(_ node: Node, _ key: String) -> Double? {
+    func number(_ node: Node, _ key: String) -> Double? {
         node.property(key).flatMap(current).flatMap { layer.numbers($0, limit: 1).first }.flatMap { $0.isFinite ? $0 : nil }
     }
+
+    /// Quoted words of a list.
+    func words(_ node: Node, _ key: String) -> [String] { node.property(key).flatMap(current).map { layer.all($0, "\"", "\"") } ?? [] }
 
     private func vector(_ node: Node, _ key: String) -> SIMD3<Double>? {
         guard let range = node.property(key).flatMap(current) else { return nil }
@@ -100,27 +110,30 @@ struct USDSceneBuilder {
         return n.count == 3 && n.allSatisfy(\.isFinite) ? [n[0], n[1], n[2]] : nil
     }
 
-    private func word(_ node: Node, _ key: String) -> String? {
+    func word(_ node: Node, _ key: String) -> String? {
         node.property(key).flatMap(current).flatMap { layer.enclosed($0, "\"", "\"") }
     }
 
     /// The value, or the first one in time.
-    private func current(_ property: USDPrim.Property) -> Range<Int>? { property.value ?? property.samples.flatMap(layer.firstSample) }
+    func current(_ property: USDPrim.Property) -> Range<Int>? { property.value ?? property.samples.flatMap(layer.firstSample) }
 
-    private mutating func omit(_ what: String, _ name: String) { omitted[what, default: []].append(name) }
+    mutating func omit(_ what: String, _ name: String) { omitted[what, default: []].append(name) }
 
     // MARK: - Scene
 
     mutating func build() throws -> USDImportResult {
         for prim in layer.root.children { collectMaterials(prim) }
         let turned = layer.root.metadata["upAxis"].flatMap { layer.enclosed($0, "\"", "\"") } == "Z"
-        let up = turned ? simd_double4x4(Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2).toMatrix3x3()) : matrix_identity_double4x4
+        if turned { up = simd_double4x4(Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2).toMatrix3x3()) }
         for child in children(Node(prims: [layer.root])) {
             // MacPoly and many others put everything inside one plain group.
-            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type), placement(child).matrix == matrix_identity_double4x4, child.isDrawn, !isHidden(child), !isInactive(child) {
-                for inner in children(child) { try add(inner, parent: nil, above: up, world: up, binding: binding(child), hidden: false, depth: 0) }
-            } else { try add(child, parent: nil, above: up, world: up, binding: nil, hidden: false, depth: 0) }
+            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type), case let place = placement(child), place.matrix == matrix_identity_double4x4, !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
+                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0) }
+            } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0) }
         }
+        try addRigs()
+        for item in skinned { try finish(item) }
+        try addMotion()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
                                importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
@@ -139,16 +152,17 @@ struct USDSceneBuilder {
 
     private static func isContent(_ type: String) -> Bool { type == "Mesh" || type == "Camera" || lights.contains(type) }
 
-    /// `above` is what the parent's file space adds to this prim, `world` the parent's place in the file.
-    private mutating func add(_ node: Node, parent: ObjectID?, above: simd_double4x4, world: simd_double4x4, binding inherited: String?, hidden: Bool, depth: Int) throws {
+    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
         guard depth < ExchangeLimits.maxHierarchyDepth else { throw ExchangeError.invalidInput("The USD hierarchy is more than \(ExchangeLimits.maxHierarchyDepth) levels deep.") }
         let type = node.type
         switch type {
-        case "Skeleton", "SkelAnimation": return omit("Skeletons and their motion were left out", node.prim.name)
-        case "BlendShape": return omit("Shape keys were left out", node.prim.name)
+        case "Skeleton":
+            places.append(Place(node: node, parent: parent))
+            rigs.append(Rig(place: places.count - 1, source: inheritedSkin.below(node, layer)))
+            return
         case _ where Self.resources.contains(type): return
         case "", "Xform", "Scope", "SkelRoot", "Mesh", "Camera", _ where Self.lights.contains(type): break
         case "RenderSettings", "RenderProduct", "RenderVar", "PhysicsScene": return omit("Render and physics settings were left out", node.prim.name)
@@ -158,8 +172,7 @@ struct USDSceneBuilder {
         guard snapshot.objects.count < ExchangeLimits.maxObjectCount else { throw ExchangeError.invalidInput("The USD file has more than 100,000 objects.") }
 
         let binding = binding(node) ?? inherited, hidden = hidden || isHidden(node)
-        var place = placement(node)
-        if place.resets { place.matrix = world.inverse * above * place.matrix; place.exact = nil }
+        var skin = inheritedSkin.below(node, layer)
         let kids = children(node)
         if type == "Scope" || type.isEmpty, !kids.isEmpty, !kids.contains(where: { !Self.resources.contains($0.type) }) { return }
 
@@ -168,9 +181,10 @@ struct USDSceneBuilder {
         var rest = kids, contentBinding = binding
         if content == nil {
             let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
-            if inside.count == 1, !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, own.matrix == matrix_identity_double4x4 {
+            if inside.count == 1, !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
                 content = inside[0]
                 contentBinding = self.binding(inside[0]) ?? binding
+                skin = skin.below(inside[0], layer)
                 rest = kids.filter { $0.prim !== inside[0].prim }
                 let nested = children(inside[0]).filter { !Self.resources.contains($0.type) }
                 rest += nested
@@ -178,37 +192,43 @@ struct USDSceneBuilder {
         }
 
         let title = node.metadata("displayName").flatMap { layer.enclosed($0, "\"", "\"") }.flatMap { $0.isEmpty ? nil : $0 } ?? node.prim.name
-        let matrix = parent == nil ? above * place.matrix : place.matrix
-        var transform: Transform
-        if let exact = place.exact, matrix == place.matrix { transform = exact } else {
-            let parts = FBXImporter.parts(matrix)
-            transform = parts.transform
-            if parts.sheared { omit("Slanted scale cannot be kept, so the nearest straight scale was used", title) }
-        }
+        let index = places.count
+        places.append(Place(node: node, parent: parent))
+        let local = self.local(index, at: nil, worlds: &restWorlds)
+        var transform = local.transform
+        if local.sheared { omit("Slanted scale cannot be kept, so the nearest straight scale was used", title) }
         if !((try? transform.validate()) != nil) {
             warn("The place of ‘\(title)’ is not valid. It was put at the center.")
             transform = .identity
         }
-        if place.moves { moving.insert(title) }
+        places[index].moves = local.moves
+        reportChanges(node, title: title)
+        if let content, content.prim !== node.prim { reportChanges(content, title: title) }
 
         let kind: ObjectKind
+        var waits = false
         switch content?.type {
-        case "Mesh"?: kind = try mesh(content!, title: title, binding: contentBinding).map(ObjectKind.mesh) ?? .empty
-        case "Camera"?: kind = .camera(camera(content!))
+        case "Mesh"?:
+            // Skeletons may come later in the file, and the shape of a skinned mesh depends on them.
+            waits = skin.skeleton != nil && ["skel:blendShapes", "primvars:skel:jointIndices"].contains { content!.property($0) != nil }
+            kind = waits ? .empty : try mesh(content!, title: title, binding: contentBinding).map(ObjectKind.mesh) ?? .empty
+        case "Camera"?: kind = .camera(camera(content!, title: title))
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
         }
-        let object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent, childOrder: snapshot.objectOrder.count,
+        let object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
                                  transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
         if case .camera = kind, snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = object.id }
-        let inner = world * place.matrix
-        for child in rest { try add(child, parent: object.id, above: above, world: inner, binding: binding, hidden: hidden, depth: depth + 1) }
+        places[index].object = object.id
+        if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
+        if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
+        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1) }
     }
 
-    private struct Placement {
+    struct Placement {
         var matrix = matrix_identity_double4x4
         /// The parts, when the file stores exactly those.
         var exact: Transform?
@@ -216,7 +236,8 @@ struct USDSceneBuilder {
         var moves = false
     }
 
-    private func placement(_ node: Node) -> Placement {
+    /// Where a prim stands below its parent, at a time or without motion.
+    func placement(_ node: Node, at time: Double? = nil) -> Placement {
         let plain = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
         var result = Placement()
         let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? plain
@@ -224,10 +245,9 @@ struct USDSceneBuilder {
         for entry in order {
             if entry == "!resetXformStack!" { result.resets = true; result.matrix = matrix_identity_double4x4; continue }
             let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
-            guard let property = node.property(key), let range = current(property) else { continue }
-            if property.samples != nil { result.moves = true }
-            let n = layer.numbers(range, limit: 16)
-            guard n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
+            guard let property = node.property(key), let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
+            if samples.varies(property) { result.moves = true }
+            guard n.count <= 16, n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
             let step = plain.firstIndex(of: key) ?? -1
             isPlain = isPlain && !inverted && step > previous
             previous = step
@@ -266,27 +286,44 @@ struct USDSceneBuilder {
 
     // MARK: - Cameras and lights
 
-    private func camera(_ node: Node) -> CameraData {
+    /// A setting at a time, or without motion.
+    func number(_ node: Node, _ key: String, at time: Double?) -> Double? {
+        node.property(key).flatMap { samples.numbers($0, at: time)?.first }.flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    /// MacPoly's frame is 36 mm wide.
+    func focalLength(_ node: Node, at time: Double? = nil) -> Double {
+        let aperture = number(node, "horizontalAperture", at: time).flatMap { $0 > 0 ? $0 : nil } ?? 20.955
+        return min(10_000, max(1, (number(node, "focalLength", at: time) ?? 50) * 36 / aperture))
+    }
+
+    func intensity(_ node: Node, at time: Double? = nil) -> Double {
+        // Older files leave out the prefix.
+        func value(_ key: String) -> Double? { number(node, "inputs:" + key, at: time) ?? number(node, key, at: time) }
+        let result = (value("intensity") ?? 5) * pow(2, min(64, value("exposure") ?? 0))
+        return min(1e12, max(0, result.isFinite ? result : 0))
+    }
+
+    private mutating func camera(_ node: Node, title: String) -> CameraData {
         let aperture = number(node, "horizontalAperture").flatMap { $0 > 0 ? $0 : nil }
         var data = CameraData()
         if word(node, "projection") == "orthographic" {
             data.projection = .orthographic(width: min(1e6, max(1e-4, (aperture ?? 20.955) / 10 * unit)))
         } else {
-            // MacPoly's frame is 36 mm wide.
-            data.projection = .perspective(focalLengthMM: min(10_000, max(1, (number(node, "focalLength") ?? 50) * 36 / (aperture ?? 20.955))))
+            data.projection = .perspective(focalLengthMM: focalLength(node))
         }
         if let range = node.property("clippingRange").flatMap(current), case let clip = layer.numbers(range, limit: 2), clip.count == 2, clip[0] > 0, clip[1] > clip[0], clip[1].isFinite {
             data.nearClip = max(1e-4, clip[0] * unit)
             data.farClip = max(data.nearClip * 2, clip[1] * unit)
         }
+        if ["horizontalApertureOffset", "verticalApertureOffset"].contains(where: { abs(number(node, $0) ?? 0) > 1e-6 }) { omit("Lens shift was left out", title) }
+        if let stop = number(node, "fStop"), stop > 0 { omit("Depth of field was left out", title) }
         return data
     }
 
     private mutating func light(_ node: Node, _ type: String, title: String) -> LightData {
-        // Older files leave out the prefix.
         func value(_ key: String) -> Double? { number(node, "inputs:" + key) ?? number(node, key) }
         let color = vector(node, "inputs:color") ?? vector(node, "color") ?? .one
-        let intensity = (value("intensity") ?? 5) * pow(2, min(64, value("exposure") ?? 0))
         let kind: LightKind
         switch type {
         case "DistantLight": kind = .directional
@@ -302,7 +339,7 @@ struct USDSceneBuilder {
                 kind = .spot(innerConeDegrees: angle * (1 - soft), outerConeDegrees: angle)
             } else { kind = .point }
         }
-        return LightData(kind: kind, color: simd_clamp(color, .zero, .init(repeating: 1e6)), intensity: min(1e12, max(0, intensity.isFinite ? intensity : 0)))
+        return LightData(kind: kind, color: simd_clamp(color, .zero, .init(repeating: 1e6)), intensity: intensity(node))
     }
 
     // MARK: - Meshes
@@ -329,7 +366,8 @@ struct USDSceneBuilder {
         return spread(list.count, how, corners, counts, points: points)?.map { list[$0] }
     }
 
-    private mutating func mesh(_ node: Node, title: String, binding: String?) throws -> MeshObjectData? {
+    /// `matrix` moves every point first. `points` gets the point of the file behind each vertex.
+    mutating func mesh(_ node: Node, title: String, binding: String?, matrix: simd_double4x4 = matrix_identity_double4x4, points: UnsafeMutablePointer<[Int]>? = nil) throws -> MeshObjectData? {
         // Materials on parts of the mesh win over one for all of it.
         var slots = [MaterialID?](), parts = [(slot: UInt32, faces: Range<Int>)]()
         if let binding, let material = material(binding) { slots = [material] }
@@ -347,12 +385,14 @@ struct USDSceneBuilder {
         // Copies of one prim share their mesh.
         let map = slots.first.flatMap { $0 }.flatMap { maps[$0] }
         let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + (map ?? "")
+            + (matrix == matrix_identity_double4x4 ? "" : "|\(matrix)")
         let shape: Shape?
         if let known = shapes[key] { shape = known } else {
-            shape = try read(node, title: title, parts: parts, slotCount: slots.count, map: map)
+            shape = try read(node, title: title, parts: parts, slotCount: slots.count, map: map, matrix: matrix)
             shapes[key] = .some(shape)
         }
         guard let shape else { return nil }
+        points?.pointee = shape.points
         if slots.isEmpty, let tint = shape.tint {
             let material = tints[tint] ?? {
                 var made = MaterialResource(name: "\(title) Color")
@@ -368,13 +408,13 @@ struct USDSceneBuilder {
         return MeshObjectData(meshID: shape.mesh, materialSlots: slots)
     }
 
-    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], slotCount: Int, map: String?) throws -> Shape? {
+    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], slotCount: Int, map: String?, matrix: simd_double4x4) throws -> Shape? {
         func range(_ key: String) -> Range<Int>? { node.property(key).flatMap(current) }
         guard let pointRange = range("points"), let countRange = range("faceVertexCounts"), let indexRange = range("faceVertexIndices") else {
             warn("‘\(title)’ has no faces. It came in empty.")
             return nil
         }
-        if node.property("points")?.samples != nil { moving.insert(title) }
+        if let moving = node.property("points"), samples.varies(moving) { omit("Meshes whose points move on their own keep their first shape", title) }
         let points = layer.triples(pointRange).map { $0 * unit }
         var counts = layer.integers(countRange), corners = layer.integers(indexRange)
         var total = 0
@@ -422,8 +462,6 @@ struct USDSceneBuilder {
         if range("holeIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Hidden faces show here", title) }
         if range("creaseIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Creases were left out", title) }
         if word(node, "subdivisionScheme") == "catmullClark", normals == nil { omit("Subdivision was left out, so the plain cage shows", title) }
-        if node.property("skel:jointIndices") != nil || node.property("primvars:skel:jointIndices") != nil { omit("Skin weights were left out", title) }
-        if node.property("skel:blendShapes") != nil { omit("Shape keys were left out", title) }
 
         var slotOf = [UInt32](repeating: 0, count: counts.count)
         for part in parts { for face in layer.integers(part.faces) where slotOf.indices.contains(face) { slotOf[face] = part.slot } }
@@ -458,14 +496,14 @@ struct USDSceneBuilder {
         geometry.colors = colors.map { [(name: "displayColor", values: $0)] } ?? []
         geometry.slots = parts.isEmpty ? nil : slotOf.map(Int.init)
         do {
-            guard let built = try geometry.mesh(matrix: matrix_identity_double4x4, slotCount: slotCount) else {
+            guard let built = try geometry.mesh(matrix: matrix, slotCount: slotCount) else {
                 warn("‘\(title)’ has only faces without any area. It came in empty.")
                 return nil
             }
             for text in built.notes { warn(text) }
             snapshot.meshes[built.mesh.meshID] = built.mesh
             snapshot.meshNames[built.mesh.meshID] = title
-            return Shape(mesh: built.mesh.meshID, tint: tint)
+            return Shape(mesh: built.mesh.meshID, points: built.points, tint: tint)
         } catch let error as ExchangeError {
             warn(error.localizedDescription + " It came in empty.")
             return nil
@@ -483,6 +521,7 @@ struct USDSceneBuilder {
 
     private mutating func collectMaterials(_ prim: USDPrim) {
         if prim.type == "Material" { _ = material(prim.path) }
+        if prim.type == "Shader", prim.properties.values.contains(where: samples.varies) { omit("Materials that change over time keep their first look", prim.parent?.name ?? prim.name) }
         for child in prim.children { collectMaterials(child) }
     }
 
@@ -628,7 +667,6 @@ struct USDSceneBuilder {
     // MARK: - Report
 
     private mutating func report() {
-        if !moving.isEmpty { warn("Motion was left out, and objects are where they start: \(FBXImporter.list(moving)).") }
         for (what, names) in omitted.sorted(by: { $0.key < $1.key }) { warn("\(what): \(FBXImporter.list(Set(names))).") }
     }
 }
