@@ -230,7 +230,8 @@ final class FeatureClickThroughUITests: XCTestCase {
         app.typeKey("z", modifierFlags: [.command])
         waitForFaces("One undo must take the bevel back.") { $0 == 6 }
 
-        app.typeKey("a", modifierFlags: [])
+        app.typeKey("a", modifierFlags: [.command])
+        waitForCanvas("12 edges selected")
         app.typeKey("b", modifierFlags: [.command])
         app.typeText("0.2")
         app.typeKey(.return, modifierFlags: [])
