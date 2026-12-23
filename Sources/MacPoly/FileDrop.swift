@@ -60,9 +60,10 @@ extension StudioWindowController {
 
     private func importModel(_ model: DroppedFiles.Model) {
         switch model.route {
-        case .glb: presentExchange(.importGLB, source: model.url)
-        case .obj: presentExchange(.importOBJ, source: model.url)
-        case .usd: importUSD(from: model.url)
+        case .glb: state.beginImportGLB(from: model.url)
+        case .obj: state.beginImportOBJ(from: model.url)
+        case .fbx: state.beginImportFBX(from: model.url)
+        case .usd: state.beginImportUSD(from: model.url)
         case .stl: importSTL(from: model.url)
         case .blender: inspectBlend(model.url)
         case .motionCapture: presentMotionCapture(source: model.url)

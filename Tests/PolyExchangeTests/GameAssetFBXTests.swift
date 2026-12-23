@@ -91,10 +91,10 @@ final class GameAssetFBXTests: XCTestCase {
 
     func testReimportSkipsStandIns() throws {
         let (doc, _) = GameAssetFixtures.prop()
-        let ball = try ProfileMesh.readFBX(export(doc).scene.encoded())
+        let ball = try FBXFixture.flattened(export(doc).scene.encoded())
         let source = try XCTUnwrap(export(doc).scene.geometries.first)
         XCTAssertEqual(ball.counts.count, source.triangles.count / 3)
-        XCTAssertEqual(try ProfileMesh.readFBX(export(doc, .unity).scene.encoded()).counts.count, ball.counts.count)
+        XCTAssertEqual(try FBXFixture.flattened(export(doc, .unity).scene.encoded()).counts.count, ball.counts.count)
         XCTAssertFalse(GameAssetNaming.standsIn("UCX_Rock_00", among: ["UCX_Rock_00"]), "Nothing to collide for.")
         XCTAssertFalse(GameAssetNaming.standsIn("Tree_LOD1", among: ["Tree_LOD1"]), "A lone level is an ordinary mesh.")
     }
@@ -108,7 +108,7 @@ final class GameAssetFBXTests: XCTestCase {
         XCTAssertTrue(result.report.losses.isEmpty, "\(result.report.losses)")
         XCTAssertEqual(result.scene.geometries.count, 1)
         XCTAssertEqual(parent("B", result.scene), "A")
-        let merged = try ProfileMesh.readFBX(result.scene.encoded())
+        let merged = try FBXFixture.flattened(result.scene.encoded())
         XCTAssertEqual(merged.points.map(\.z).max() ?? 0, 5.5, accuracy: 1e-9)
     }
 

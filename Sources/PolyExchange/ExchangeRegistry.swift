@@ -41,12 +41,13 @@ public enum ExchangeRegistry {
                         "Optional Wavefront MTL carries diffuse color, opacity, Pr, Pm and diffuse PNG/JPEG. Import requires an authorized directory."])
         case .usd,.usda,.usdc,.usdz:
             var partial: Set<ExchangeCapability> = [.geometry,.hierarchy,.uvSets,.materials,.alpha,.cameras,.lights]
-            if direction == .write { partial.formUnion([.animation,.timing,.instances,.normals]) }
+            partial.formUnion([.normals, .instances])
+            if direction == .write { partial.formUnion([.animation,.timing]) }
             if format != .usdz { partial.insert(.layers); partial.insert(.variants) }
-            let composed = format == .usdz ? "USDZ with a single ASCII root and uncompressed embedded files." :
+            let composed = format == .usdz ? "The first layer in the archive is the scene. Text and binary layers and PNG or JPEG images inside the archive are read. System usdcat converts binary layers." :
                 "Explicit directory required for referenced assets. System usdcat resolves approved layers, variant selections and binary crates."
             let directionNote = direction == .read ?
-                "Imports the selected composition as static prim data. Motion, skeletons, instance identity, layer edits and variant alternatives are omitted. Use TRS Xform ops." :
+                "Imports the selected composition as static objects with materials, normals and texture maps. Copies share one mesh. Motion, skeletons, shape keys, layer edits and variant alternatives are left out and named in the report." :
                 "PreviewSurface, evaluated meshes, transform samples and shared placements. .usd writes a root with a sublayer. Use writeVariants for named alternatives in .usd or .usda."
             return ExchangeProfile(format: format, direction: direction,
                 units: direction == .read ? "metersPerUnit" : "m", axes: direction == .read ? "+Y or +Z up" : axis,
@@ -183,7 +184,7 @@ public enum ExchangeRegistry {
     }
 
     public static func read(_ format: ExchangeFormat, from url: URL,
-                            authorizedRoot: URL? = nil) throws -> ExchangeImportResult {
+                            authorizedRoot: URL? = nil, fbx: FBXImportOptions = .init()) throws -> ExchangeImportResult {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
         case .spz: return try SplatImport.read(url)
@@ -204,7 +205,7 @@ public enum ExchangeRegistry {
             return .init(snapshot: snapshot, bounds: bounds,
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
-        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot)
+        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, fbx: fbx)
         }
     }
 }

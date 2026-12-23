@@ -53,7 +53,7 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - Lights, cameras and the environment are omitted with loss codes. GLB carries lights and cameras.
 - An unselected parent is written as an empty transform.
 
-Importing FBX into MacPoly still reads static geometry only. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
+[Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
 
 ## Lights in GLB
 

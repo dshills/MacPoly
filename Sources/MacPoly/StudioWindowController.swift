@@ -43,6 +43,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         super.init(window: window)
         window.delegate = self
         connectDrops()
+        connectImports()
     }
 
     @available(*, unavailable)
@@ -51,12 +52,17 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func rebindEditorState() {
+        connectImports()
         previewPanel?.close()
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
         dropSteps = []
         connectDrops()
+    }
+
+    private func connectImports() {
+        macPolyDocument.editorState.presentImport = { [weak self] in self?.presentExchange($0, file: $1) }
     }
 
     /// Powers the native macOS `+` button in the window tab bar!
@@ -266,12 +272,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     // Attach preflight to the document that handled the File menu action.
     // The save panel remains a separate step after explicit loss approval.
-    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, source: URL? = nil) {
+    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, file: URL? = nil) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.styleMask = [.titled]
         sheet.title = "Exchange Preflight"
-        let content = ExchangeSheetContainerView(editorState: state, kind: kind, source: source) { [weak sheet, weak window] in
+        let content = ExchangeSheetContainerView(editorState: state, kind: kind, file: file) { [weak sheet, weak window] in
             guard let sheet, window?.attachedSheet === sheet else { return }
             window?.endSheet(sheet)
         }
@@ -280,11 +286,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func importGLBAction(_ sender: Any?) {
-        presentExchange(.importGLB)
+        state.beginImportGLB()
     }
 
     @objc public func importOBJAction(_ sender: Any?) {
-        presentExchange(.importOBJ)
+        state.beginImportOBJ()
     }
 
     @objc public func exportGLBAction(_ sender: Any?) {
@@ -316,40 +322,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         presentExchange(.exportUSDZ(currentPose: true))
     }
 
-    @objc public func importUSDZAction(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            .init(filenameExtension: "usdz") ?? .data,
-            .init(filenameExtension: "usda") ?? .plainText
-        ]
-        panel.title = "Import USD / USDZ Scene"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importUSD(from: url)
+    @objc public func importFBXAction(_ sender: Any?) {
+        state.beginImportFBX()
     }
 
-    /// Opens the scene in a window of its own, as a GLB import does, so the scene that is open stays as it is.
-    func importUSD(from url: URL) {
-        do {
-            let data = try Data(contentsOf: url)
-            let imported = try USDImporter.importUSD(data: data, name: url.deletingPathExtension().lastPathComponent)
-            guard let controller = NSDocumentController.shared as? MacPolyDocumentController else {
-                throw ExchangeError.invalidInput("Cannot open a separate document.")
-            }
-            let document = MacPolyDocument(imported: imported.snapshot)
-            controller.addDocument(document)
-            controller.presentDocument(document, forceNewWindow: true)
-            document.editorState.frameVisibleScene()
-            document.editorState.statusBannerMessage = "Imported USDZ '\(url.lastPathComponent)' (\(imported.importedObjectCount) objects, \(imported.importedMaterialCount) materials)"
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "USD / USDZ Import Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
+    @objc public func importUSDZAction(_ sender: Any?) {
+        state.beginImportUSD()
     }
 
     @objc public func importSTLAction(_ sender: Any?) {
@@ -364,16 +342,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     func importSTL(from url: URL) {
         do {
-            let imported = try STLExchange.importSTL(from: url, unitScale: 0.001)
-            let name = state.makeUniqueName(imported.objectName)
-            let obj = SceneObject(
-                name: name,
-                collectionID: state.snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: imported.mesh.meshID, materialSlots: [nil]))
-            )
-            if state.commit(.addObject(object: obj, mesh: imported.mesh, meshName: "\(name)Mesh")) {
-                state.statusBannerMessage = "Imported STL '\(url.lastPathComponent)' (\(imported.triangleCount) tris, watertight: \(imported.isWatertight ? "Yes" : "No"))"
-            }
+            try state.importSTL(from: url)
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .warning

@@ -4,7 +4,7 @@ import Foundation
 public struct DroppedFiles: Equatable, Sendable {
     /// Where the menu command for a model file leads. A drop opens the same review or import.
     public enum ModelRoute: Equatable, Sendable {
-        case glb, obj, usd, stl, blender, motionCapture
+        case glb, obj, fbx, usd, stl, blender, motionCapture
         /// The Exchange Profiles review.
         case profile(ExchangeFormat)
     }
@@ -84,7 +84,8 @@ public struct DroppedFiles: Equatable, Sendable {
         switch fileExtension.lowercased() {
         case "glb": .glb
         case "obj": .obj
-        case "usdz", "usda": .usd
+        case "fbx": .fbx
+        case "usdz", "usda", "usdc", "usd": .usd
         case "stl": .stl
         case "blend": .blender
         case "bvh": .motionCapture

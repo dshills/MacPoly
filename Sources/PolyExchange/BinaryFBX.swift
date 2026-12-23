@@ -2,9 +2,9 @@ import Foundation
 import simd
 import zlib
 
-// Binary FBX records and the static mesh reader. The reader parses only the common
-// mesh and transform records. Media, links, properties and scripts never trigger
-// secondary I/O. FBXScene.swift writes complete scenes with the same records.
+// Binary FBX records. The reader turns bytes into nodes and nothing else: paths, links
+// and scripts never trigger I/O. FBXImporter.swift builds a document from the nodes and
+// FBXScene.swift writes scenes with the same records.
 enum FBXValue {
     case text(String), int(Int32), id(Int64), real(Double), raw(Data), array(UInt8,Data)
 
@@ -35,8 +35,64 @@ enum FBXValue {
     var number: Double? {
         switch self {
         case .int(let n): return Double(n)
+        case .id(let n): return Double(n)
         case .real(let n): return n
         default: return nil
+        }
+    }
+
+    var integer: Int64? {
+        switch self {
+        case .int(let n): return Int64(n)
+        case .id(let n): return n
+        default: return nil
+        }
+    }
+
+    var string: String? {
+        if case .text(let value) = self { return value }
+        return nil
+    }
+
+    /// Bytes per element of an array record. Nil for a type that holds no numbers.
+    static func width(_ kind: UInt8) -> Int? {
+        switch kind {
+        case 100, 108: return 8
+        case 102, 105: return 4
+        case 98, 99: return 1
+        default: return nil
+        }
+    }
+
+    private static func load<T, R>(_ data: Data, _ type: T.Type, _ convert: (T) -> R) -> [R] {
+        data.withUnsafeBytes { bytes in
+            let count = bytes.count / MemoryLayout<T>.stride
+            return [R](unsafeUninitializedCapacity: count) { output, used in
+                for i in 0..<count {
+                    (output.baseAddress! + i).initialize(to: convert(bytes.loadUnaligned(fromByteOffset: i * MemoryLayout<T>.stride, as: T.self)))
+                }
+                used = count
+            }
+        }
+    }
+
+    var doubles: [Double] {
+        guard case .array(let kind, let data) = self else { return [] }
+        switch kind {
+        case 100: return Self.load(data, UInt64.self) { Double(bitPattern: UInt64(littleEndian: $0)) }
+        case 102: return Self.load(data, UInt32.self) { Double(Float(bitPattern: UInt32(littleEndian: $0))) }
+        case 105: return Self.load(data, Int32.self) { Double(Int32(littleEndian: $0)) }
+        case 108: return Self.load(data, Int64.self) { Double(Int64(littleEndian: $0)) }
+        default: return []
+        }
+    }
+
+    var longs: [Int64] {
+        guard case .array(let kind, let data) = self else { return [] }
+        switch kind {
+        case 105: return Self.load(data, Int32.self) { Int64(Int32(littleEndian: $0)) }
+        case 108: return Self.load(data, Int64.self) { Int64(littleEndian: $0) }
+        default: return []
         }
     }
 
@@ -93,87 +149,86 @@ struct FBXNode {
         let end = UInt32(buffer.count).littleEndian
         withUnsafeBytes(of: end) { buffer.replaceSubrange(offset..<(offset+4), with: $0) }
     }
-
-    func parameters() throws -> [String:[Double]] {
-        var result = [String:[Double]]()
-        for p in self["Properties70"]?.children ?? [] where p.name == "P" {
-            if case .text(let key) = p.properties.first {
-                let values = p.properties.dropFirst(4).compactMap(\.number)
-                try ProfileMesh.check(values.allSatisfy(\.isFinite))
-                result[key] = values
-            }
-        }
-        return result
-    }
-
-    func transform() throws -> simd_double4x4 {
-        let p = try parameters()
-        let ones = SIMD3<Double>(repeating: 1)
-        func vector(_ key: String, _ fallback: SIMD3<Double> = .zero) throws -> SIMD3<Double> {
-            guard let value = p[key] else { return fallback }
-            try ProfileMesh.check(value.count == 3)
-            return SIMD3(value[0],value[1],value[2])
-        }
-        for key in ["RotationOffset","RotationPivot","ScalingOffset","ScalingPivot","PreRotation",
-                    "PostRotation","GeometricTranslation","GeometricRotation","GeometricScaling"] {
-            let expected = key == "GeometricScaling" ? ones : .zero
-            try ProfileMesh.check(try vector(key,expected) == expected, "FBX pivots and geometry offsets unsupported.")
-        }
-        try ProfileMesh.check((p["RotationOrder"]?.first ?? 0) == 0, "Only XYZ FBX rotations are supported.")
-        let t = try vector("Lcl Translation"), s = try vector("Lcl Scaling",ones)
-        let r = try vector("Lcl Rotation") * (Double.pi / 180)
-        let rotation = simd_quatd(angle: r.z, axis: .init(0,0,1)) *
-            simd_quatd(angle: r.y, axis: .init(0,1,0)) * simd_quatd(angle: r.x, axis: .init(1,0,0))
-        var matrix = simd_double4x4(rotation) * simd_double4x4(diagonal: .init(s,1))
-        matrix.columns.3 = SIMD4(t,1)
-        return matrix
-    }
 }
 
-private struct FBXReader {
-    var input: PolygonCursor
-    var wide = false
-    var bytesLeft = ProfileMesh.bytes
-    var records = 0
+/// Every count, offset and size in the file is untrusted. Nothing is allocated before
+/// its size has been checked against the bytes left or the decoding budget.
+struct FBXReader {
+    static let fileLimit = 512 << 20
+    static let recordLimit = 3_000_000
+    /// Bulky records that the importer recomputes or has no use for.
+    private static let skipped: Set<String> = [
+        "Thumbnail", "Tangents", "TangentsW", "Binormals", "BinormalsW", "NormalsW", "Edges", "Smoothing",
+        "PreviewDivisionLevels", "ImageData", "References", "Documents"
+    ]
 
-    mutating func word() throws -> Int {
+    private var input: PolygonCursor
+    private var wide = false
+    private var bytesLeft = 1 << 30
+    private var records = 0
+    private var values = 0
+
+    static func read(_ data: Data) throws -> (version: Int, root: FBXNode) {
+        if data.prefix(256).range(of: Data("; FBX".utf8)) != nil {
+            throw ExchangeError.unsupportedFeature("This is a text FBX file. Save it again as binary FBX 7.4 or 7.5, then import that file.")
+        }
+        try ProfileMesh.check(data.starts(with: FBXNode.header), "Expected binary FBX.")
+        try ProfileMesh.check(data.count <= fileLimit, "FBX files can be up to 512 MB.")
+        // Offsets below count from zero.
+        var reader = Self(input: .init(data: data.startIndex == 0 ? data : Data(data), offset: FBXNode.header.count))
+        let version = Int(try reader.input.read(UInt32.self))
+        guard (7300...7700).contains(version) else {
+            throw ExchangeError.unsupportedFeature("This file uses FBX \(version / 1000).\(version / 100 % 10). Save it again as binary FBX 7.3 to 7.7.")
+        }
+        reader.wide = version >= 7500
+        return (version, FBXNode("Root", [], try reader.nodes(until: data.count)))
+    }
+
+    private init(input: PolygonCursor) { self.input = input }
+
+    private mutating func word() throws -> Int {
         if !wide { return Int(try input.read(UInt32.self)) }
         let n = try input.read(UInt64.self)
-        try ProfileMesh.check(n <= ProfileMesh.bytes)
+        try ProfileMesh.check(n <= UInt64(Self.fileLimit), "Invalid FBX record offset.")
         return Int(n)
     }
 
-    mutating func take(_ count: Int) throws -> Data {
-        try ProfileMesh.check(count <= input.remaining)
+    private mutating func take(_ count: Int) throws -> Data {
+        try ProfileMesh.check(count <= input.remaining, "Truncated FBX record.")
         defer { input.offset += count }
-        return input.data.subdata(in: input.offset..<(input.offset+count))
+        return input.data.subdata(in: input.offset..<(input.offset + count))
     }
 
-    mutating func value() throws -> FBXValue {
+    private mutating func value() throws -> FBXValue {
         let tag = try input.read(UInt8.self)
         switch tag {
-        case 67: return .int(Int32(try input.read(UInt8.self)))
+        case 66, 67: return .int(Int32(try input.read(UInt8.self)))
         case 89: return .int(Int32(try input.read(Int16.self)))
         case 73: return .int(try input.read(Int32.self))
         case 76: return .id(try input.read(Int64.self))
         case 68: return .real(Double(bitPattern: try input.read(UInt64.self)))
         case 70: return .real(Double(Float(bitPattern: try input.read(UInt32.self))))
-        case 83,82:
+        case 82: return .raw(try take(Int(try input.read(UInt32.self))))
+        case 83:
             let n = Int(try input.read(UInt32.self))
-            try ProfileMesh.check(n <= 1 << 20)
+            try ProfileMesh.check(n <= 1 << 20, "Oversized FBX text.")
             return .text(String(decoding: try take(n), as: UTF8.self))
-        case 100,105:
+        case 98, 99, 100, 102, 105, 108:
             let count = Int(try input.read(UInt32.self)), encoding = try input.read(UInt32.self)
             let length = Int(try input.read(UInt32.self))
-            let size = count * (tag == 100 ? 8 : 4)
-            try ProfileMesh.check(size > 0 && size <= bytesLeft && length <= input.remaining)
+            let size = count * (FBXValue.width(tag) ?? 1)
+            // Deflate cannot shrink data by more than about 1,032 times.
+            try ProfileMesh.check(size <= bytesLeft && length <= input.remaining && (encoding == 0 || size <= length * 1040),
+                                  "An FBX array exceeds the file or its memory budget.")
             bytesLeft -= size
             let payload = try take(length)
             if encoding == 0 {
-                try ProfileMesh.check(size == length)
-                return .array(tag,payload)
+                try ProfileMesh.check(size == length, "An FBX array has the wrong size.")
+                return .array(tag, payload)
             }
-            try ProfileMesh.check(encoding == 1 && length > 0, "Unsupported FBX array encoding.")
+            try ProfileMesh.check(encoding == 1, "Unsupported FBX array encoding.")
+            guard size > 0 else { return .array(tag, Data()) }
+            try Task.checkCancellation()
             var data = Data(count: size)
             var written = UInt(size)
             let status = data.withUnsafeMutableBytes { output in
@@ -183,116 +238,42 @@ private struct FBXReader {
                 }
             }
             try ProfileMesh.check(status == Z_OK && written == size, "Corrupt compressed FBX array.")
-            return .array(tag,data)
+            return .array(tag, data)
         default: throw ExchangeError.unsupportedFeature("Unsupported FBX property encoding.")
         }
     }
 
-    mutating func nodes(until bound: Int, depth: Int = 0) throws -> [FBXNode] {
-        try ProfileMesh.check(depth < 12)
+    private mutating func nodes(until bound: Int, depth: Int = 0) throws -> [FBXNode] {
+        try ProfileMesh.check(depth < 32, "FBX records are nested too deeply.")
         var result = [FBXNode]()
         while input.offset < bound {
             let end = try word(), count = try word(), length = try word()
             let nameLength = Int(try input.read(UInt8.self))
             if end == 0 {
-                try ProfileMesh.check(count == 0 && length == 0 && nameLength == 0)
+                try ProfileMesh.check(count == 0 && length == 0 && nameLength == 0, "Invalid FBX record.")
                 return result
             }
-            let name = String(decoding: try take(nameLength),as: UTF8.self)
+            let name = String(decoding: try take(nameLength), as: UTF8.self)
             records += 1
-            try ProfileMesh.check(records <= 200_000 && end >= input.offset + length && end <= bound)
-            guard ["Objects","Connections","GlobalSettings","Model","Geometry","Properties70","P","C",
-                   "Vertices","PolygonVertexIndex"].contains(name) else {
+            if records % 4096 == 0 { try Task.checkCancellation() }
+            try ProfileMesh.check(records <= Self.recordLimit, "The FBX file has too many records.")
+            try ProfileMesh.check(length <= input.remaining && end >= input.offset + length && end <= bound, "Invalid FBX record offset.")
+            if Self.skipped.contains(name) {
                 input.offset = end
+                result.append(.init(name))
                 continue
             }
-            try ProfileMesh.check(count <= 32)
+            // Every value takes at least two bytes.
+            try ProfileMesh.check(count <= length / 2, "Invalid FBX property count.")
+            values += count
+            try ProfileMesh.check(values <= 20_000_000, "The FBX file has too many values.")
             let start = input.offset
             var properties = [FBXValue]()
             for _ in 0..<count { properties.append(try value()) }
-            try ProfileMesh.check(input.offset == start + length)
-            let children = try nodes(until: end, depth: depth+1)
-            try ProfileMesh.check(input.offset == end)
-            result.append(.init(name,properties,children))
-        }
-        return result
-    }
-}
-
-extension ProfileMesh {
-    static func readFBX(_ data: Data) throws -> Self {
-        try check(data.starts(with: FBXNode.header), "Expected binary FBX.")
-        var reader = FBXReader(input: .init(data: data, offset: FBXNode.header.count))
-        let version = try reader.input.read(UInt32.self)
-        try check((7300...7700).contains(version), "Expected FBX 7.3–7.7.")
-        reader.wide = version >= 7500
-        let root = FBXNode("Root",[],try reader.nodes(until: data.count))
-        let settings = try root["GlobalSettings"]?.parameters() ?? [:]
-        for (key,value) in ["UpAxis":1.0,"CoordAxis":0,"FrontAxis":2,"CoordAxisSign":1,"UpAxisSign":1,"FrontAxisSign":1] {
-            try check((settings[key]?.first ?? value) == value, "Expected standard +Y up FBX axes.")
-        }
-        let unit = (settings["UnitScaleFactor"]?.first ?? 1) / 100
-        try check(unit > 0 && unit < 1e6)
-        var models = [Int64:simd_double4x4](), names = [Int64:String](), links = [Int64:[Int64]](), result = Self()
-        for node in root["Objects"]?.children ?? [] where node.name == "Model" {
-            guard case .id(let id) = node.properties.first, id != 0, models[id] == nil else {
-                throw ExchangeError.invalidInput("Missing or duplicate FBX model.")
-            }
-            models[id] = try node.transform()
-            if node.properties.count > 1, case .text(let text) = node.properties[1] {
-                names[id] = text.components(separatedBy: "\0").first ?? text
-            }
-        }
-        let detailed = Set(names.values)
-        func standsIn(_ id: Int64) -> Bool { names[id].map { GameAssetNaming.standsIn($0, among: detailed) } ?? false }
-        for node in root["Connections"]?.children ?? [] {
-            let p = node.properties
-            if p.count == 3, case .text("OO") = p[0], case .id(let child) = p[1], case .id(let parent) = p[2] {
-                links[child,default:[]].append(parent)
-            }
-        }
-        for node in root["Objects"]?.children ?? [] where node.name == "Geometry" {
-            guard case .text("Mesh") = node.properties.last else { continue }
-            guard case .id(let id) = node.properties.first, let instances = links[id],
-                  case .array(100,let v) = node["Vertices"]?.properties.first,
-                  case .array(105,let f) = node["PolygonVertexIndex"]?.properties.first else {
-                throw ExchangeError.invalidInput("Incomplete FBX mesh.")
-            }
-            try check(!v.isEmpty && v.count % 24 == 0 && !f.isEmpty && f.count % 4 == 0)
-            for instance in instances where !standsIn(instance) {
-                var matrix = matrix_identity_double4x4, model = instance, depth = 0
-                while model != 0 {
-                    guard let m = models[model], depth < 128, (links[model]?.count ?? 0) <= 1 else {
-                        throw ExchangeError.invalidInput("Unresolved or cyclic FBX parent.")
-                    }
-                    matrix = m * matrix
-                    depth += 1
-                    model = links[model]?.first ?? 0
-                }
-                let reverse = simd_determinant(matrix.upperLeft3x3) < 0
-                var xyz = PolygonCursor(data: v), polygons = PolygonCursor(data: f)
-                let base = UInt32(result.points.count)
-                try check(v.count/24 <= 2*limit - result.points.count && f.count/4 <= 3*limit - result.indices.count)
-                while xyz.remaining > 0 {
-                    var p = SIMD3<Double>()
-                    for j in 0..<3 { p[j] = Double(bitPattern: try xyz.read(UInt64.self)) }
-                    result.points.append(matrix.transformPoint(p)*unit)
-                }
-                var face = [UInt32]()
-                while polygons.remaining > 0 {
-                    let i = try polygons.read(Int32.self)
-                    let index = UInt32(i < 0 ? ~i : i)
-                    try check(index < v.count/24 && face.count < 4096)
-                    face.append(index+base)
-                    if i < 0 {
-                        result.counts.append(UInt32(face.count))
-                        if reverse { face.reverse() }
-                        result.indices.append(contentsOf: face)
-                        face.removeAll(keepingCapacity: true)
-                    }
-                }
-                try check(face.isEmpty)
-            }
+            try ProfileMesh.check(input.offset == start + length, "An FBX record has the wrong size.")
+            let children = try nodes(until: end, depth: depth + 1)
+            try ProfileMesh.check(input.offset == end, "An FBX record has the wrong size.")
+            result.append(.init(name, properties, children))
         }
         return result
     }

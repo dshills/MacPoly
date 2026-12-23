@@ -1,0 +1,634 @@
+import Foundation
+import PolyCore
+import simd
+
+struct USDImage {
+    let name: String
+    let data: Data
+}
+
+/// Turns one composed USD layer into a document.
+struct USDSceneBuilder {
+    /// A prim with the prims it refers to inside the same layer, strongest first.
+    private struct Node {
+        let prims: [USDPrim]
+        var prim: USDPrim { prims[0] }
+        var type: String { prims.first { !$0.type.isEmpty }?.type ?? "" }
+        var isDrawn: Bool { prims.contains { $0.specifier == .define } && prim.specifier != .abstract }
+
+        func property(_ key: String) -> USDPrim.Property? { prims.lazy.compactMap { $0.properties[key] }.first }
+        func metadata(_ key: String) -> Range<Int>? { prims.lazy.compactMap { $0.metadata[key] }.first }
+    }
+
+    private struct Shape {
+        let mesh: MeshID
+        /// Colors that the whole mesh shares.
+        let tint: SIMD4<Double>?
+    }
+
+    private let layer: USDReader
+    private let images: [String: USDImage]
+    /// The images go by the name of a copy instead of the path in the file.
+    private let usesCopies: Bool
+    private let unit: Double
+    private var snapshot: DocumentSnapshot
+    private var warnings: [String]
+    private var said: Set<String>
+    private var omitted = [String: [String]]()
+    private var materials = [String: MaterialID](), textures = [String: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
+    private var maps = [MaterialID: String]()
+    private var shapes = [String: Shape?]()
+    private var moving = Set<String>()
+    private var drawnMeshes = 0, visits = 0
+    private var missing = Set<String>()
+
+    init(layer: USDReader, images: [String: USDImage], usesCopies: Bool, name: String, warnings: [String]) {
+        self.layer = layer
+        self.images = images
+        self.usesCopies = usesCopies
+        self.warnings = []
+        said = []
+        snapshot = .makeEmpty(name: name)
+        // USD itself assumes centimetres. MacPoly has always read files that leave it out as metres.
+        let written = layer.root.metadata["metersPerUnit"].flatMap { layer.numbers($0).first } ?? 1
+        unit = written.isFinite && written > 1e-6 && written < 1e6 ? written : 1
+        for text in warnings { warn(text) }
+    }
+
+    private mutating func warn(_ text: String) { if said.insert(text).inserted { warnings.append(text) } }
+
+    // MARK: - Lookup
+
+    private func node(_ prims: [USDPrim]) -> Node {
+        var all = [USDPrim](), seen = Set<ObjectIdentifier>(), pending = Array(prims.reversed())
+        while let prim = pending.popLast(), all.count < 64 {
+            guard seen.insert(ObjectIdentifier(prim)).inserted else { continue }
+            all.append(prim)
+            if let range = prim.metadata["references"] { pending += layer.all(range, "<", ">", limit: 64).compactMap { layer.prims[$0] }.reversed() }
+        }
+        return Node(prims: all)
+    }
+
+    private func children(_ parent: Node) -> [Node] {
+        if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
+        var order = [String](), named = [String: [USDPrim]]()
+        for prim in parent.prims { for child in prim.children {
+            if named[child.name] == nil { order.append(child.name) }
+            named[child.name, default: []].append(child)
+        } }
+        return order.map { node(named[$0]!) }
+    }
+
+    /// The prim at a path, which may lead through a reference.
+    private func locate(_ path: String) -> Node? {
+        if let prim = layer.prims[path] { return node([prim]) }
+        var current = Node(prims: [layer.root])
+        for name in path.split(separator: "/").prefix(ExchangeLimits.maxHierarchyDepth) {
+            guard let next = children(current).first(where: { $0.prim.name == name }) else { return nil }
+            current = next
+        }
+        return current
+    }
+
+    private func number(_ node: Node, _ key: String) -> Double? {
+        node.property(key).flatMap(current).flatMap { layer.numbers($0, limit: 1).first }.flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    private func vector(_ node: Node, _ key: String) -> SIMD3<Double>? {
+        guard let range = node.property(key).flatMap(current) else { return nil }
+        let n = layer.numbers(range, limit: 3)
+        return n.count == 3 && n.allSatisfy(\.isFinite) ? [n[0], n[1], n[2]] : nil
+    }
+
+    private func word(_ node: Node, _ key: String) -> String? {
+        node.property(key).flatMap(current).flatMap { layer.enclosed($0, "\"", "\"") }
+    }
+
+    /// The value, or the first one in time.
+    private func current(_ property: USDPrim.Property) -> Range<Int>? { property.value ?? property.samples.flatMap(layer.firstSample) }
+
+    private mutating func omit(_ what: String, _ name: String) { omitted[what, default: []].append(name) }
+
+    // MARK: - Scene
+
+    mutating func build() throws -> USDImportResult {
+        for prim in layer.root.children { collectMaterials(prim) }
+        let turned = layer.root.metadata["upAxis"].flatMap { layer.enclosed($0, "\"", "\"") } == "Z"
+        let up = turned ? simd_double4x4(Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2).toMatrix3x3()) : matrix_identity_double4x4
+        for child in children(Node(prims: [layer.root])) {
+            // MacPoly and many others put everything inside one plain group.
+            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type), placement(child).matrix == matrix_identity_double4x4, child.isDrawn, !isHidden(child), !isInactive(child) {
+                for inner in children(child) { try add(inner, parent: nil, above: up, world: up, binding: binding(child), hidden: false, depth: 0) }
+            } else { try add(child, parent: nil, above: up, world: up, binding: nil, hidden: false, depth: 0) }
+        }
+        report()
+        return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
+                               importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
+    }
+
+    private func isHidden(_ node: Node) -> Bool {
+        word(node, "visibility") == "invisible" || ["guide", "proxy"].contains(word(node, "purpose"))
+    }
+
+    private func isInactive(_ node: Node) -> Bool {
+        node.metadata("active").map { ["false", "0"].contains(layer.text($0)) } ?? false
+    }
+
+    private static let lights: Set = ["DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight"]
+    private static let resources: Set = ["Material", "Shader", "NodeGraph", "GeomSubset", "Skeleton", "SkelAnimation", "BlendShape"]
+
+    private static func isContent(_ type: String) -> Bool { type == "Mesh" || type == "Camera" || lights.contains(type) }
+
+    /// `above` is what the parent's file space adds to this prim, `world` the parent's place in the file.
+    private mutating func add(_ node: Node, parent: ObjectID?, above: simd_double4x4, world: simd_double4x4, binding inherited: String?, hidden: Bool, depth: Int) throws {
+        visits += 1
+        guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
+        guard node.isDrawn, !isInactive(node) else { return }
+        guard depth < ExchangeLimits.maxHierarchyDepth else { throw ExchangeError.invalidInput("The USD hierarchy is more than \(ExchangeLimits.maxHierarchyDepth) levels deep.") }
+        let type = node.type
+        switch type {
+        case "Skeleton", "SkelAnimation": return omit("Skeletons and their motion were left out", node.prim.name)
+        case "BlendShape": return omit("Shape keys were left out", node.prim.name)
+        case _ where Self.resources.contains(type): return
+        case "", "Xform", "Scope", "SkelRoot", "Mesh", "Camera", _ where Self.lights.contains(type): break
+        case "RenderSettings", "RenderProduct", "RenderVar", "PhysicsScene": return omit("Render and physics settings were left out", node.prim.name)
+        default: return omit("\(type) items cannot be opened here and were left out", node.prim.name)
+        }
+        if snapshot.objects.count % 64 == 0 { try Task.checkCancellation() }
+        guard snapshot.objects.count < ExchangeLimits.maxObjectCount else { throw ExchangeError.invalidInput("The USD file has more than 100,000 objects.") }
+
+        let binding = binding(node) ?? inherited, hidden = hidden || isHidden(node)
+        var place = placement(node)
+        if place.resets { place.matrix = world.inverse * above * place.matrix; place.exact = nil }
+        let kids = children(node)
+        if type == "Scope" || type.isEmpty, !kids.isEmpty, !kids.contains(where: { !Self.resources.contains($0.type) }) { return }
+
+        // A group around one mesh, camera or light is one object here.
+        var content = Self.isContent(type) ? node : nil
+        var rest = kids, contentBinding = binding
+        if content == nil {
+            let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
+            if inside.count == 1, !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, own.matrix == matrix_identity_double4x4 {
+                content = inside[0]
+                contentBinding = self.binding(inside[0]) ?? binding
+                rest = kids.filter { $0.prim !== inside[0].prim }
+                let nested = children(inside[0]).filter { !Self.resources.contains($0.type) }
+                rest += nested
+            }
+        }
+
+        let title = node.metadata("displayName").flatMap { layer.enclosed($0, "\"", "\"") }.flatMap { $0.isEmpty ? nil : $0 } ?? node.prim.name
+        let matrix = parent == nil ? above * place.matrix : place.matrix
+        var transform: Transform
+        if let exact = place.exact, matrix == place.matrix { transform = exact } else {
+            let parts = FBXImporter.parts(matrix)
+            transform = parts.transform
+            if parts.sheared { omit("Slanted scale cannot be kept, so the nearest straight scale was used", title) }
+        }
+        if !((try? transform.validate()) != nil) {
+            warn("The place of ‘\(title)’ is not valid. It was put at the center.")
+            transform = .identity
+        }
+        if place.moves { moving.insert(title) }
+
+        let kind: ObjectKind
+        switch content?.type {
+        case "Mesh"?: kind = try mesh(content!, title: title, binding: contentBinding).map(ObjectKind.mesh) ?? .empty
+        case "Camera"?: kind = .camera(camera(content!))
+        case let light?: kind = .light(self.light(content!, light, title: title))
+        case nil: kind = .empty
+        }
+        let object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent, childOrder: snapshot.objectOrder.count,
+                                 transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
+        snapshot.objects[object.id] = object
+        snapshot.objectOrder.append(object.id)
+        snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
+        if case .camera = kind, snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = object.id }
+        let inner = world * place.matrix
+        for child in rest { try add(child, parent: object.id, above: above, world: inner, binding: binding, hidden: hidden, depth: depth + 1) }
+    }
+
+    private struct Placement {
+        var matrix = matrix_identity_double4x4
+        /// The parts, when the file stores exactly those.
+        var exact: Transform?
+        var resets = false
+        var moves = false
+    }
+
+    private func placement(_ node: Node) -> Placement {
+        let plain = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        var result = Placement()
+        let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? plain
+        var parts = Transform.identity, isPlain = true, previous = -1
+        for entry in order {
+            if entry == "!resetXformStack!" { result.resets = true; result.matrix = matrix_identity_double4x4; continue }
+            let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
+            guard let property = node.property(key), let range = current(property) else { continue }
+            if property.samples != nil { result.moves = true }
+            let n = layer.numbers(range, limit: 16)
+            guard n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
+            let step = plain.firstIndex(of: key) ?? -1
+            isPlain = isPlain && !inverted && step > previous
+            previous = step
+            var m = matrix_identity_double4x4
+            switch key.split(separator: ":").dropFirst().first.map(String.init) ?? "" {
+            case "translate" where n.count == 3:
+                parts.translation = SIMD3(n[0], n[1], n[2]) * unit
+                m = Transform(translation: parts.translation).matrix
+            case "scale" where n.count == 3:
+                parts.scale = FBXImporter.usable([n[0], n[1], n[2]])
+                m = Transform(scale: parts.scale).matrix
+            case "orient" where n.count == 4:
+                // Written with the real part first.
+                parts.rotation = Quatd(x: n[1], y: n[2], z: n[3], w: n[0]).normalized() ?? .identity
+                m = Transform(rotation: parts.rotation).matrix
+            case "transform" where n.count == 16:
+                // USD multiplies from the left, so its rows are columns here.
+                m = simd_double4x4(columns: ([n[0], n[1], n[2], n[3]], [n[4], n[5], n[6], n[7]], [n[8], n[9], n[10], n[11]],
+                                             [n[12] * unit, n[13] * unit, n[14] * unit, n[15]]))
+            case let turn where turn.hasPrefix("rotate"):
+                let letters = Array(turn.dropFirst(6)), axes: [Character: SIMD3<Double>] = ["X": [1, 0, 0], "Y": [0, 1, 0], "Z": [0, 0, 1]]
+                guard letters.count == n.count else { continue }
+                for letter in letters {
+                    guard let axis = axes[letter] else { continue }
+                    let degrees = n.count == 1 ? n[0] : simd_dot(axis, [n[0], n[1], n[2]])
+                    m = Transform(rotation: Quatd(axis: axis, angleRadians: degrees * .pi / 180)).matrix * m
+                }
+            default: continue
+            }
+            result.matrix = result.matrix * (inverted ? m.inverse : m)
+        }
+        if !result.matrix.isFinite { result.matrix = matrix_identity_double4x4; isPlain = false }
+        if isPlain, !result.resets { result.exact = parts }
+        return result
+    }
+
+    // MARK: - Cameras and lights
+
+    private func camera(_ node: Node) -> CameraData {
+        let aperture = number(node, "horizontalAperture").flatMap { $0 > 0 ? $0 : nil }
+        var data = CameraData()
+        if word(node, "projection") == "orthographic" {
+            data.projection = .orthographic(width: min(1e6, max(1e-4, (aperture ?? 20.955) / 10 * unit)))
+        } else {
+            // MacPoly's frame is 36 mm wide.
+            data.projection = .perspective(focalLengthMM: min(10_000, max(1, (number(node, "focalLength") ?? 50) * 36 / (aperture ?? 20.955))))
+        }
+        if let range = node.property("clippingRange").flatMap(current), case let clip = layer.numbers(range, limit: 2), clip.count == 2, clip[0] > 0, clip[1] > clip[0], clip[1].isFinite {
+            data.nearClip = max(1e-4, clip[0] * unit)
+            data.farClip = max(data.nearClip * 2, clip[1] * unit)
+        }
+        return data
+    }
+
+    private mutating func light(_ node: Node, _ type: String, title: String) -> LightData {
+        // Older files leave out the prefix.
+        func value(_ key: String) -> Double? { number(node, "inputs:" + key) ?? number(node, key) }
+        let color = vector(node, "inputs:color") ?? vector(node, "color") ?? .one
+        let intensity = (value("intensity") ?? 5) * pow(2, min(64, value("exposure") ?? 0))
+        let kind: LightKind
+        switch type {
+        case "DistantLight": kind = .directional
+        case "RectLight": kind = .area(width: max(0.05, (value("width") ?? 1) * unit), height: max(0.05, (value("height") ?? 1) * unit))
+        case "DiskLight":
+            let size = max(0.05, (value("radius") ?? 0.5) * unit * 2)
+            kind = .area(width: size, height: size)
+            omit("Round lights came in with the nearest shape", title)
+        default:
+            if type == "CylinderLight" { omit("Round lights came in with the nearest shape", title) }
+            if let angle = value("shaping:cone:angle"), angle > 0, angle < 90 {
+                let soft = min(1, max(0, value("shaping:cone:softness") ?? 0))
+                kind = .spot(innerConeDegrees: angle * (1 - soft), outerConeDegrees: angle)
+            } else { kind = .point }
+        }
+        return LightData(kind: kind, color: simd_clamp(color, .zero, .init(repeating: 1e6)), intensity: min(1e12, max(0, intensity.isFinite ? intensity : 0)))
+    }
+
+    // MARK: - Meshes
+
+    /// Where each corner of the mesh finds a value.
+    private func spread(_ count: Int, _ how: String?, _ corners: [Int], _ counts: [Int], points: Int) -> [Int]? {
+        switch how {
+        case "constant": return count >= 1 ? Array(repeating: 0, count: corners.count) : nil
+        case "uniform": return count == counts.count ? counts.indices.flatMap { Array(repeating: $0, count: counts[$0]) } : nil
+        case "faceVarying" where count == corners.count: return Array(corners.indices)
+        case "vertex" where count == points, "varying" where count == points: return corners
+        default:
+            if count == points { return corners }
+            return count == corners.count ? Array(corners.indices) : nil
+        }
+    }
+
+    /// The value index for each corner, through the index list if there is one.
+    private func corners(_ node: Node, _ key: String, values: Int, _ corners: [Int], _ counts: [Int], points: Int) -> [Int]? {
+        let how = node.property(key)?.metadata["interpolation"].flatMap { layer.enclosed($0, "\"", "\"") }
+        guard let range = node.property(key + ":indices").flatMap(current) else { return spread(values, how, corners, counts, points: points) }
+        let list = layer.integers(range)
+        guard list.allSatisfy({ $0 >= 0 && $0 < values }) else { return nil }
+        return spread(list.count, how, corners, counts, points: points)?.map { list[$0] }
+    }
+
+    private mutating func mesh(_ node: Node, title: String, binding: String?) throws -> MeshObjectData? {
+        // Materials on parts of the mesh win over one for all of it.
+        var slots = [MaterialID?](), parts = [(slot: UInt32, faces: Range<Int>)]()
+        if let binding, let material = material(binding) { slots = [material] }
+        for part in children(node) where part.type == "GeomSubset" {
+            guard let path = self.binding(part), let material = material(path), let faces = part.property("indices").flatMap(current) else { continue }
+            if slots.isEmpty { slots = [] }
+            let slot = slots.firstIndex(of: material) ?? slots.count
+            if slot == slots.count { slots.append(material) }
+            parts.append((UInt32(slot), faces))
+        }
+        guard let source = node.prims.first(where: { $0.properties["points"] != nil }) else {
+            warn("‘\(title)’ has no points. It came in empty.")
+            return nil
+        }
+        // Copies of one prim share their mesh.
+        let map = slots.first.flatMap { $0 }.flatMap { maps[$0] }
+        let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + (map ?? "")
+        let shape: Shape?
+        if let known = shapes[key] { shape = known } else {
+            shape = try read(node, title: title, parts: parts, slotCount: slots.count, map: map)
+            shapes[key] = .some(shape)
+        }
+        guard let shape else { return nil }
+        if slots.isEmpty, let tint = shape.tint {
+            let material = tints[tint] ?? {
+                var made = MaterialResource(name: "\(title) Color")
+                made.baseColorFactor = tint
+                if tint.w < 1 { made.alphaMode = .blend }
+                snapshot.materials[made.id] = made
+                tints[tint] = made.id
+                return made.id
+            }()
+            slots = [material]
+        }
+        drawnMeshes += 1
+        return MeshObjectData(meshID: shape.mesh, materialSlots: slots)
+    }
+
+    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], slotCount: Int, map: String?) throws -> Shape? {
+        func range(_ key: String) -> Range<Int>? { node.property(key).flatMap(current) }
+        guard let pointRange = range("points"), let countRange = range("faceVertexCounts"), let indexRange = range("faceVertexIndices") else {
+            warn("‘\(title)’ has no faces. It came in empty.")
+            return nil
+        }
+        if node.property("points")?.samples != nil { moving.insert(title) }
+        let points = layer.triples(pointRange).map { $0 * unit }
+        var counts = layer.integers(countRange), corners = layer.integers(indexRange)
+        var total = 0
+        for count in counts where count >= 0 { total = min(1 << 40, total + count) }
+        guard !points.isEmpty, !counts.isEmpty, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }),
+              !counts.contains(where: { $0 < 0 }), total == corners.count, corners.allSatisfy({ points.indices.contains($0) }) else {
+            warn("‘\(title)’ is damaged: its faces do not match its points. It came in empty.")
+            return nil
+        }
+
+        // Values per corner, before faces are dropped or turned.
+        let normalKey = node.property("primvars:normals") == nil ? "normals" : "primvars:normals"
+        var normals: [SIMD3<Double>]?
+        if let normalRange = range(normalKey) {
+            let values = layer.triples(normalRange)
+            if let list = self.corners(node, normalKey, values: values.count, corners, counts, points: points.count) {
+                normals = list.map { let n = values[$0]; return n.x.isFinite && n.y.isFinite && n.z.isFinite ? n : .zero }
+            } else { omit("Normals do not match the mesh and were left out", title) }
+        }
+        let flat = Set<Substring>(["texCoord2f[]", "texCoord2d[]", "texCoord2h[]", "float2[]", "double2[]", "half2[]"])
+        var names = Set<String>()
+        for prim in node.prims { for (key, value) in prim.properties where key.hasPrefix("primvars:") && flat.contains(value.type) { names.insert(String(key.dropFirst(9))) } }
+        // The map that the material asks for goes first.
+        let first = map.flatMap { names.contains($0) ? $0 : nil } ?? (names.contains("st") ? "st" : names.min())
+        var uvs = [(name: String, values: [SIMD2<Float>])]()
+        for name in names.sorted(by: { ($0 != first ? 1 : 0, $0) < ($1 != first ? 1 : 0, $1) }) {
+            guard let uvRange = range("primvars:" + name) else { continue }
+            let values = layer.pairs(uvRange)
+            guard let list = self.corners(node, "primvars:" + name, values: values.count, corners, counts, points: points.count) else { omit("Texture maps do not match the mesh and were left out", title); continue }
+            // USD counts up from the bottom of the picture, MacPoly down from the top.
+            uvs.append((name, list.map { SIMD2(values[$0].x, 1 - values[$0].y) }))
+        }
+        var tint: SIMD4<Double>?, colors: [SIMD4<Float>]?
+        if let colorRange = range("primvars:displayColor") {
+            let values = layer.triples(colorRange), key = "primvars:displayOpacity"
+            let fades = range(key).map { layer.numbers($0, limit: .max).map { min(1, max(0, $0.isFinite ? $0 : 1)) } } ?? [], fade = fades.first ?? 1
+            if values.count == 1 { tint = SIMD4(simd_clamp(values[0], .zero, .one), fade) } else if
+                let list = self.corners(node, "primvars:displayColor", values: values.count, corners, counts, points: points.count) {
+                let alpha = fades.count > 1 ? self.corners(node, key, values: fades.count, corners, counts, points: points.count) : nil
+                colors = list.enumerated().map { place, value in
+                    SIMD4(SIMD3<Float>(simd_clamp(values[value], .zero, .one)), Float(alpha.map { fades[$0[place]] } ?? fade))
+                }
+            }
+        }
+        if range("holeIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Hidden faces show here", title) }
+        if range("creaseIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Creases were left out", title) }
+        if word(node, "subdivisionScheme") == "catmullClark", normals == nil { omit("Subdivision was left out, so the plain cage shows", title) }
+        if node.property("skel:jointIndices") != nil || node.property("primvars:skel:jointIndices") != nil { omit("Skin weights were left out", title) }
+        if node.property("skel:blendShapes") != nil { omit("Shape keys were left out", title) }
+
+        var slotOf = [UInt32](repeating: 0, count: counts.count)
+        for part in parts { for face in layer.integers(part.faces) where slotOf.indices.contains(face) { slotOf[face] = part.slot } }
+
+        let mirrored = word(node, "orientation") == "leftHanded"
+        if mirrored || counts.contains(where: { $0 < 3 }) {
+            var order = [Int](), kept = [Int](), start = 0
+            order.reserveCapacity(corners.count)
+            for (face, count) in counts.enumerated() {
+                if count >= 3 {
+                    kept.append(face)
+                    let list = start..<(start + count)
+                    if mirrored { order += list.reversed() } else { order += list }
+                }
+                start += count
+            }
+            corners = order.map { corners[$0] }
+            normals = normals.map { old in order.map { old[$0] } }
+            uvs = uvs.map { map in (map.name, order.map { map.values[$0] }) }
+            colors = colors.map { old in order.map { old[$0] } }
+            slotOf = kept.map { slotOf[$0] }
+            counts = kept.map { counts[$0] }
+        }
+        guard !counts.isEmpty else { warn("‘\(title)’ has no faces. It came in empty."); return nil }
+
+        var geometry = FBXGeometry(name: title)
+        geometry.points = points
+        geometry.counts = counts.map(UInt32.init)
+        geometry.corners = corners.map(UInt32.init)
+        geometry.normals = normals
+        geometry.maps = uvs
+        geometry.colors = colors.map { [(name: "displayColor", values: $0)] } ?? []
+        geometry.slots = parts.isEmpty ? nil : slotOf.map(Int.init)
+        do {
+            guard let built = try geometry.mesh(matrix: matrix_identity_double4x4, slotCount: slotCount) else {
+                warn("‘\(title)’ has only faces without any area. It came in empty.")
+                return nil
+            }
+            for text in built.notes { warn(text) }
+            snapshot.meshes[built.mesh.meshID] = built.mesh
+            snapshot.meshNames[built.mesh.meshID] = title
+            return Shape(mesh: built.mesh.meshID, tint: tint)
+        } catch let error as ExchangeError {
+            warn(error.localizedDescription + " It came in empty.")
+            return nil
+        }
+    }
+
+    // MARK: - Materials
+
+    private func binding(_ node: Node) -> String? {
+        for key in ["material:binding", "material:binding:preview", "material:binding:full"] {
+            if let range = node.property(key)?.value, let path = layer.enclosed(range, "<", ">") { return path }
+        }
+        return nil
+    }
+
+    private mutating func collectMaterials(_ prim: USDPrim) {
+        if prim.type == "Material" { _ = material(prim.path) }
+        for child in prim.children { collectMaterials(child) }
+    }
+
+    private mutating func material(_ path: String) -> MaterialID? {
+        if let known = materials[path] { return known }
+        guard !missing.contains(path) else { return nil }
+        guard let node = locate(path), node.type == "Material" else { missing.insert(path); return nil }
+        let id = materials[node.prim.path] ?? make(node)
+        materials[path] = id
+        materials[node.prim.path] = id
+        return id
+    }
+
+    private enum Input {
+        case value(Range<Int>)
+        case texture(Node, channel: String)
+    }
+
+    /// Follows connections through groups and material settings to a value or a picture.
+    private func input(_ node: Node, _ key: String, steps: Int = 0) -> Input? {
+        guard steps < 32, let property = node.property(key) else { return nil }
+        if let target = property.target.flatMap({ layer.enclosed($0, "<", ">") }), let dot = target.firstIndex(of: "."), let source = locate(String(target[..<dot])) {
+            let output = String(target[target.index(after: dot)...])
+            if word(source, "info:id") == "UsdUVTexture" { return .texture(source, channel: output.replacingOccurrences(of: "outputs:", with: "")) }
+            if let found = input(source, output, steps: steps + 1) { return found }
+        }
+        return current(property).map { .value($0) }
+    }
+
+    private func shader(_ node: Node, depth: Int = 0) -> Node? {
+        guard depth < 16 else { return nil }
+        for child in children(node) {
+            if child.type == "Shader", word(child, "info:id") == "UsdPreviewSurface" { return child }
+            if child.type == "NodeGraph", let found = shader(child, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+
+    private mutating func make(_ node: Node) -> MaterialID {
+        var made = MaterialResource(name: node.prim.name)
+        defer { snapshot.materials[made.id] = made }
+        guard let surface = shader(node) else {
+            omit("Materials without a standard preview use a plain color", node.prim.name)
+            return made.id
+        }
+        func number(_ key: String) -> Double? {
+            guard case .value(let range)? = input(surface, "inputs:" + key) else { return nil }
+            return layer.numbers(range, limit: 1).first.flatMap { $0.isFinite ? $0 : nil }
+        }
+        func color(_ key: String) -> SIMD3<Double>? {
+            guard case .value(let range)? = input(surface, "inputs:" + key), case let n = layer.numbers(range, limit: 3), n.count == 3, n.allSatisfy(\.isFinite) else { return nil }
+            return [n[0], n[1], n[2]]
+        }
+        func picture(_ key: String) -> (node: Node, channel: String, scale: SIMD4<Double>)? {
+            guard case .texture(let node, let channel)? = input(surface, "inputs:" + key) else { return nil }
+            let n = node.property("inputs:scale").flatMap(current).map { layer.numbers($0, limit: 4) } ?? []
+            return (node, channel, n.count == 4 && n.allSatisfy(\.isFinite) ? [n[0], n[1], n[2], n[3]] : .one)
+        }
+
+        if let value = color("diffuseColor") { made.baseColorFactor = SIMD4(value, 1) }
+        let base = picture("diffuseColor")
+        if let base, let binding = texture(base.node, material: made.id, isBase: true) {
+            made.baseColorTexture = binding
+            made.baseColorFactor = SIMD4(base.scale.x, base.scale.y, base.scale.z, 1)
+        }
+        made.baseColorFactor.w = min(1, max(0, number("opacity") ?? 1))
+        let cutoff = number("opacityThreshold") ?? 0
+        if let fade = picture("opacity") {
+            if let base, base.node.prim === fade.node.prim, fade.channel == "a" {
+                made.baseColorFactor.w = min(1, max(0, fade.scale.w))
+                made.alphaMode = .blend
+            } else { omit("Separate opacity images were left out", node.prim.name) }
+        } else if made.baseColorFactor.w < 1 { made.alphaMode = .blend }
+        if cutoff > 0 { made.alphaMode = .mask(cutoff: min(1, cutoff)) }
+
+        if let value = number("metallic") { made.metallicFactor = min(1, max(0, value)) }
+        if let value = number("roughness") { made.roughnessFactor = min(1, max(0, value)) }
+        let metal = picture("metallic"), rough = picture("roughness")
+        if metal != nil || rough != nil {
+            // One picture holds both here: roughness in green and metal in blue.
+            let shared = metal == nil || rough == nil || metal!.node.prim === rough!.node.prim
+            if shared, metal?.channel ?? "b" == "b", rough?.channel ?? "g" == "g", metal != nil || made.metallicFactor == 0,
+               rough != nil || made.roughnessFactor == 1, let binding = texture((metal ?? rough)!.node, material: made.id) {
+                made.metallicRoughnessTexture = binding
+                if let metal { made.metallicFactor = min(1, max(0, metal.scale.z)) }
+                if let rough { made.roughnessFactor = min(1, max(0, rough.scale.y)) }
+            } else { omit("Separate roughness and metal images were left out", node.prim.name) }
+        }
+        if let normal = picture("normal"), let binding = texture(normal.node, material: made.id) { made.normalTexture = binding }
+        if let shade = picture("occlusion") {
+            if shade.channel == "r", let binding = texture(shade.node, material: made.id) { made.occlusionTexture = binding } else { omit("Occlusion images were left out", node.prim.name) }
+        }
+        if let value = color("emissiveColor") { made.emissiveFactor = simd_clamp(value, .zero, .init(repeating: 1e6)) }
+        if let glow = picture("emissiveColor"), let binding = texture(glow.node, material: made.id) {
+            made.emissiveTexture = binding
+            made.emissiveFactor = [glow.scale.x, glow.scale.y, glow.scale.z]
+        }
+        if let value = number("clearcoat") { made.clearcoatFactor = min(1, max(0, value)) }
+        if let value = number("clearcoatRoughness") { made.clearcoatRoughness = min(1, max(0, value)) }
+        if let value = number("ior"), value >= 1 { made.ior = min(4, value) }
+        if number("useSpecularWorkflow") == 1 { omit("Specular colors were left out", node.prim.name) }
+        if surface.property("inputs:displacement") != nil, picture("displacement") != nil { omit("Displacement images were left out", node.prim.name) }
+        return made.id
+    }
+
+    private mutating func texture(_ node: Node, material: MaterialID, isBase: Bool = false) -> TextureBinding? {
+        guard let token = node.property("inputs:file").flatMap(current).flatMap({ layer.enclosed($0, "@", "@") }), !token.isEmpty else { return nil }
+        guard let image = image(token) else { return nil }
+        func wrap(_ key: String) -> SamplerWrap {
+            switch word(node, key) {
+            case "clamp", "black": .clampToEdge
+            case "mirror": .mirroredRepeat
+            default: .repeat
+            }
+        }
+        // The coordinates may pass through a transform before they reach the picture.
+        var reader = node, steps = 0
+        while steps < 8, let target = reader.property(steps == 0 ? "inputs:st" : "inputs:in")?.target.flatMap({ layer.enclosed($0, "<", ">") }),
+              let next = locate(String(target.prefix { $0 != "." })) {
+            reader = next
+            steps += 1
+            if word(reader, "info:id") == "UsdTransform2d" { omit("Texture offsets and scales were left out", snapshot.materials[material]?.name ?? node.prim.name) }
+        }
+        if let name = word(reader, "inputs:varname"), isBase || maps[material] == nil { maps[material] = name }
+        return TextureBinding(imageID: image, wrapS: wrap("inputs:wrapS"), wrapT: wrap("inputs:wrapT"))
+    }
+
+    private mutating func image(_ token: String) -> ImageID? {
+        if let known = textures[token] { return known }
+        // After composition the paths are absolute.
+        guard let source = images[usesCopies ? (token as NSString).lastPathComponent : token] else { return nil }
+        guard let header = try? ExchangeImageValidator.validateImageHeader(data: source.data) else {
+            warn("The image ‘\(source.name)’ is not a PNG or JPEG file up to 8,192 pixels wide. It was left out.")
+            textures[token] = .some(nil)
+            return nil
+        }
+        let resource = ImageResource(name: source.name.isEmpty ? "Texture" : source.name, format: header.format, width: header.width, height: header.height, encodedBytes: source.data)
+        snapshot.images[resource.id] = resource
+        textures[token] = resource.id
+        return resource.id
+    }
+
+    // MARK: - Report
+
+    private mutating func report() {
+        if !moving.isEmpty { warn("Motion was left out, and objects are where they start: \(FBXImporter.list(moving)).") }
+        for (what, names) in omitted.sorted(by: { $0.key < $1.key }) { warn("\(what): \(FBXImporter.list(Set(names))).") }
+    }
+}

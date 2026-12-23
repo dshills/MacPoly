@@ -1201,6 +1201,50 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(importRes.parsedText?["importedMeshCount"]?.intValue ?? 0, 2)
     }
 
+    /// FBX with a skeleton and a binary USDZ, both from Blender, through the same path as the app.
+    func testImportsFBXAndBinaryUSD() async throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Parity")
+        let host = InMemoryMCPDocumentHost(), server = MacPolyMCPServer(host: host)
+        let before = await host.readSnapshot()
+
+        let rig = JSONValue.string(fixtures.appendingPathComponent("fbx/rig.fbx").path)
+        let added = try await callTool(server: server, name: "import_fbx", arguments: ["path": rig])
+        XCTAssertFalse(added.isError, "\(added.parsedText ?? .null)")
+        XCTAssertGreaterThan(added.parsedText?["importedClipCount"]?.intValue ?? 0, 0)
+        XCTAssertEqual(added.parsedText?["importedSkeletonCount"]?.intValue, 1)
+        var now = await host.readSnapshot()
+        XCTAssertGreaterThan(now.objects.count, before.objects.count)
+        XCTAssertFalse(now.clips.isEmpty)
+        _ = try await host.undo()
+        now = await host.readSnapshot()
+        XCTAssertEqual(now.objects, before.objects)
+
+        let still = try await callTool(server: server, name: "import_fbx", arguments: ["path": rig, "staticOnly": .bool(true)])
+        XCTAssertEqual(still.parsedText?["importedClipCount"]?.intValue, 0)
+        XCTAssertEqual(still.parsedText?["importedSkeletonCount"]?.intValue, 0)
+        _ = try await host.undo()
+
+        let scene = JSONValue.string(fixtures.appendingPathComponent("usd/layers.usdz").path)
+        let joined = try await callTool(server: server, name: "import_usdz", arguments: ["path": scene, "replaceScene": .bool(false)])
+        XCTAssertEqual(joined.parsedText?["importedMeshCount"]?.intValue, 8)
+        XCTAssertFalse(joined.parsedText?["warnings"]?.arrayValue?.isEmpty ?? true)
+        now = await host.readSnapshot()
+        XCTAssertTrue(Set(before.objects.keys).isSubset(of: now.objects.keys))
+        let replaced = try await callTool(server: server, name: "import_usdz", arguments: ["path": scene])
+        XCTAssertEqual(replaced.parsedText?["replacedScene"]?.boolValue, true)
+        let after = await host.readSnapshot()
+        XCTAssertTrue(Set(before.objects.keys).isDisjoint(with: after.objects.keys))
+
+        // Refusals leave the scene alone.
+        for arguments: [String: JSONValue] in [["path": scene], ["path": .string("/no/such.fbx")], [:]] {
+            let refused = try await callTool(server: server, name: "import_fbx", arguments: arguments)
+            XCTAssertTrue(refused.isError)
+        }
+        let last = await host.readSnapshot()
+        XCTAssertEqual(last.revision, after.revision)
+    }
+
     func testV22_ParametricGeneratorsAndAutoStudioStageMCPTools() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)

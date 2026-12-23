@@ -37,12 +37,12 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, source: URL? = nil,
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, file: URL? = nil,
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
-        self._importSourceURL = State(initialValue: source)
+        self._importSourceURL = State(initialValue: file)
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
     }
 
@@ -99,6 +99,10 @@ public struct ExchangeSheetContainerView: View {
             objExportBody
         case .importOBJ:
             objImportBody
+        case .importFBX:
+            SceneImportView(editor: editorState, family: .fbx, file: importSourceURL, dismiss: dismiss)
+        case .importUSD:
+            SceneImportView(editor: editorState, family: .usd, file: importSourceURL, dismiss: dismiss)
         }
     }
 
@@ -557,28 +561,7 @@ public struct ExchangeSheetContainerView: View {
                 let (result, command) = try await withTaskCancellationHandler(operation: { try await worker.value },
                                                                                 onCancel: { worker.cancel() })
                 try Task.checkCancellation()
-                let target: DocumentEditorState
-                if let command {
-                    guard editorState.history.accepts(token), !editorState.hasActivePreview else {
-                        throw ExchangeError.invalidInput("The destination changed. Review the current scene and import again.")
-                    }
-                    guard editorState.commit(command) else { return }
-                    target = editorState
-                    dismiss()
-                } else {
-                    guard let controller = NSDocumentController.shared as? MacPolyDocumentController else {
-                        throw ExchangeError.invalidInput("Cannot open a separate document.")
-                    }
-                    let document = MacPolyDocument(imported: result.snapshot)
-                    target = document.editorState
-                    dismiss()
-                    controller.addDocument(document)
-                    controller.presentDocument(document, forceNewWindow: true)
-                }
-                let status = result.isPartialPreview ? "Read-only partial preview" : "Imported"
-                let warning = result.report.warnings.first.map { " · " + $0.message } ?? ""
-                target.statusBannerMessage = status + " " + url.lastPathComponent + warning
-                target.frameVisibleScene()
+                _ = try editorState.finishImport(result, command: command, requested: token, file: url, dismiss: dismiss)
             } catch {
                 if !Task.isCancelled { errorMessage = error.localizedDescription }
             }

@@ -122,6 +122,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Motion Capture (BVH)…", action: #selector(StudioWindowController.motionCaptureAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Exchange Profiles…", action: #selector(StudioWindowController.exchangeProfilesAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Import FBX…", action: #selector(StudioWindowController.importFBXAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import USD / USDZ…", action: #selector(StudioWindowController.importUSDZAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import STL (3D Print)…", action: #selector(StudioWindowController.importSTLAction(_:)), keyEquivalent: "")

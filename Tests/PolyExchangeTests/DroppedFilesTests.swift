@@ -21,8 +21,8 @@ final class DroppedFilesTests: XCTestCase {
 
     func testModelFilesLeadWhereTheirMenuCommandsLead() {
         let routes: [String: DroppedFiles.ModelRoute] = [
-            "glb": .glb, "OBJ": .obj, "usdz": .usd, "usda": .usd, "stl": .stl, "blend": .blender, "bvh": .motionCapture,
-            "gltf": .profile(.gltf), "fbx": .profile(.fbx), "ply": .profile(.ply), "svg": .profile(.svg), "spz": .profile(.spz)]
+            "glb": .glb, "OBJ": .obj, "usdz": .usd, "usda": .usd, "usdc": .usd, "usd": .usd, "stl": .stl, "blend": .blender, "bvh": .motionCapture,
+            "gltf": .profile(.gltf), "FBX": .fbx, "ply": .profile(.ply), "svg": .profile(.svg), "spz": .profile(.spz)]
         for (ext, route) in routes { XCTAssertEqual(DroppedFiles.route(ext), route, ext) }
         for ext in ["", "txt", "pdf", "gif", "macpoly", "png"] { XCTAssertNil(DroppedFiles.route(ext), ext) }
         for format in ExchangeFormat.allCases {
