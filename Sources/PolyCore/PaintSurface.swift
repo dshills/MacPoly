@@ -72,6 +72,7 @@ public struct PaintPicture: Sendable, Hashable {
     public let name: String
     public let width, height: Int
     let bytes: [UInt8]
+    public var rgba: [UInt8] { bytes }
 
     public init?(name: String, width: Int, height: Int, rgba bytes: [UInt8]) {
         guard (1...4096).contains(width), (1...4096).contains(height), bytes.count == width * height * 4 else { return nil }
@@ -116,6 +117,7 @@ public struct PaintPicture: Sendable, Hashable {
 public final class PaintSurface: @unchecked Sendable {
     let session: PGPaintSessionRef
     public let width, height: Int
+    public let isTiled: Bool
     public let transform: simd_double4x4
     private let lock = NSLock()
     private var prepared: [Int: [Int]] = [:]
@@ -145,7 +147,7 @@ public final class PaintSurface: @unchecked Sendable {
             throw makeGeometryError(status, diagnostics: [], fallback: "The surface could not be prepared for painting.")
         }
         session = made
-        self.width = width; self.height = height; self.transform = transform
+        self.width = width; self.height = height; self.isTiled = isTiled; self.transform = transform
     }
     deinit { pg_paint_end(session) }
 

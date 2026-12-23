@@ -15,7 +15,7 @@ public enum PaintPlane: Int, CaseIterable, Codable, Hashable, Sendable {
     case mask
 
     var kernel: PGPaintPlane { PGPaintPlane(UInt32(rawValue)) }
-    static let painted: [PaintPlane] = [.color, .finish, .height]
+    public static let painted: [PaintPlane] = [.color, .finish, .height]
 }
 
 public enum PaintBlend: String, CaseIterable, Codable, Hashable, Sendable {
@@ -280,6 +280,15 @@ public struct PaintStack: Hashable, Sendable {
     /// Every image the stack needs to stay editable.
     public var imageIDs: Set<ImageID> { generatedImageIDs.union(base.values.flatMap(\.values)).union(original.imageIDs) }
 
+    /// True when only layers and their maps differ, so that prepared surfaces and base pixels still fit.
+    public func hasSameBase(as other: PaintStack) -> Bool {
+        width == other.width && height == other.height && uvLayerID == other.uvLayerID && tiles == other.tiles && isTiled == other.isTiled
+            && isBaseMade == other.isBaseMade && base == other.base && original == other.original
+    }
+    /// True when painting these values needs a map that does not exist yet.
+    public func needsMaps(for values: PaintValues) -> Bool {
+        values.planes.contains { plane in PaintMap(plane).map { maps[$0] == nil && ($0 != .normal || heightProblem == nil) } ?? false }
+    }
     public func index(of layer: UUID) -> Int? { layers.firstIndex { $0.id == layer } }
     var places: [PaintPlace] {
         tiles.flatMap { tile in (0..<rows).flatMap { y in (0..<columns).map { PaintPlace(tile: tile, x: $0, y: y) } } }

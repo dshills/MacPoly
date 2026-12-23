@@ -699,4 +699,30 @@ final class PaintLayerTests: XCTestCase {
             }
         }
     }
+
+    func testStrokeStaysClosedWhereTheSurfaceTurnsAway() throws {
+        // A square that leans back by 84 degrees, so ten points on the canvas are a hundred on the surface.
+        let lean = 84 * Double.pi / 180
+        let mesh = try MeshHandle.buildFromRaw(positions: [[-0.5, -1, 0], [0.5, -1, 0], [0.5, 1, 0], [-0.5, 1, 0]], faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+                                               cornerUVs: [[0.25, 1], [0.75, 1], [0.75, 0], [0.25, 0]]).get().mesh
+        let turn = simd_double4x4(rows: [[1, 0, 0, 0], [0, cos(lean), -sin(lean), 0], [0, sin(lean), cos(lean), 0], [0, 0, 0, 1]])
+        let layer = PaintLayer(name: "Paint"), clay = MaterialResource(name: "Clay")
+        let stack = try PaintStack.start(for: clay, images: [:], renderUVLayer: mesh.renderUVLayerID, tiles: [1001], size: 512).applying(.add(layer))
+        let surface = try PaintSurface(mesh: mesh, transform: turn, width: 512, height: 512, isTiled: false)
+        let compositor = PaintCompositor(images: [:])
+        var brush = PaintBrush()
+        brush.radius = 5
+        brush.hardness = 1
+        brush.values = PaintValues(color: [1, 0, 0])
+        let stroke = try PaintStroke(stack: stack, layer: layer.id, surface: surface, slot: 0, compositor: compositor, brush: brush, view: PaintFixture.view())
+        try stroke.move(to: PaintFixture.at(0, 0.08))
+        try stroke.move(to: PaintFixture.at(0, -0.08))
+        let made = try XCTUnwrap(stroke.result().layers.first?.planes[.color])
+        func alpha(_ x: Int, _ y: Int) -> UInt8 {
+            let side = PaintBlock.side
+            return made[PaintPlace(tile: 1001, x: x / side, y: y / side)]?.pixels.bytes[(y % side * side + x % side) * 4 + 3] ?? 0
+        }
+        // Eight texels beside the middle, a stroke of separate dabs has notches.
+        for y in 80..<430 { for x in [248, 256, 264] { XCTAssertGreaterThan(alpha(x, y), 250, "\(x), \(y)") } }
+    }
 }

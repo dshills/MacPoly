@@ -195,7 +195,7 @@ public final class DocumentEditorState {
         set { chosenRenderEngine = newValue }
     }
     var hasTransientRenderChanges: Bool {
-        hasActivePreview || sculptPreviewMeshOverride != nil || paintPreviewImageOverride != nil
+        hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
     }
     public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
     public var xRayEnabled: Bool = false
@@ -254,24 +254,16 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let knife = KnifeTool()
-    public var isTexturePaintModeEnabled: Bool = false
-    public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
+    let paint = PaintTool()
+    public var isTexturePaintModeEnabled: Bool { paint.isOn }
+    var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     // V1.9 Weight Heatmap overlay state
     public var showWeightHeatmap: Bool = false
     public var weightHeatmapJointIndex: Int = 0
-    public var paintChannels: PaintChannels = .rgb
-    public var usePaintClone = false
-    public var paintCloneOffset = SIMD2<Float>(0.1, 0)
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
-    private(set) var activePaintStroke: TilePaintStroke?
-    private var paintRequest: HistoryRequest?
-    private var activePaintObjectID: ObjectID?
-    private var newPaintImageID: ImageID?
-    private var activePaintMesh: MeshHandle?
-    private var lastPaintUV: SIMD2<Float>?
-    private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource, binding: TextureBinding)?
+    @ObservationIgnored private var showedPaint = false
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -562,7 +554,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
-        clearPaintStroke()
+        paint.close()
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -584,7 +576,7 @@ public final class DocumentEditorState {
         let source = navigationSource
         navigationSource = nil
         let canReuse = !shot && !deferred && !isPlaying && !hasActivePreview &&
-            sculptPreviewMeshOverride == nil && activePaintStroke == nil && paintPreviewImageOverride == nil &&
+            sculptPreviewMeshOverride == nil && activePaintStroke == nil &&
             evaluator.resourceBroker.snapshot.pressure != .critical
         if navigating, canReuse, let source, history.accepts(source.request), source.frame == currentFrame,
            snapshot.generation == history.currentSnapshot.generation,
@@ -600,36 +592,11 @@ public final class DocumentEditorState {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
-        if let paintOverride = paintPreviewImageOverride {
-            evalSnapshot.images[paintOverride.image.id] = paintOverride.image
-            if var obj = evalSnapshot.objects[paintOverride.objectID],
-               case .mesh(var mData) = obj.kind {
-                if mData.materialSlots.isEmpty {
-                    mData.materialSlots.append(nil)
-                }
-                if let matID = mData.materialSlots[0], var mat = evalSnapshot.materials[matID] {
-                    if mat.baseColorTexture?.imageID != paintOverride.image.id {
-                        if mat.baseColorTexture == nil {
-                            mat.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
-                        }
-                        mat.baseColorTexture = paintOverride.binding
-                        evalSnapshot.materials[matID] = mat
-                    }
-                } else {
-                    let previewMat = MaterialResource(
-                        name: "\(obj.name) Paint Preview",
-                        baseColorFactor: SIMD4<Double>(1.0, 1.0, 1.0, 1.0),
-                        baseColorTexture: paintOverride.binding
-                    )
-                    evalSnapshot.materials[previewMat.id] = previewMat
-                    mData.materialSlots[0] = previewMat.id
-                    obj.kind = .mesh(mData)
-                    evalSnapshot.objects[paintOverride.objectID] = obj
-                }
-            }
-        }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        // Paint that is not in the document yet shows on the canvas only.
+        let painted = shot ? nil : paint.shown(evalSnapshot)
+        if let painted { evalSnapshot = painted }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -675,8 +642,10 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
+            changes: painted != nil || showedPaint ? nil :
+                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
+        showedPaint = painted != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -701,6 +670,7 @@ public final class DocumentEditorState {
             sessionReports.observeDiagnostics(mergedDiags, scene: history.committedSnapshot)
         }
 
+        paint.sceneChanged()
         onRequestViewportRedraw?()
     }
 
@@ -758,7 +728,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if overlayOptions.showGizmos && selection.mode != .sculpt {
+        if overlayOptions.showGizmos && selection.mode != .sculpt && !paint.isOn {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -845,15 +815,18 @@ public final class DocumentEditorState {
             }
         }
 
+        // Lines over the surface would hide the paint.
+        var options = overlayOptions
+        if paint.isOn { options.showOutlines = false; options.showOrigin = false }
         var context = ViewportOverlayContext(
-            options: overlayOptions,
+            options: options,
             selection: selection,
             gizmo: gizmo,
             brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
             weightHeatmapPoints: heatmapPoints,
-            show3DCursor: overlayOptions.showOrigin,
+            show3DCursor: options.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? references.marks(in: self)
@@ -947,6 +920,7 @@ public final class DocumentEditorState {
 
     @discardableResult
     public func commit(_ command: DocumentCommand, policy: OversizedEditPolicy = .warn) -> Bool {
+        paint.finish()
         if hasActivePreview {
             reportTransientError("Apply (Return) or Cancel (Escape) the active '\(modalSession?.title ?? "Preview")' preview first.")
             return false
@@ -967,6 +941,7 @@ public final class DocumentEditorState {
         _ command: DocumentCommand,
         label: String? = nil
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        paint.finish()
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState(
                 "Apply or cancel the active '\(modalSession?.title ?? "Preview")' preview before running an automated command."
@@ -1080,6 +1055,7 @@ public final class DocumentEditorState {
 
     private func performUndoFromNSUndoManager() {
         guard !isPerformingUndoRedo else { return }
+        paint.finish()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
         let label = history.undoLabel ?? "Edit"
@@ -1111,6 +1087,7 @@ public final class DocumentEditorState {
     }
 
     public func performUndo() {
+        paint.finish()
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
@@ -1144,6 +1121,7 @@ public final class DocumentEditorState {
 
     /// Undoes the last committed edit, throwing if no undo step is available or a live preview is active.
     public func performUndoThrowing() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        paint.finish()
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
@@ -3411,147 +3389,24 @@ public final class DocumentEditorState {
         statusBannerMessage = nil
     }
 
-    // MARK: - V1.3 3D Texture Paint Stroke Lifecycle
+    // MARK: - Painting
 
     public func setTexturePaintMode(_ enabled: Bool) {
-        if !enabled {
-            cancelTexturePaintStroke()
-        }
-        isTexturePaintModeEnabled = enabled
+        paint.setOn(enabled, in: self)
         if enabled && (shadingMode == .solid || shadingMode == .wireframe) {
             shadingMode = .materialPreview
             reevaluateScene()
         }
+        onRequestViewportRedraw?()
     }
 
-    public func makePaintTiles() {
-        guard let id = selection.activeObjectID, let data = snapshot.objects[id]?.kind.meshData,
-              let mesh = snapshot.meshes[data.meshID], !hasActivePreview else { return }
-        do {
-            let canvas = TexturePaintCanvas(width: 2048, height: 2048)
-            let base = try canvas.makeImageResource(name: "Paint.1001.png").get()
-            var others: [Int: PolyCore.ImageResource] = [:]
-            for tile in [1002,1011,1012] {
-                others[tile] = PolyCore.ImageResource(name: "Paint.\(tile).png", format: .png,
-                    width: 2048, height: 2048, encodedBytes: base.encodedBytes)
-            }
-            if commit(.applyMaterialTexture(objectID: id, channel: .baseColor, image: base,
-                                            uvLayerID: mesh.activeUVLayerID, additionalTiles: others,
-                                            label: "Create Four Paint Tiles")) {
-                setTexturePaintMode(true)
-            }
-        } catch { reportTransientError(error.localizedDescription) }
+    /// A stroke shows maps that are not in the document yet, or takes them away again.
+    func paintSceneChanged() {
+        navigationSource = nil
+        reevaluateScene()
     }
 
-    @discardableResult
-    public func beginTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
-    ) -> Bool {
-        guard isTexturePaintModeEnabled, isMetalAvailable, !hasActivePreview, activePaintStroke == nil,
-              let id = selection.activeObjectID, let obj = snapshot.objects[id], let data = obj.kind.meshData,
-              let mesh = snapshot.meshes[data.meshID], !snapshot.effectiveLocked(objectID: id) else { return false }
-        do {
-            let material = (data.materialSlots.first ?? nil).flatMap { snapshot.materials[$0] }
-            var images = snapshot.images
-            let binding: TextureBinding
-            if let existing = material?.baseColorTexture {
-                binding = existing
-            } else {
-                let f = material?.baseColorFactor ?? SIMD4<Double>(0.57,0.57,0.57,1)
-                let fill = SIMD4(ColorService.linearToSRGB(Float(f.x)), ColorService.linearToSRGB(Float(f.y)),
-                                 ColorService.linearToSRGB(Float(f.z)), Float(f.w))
-                let canvas = TexturePaintCanvas(fillColor: fill)
-                let blank = try canvas.makeImageResource(name: "\(obj.name)_BaseColor.png").get()
-                images[blank.id] = blank
-                binding = TextureBinding(imageID: blank.id, uvLayerID: mesh.activeUVLayerID)
-                newPaintImageID = blank.id
-            }
-            activePaintMesh = try mesh.activatingUVLayer(binding.uvLayerID ?? mesh.renderUVLayerID)
-            activePaintStroke = try TilePaintStroke(binding: binding, images: images)
-            activePaintObjectID = id
-            paintRequest = history.request
-            // Only a previously untextured mesh needs a transient binding
-            // and evaluation. Subsequent dabs are viewport-only GPU updates.
-            if let newPaintImageID, let blank = images[newPaintImageID] {
-                paintPreviewImageOverride = (id, blank, binding)
-                reevaluateScene()
-            }
-            continueTexturePaintStroke(rayOriginWorld: rayOriginWorld, rayDirectionWorld: rayDirectionWorld, pressure: pressure)
-            if lastPaintUV != nil { return true }
-        } catch { reportTransientError(error.localizedDescription) }
-        cancelTexturePaintStroke()
-        return false
-    }
-
-    public func continueTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
-    ) {
-        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let mesh = activePaintMesh,
-              let inverse = currentPacket?.worldMatrices[oid]?.inverse,
-              let direction = inverse.transformDirection(rayDirectionWorld).normalized(),
-              let hit = TexturePaintCanvas.raycastUV(mesh: mesh, localOrigin: inverse.transformPoint(rayOriginWorld),
-                                                      localDirection: direction) else {
-            lastPaintUV = nil
-            return
-        }
-        do {
-            // Avoid a connecting line between discontinuous UV islands.
-            let from = lastPaintUV.flatMap { simd_distance($0, hit.uv) < 0.25 ? $0 : nil }
-            try stroke.paint(from: from, to: hit.uv, brush: paintBrushSettings, channels: paintChannels,
-                             pressure: pressure, cloneOffset: usePaintClone ? paintCloneOffset : nil)
-            lastPaintUV = hit.uv
-            onRequestViewportRedraw?()
-        } catch {
-            cancelTexturePaintStroke()
-            reportTransientError(error.localizedDescription)
-        }
-    }
-
-    public func endTexturePaintStroke() {
-        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let token = paintRequest,
-              history.accepts(token), let mesh = activePaintMesh else {
-            cancelTexturePaintStroke()
-            return
-        }
-        let newID = newPaintImageID
-        clearPaintStroke()
-        do {
-            try stroke.bleed(mesh: mesh)
-            var committed = false
-            if let newID, let image = try stroke.preview()[newID] {
-                committed = commit(.applyMaterialTexture(objectID: oid, channel: .baseColor, image: image,
-                                                         uvLayerID: mesh.activeUVLayerID, label: "Paint Texture"))
-            } else {
-                let edits = try stroke.patches()
-                if !edits.isEmpty { committed = commit(.paintTiles(objectID: oid, patches: edits)) }
-            }
-            if !committed { reevaluateScene() }
-            if !stroke.missingTiles.isEmpty {
-                statusBannerMessage = "Skipped missing tiles \(stroke.missingTiles.sorted())."
-            }
-        } catch {
-            reevaluateScene()
-            reportTransientError(error.localizedDescription)
-        }
-    }
-
-    private func clearPaintStroke() {
-        activePaintStroke = nil
-        activePaintObjectID = nil
-        newPaintImageID = nil
-        activePaintMesh = nil
-        lastPaintUV = nil
-        paintRequest = nil
-        paintPreviewImageOverride = nil
-    }
-
-    public func cancelTexturePaintStroke() {
-        let addedBinding = paintPreviewImageOverride != nil
-        let hadStroke = activePaintStroke != nil
-        clearPaintStroke()
-        if addedBinding { reevaluateScene() }
-        else if hadStroke { onRequestViewportRedraw?() }
-    }
+    public func cancelTexturePaintStroke() { paint.cancelStroke() }
 
     // MARK: - V1.5 Character Rigging, Skinning, IK & Shape Keys
 

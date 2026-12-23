@@ -31,7 +31,9 @@ public struct PaintTarget: Sendable {
     public let objectID: ObjectID
     public let slot: Int
     public let materialID: MaterialID
-    public let name: String
+    /// The material as it is in the document, or the one an empty slot gets.
+    public let material: MaterialResource
+    public var name: String { material.name }
     /// Layers in the document. Nil before the first step.
     public let before: PaintStack?
     /// Layers to work on: the ones in the document, or a new empty stack.
@@ -39,6 +41,8 @@ public struct PaintTarget: Sendable {
     /// All images the layers can need, including ones that are not in the document yet.
     public let images: [ImageID: ImageResource]
     private let unwrapping: DocumentCommand?
+    /// The shape after setup. Nil when setup changed nothing.
+    private let shape: MeshHandle?
     private let baked: [ImageResource]
     private let newMaterial: MaterialResource?
 
@@ -119,8 +123,8 @@ public struct PaintTarget: Sendable {
         self.slot = slot
         if let known, let stack = document.paintStacks[known], let material = document.materials[known] {
             guard !unwrap else { throw PolyCoreError.invalidOperation("The paint layers of ‘\(material.name)’ depend on the UV map. Flatten or remove them before you unwrap again.") }
-            (materialID, name, before, self.stack, images) = (known, material.name, stack, stack, document.images)
-            (unwrapping, baked, newMaterial) = (nil, [], nil)
+            (materialID, self.material, before, self.stack, images) = (known, material, stack, stack, document.images)
+            (unwrapping, baked, newMaterial, shape) = (nil, [], nil, nil)
             return
         }
         let title = object.name.isEmpty ? "Paint" : "\(object.name.prefix(100)) Paint"
@@ -156,8 +160,8 @@ public struct PaintTarget: Sendable {
         stack = try PaintStack.start(for: material, images: all, renderUVLayer: mesh.renderUVLayerID, tiles: tiles, isTiled: separateTiles,
                                      size: ids == nil && !fields.bindings.isEmpty && size == nil ? nil : pictures.first?.width ?? size,
                                      baked: ids, uvLayer: layer == mesh.renderUVLayerID ? nil : layer)
-        (materialID, name, before, images) = (material.id, material.name, nil, all)
-        (unwrapping, baked, newMaterial) = (command, pictures, known == nil ? material : nil)
+        (materialID, self.material, before, images) = (material.id, material, nil, all)
+        (unwrapping, baked, newMaterial, shape) = (command, pictures, known == nil ? material : nil, mesh)
     }
 
     /// The look of a material without wear, read at every point of a UV map.
@@ -182,6 +186,32 @@ public struct PaintTarget: Sendable {
             let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: srgb, preserveAlpha: srgb && !material.alphaMode.isOpaque).get()
             return ImageResource(name: "\(material.name) \(suffix).png", format: .png, width: size, height: size, encodedBytes: png)
         }
+    }
+
+    // MARK: Surface
+
+    private func mesh(in document: DocumentSnapshot, _ evaluator: SceneEvaluator) throws -> MeshHandle {
+        try shape ?? SurfaceWearBaker.surface(of: objectID, in: document, evaluator: evaluator)
+    }
+
+    /// The shape at rest where it stands in the scene. An editor paints on the shape it shows instead.
+    public func surface(in document: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> PaintSurface {
+        let mesh = try mesh(in: document, evaluator)
+        return try PaintSurface(mesh: stack.uvLayerID.map { try mesh.settingRenderUVLayer($0) } ?? mesh, transform: document.worldMatrix(objectID: objectID),
+                                width: stack.width, height: stack.height, isTiled: stack.isTiled)
+    }
+
+    public func worldBounds(in document: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> (min: SIMD3<Double>, max: SIMD3<Double>) {
+        let mesh = try mesh(in: document, evaluator), matrix = document.worldMatrix(objectID: objectID)
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        withExtendedLifetime(mesh) {
+            for v in mesh.vertices {
+                let p = matrix * SIMD4(v.position.x, v.position.y, v.position.z, 1)
+                low = simd_min(low, SIMD3(p.x, p.y, p.z)); high = simd_max(high, SIMD3(p.x, p.y, p.z))
+            }
+        }
+        guard (0..<3).allSatisfy({ low[$0].isFinite && high[$0].isFinite }) else { throw PolyCoreError.invalidOperation("This shape has no usable points.") }
+        return (low, high)
     }
 
     // MARK: Command

@@ -267,6 +267,39 @@ public extension PaintCompositor {
     }
 }
 
+/// Maps that a stroke is about to make. A viewport shows them while nothing is in the document yet.
+public struct PaintRehearsal: Sendable {
+    public let maps: [PaintMap: [Int: ImageID]]
+    public let images: [ImageResource]
+    private let stack: PaintStack
+
+    public func shown(_ material: MaterialResource, before: PaintStack?) -> MaterialResource { stack.painted(material, before: before) }
+
+    fileprivate init(stack: PaintStack, images: [ImageResource]) {
+        self.stack = stack
+        self.images = images
+        maps = stack.maps
+    }
+}
+
+public extension PaintCompositor {
+    /// Makes the maps that painting these values needs and that do not exist yet. Nil when all are there. Heavy.
+    func rehearse(_ stack: PaintStack, values: PaintValues, isCancelled: @Sendable () -> Bool = { false }) throws -> PaintRehearsal? {
+        var after = stack, images: [ImageResource] = []
+        for map in PaintMap.allCases where values.planes.contains(map.plane) {
+            if map == .normal, stack.heightProblem != nil { continue }
+            try prepare(stack, map: map, isCancelled: isCancelled)
+            guard stack.maps[map] == nil else { continue }
+            for tile in stack.tiles {
+                let id = ImageID()
+                images.append(try image(stack, map: map, tile: tile, id: id, name: "Paint", isCancelled: isCancelled))
+                after.maps[map, default: [:]][tile] = id
+            }
+        }
+        return images.isEmpty ? nil : PaintRehearsal(stack: after, images: images)
+    }
+}
+
 // MARK: - Document
 
 public extension DocumentSnapshot {

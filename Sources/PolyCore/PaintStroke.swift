@@ -208,7 +208,7 @@ public final class PaintStroke: PaintPreviewSource {
 
     /// Continues the stroke to a place on the canvas.
     public func move(to position: SIMD2<Double>, pressure: Double = 1) throws {
-        guard position.x.isFinite, position.y.isFinite else { return }
+        guard position.x.isFinite, position.y.isFinite, !isEnded else { return }
         let pressure = min(1, max(0, pressure.isFinite ? pressure : 1))
         guard let start = last else {
             started = position
@@ -239,8 +239,11 @@ public final class PaintStroke: PaintPreviewSource {
         last = (position, pressure)
     }
 
-    /// Call at the end, before taking the result.
+    private var isEnded = false
+    /// Call at the end. From then on `result` may run beside a viewport that still shows the stroke.
     public func end() throws {
+        guard !isEnded else { return }
+        isEnded = true
         if dabs == 0, let started, brush.followsStroke { try dab(at: started, pressure: last?.pressure ?? 1) }
         flush()
     }
@@ -260,7 +263,9 @@ public final class PaintStroke: PaintPreviewSource {
         let size = brush.pressureSizes ? 0.15 + 0.85 * pressure : 1
         let radius = max(center.texelSize * 0.75, (brush.sizing == .screen ? brush.radius * perPoint : brush.radius) * size)
         let points = radius / perPoint
-        step = max(0.5, 2 * points * brush.spacing)
+        // Where the surface turns away, a short way on the canvas is a long way on the surface.
+        let facing = view.ray(at: place).map { abs(simd_dot(simd_normalize($0.direction), simd_normalize(center.normal))) } ?? 1
+        step = max(0.5, 2 * points * brush.spacing * (facing.isFinite ? max(0.1, facing) : 1))
         var target = center
         if brush.scatter > 0 {
             let away = sqrt(next()) * brush.scatter * 2 * points, angle = next() * 2 * .pi
@@ -461,6 +466,7 @@ public final class PaintStroke: PaintPreviewSource {
 
     /// Lays collected coverage over the layer.
     private func flush() {
+        // Checked without a write, so that ended strokes can be read from two threads.
         guard !pending.isEmpty else { return }
         defer { pending.removeAll() }
         guard opaque else { return }
