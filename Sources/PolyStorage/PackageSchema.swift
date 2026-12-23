@@ -437,7 +437,7 @@ public enum PackageCodec {
     private static let renderKnownKeys: Set<String> = [
         "width", "height", "samples", "transparentBackground",
         "activeCameraID", "activeClipID", "frameRange", "filePrefix",
-        "imageFormat", "colorSpace", "bitDepth"
+        "imageFormat", "colorSpace", "bitDepth", "realistic"
     ]
 
     private static let forbiddenRenderPathKeys: Set<String> = [
@@ -466,6 +466,8 @@ public enum PackageCodec {
             "colorSpace": .string("sRGB"),
             "bitDepth": .int64(8)
         ]
+
+        if let realistic = settings.realistic { obj["realistic"] = encodeRealistic(realistic) }
 
         try mergeUnknownKeys(prefix: "render:", from: unknownOptionalJSON, into: &obj, limits: limits)
 
@@ -544,7 +546,8 @@ public enum PackageCodec {
             samplesPerPixel: samples,
             transparentBackground: transparent,
             activeCameraID: activeCameraID,
-            activeClipID: activeClipID
+            activeClipID: activeClipID,
+            realistic: try decodeRealistic(dict["realistic"], member: member)
         )
         return (settings, lossless)
     }
@@ -1519,7 +1522,7 @@ public enum PackageCodec {
             case .camera(let cam):
                 oObj["kind"] = .string("camera")
                 var camObj: [String: CanonicalJSONValue] = [
-                    "sensorWidthMM": .double(36.0),
+                    "sensorWidthMM": .double(cam.optics.sensorWidthMM),
                     "nearClip": .double(cam.nearClip),
                     "farClip": .double(cam.farClip),
                     "showSafeFrame": .bool(cam.showSafeFrame),
@@ -1535,6 +1538,7 @@ public enum PackageCodec {
                     camObj["focalLengthMM"] = .double(36.0)
                     camObj["orthographicWidth"] = .double(w)
                 }
+                if cam.optics != .standard { camObj["optics"] = encodeOptics(cam.optics) }
                 oObj["camera"] = .object(camObj)
             case .light(let light):
                 oObj["kind"] = .string("light")
@@ -2049,7 +2053,8 @@ public enum PackageCodec {
                     nearClip: nearClip,
                     farClip: farClip,
                     showSafeFrame: showSafeFrame,
-                    lockedToView: lockToView
+                    lockedToView: lockToView,
+                    optics: try decodeOptics(camObj, member: member)
                 ))
             case "light":
                 guard let lightObj = oObj["light"]?.objectValue else {

@@ -1577,6 +1577,18 @@ public final class SceneEvaluator: Sendable {
                 SIMD4<Double>(-simd_dot(xAxis, pos), -simd_dot(yAxis, pos), -simd_dot(back, pos), 1.0)
             ))
 
+            var optics = camData.optics
+            for channel in CameraOptics.animatedChannels {
+                if let value = pose.propertyValues[AnimatedPath(camID.rawValue, channel)] { optics.set(value, for: channel) }
+            }
+            if let target = optics.focus?.objectID, let world = worldMatrices[target] {
+                let point = SIMD3<Double>(world.columns.3.x, world.columns.3.y, world.columns.3.z)
+                let depth = simd_dot(point - pos, forward)
+                if depth.isFinite {
+                    optics.focus?.distance = min(max(depth, CameraFocus.distanceRange.lowerBound), CameraFocus.distanceRange.upperBound)
+                }
+            }
+
             let evaluatedProjection: CameraProjection
             switch camData.projection {
             case .perspective(let restFL):
@@ -1589,9 +1601,9 @@ public final class SceneEvaluator: Sendable {
             let projMatrix: simd_double4x4
             switch evaluatedProjection {
             case .perspective(let fl):
-                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             case .orthographic(let width):
-                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             }
 
             return EvaluatedCamera(
@@ -1606,7 +1618,8 @@ public final class SceneEvaluator: Sendable {
                 near: camData.nearClip,
                 far: camData.farClip,
                 aspectRatio: safeAspect,
-                showSafeFrame: camData.showSafeFrame
+                showSafeFrame: camData.showSafeFrame,
+                optics: optics
             )
         }
 

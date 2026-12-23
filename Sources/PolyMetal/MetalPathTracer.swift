@@ -438,6 +438,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
         guard !isCancelled() else { throw CancellationError() }
+        let settings = settings.focused(by: packet.activeCamera)
         try plan.validate(settings: settings)
         try plan.transport.validate(packet: packet)
         guard !packet.hasBlockingErrors else {
@@ -565,6 +566,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         pixelBudget: Int, isCancelled: @Sendable () -> Bool = { false }
     ) throws -> PathTraceOutput {
         guard !isCancelled() else { throw CancellationError() }
+        let settings = settings.focused(by: packet.activeCamera)
         guard device.supportsRaytracing else {
             throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
         }

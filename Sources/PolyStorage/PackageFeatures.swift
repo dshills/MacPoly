@@ -42,9 +42,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
     case materialNodes = "material-nodes.v1"
+    case cameraOptics = "camera-optics.v1"
+    case realisticSettings = "realistic-settings.v1"
 
     public var minimumReader: String {
         switch self {
+        case .cameraOptics, .realisticSettings: return "1.17.0"
         case .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -74,6 +77,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .cameraOptics: return "Keep the sensor, lens shift, focus and aperture of each camera."
+        case .realisticSettings: return "Keep the Realistic render settings."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
@@ -233,6 +238,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if layers { features.append(.surfaceLayers) }
+        for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
+        if snapshot.usesCameraOptics { features.append(.cameraOptics) }
+        if snapshot.renderSettings.realistic != nil { features.append(.realisticSettings) }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         var typedGraph = false, usesGeometrySockets = false

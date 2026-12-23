@@ -898,14 +898,16 @@ public enum CameraMath {
         focalLengthMM: Double,
         aspectRatio: Double,
         near: Double,
-        far: Double
+        far: Double,
+        optics: CameraOptics = .standard
     ) -> simd_double4x4 {
         let f = Swift.max(focalLengthMM, 1e-3)
         let aspect = Swift.max(aspectRatio, 1e-6)
         let n = Swift.max(near, 1e-6)
         let fa = Swift.max(far, n + 1e-4)
 
-        let tanHalfHFOV = (horizontalSensorMM * 0.5) / f
+        let tanHalfHFOV = (optics.horizontalSpanMM(aspectRatio: aspect) * 0.5) / f
+        let shift = optics.pictureShift(aspectRatio: aspect) * 2
         let xScale = 1.0 / tanHalfHFOV
         let yScale = xScale * aspect
         let zScale = fa / (n - fa)
@@ -914,7 +916,7 @@ public enum CameraMath {
         return simd_double4x4(columns: (
             SIMD4<Double>(xScale, 0.0, 0.0, 0.0),
             SIMD4<Double>(0.0, yScale, 0.0, 0.0),
-            SIMD4<Double>(0.0, 0.0, zScale, -1.0),
+            SIMD4<Double>(shift.x, shift.y, zScale, -1.0),
             SIMD4<Double>(0.0, 0.0, wzScale, 0.0)
         ))
     }
@@ -924,12 +926,14 @@ public enum CameraMath {
         width: Double,
         aspectRatio: Double,
         near: Double,
-        far: Double
+        far: Double,
+        optics: CameraOptics = .standard
     ) -> simd_double4x4 {
         let w = Swift.max(width, 1e-6)
         let aspect = Swift.max(aspectRatio, 1e-6)
         let halfW = w * 0.5
         let halfH = halfW / aspect
+        let shift = optics.pictureShift(aspectRatio: aspect) * 2
         let depthSpan = near - far
         let invDepth = abs(depthSpan) > 1e-9 ? (1.0 / depthSpan) : -1.0
 
@@ -937,7 +941,7 @@ public enum CameraMath {
             SIMD4<Double>(1.0 / halfW, 0.0, 0.0, 0.0),
             SIMD4<Double>(0.0, 1.0 / halfH, 0.0, 0.0),
             SIMD4<Double>(0.0, 0.0, invDepth, 0.0),
-            SIMD4<Double>(0.0, 0.0, near * invDepth, 1.0)
+            SIMD4<Double>(0.0 - shift.x, 0.0 - shift.y, near * invDepth, 1.0)
         ))
     }
 

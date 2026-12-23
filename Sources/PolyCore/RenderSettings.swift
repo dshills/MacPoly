@@ -4,7 +4,7 @@ import simd
 // MARK: - Camera & Light (SURF-03)
 
 public enum CameraProjection: Sendable, Hashable, Codable {
-    /// Perspective projection with 36mm horizontal sensor focal length in millimeters.
+    /// Perspective projection with the focal length in millimeters. `CameraOptics` holds the sensor size.
     case perspective(focalLengthMM: Double)
     /// Orthographic projection with horizontal width in meters.
     case orthographic(width: Double)
@@ -16,19 +16,46 @@ public struct CameraData: Sendable, Hashable, Codable {
     public var farClip: Double
     public var showSafeFrame: Bool
     public var lockedToView: Bool
+    public var optics: CameraOptics
 
     public init(
         projection: CameraProjection = .perspective(focalLengthMM: 36.0),
         nearClip: Double = 0.05,
         farClip: Double = 1000.0,
         showSafeFrame: Bool = true,
-        lockedToView: Bool = false
+        lockedToView: Bool = false,
+        optics: CameraOptics = .standard
     ) {
         self.projection = projection
         self.nearClip = nearClip
         self.farClip = farClip
         self.showSafeFrame = showSafeFrame
         self.lockedToView = lockedToView
+        self.optics = optics
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case projection, nearClip, farClip, showSafeFrame, lockedToView, optics
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        projection = try c.decode(CameraProjection.self, forKey: .projection)
+        nearClip = try c.decode(Double.self, forKey: .nearClip)
+        farClip = try c.decode(Double.self, forKey: .farClip)
+        showSafeFrame = try c.decode(Bool.self, forKey: .showSafeFrame)
+        lockedToView = try c.decode(Bool.self, forKey: .lockedToView)
+        optics = try c.decodeIfPresent(CameraOptics.self, forKey: .optics) ?? .standard
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(projection, forKey: .projection)
+        try c.encode(nearClip, forKey: .nearClip)
+        try c.encode(farClip, forKey: .farClip)
+        try c.encode(showSafeFrame, forKey: .showSafeFrame)
+        try c.encode(lockedToView, forKey: .lockedToView)
+        if optics != .standard { try c.encode(optics, forKey: .optics) }
     }
 
     public func projectionMatrix(aspectRatio: Double) -> simd_double4x4 {
@@ -38,14 +65,16 @@ public struct CameraData: Sendable, Hashable, Codable {
                 focalLengthMM: focalLengthMM,
                 aspectRatio: aspectRatio,
                 near: nearClip,
-                far: farClip
+                far: farClip,
+                optics: optics
             )
         case .orthographic(let width):
             return CameraMath.orthographic(
                 width: width,
                 aspectRatio: aspectRatio,
                 near: nearClip,
-                far: farClip
+                far: farClip,
+                optics: optics
             )
         }
     }
@@ -495,6 +524,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
     public var enableAOVExport: Bool
     /// Shutter fraction in [0, 1] for camera motion blur (0 = off, 0.5 = 180° cinema shutter).
     public var motionBlurShutter: Double
+    /// Uses the f-stop and focus distance above even when the camera has its own.
+    public var overridesCameraFocus: Bool
 
     public init(
         samplesPerPixel: Int = 32,
@@ -503,7 +534,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         apertureFStop: Double = 0.0,
         focusDistance: Double = 6.0,
         enableAOVExport: Bool = false,
-        motionBlurShutter: Double = 0.0
+        motionBlurShutter: Double = 0.0,
+        overridesCameraFocus: Bool = false
     ) {
         self.samplesPerPixel = max(1, min(4096, samplesPerPixel))
         self.maxBounces = max(1, min(16, maxBounces))
@@ -512,10 +544,12 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         self.focusDistance = max(0.05, focusDistance)
         self.enableAOVExport = enableAOVExport
         self.motionBlurShutter = max(0.0, min(1.0, motionBlurShutter))
+        self.overridesCameraFocus = overridesCameraFocus
     }
 
     private enum CodingKeys: String, CodingKey {
         case samplesPerPixel, maxBounces, enableDenoiser, apertureFStop, focusDistance, enableAOVExport, motionBlurShutter
+        case overridesCameraFocus
     }
 
     public init(from decoder: any Decoder) throws {
@@ -527,6 +561,20 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         focusDistance = max(0.05, try c.decodeIfPresent(Double.self, forKey: .focusDistance) ?? 6.0)
         enableAOVExport = try c.decodeIfPresent(Bool.self, forKey: .enableAOVExport) ?? false
         motionBlurShutter = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .motionBlurShutter) ?? 0.0))
+        overridesCameraFocus = try c.decodeIfPresent(Bool.self, forKey: .overridesCameraFocus) ?? false
+    }
+
+    /// Leaves the override out unless it is set, so stored checkpoints and render keys stay valid.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(samplesPerPixel, forKey: .samplesPerPixel)
+        try c.encode(maxBounces, forKey: .maxBounces)
+        try c.encode(enableDenoiser, forKey: .enableDenoiser)
+        try c.encode(apertureFStop, forKey: .apertureFStop)
+        try c.encode(focusDistance, forKey: .focusDistance)
+        try c.encode(enableAOVExport, forKey: .enableAOVExport)
+        try c.encode(motionBlurShutter, forKey: .motionBlurShutter)
+        if overridesCameraFocus { try c.encode(true, forKey: .overridesCameraFocus) }
     }
 }
 
@@ -541,6 +589,8 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     public var transparentBackground: Bool
     public var activeCameraID: ObjectID?
     public var activeClipID: ClipID?
+    /// Saved Realistic settings. Nil in projects that never changed them.
+    public var realistic: PathTracerSettings?
 
     public init(
         width: Int = 1920,
@@ -548,7 +598,8 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         samplesPerPixel: Int = 4,
         transparentBackground: Bool = false,
         activeCameraID: ObjectID? = nil,
-        activeClipID: ClipID? = nil
+        activeClipID: ClipID? = nil,
+        realistic: PathTracerSettings? = nil
     ) {
         self.width = width
         self.height = height
@@ -556,6 +607,7 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         self.transparentBackground = transparentBackground
         self.activeCameraID = activeCameraID
         self.activeClipID = activeClipID
+        self.realistic = realistic
     }
 
     public var aspectRatio: Double {

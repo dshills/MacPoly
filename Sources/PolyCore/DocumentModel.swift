@@ -970,6 +970,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(cam.farClip)
                 feedBool(cam.showSafeFrame)
                 feedBool(cam.lockedToView)
+                if cam.optics != .standard {
+                    let optics = cam.optics
+                    feedTag("camera-optics.v1")
+                    feedDouble(optics.sensorWidthMM); feedDouble(optics.sensorHeightMM); feedString(optics.fit.rawValue)
+                    feedDouble(optics.shiftX); feedDouble(optics.shiftY)
+                    feedBool(optics.focus != nil)
+                    if let focus = optics.focus {
+                        feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)
+                        feedDouble(focus.fStop); feedInt64(Int64(focus.blades)); feedDouble(focus.bladeRotationDegrees)
+                    }
+                }
             case .light(let l):
                 feedTag("light")
                 switch l.kind {
@@ -1150,6 +1161,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedBool(renderSettings.transparentBackground)
         feedOptionalID(renderSettings.activeCameraID)
         feedOptionalID(renderSettings.activeClipID)
+        if let realistic = renderSettings.realistic {
+            feedTag("realistic-settings.v1")
+            feedInt64(Int64(realistic.samplesPerPixel)); feedInt64(Int64(realistic.maxBounces))
+            feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
+            feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
+            feedDouble(realistic.motionBlurShutter); feedBool(realistic.overridesCameraFocus)
+        }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")
