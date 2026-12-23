@@ -76,7 +76,7 @@ struct SurfaceModifierView: View {
             case .lattice(let settings):
                 lattice(settings)
             case .curve, .curveArray:
-                // Edited through automation until they have controls here.
+                // CurveModifierView shows these.
                 EmptyView()
             }
         }.controlSize(.small)
