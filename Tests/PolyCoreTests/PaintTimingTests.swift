@@ -35,7 +35,7 @@ final class PaintTimingTests: XCTestCase {
         }
         _ = try surface.prepare(slot: 0)
         // The app makes missing maps before the first stroke. Without them nothing is flattened for the live view.
-        let maps = try XCTUnwrap(compositor.rehearse(stack, values: values)).stack.maps
+        let maps = try XCTUnwrap(compositor.rehearse(stack, values: values)).maps
         for (radius, tip, tool) in [(20.0, PaintTip?.none, PaintBrush.Tool.paint), (40, nil, .paint), (40, .chalk, .paint), (40, nil, .smear), (40, nil, .blur), (100, nil, .paint)] {
             var brush = PaintBrush()
             brush.radius = radius
