@@ -68,6 +68,17 @@ final class ParticleTests: XCTestCase {
         return emitter
     }
 
+    /// Waits until the background is done. The limit is work, not time: something endless reaches it, a busy computer does not.
+    private func rest(_ store: ParticleStore, _ document: DocumentID) async throws {
+        func work() -> Int {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            return usage.ru_utime.tv_sec + usage.ru_stime.tv_sec
+        }
+        let limit = work() + 60
+        while store.progress(of: document).first?.isSolving == true, work() < limit { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
     // MARK: PART-01
 
     func testBirthsSpreadByAreaOverTheScaledSurface() throws {
@@ -461,8 +472,7 @@ final class ParticleTests: XCTestCase {
         let shown = try store.frame(doc, clipID: clip, emitter: id, tick: tick, waits: false)
         XCTAssertEqual(ParticleScene.bits(shown), ParticleScene.bits(try scene.frame(id, 50)))
         // It goes on to the end of the clip.
-        let deadline = ContinuousClock.now + .seconds(60)
-        while store.progress(of: doc.documentID).first?.isSolving != false, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        try await rest(store, doc.documentID)
         XCTAssertEqual(store.progress(of: doc.documentID), [.init(emitter: id, fraction: 1, isSolving: false)])
         store.forget(doc.documentID)
         XCTAssertTrue(store.progress(of: doc.documentID).isEmpty)
@@ -476,8 +486,7 @@ final class ParticleTests: XCTestCase {
             let id = try scene.add("Quiet", particles: still { ($0.rate, $0.burst) = (0, 0) }), doc = scene.doc, store = ParticleStore(budget: budget)
             for frame in [0, 5, 9_000, 2_000_000] as [Double] {
                 XCTAssertEqual(try store.frame(doc, clipID: nil, emitter: id, tick: scene.tick(frame), waits: false).count, 0)
-                let deadline = ContinuousClock.now + .seconds(20)
-                while store.progress(of: doc.documentID).first?.isSolving == true, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+                try await rest(store, doc.documentID)
                 XCTAssertEqual(store.progress(of: doc.documentID).first?.isSolving, false, "budget \(budget) frame \(frame)")
                 XCTAssertNil(store.progress(of: doc.documentID).first?.problem)
                 XCTAssertEqual(try store.frame(doc, clipID: nil, emitter: id, tick: scene.tick(frame), waits: true).count, 0)
@@ -494,8 +503,7 @@ final class ParticleTests: XCTestCase {
             let store = ParticleStore(budget: budget)
             for frame in [70.0, 20, 110] {
                 _ = try store.frame(doc, clipID: clip, emitter: id, tick: scene.tick(frame), waits: false)
-                let deadline = ContinuousClock.now + .seconds(20)
-                while store.progress(of: doc.documentID).first?.isSolving == true, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+                try await rest(store, doc.documentID)
                 XCTAssertEqual(store.progress(of: doc.documentID).first?.isSolving, false, "budget \(budget) frame \(frame)")
                 let shown = try store.frame(doc, clipID: clip, emitter: id, tick: scene.tick(frame), waits: false)
                 XCTAssertTrue(shown.isExact)
