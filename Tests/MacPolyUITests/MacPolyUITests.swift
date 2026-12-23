@@ -436,9 +436,11 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertFalse(sceneRow("Torus", in: app).exists)
         app.typeKey("o", modifierFlags: [.command])
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
+        // The panel remembers the person's own view. Columns can put the file past the edge, where a click misses it, so ask for a list.
+        app.typeKey("2", modifierFlags: [.command])
         // Click the project itself: Go to Folder can open a file that the panel's type filter disables.
         goTo(folder, in: app)
-        // The panel remembers the person's own view: names are text fields in a list and pictures among icons.
+        // Names are text fields in a list, and pictures among icons.
         let file = app.descendants(matching: .any).matching(NSPredicate(
             format: "(elementType == %d AND value BEGINSWITH 'Prop') OR (elementType == %d AND identifier BEGINSWITH 'Prop')",
             XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.image.rawValue)).firstMatch
