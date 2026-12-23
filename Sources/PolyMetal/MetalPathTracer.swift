@@ -774,10 +774,22 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
         let postStart = ProcessInfo.processInfo.systemUptime
         let finalLinearBeauty: any MTLTexture
-        guard let postCmdBuf = commandQueue.makeCommandBuffer() else {
-            throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+        // One command buffer for each step, so that a large picture never holds the graphics processor for long.
+        func post(_ encode: (any MTLCommandBuffer) -> any MTLTexture) throws -> any MTLTexture {
+            guard !isCancelled() else { throw CancellationError() }
+            guard let commands = commandQueue.makeCommandBuffer() else {
+                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+            }
+            commands.label = "MacPoly.PT.DenoiseAndResolve"
+            let result = encode(commands)
+            commands.commit()
+            commands.waitUntilCompleted()
+            guard commands.status == .completed else {
+                throw TraceBatchFailure(cause: commands.error as NSError?,
+                                        message: commands.error?.localizedDescription ?? "Path tracer post-process failed")
+            }
+            return result
         }
-        postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
 
         if settings.enableDenoiser {
             let denoiseA = try makeTexture(
@@ -796,41 +808,36 @@ public final class MetalPathTracer: @unchecked Sendable {
                 storage: .private,
                 label: "MacPoly.PT.DenoiseB"
             )
-            finalLinearBeauty = encodeAtrousDenoiser(
-                commandBuffer: postCmdBuf,
-                inputBeauty: accumBeauty,
-                pingTexture: denoiseA,
-                pongTexture: denoiseB,
-                aovAlbedo: aovAlbedo,
-                aovNormal: aovNormal,
-                aovDepth: aovDepth,
-                stepSizes: [1, 2, 4, 8, 16]
-            )
+            let steps: [Int32] = [1, 2, 4, 8, 16]
+            var filtered = accumBeauty
+            for pass in steps.indices {
+                filtered = try post {
+                    encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
+                                         aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth, stepSizes: steps, only: pass)
+                }
+            }
+            finalLinearBeauty = filtered
         } else {
             finalLinearBeauty = accumBeauty
         }
 
-        encodeResolveSRGB(
-            commandBuffer: postCmdBuf,
-            linearBeauty: finalLinearBeauty,
-            outputSRGB: outRGBA8,
-            exposureStops: packet.environment.exposureStops,
-            transparentBackground: effectiveTransparent,
-            applyToneMap: true,
-            encodeSRGB: true,
-            toneMapper: packet.environment.postProcess.toneMapper,
-            anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-            chromaticAberration: packet.environment.postProcess.chromaticAberration,
-            vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
-            colorLook: packet.environment.postProcess.colorLook,
-            filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
-        )
-
-        postCmdBuf.commit()
-        postCmdBuf.waitUntilCompleted()
-        if postCmdBuf.status != .completed {
-            let detail = postCmdBuf.error?.localizedDescription ?? "Path tracer post-process failed"
-            throw TraceBatchFailure(cause: postCmdBuf.error as NSError?, message: detail)
+        _ = try post { commands in
+            encodeResolveSRGB(
+                commandBuffer: commands,
+                linearBeauty: finalLinearBeauty,
+                outputSRGB: outRGBA8,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: effectiveTransparent,
+                applyToneMap: true,
+                encodeSRGB: true,
+                toneMapper: packet.environment.postProcess.toneMapper,
+                anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+                chromaticAberration: packet.environment.postProcess.chromaticAberration,
+                vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
+                colorLook: packet.environment.postProcess.colorLook,
+                filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
+            )
+            return outRGBA8
         }
 
         guard !isCancelled() else { throw CancellationError() }

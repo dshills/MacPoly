@@ -116,7 +116,7 @@ final class CompositeEffectsMetal: @unchecked Sendable {
         func window(_ r: FilmRegion) -> SIMD4<Int32> { [Int32(r.x), Int32(r.y), Int32(r.width), Int32(r.height)] }
 
         // Work goes out in portions, so that a large picture never holds the graphics processor for long.
-        let portion = 600_000_000
+        let portion = 200_000_000
         var command: (any MTLCommandBuffer)?, queued = 0
         func finish() throws {
             guard let now = command else { return }
@@ -148,6 +148,7 @@ final class CompositeEffectsMetal: @unchecked Sendable {
             var y = 0
             while y < area.height {
                 let count = min(rows, area.height - y)
+                if queued > 0, queued + area.width * count * pass.work > portion { try finish() }
                 params.area = [Int32(area.x), Int32(area.y + y), Int32(area.width), Int32(count)]
                 if command == nil {
                     command = queue.makeCommandBuffer()

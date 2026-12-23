@@ -261,26 +261,38 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
                 height: (region.height + height - 1) / height, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: width, height: height, depth: 1))
         }
-        if let intermediate {
-            try encode(source, intermediate, temporary)
-            params.windows1 = params.windows0
-            params.windows0 = window(temporary)
-            params.mode.w = 1
-            try encode(intermediate, destination, region)
-        } else {
-            // Work goes out in portions, so that a wide defocus never holds the graphics processor for long.
+        // Work goes out in portions, so that a wide filter never holds the graphics processor for long.
+        var begun = false
+        func portions(_ from: any MTLBuffer, _ to: any MTLBuffer, _ area: FilmRegion) throws {
             let side = Int(parameters.mode.y) * 2 + 1
-            let reads = parameters.mode.x == 19 || parameters.mode.x == 25 ? side * side : parameters.mode.x == 20 ? Int(parameters.mode.z) : 1
-            let rows = max(8, min(region.height, 300_000_000 / (region.width * reads)))
-            for row in Swift.stride(from: 0, to: region.height, by: rows) {
-                if row > 0 {
+            // One step of the denoiser or of the motion blur costs as much as several plain reads.
+            let reads = switch parameters.mode.x {
+            case 15, 18: side
+            case 19: side * side
+            case 20: Int(parameters.mode.z) * 4
+            case 25: side * side * 8
+            default: 1
+            }
+            let rows = max(8, min(area.height, 200_000_000 / (area.width * reads)))
+            for row in Swift.stride(from: 0, to: area.height, by: rows) {
+                if begun {
                     try finish()
                     guard let next = queue.makeCommandBuffer() else { throw CompositeError("Unable to start the compositor.") }
                     command = next
                     command.label = "MacPoly.Composite"
                 }
-                try encode(source, destination, FilmRegion(x: region.x, y: region.y + row, width: region.width, height: min(rows, region.height - row)), first: row)
+                begun = true
+                try encode(from, to, FilmRegion(x: area.x, y: area.y + row, width: area.width, height: min(rows, area.height - row)), first: row)
             }
+        }
+        if let intermediate {
+            try portions(source, intermediate, temporary)
+            params.windows1 = params.windows0
+            params.windows0 = window(temporary)
+            params.mode.w = 1
+            try portions(intermediate, destination, region)
+        } else {
+            try portions(source, destination, region)
         }
         try finish()
         let ptr = destination.contents().assumingMemoryBound(to: SIMD4<Float>.self)
