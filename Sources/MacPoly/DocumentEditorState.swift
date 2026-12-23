@@ -254,6 +254,7 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let knife = KnifeTool()
+    let uv = UVTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -3044,6 +3045,13 @@ public final class DocumentEditorState {
     }
 
     // MARK: - UV Authoring Helpers (SURF-01)
+
+    /// Shows UVs on the 3D canvas while they are dragged. The document does not change. Nil ends the preview, and the caller
+    /// then commits or evaluates the scene again.
+    func previewUVs(_ mesh: MeshHandle?) {
+        sculptPreviewMeshOverride = mesh.map { ($0.meshID, $0) }
+        if mesh != nil { refreshScene(deferred: true) }
+    }
 
     public func refreshUVAnalysis() {
         guard let mesh = activeMeshHandle else {
