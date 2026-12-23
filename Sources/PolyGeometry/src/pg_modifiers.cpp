@@ -206,8 +206,10 @@ struct ReplicaTransform {
     double normal[9];
 };
 
+// `placements`, when given, holds `count` transforms starting with the identity
+// and replaces the repeated step.
 PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
-                       PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+                       PGMeshRef* outMesh, PGDiagnosticList* diagnostics, const PGMat4d* placements = nullptr) {
     PGTraceSpan replica("Replicate");
     const size_t nv = src.vertices.size(), ne = src.edges.size();
     const size_t nf = src.faces.size(), nc = src.corners.size();
@@ -251,7 +253,8 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
             return fail(PG_ERR_DEGENERATE_GEOMETRY, "Cumulative array scale collapsed below tolerance");
         }
         reversed[copy] = det < 0;
-        matrix = mat4Mul(step, matrix);
+        if (!placements) matrix = mat4Mul(step, matrix);
+        else if (copy + 1 < count) matrix = placements[copy + 1];
     }
 
     // Convert the immutable topology to offsets once, independent of copy count.
@@ -734,6 +737,33 @@ PGStatus pg_modifier_array(
     try {
         PGMat4d stepMat = mat4Mul(mat4Translate(offset), mat4Mul(mat4RotateEulerXYZ(rotationRadians), mat4Scale(scale)));
         return replicateMesh(*mesh, count, stepMat, outMesh, outDiagnostics);
+    } catch (const std::exception& e) {
+        return handleStdException(e, outDiagnostics);
+    } catch (...) {
+        return handleUnknownException(outDiagnostics);
+    }
+}
+
+PGStatus pg_modifier_array_placements(
+    PGMeshRef mesh, const PGMat4d* placements, uint32_t count, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (!mesh || !outMesh || !placements || !count) return PG_ERR_INVALID_ARGUMENT;
+    auto fail = [&](PGStatus status, const char* message) {
+        DiagBuilder db;
+        db.add(status, PG_DOMAIN_FACE, 0, message);
+        db.flush(outDiagnostics);
+        return status;
+    };
+    if (mesh->readOnlyPreview) return fail(PG_ERR_UNSUPPORTED_OPERATION, "Cannot apply modifier to read-only preview mesh");
+    const PGMat4d identity = mat4Identity();
+    if (!std::equal(std::begin(identity.m), std::end(identity.m), std::begin(placements[0].m)))
+        return fail(PG_ERR_INVALID_ARGUMENT, "The first array placement must be the identity");
+    const auto pre = pg_modifier_preflight_array(mesh, count, maxTriangles);
+    if (pre.status != PG_OK) return fail(pre.status, pre.message);
+    try {
+        return replicateMesh(*mesh, count, identity, outMesh, outDiagnostics, placements);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

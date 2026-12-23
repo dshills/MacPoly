@@ -3,7 +3,7 @@ import Foundation
 /// The modifier vocabulary of the automation registry. Kinds and settings use
 /// the names of the MCP `modifier_add` tool.
 enum AutomationModifiers {
-    static let kinds = ["array", "bevel", "boolean", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
+    static let kinds = ["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
                         "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"]
 
     private static let channels: [(String, SurfaceTransferChannels)] = [
@@ -69,6 +69,17 @@ enum AutomationModifiers {
             var values: [String: AutomationValue] = ["transferChannel": .text(channel), "maxDistance": .number(s.maxDistance)]
             if let target = s.target { values["targetObject"] = .text(target.uuidString) }
             return ("transfer", values)
+        case .surface(.curve(let s)):
+            var values: [String: AutomationValue] = ["axis": .text(s.axis.rawValue), "curveOffset": .number(s.offset),
+                "rollDegrees": .number(s.rollDegrees), "stretch": .flag(s.stretch)]
+            if let target = s.target { values["targetObject"] = .text(target.uuidString) }
+            return ("curve", values)
+        case .surface(.curveArray(let s)):
+            var values: [String: AutomationValue] = ["axis": .text(s.axis.rawValue), "curveOffset": .number(s.offset),
+                "rollDegrees": .number(s.rollDegrees), "spacing": .text(s.spacing.rawValue), "count": .number(Double(s.count)),
+                "distance": .number(s.distance), "gap": .number(s.gap)]
+            if let target = s.target { values["targetObject"] = .text(target.uuidString) }
+            return ("curveArray", values)
         case .surface(.lattice): return ("lattice", nil)
         case .hairStrands: return ("hairStrands", nil)
         case .particleEmitter: return ("particleEmitter", nil)
@@ -151,6 +162,15 @@ enum AutomationModifiers {
                 negativeDirection: try s.flag("negativeDirection", false), bidirectional: try s.flag("bidirectional", true),
                 offset: try s.number("surfaceOffset", 0), maxDistance: try s.number("maxDistance", 0, in: 0...1e9),
                 strength: try s.number("strength", 1, in: 0...1))))
+        case "curve":
+            kind = .surface(.curve(.init(target: try object(), axis: try s.choice("axis", .x),
+                offset: try s.number("curveOffset", 0, in: -1e6...1e6), rollDegrees: try s.number("rollDegrees", 0, in: -36_000...36_000),
+                stretch: try s.flag("stretch", false))))
+        case "curveArray":
+            kind = .surface(.curveArray(.init(target: try object(), axis: try s.choice("axis", .x),
+                spacing: try s.choice("spacing", .count), count: try s.integer("count", 8, in: 1...CurveArraySettings.maxCopies),
+                distance: try s.number("distance", 1, in: 1e-6...1e6), gap: try s.number("gap", 0, in: -1e6...1e6),
+                offset: try s.number("curveOffset", 0, in: -1e6...1e6), rollDegrees: try s.number("rollDegrees", 0, in: -36_000...36_000))))
         case "transfer":
             let text = try s.optionalText("transferChannel") ?? "uv"
             guard let channel = channels.first(where: { $0.0 == text })?.1 else {

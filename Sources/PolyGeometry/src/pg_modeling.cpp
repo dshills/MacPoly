@@ -1691,15 +1691,29 @@ PGStatus pg_mesh_replace_positions(
     PGMeshRef mesh, const PGVec3d* positions, size_t count,
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 ) {
+    return pg_mesh_replace_positions_and_normals(mesh, positions, count, nullptr, 0, outMesh, outDiagnostics);
+}
+
+PGStatus pg_mesh_replace_positions_and_normals(
+    PGMeshRef mesh, const PGVec3d* positions, size_t count, const PGVec3f* cornerNormals, size_t cornerCount,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
     if (outMesh) *outMesh = nullptr;
-    if (!checkEditable(mesh, outDiagnostics) || !outMesh || count != mesh->vertices.size() || (count && !positions))
+    if (!checkEditable(mesh, outDiagnostics) || !outMesh || count != mesh->vertices.size() || (count && !positions) ||
+        (cornerNormals && cornerCount != mesh->corners.size()))
         return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     try {
         std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
         if (!candidate) return PG_ERR_OUT_OF_MEMORY;
         for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
+        if (cornerNormals) {
+            for (size_t i = 0; i < cornerCount; ++i) {
+                auto& corner = candidate->corners[i];
+                if (corner.flags & PG_CORNER_HAS_SPLIT_NORMAL) corner.splitNormal = cornerNormals[i];
+            }
+        }
         candidate->refreshBounds();
-        if (mesh->validated.load() && validTriangleDeformation(*candidate)) {
+        if (!cornerNormals && mesh->validated.load() && validTriangleDeformation(*candidate)) {
             candidate->validated.store(true);
             if (outDiagnostics) *outDiagnostics = {};
             *outMesh = candidate.release();

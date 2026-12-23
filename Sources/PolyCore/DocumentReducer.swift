@@ -511,6 +511,11 @@ public enum DocumentReducer {
                         newKind = .mesh(mData)
                     }
 
+                    if case .mesh(var data) = newKind {
+                        for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
+                        newKind = .mesh(data)
+                    }
+
                     let mappedParent: ObjectID?
                     if let p = src.parentID, let mapped = oldToNewObject[p] {
                         mappedParent = mapped

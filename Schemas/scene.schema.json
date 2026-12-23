@@ -1662,7 +1662,9 @@
             "transfer": { "type": "object", "required": ["_0"] },
             "weightedNormal": { "type": "object", "required": ["_0"] },
             "weld": { "type": "object", "required": ["_0"] },
-            "lattice": { "type": "object", "required": ["_0"] }
+            "lattice": { "type": "object", "required": ["_0"] },
+            "curve": { "type": "object", "required": ["_0"] },
+            "curveArray": { "type": "object", "required": ["_0"] }
           }
         },
         "levels": {
