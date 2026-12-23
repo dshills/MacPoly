@@ -10,17 +10,26 @@ public struct CurvePoint: Codable, Sendable, Hashable {
     public var weight: Double
     public var radius: Double
     public var tilt: Double
+    /// How each handle behaves while the curve is edited. Nil on curves made before handle types: the handle stays where it is.
+    /// Positions are always stored, so nothing that reads a curve needs these.
+    public var incomingKind: CurveHandle?
+    public var outgoingKind: CurveHandle?
 
     public init(_ position: SIMD3<Double>, incoming: SIMD3<Double>? = nil, outgoing: SIMD3<Double>? = nil,
-                weight: Double = 1, radius: Double = 1, tilt: Double = 0) {
+                weight: Double = 1, radius: Double = 1, tilt: Double = 0,
+                incomingKind: CurveHandle? = nil, outgoingKind: CurveHandle? = nil) {
         self.position = position
         self.incoming = incoming
         self.outgoing = outgoing
         self.weight = weight
         self.radius = radius
         self.tilt = tilt
+        self.incomingKind = incomingKind
+        self.outgoingKind = outgoingKind
     }
 }
+
+public enum CurveHandle: String, Codable, Sendable, CaseIterable { case free, aligned, smooth, straight }
 
 public struct CurveSource: Codable, Sendable, Hashable {
     public enum Basis: String, Codable, Sendable, CaseIterable { case poly, bezier, nurbs }
@@ -40,11 +49,13 @@ public struct CurveSource: Codable, Sendable, Hashable {
     public var trimEnd: Double
     public var capEnds: Bool
     public var fill: Bool
+    /// The shape swept along the curve. Nil is a round tube with `profileSides` sides.
+    public var profile: CurveProfile?
 
     public init(points: [CurvePoint], basis: Basis = .poly, cyclic: Bool = false, degree: Int = 3,
                 knots: Knots = .clamped, resolution: Int = 12, bevelRadius: Double = 0.08,
                 profileSides: Int = 12, taperStart: Double = 1, taperEnd: Double = 1,
-                trimStart: Double = 0, trimEnd: Double = 1, capEnds: Bool = true, fill: Bool = false) {
+                trimStart: Double = 0, trimEnd: Double = 1, capEnds: Bool = true, fill: Bool = false, profile: CurveProfile? = nil) {
         self.points = points
         self.basis = basis
         self.cyclic = cyclic
@@ -59,6 +70,7 @@ public struct CurveSource: Codable, Sendable, Hashable {
         self.trimEnd = trimEnd
         self.capEnds = capEnds
         self.fill = fill
+        self.profile = profile
     }
 
     /// Clockwise XY loop, so the local baseline normal of a label points out.
@@ -87,7 +99,8 @@ public struct CurveSource: Codable, Sendable, Hashable {
         guard !fill || rings - 2 <= 4096 else {
             throw PolyCoreError.invalidOperation("Reduce curve resolution to keep a single filled face at or below 4096 sides.")
         }
-        guard rings * profileSides <= 1_000_000 else {
+        try profile?.validate()
+        guard rings * (profile?.sideCount ?? profileSides) <= 1_000_000 else {
             throw PolyCoreError.invalidOperation("Reduce resolution or profile sides to keep the sweep below one million vertices.")
         }
         for p in points {
@@ -160,6 +173,9 @@ public struct CurveSource: Codable, Sendable, Hashable {
         return Value(position: position, radius: a.radius * (1 - f) + b.radius * f,
                      tilt: a.tilt * (1 - f) + b.tilt * f)
     }
+
+    /// The path at a curve parameter from 0 to 1, whatever the trim range.
+    func location(at t: Double) -> SIMD3<Double> { value(at: t).position }
 
     /// Follow the native parameterization, independent of tessellation density.
     public func pointAndTangent(at time: Double) throws -> (point: SIMD3<Double>, tangent: SIMD3<Double>) {
@@ -355,44 +371,12 @@ public struct CurveSource: Codable, Sendable, Hashable {
     public var closed: Bool { cyclic && trimStart == 0 && trimEnd == 1 }
 
     public func generateMesh(id: MeshID = MeshID()) throws -> MeshHandle {
-        var rings = try frames()
-        if closed { rings.removeLast() }
-        if fill { return try filledFace(id: id, points: rings.map(\.position)) }
-        var vertices: [SIMD3<Double>] = []
-        var counts: [UInt32] = []
-        var indices: [UInt32] = []
-        var uv: [SIMD2<Float>] = []
-        let n = profileSides
-        func point(_ row: Int, _ col: Int) -> UInt32 {
-            UInt32((row % rings.count) * n + col % n)
+        if fill {
+            var rings = try frames()
+            rings.removeLast()
+            return try filledFace(id: id, points: rings.map(\.position))
         }
-        let segments = closed ? rings.count : rings.count - 1
-        for (i, frame) in rings.enumerated() {
-            for j in 0..<n {
-                let angle = 2 * Double.pi * Double(j) / Double(n)
-                let offset = frame.normal * cos(angle) + frame.binormal * sin(angle)
-                vertices.append(frame.position + frame.radius * offset)
-                if i == segments { continue }
-                let a = Float(j) / Float(n), b = Float(j + 1) / Float(n)
-                let c = Float(i) / Float(segments), d = Float(i + 1) / Float(segments)
-                counts.append(4)
-                indices += [point(i,j), point(i,j+1), point(i+1,j+1), point(i+1,j)]
-                uv += [SIMD2(a,c), SIMD2(b,c), SIMD2(b,d), SIMD2(a,d)]
-            }
-        }
-        if capEnds && !closed {
-            for row in [0, rings.count - 1] {
-                counts.append(UInt32(n))
-                for k in 0..<n {
-                    let j = row == 0 ? n - 1 - k : k
-                    indices.append(point(row, j))
-                    let angle = 2 * Float.pi * Float(j) / Float(n)
-                    uv.append(SIMD2(0.5 + 0.5 * cos(angle), 0.5 + 0.5 * sin(angle)))
-                }
-            }
-        }
-        return try MeshHandle.buildFromRaw(id: id, positions: vertices, faceCornerCounts: counts,
-                                            faceVertexIndices: indices, cornerUVs: uv).get().mesh
+        return try CurveSweep.mesh(self, id: id)
     }
 
     private func filledFace(id: MeshID, points: [SIMD3<Double>]) throws -> MeshHandle {

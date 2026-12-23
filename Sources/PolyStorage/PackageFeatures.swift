@@ -45,9 +45,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryScene = "geometry-scene.v1"
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
+    case curveTools = "curve-tools.v1"
 
     public var minimumReader: String {
         switch self {
+        case .curveTools: return "1.16.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -80,6 +82,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -285,6 +288,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
                 features.append(.spzCloud)
             }
+            if snapshot.geometrySources.values.contains(where: \.usesCurveTools) { features.append(.curveTools) }
         }
         let minimum = features.compactMap { SemanticVersion(parsing: $0.minimumReader) }.max()
         return (minimum?.description ?? PolyStorageModule.currentMinimumReaderVersion, features.map(\.rawValue).sorted())

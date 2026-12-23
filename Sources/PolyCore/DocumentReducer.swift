@@ -568,6 +568,7 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
+                next.retargetCurveLinks(oldToNewMesh)
                 nextSelection.selectedObjectIDs = createdObjectIDs
                 nextSelection.activeObjectID = createdObjectIDs.last
                 nextSelection.clearComponentSelection()
@@ -2057,6 +2058,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Expected an individual document command.")
             }
 
+            diagnostics += next.reconcileCurveLinks(from: snapshot)
+
             if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
                snapshot.unknownOptionalJSON["manifest:sourceInventory"] != data || snapshot.images != next.images {
                 struct Links: Decodable {
@@ -2481,8 +2484,7 @@ public enum DocumentReducer {
         }
         for id in Set(before.geometrySources.keys).union(after.geometrySources.keys)
             where before.geometrySources[id] != after.geometrySources[id] {
-            bytes += (try? before.geometrySources[id]?.encoded().count) ?? 0
-            bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
+            bytes += (before.geometrySources[id]?.estimatedBytes ?? 0) + (after.geometrySources[id]?.estimatedBytes ?? 0)
         }
 
         if before.textBlocks != after.textBlocks {
