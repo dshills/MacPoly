@@ -749,6 +749,7 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.registerPhysics()
+        reg.registerEffects()
 
         // Render
         reg.register(CommandDescriptor(

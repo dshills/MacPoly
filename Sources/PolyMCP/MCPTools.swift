@@ -18,6 +18,7 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var effects = EffectsService.live
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
@@ -26,7 +27,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + effectSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4247,7 +4248,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_add_particle_emitter",
-            description: "Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.",
+            description: "Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Emitter mesh object name or UUID."),
@@ -4543,6 +4544,9 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "object_particles": return try await handleObjectParticles(arguments)
+            case "force_field": return try await handleForceField(arguments)
+            case "object_shatter": return try await handleObjectShatter(arguments)
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)

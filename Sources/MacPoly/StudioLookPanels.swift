@@ -580,8 +580,8 @@ struct ViewOptionsPanel: View {
         StudioPanelFrame("View Options", width: 320) {
             VStack(alignment: .leading, spacing: 9) {
                 Toggle("Show edges on top of surfaces", isOn: $editor.overlayOptions.showWireframeOverlay)
-                Toggle("Show physics shapes, joints and pins", isOn: $editor.overlayOptions.showPhysics)
-                    .help("Collision shapes and pinned points of the selection, and the joints of the scene. Renders and exports never show them.")
+                Toggle("Show physics shapes, joints, pins and forces", isOn: $editor.overlayOptions.showPhysics)
+                    .help("Collision shapes and pinned points of the selection, and the joints, forces and hidden emitters of the scene. Renders and exports never show them.")
                     .accessibilityIdentifier("macpoly.viewOptions.physics")
                 HStack {
                     Toggle("See and select through objects", isOn: Binding(

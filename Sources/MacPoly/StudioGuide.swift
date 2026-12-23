@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, other }
+    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, force(turns: Bool), other }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -34,6 +34,8 @@ struct StudioGuide: Equatable {
         /// Set while a brush paints color onto the object.
         var isPainting = false
         var isUnwrapping = false
+        /// The object whose breaking point the next click chooses.
+        var breaking: String?
         var tool = "Move"
         /// What pressing Simulate would do for the scene. Nil when there is no need to.
         var physicsRun: String?
@@ -56,6 +58,8 @@ struct StudioGuide: Equatable {
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
             steps = [Step(text)] + (points > 1 ? [Step("Apply", key: "↩")] : [])
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
+        } else if let object = now.breaking {
+            steps = [Step("Click \(object) where it should break the most"), Step("Cancel", key: "⎋")]
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
@@ -101,6 +105,10 @@ struct StudioGuide: Equatable {
             case .spring:
                 steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .force(let turns):
+                let verb = ["Move": "Drag the arrows to move the force", "Rotate": turns ? "Drag the rings to aim the force" : nil][now.tool] ?? nil
+                steps = [Step(verb ?? (turns ? "Choose Move or Rotate on the left to place and aim the force" : "Choose Move on the left to place the force")),
+                         Step("Set its strength and reach on the right"), command("Play", "animate.playPause")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }

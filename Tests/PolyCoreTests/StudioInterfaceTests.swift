@@ -10,6 +10,13 @@ final class StudioInterfaceTests: XCTestCase {
         return StudioGuide(now).steps.map(\.text)
     }
 
+    func testForcesAndBreakingPointsSayWhatToDo() {
+        XCTAssertEqual(guide { $0.subject = .force(turns: true) }.first, "Drag the arrows to move the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: true); $0.tool = "Rotate" }.first, "Drag the rings to aim the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: false); $0.tool = "Rotate" }.first, "Choose Move on the left to place the force")
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.breaking = "Vase" }, ["Click Vase where it should break the most", "Cancel"])
+    }
+
     func testEverySituationHasSomethingToDoNext() {
         for workspace in WorkspaceKind.allCases {
             for mode in InteractionMode.allCases {

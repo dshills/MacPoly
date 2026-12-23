@@ -255,6 +255,7 @@ public final class DocumentEditorState {
     let references = ReferenceTool()
     let knife = KnifeTool()
     let physicsCanvas = PhysicsCanvas()
+    let effectsCanvas = EffectsCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
     public var selectedPhysicsJointID: UUID? {
         didSet { if oldValue != selectedPhysicsJointID { onRequestViewportRedraw?() } }
@@ -271,6 +272,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     let physics = PhysicsController()
+    let effects = EffectsController()
     let materialNodes = MaterialNodeSession()
     private(set) var activePaintStroke: TilePaintStroke?
     private var paintRequest: HistoryRequest?
@@ -385,7 +387,8 @@ public final class DocumentEditorState {
         let history = TransactionHistory(initialSnapshot: initialSnapshot)
         self.history = history
         self.sessionReports = history.enableReports()
-        self.evaluator = SceneEvaluator()
+        // The canvas never waits for particles. Renders and exports have evaluators of their own, which do.
+        self.evaluator = SceneEvaluator(particles: .nearest)
         self.snapshot = initialSnapshot
         self.selection = initialSnapshot.defaultInitialSelection
         self.editorCamera = EditorCameraState(persisted: preferences.lastEditorCamera)
@@ -572,6 +575,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         physics.close()
+        effects.close()
         materialNodes.close()
         clearPaintStroke()
         previews.close()
@@ -757,6 +761,8 @@ public final class DocumentEditorState {
                     worldMatrix: worldMat,
                     isSelected: isSel
                 ))
+            case .empty where obj.forceField != nil && overlayOptions.showPhysics:
+                break // Its own symbol is drawn with the physics shapes.
             case .empty:
                 icons.append(SceneIconOverlayItem(
                     objectID: oid,
@@ -4189,6 +4195,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
+        case _ where id.hasPrefix("effects."): runEffectCommand(String(id.dropFirst(8)))
         default: break
         }
     }

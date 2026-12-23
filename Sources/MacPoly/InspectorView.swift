@@ -246,6 +246,8 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)
+                                ParticleSection(editor: editorState)
+                                ShatterSection(editor: editorState, object: obj)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 shapeKeysSection(obj: obj, meshData: mData)
                                 advancedModelingSection(obj: obj)
@@ -257,7 +259,7 @@ public struct InspectorView: View {
                             case .light(let light):
                                 lightSection(obj: obj, light: light)
                             case .empty:
-                                EmptyView()
+                                ForceSection(editor: editorState)
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
@@ -653,6 +655,7 @@ public struct InspectorView: View {
                 }
             case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
+            case .empty where obj.forceField != nil: return (obj.forceField?.kind.symbol ?? "wind", AppleStudioPalette.emptyTint, "Force")
             case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
@@ -955,7 +958,7 @@ public struct InspectorView: View {
                     Button("Hair / Fur / Grass Strands") {
                         _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true))))
                     }
-                    Button("Particle Emitter (Fountain)") {
+                    Button("Particle Loop (Fountain)") {
                         _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28.0, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false))))
                     }
                 }
@@ -1594,6 +1597,7 @@ public struct InspectorView: View {
             .font(.caption)
 
         case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            StudioHint("A ready-made loop that ignores forces and obstacles. For particles that react to the scene, use Particles further down.")
             Picker("Preset", selection: Binding(
                 get: { preset },
                 set: { p in

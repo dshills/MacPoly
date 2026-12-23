@@ -567,7 +567,7 @@ public struct SceneTreeView: View {
         let showFlags = isHovered || isSelected || !object.viewportVisible || !object.renderVisible || object.locked
 
         return HStack(spacing: 6) {
-            Image(systemName: iconName(for: object.kind))
+            Image(systemName: object.forceField?.kind.symbol ?? iconName(for: object.kind))
                 .foregroundStyle(isActive ? colors.accent : iconTint(for: object.kind))
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 18)

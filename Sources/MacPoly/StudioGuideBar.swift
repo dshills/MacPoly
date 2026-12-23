@@ -33,11 +33,13 @@ struct StudioGuideBar: View {
             case .mesh: .mesh
             case .camera: .camera
             case .light: .light
+            case .empty where object.forceField != nil: .force(turns: object.forceField?.kind.turning != nil)
             default: .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
         if let joint = editor.physicsCanvas.selected(in: editor) { now.subject = joint.hasTwoEnds ? .spring : .joint }
+        if editor.effectsCanvas.isChoosingPoint(in: editor) { now.breaking = editor.activeObject?.name }
         return StudioGuide(now)
     }
 
@@ -56,7 +58,10 @@ struct StudioGuideBar: View {
         .frame(height: AppleStudioMetrics.statusHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
-        .task(id: editor.snapshot.revision) { editor.physics.refresh(from: editor) }
+        .task(id: editor.snapshot.revision) {
+            editor.physics.refresh(from: editor)
+            editor.effects.follow(editor)
+        }
     }
 
     @ViewBuilder private var next: some View {

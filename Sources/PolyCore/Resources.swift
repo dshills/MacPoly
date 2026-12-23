@@ -209,7 +209,7 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .wireframe: return "Wireframe"
         case .screw: return "Screw"
         case .hairStrands: return "Hair / Fur / Grass"
-        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particles (\(preset.displayName))"
+        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particle Loop (\(preset.displayName))"
         }
     }
 }

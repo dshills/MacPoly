@@ -12,7 +12,9 @@ struct AddPanel: View {
         var title: String
         var symbol: String
         var keywords = ""
+        var help: String?
         var picture: (@Sendable () throws -> MeshHandle)? = nil
+        var scene: (@Sendable () throws -> DocumentSnapshot)? = nil
         var add: @MainActor (DocumentEditorState) -> Void
 
         static func mesh(_ title: String, _ symbol: String, name: String, lift: Double, keywords: String = "",
@@ -61,6 +63,16 @@ struct AddPanel: View {
                 kind: .camera(CameraData()))
     ]
 
+    private static let particles: [Entry] = ParticleStarter.allCases.map { starter in
+        Entry(id: "particles.\(starter.rawValue)", title: starter.title, symbol: starter.symbol, keywords: "particles emitter effect fountain water fire \(starter.line)",
+              help: "\(starter.line). Adds a small shape that gives them off.", scene: { try ParticlePictures.scene(starter) }) { $0.addEmitter(starter) }
+    }
+
+    private static let forces: [Entry] = ForceField.Kind.allCases.map { kind in
+        Entry(id: "force.\(kind.rawValue)", title: kind.title, symbol: kind.symbol, keywords: "force field particles physics \(kind.line)",
+              help: "\(kind.line). Moves particles, falling objects, cloth and soft bodies.") { $0.addForce(kind) }
+    }
+
     private static let pictures: [Entry] = [
         Entry(id: "reference", title: "Reference Picture", symbol: "photo.badge.plus", keywords: "image blueprint photo background plan") {
             $0.references.chooseFiles(in: $0)
@@ -101,9 +113,11 @@ struct AddPanel: View {
                         }
                     }
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
+                    group("Particles", matching(Self.particles), columns: 6, height: 56)
+                    group("Forces", matching(Self.forces), columns: 4, height: 48)
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.lights, Self.particles, Self.forces, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }
@@ -123,9 +137,14 @@ struct AddPanel: View {
                         if let picture = entry.picture {
                             StudioTile(title: entry.title, key: "mesh.\(entry.id)", symbol: entry.symbol, height: height,
                                        help: "Add \(entry.title)") { .mesh(picture) } action: { place(entry) }
+                        } else if let scene = entry.scene {
+                            StudioTile(title: entry.title, key: "scene.\(entry.id)", symbol: entry.symbol, height: height,
+                                       help: entry.help ?? "Add \(entry.title)") { .scene(scene) } action: { place(entry) }
+                                .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         } else {
                             StudioSymbolTile(title: entry.title, symbol: entry.symbol, height: height,
-                                             help: "Add \(entry.title)") { place(entry) }
+                                             help: entry.help ?? "Add \(entry.title)") { place(entry) }
+                                .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         }
                     }
                 }

@@ -107,7 +107,8 @@ public final class ViewportMTKView: MTKView {
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
-        overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
+        overlays.physics = editorState.effectsCanvas.overlay(over: editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop),
+                                                             in: editorState, backdrop: overlays.backdrop)
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket
@@ -388,6 +389,17 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // The next click is where the object breaks.
+        if editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            dragMode = .none
+            switch renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) {
+            case .hit(let hit): editorState.effectsCanvas.setPoint((hit.objectID, hit.worldPoint), in: editorState)
+            case .empty: editorState.effectsCanvas.setPoint(nil, in: editorState)
+            case .stale: break
+            }
+            return
+        }
+
         // Interactive 3D Gizmo hit-testing FIRST in Object or Edit mode (V1.1)
         if tryBeginGizmoDrag(at: pt) {
             return
@@ -396,6 +408,11 @@ public final class ViewportMTKView: MTKView {
         // Joints are drawn over the model, so they are also picked before it.
         if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
                                                                 size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
+            dragMode = .none
+            return
+        }
+
+        if editorState.effectsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)), toggle: mods.contains(.shift), in: editorState) {
             dragMode = .none
             return
         }
@@ -745,6 +762,10 @@ public final class ViewportMTKView: MTKView {
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {
             editorState.references.stopMarking(in: editorState)
+            return
+        }
+        if keyCode == 53 && editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            editorState.effectsCanvas.stopChoosing(in: editorState)
             return
         }
         if keyCode == 53 && editorState.physicsCanvas.selected(in: editorState) != nil {
