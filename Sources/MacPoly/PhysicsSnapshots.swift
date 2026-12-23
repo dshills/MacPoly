@@ -176,7 +176,7 @@ extension InterfacePicture {
         },
         Column { state in
             joined(state, .hinge)
-            state.physics.selectedJoint = nil
+            state.selectedPhysicsJointID = nil
             give("Door", ObjectPhysics(kind: .obstacle), state)
             _ = state.commit(.setLocked(objectIDs: [id("Door", state)], locked: true))
         },
@@ -192,7 +192,7 @@ extension InterfacePicture {
         Column(.scene) { _ in },
         Column(.scene) { state in
             joined(state, .hinge)
-            state.physics.selectedJoint = nil
+            state.selectedPhysicsJointID = nil
             state.setPhysicsWorld { $0.gravity = [0, -1.62, 0]; $0.wind = [3, 0, 1]; $0.groundHeight = nil; $0.timeScale = 0.25; $0.apply(.fine) }
         },
         Column { state in

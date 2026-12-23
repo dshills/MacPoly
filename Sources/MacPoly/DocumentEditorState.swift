@@ -254,6 +254,11 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let knife = KnifeTool()
+    let physicsCanvas = PhysicsCanvas()
+    /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
+    public var selectedPhysicsJointID: UUID? {
+        didSet { if oldValue != selectedPhysicsJointID { onRequestViewportRedraw?() } }
+    }
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -483,6 +488,7 @@ public final class DocumentEditorState {
         case .object:
             let count = selection.selectedObjectIDs.count
             if let picture = references.selected(in: self) { return "Picture: \(picture.name)" }
+            if let joint = physicsCanvas.selected(in: self) { return "Joint: \(joint.name)" }
             if count == 0 { return "Nothing selected" }
             if count == 1, let name = activeObject?.name {
                 return "Object: \(name)"
@@ -1187,6 +1193,7 @@ public final class DocumentEditorState {
         var next = history.currentSelection
         mutate(&next)
         if !next.selectedObjectIDs.isEmpty { references.deselect() }
+        selectedPhysicsJointID = nil
         history.updateSelection(next)
         reevaluateScene()
     }
@@ -1544,8 +1551,9 @@ public final class DocumentEditorState {
 
         let label = gizmoActionLabel(for: session.tool)
 
-        if references.selected(in: self) != nil {
-            guard references.beginDrag(in: self) else { return false }
+        let holdsJoint = physicsCanvas.selected(in: self) != nil
+        if holdsJoint || references.selected(in: self) != nil {
+            guard holdsJoint ? physicsCanvas.beginDrag(in: self) : references.beginDrag(in: self) else { return false }
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
@@ -1613,6 +1621,10 @@ public final class DocumentEditorState {
         activeGizmoReadout = delta.readoutLabel
         if references.isDragging {
             references.drag(delta, session: session, in: self)
+            return
+        }
+        if physicsCanvas.isDragging {
+            physicsCanvas.drag(delta, session: session, in: self)
             return
         }
         let label = gizmoActionLabel(for: session.tool)
@@ -1720,6 +1732,7 @@ public final class DocumentEditorState {
         let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
         clearGizmoDragState()
         if references.isDragging { return references.endDrag(in: self) }
+        if physicsCanvas.isDragging { return physicsCanvas.endDrag(in: self) }
 
         let result = history.commitPreview(policy: .warn)
         let committed: Bool
@@ -1750,6 +1763,7 @@ public final class DocumentEditorState {
         guard activeGizmoDrag != nil || !gizmoBaseTransforms.isEmpty else { return }
         clearGizmoDragState()
         references.cancelDrag()
+        physicsCanvas.cancelDrag()
         history.cancelPreview()
         statusBannerMessage = nil
         reevaluateScene()
@@ -1962,7 +1976,8 @@ public final class DocumentEditorState {
                 }
                 do {
                     snapScene = try SnapScene(snapshot: history.committedSnapshot, evaluated: targets,
-                                              excluding: Set(selection.selectedObjectIDs), settings: snapSettings)
+                                              excluding: physicsCanvas.isDragging ? [] : Set(selection.selectedObjectIDs),
+                                              settings: snapSettings)
                 } catch {
                     editPreviewError = error.localizedDescription
                     statusBannerMessage = editPreviewError
@@ -1996,6 +2011,16 @@ public final class DocumentEditorState {
         }
         guard isMetalAvailable else {
             reportTransientError("Editing is disabled until a valid Metal device is available.")
+            return
+        }
+        if let joint = physicsCanvas.selected(in: self) {
+            // The keys that move objects bring up the handles instead, so that they never move the object behind a joint.
+            switch kind {
+            case .move: setActiveGizmoTool(.translate)
+            case .rotate where joint.hasTwoEnds: reportTransientError("Move the two ends of this joint to change its direction.")
+            case .rotate: setActiveGizmoTool(.rotate)
+            default: reportTransientError("A joint has no size. Move or turn it.")
+            }
             return
         }
         if kind == .extrudeEdges {
@@ -2726,6 +2751,7 @@ public final class DocumentEditorState {
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
         if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
+        if let joint = physicsCanvas.selected(in: self) { physicsCanvas.remove(joint.id, in: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
@@ -4324,6 +4350,7 @@ public final class DocumentEditorState {
 
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
         if let picture = references.selected(in: self) { return references.pivot(of: picture) }
+        if physicsCanvas.selected(in: self) != nil { return physicsCanvas.pivot(in: self) }
         if pivotMode == .cursor3D {
             return selection.cursor3D
         }
@@ -4380,6 +4407,7 @@ public final class DocumentEditorState {
         if let picture = references.selected(in: self), transformSpace == .local || activeGizmoTool == .scale {
             return picture.frame
         }
+        if transformSpace == .local, let pose = physicsCanvas.pose(in: self) { return pose.rotation.toMatrix3x3() }
         if transformSpace == .custom, let customBasis { return customBasis }
         if transformSpace == .local, let activeID = selection.activeObjectID,
            let m = currentPacket?.worldMatrices[activeID]?.upperLeft3x3 {

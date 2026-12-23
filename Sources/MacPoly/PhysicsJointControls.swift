@@ -103,7 +103,7 @@ struct PhysicsJointList: View {
 
     var body: some View {
         ForEach(joints) { joint in
-            PhysicsJointRow(editor: editor, joint: joint, isOpen: editor.physics.selectedJoint == joint.id)
+            PhysicsJointRow(editor: editor, joint: joint, isOpen: editor.selectedPhysicsJointID == joint.id)
         }
     }
 }
@@ -117,7 +117,7 @@ private struct PhysicsJointRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Button { editor.physics.selectedJoint = isOpen ? nil : joint.id } label: {
+                Button { editor.selectedPhysicsJointID = isOpen ? nil : joint.id } label: {
                     HStack(spacing: 8) {
                         Image(systemName: joint.kind.symbol).font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(joint.isEnabled ? colors.accent : Color.secondary).frame(width: 20)

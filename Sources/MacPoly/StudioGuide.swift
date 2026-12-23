@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, other }
+    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, other }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -94,6 +94,13 @@ struct StudioGuide: Equatable {
             case .picture:
                 steps = [Step("Move or resize the picture here, or set its real size on the right"), command("Frame", "viewport.frameSelection")]
             case .lockedPicture: steps = [Step("This picture is locked. Unlock it on the right to change it"), command("Frame", "viewport.frameSelection")]
+            case .joint:
+                let verb = ["Move": "Drag the arrows to move the joint", "Rotate": "Drag the rings to turn its axis"][now.tool]
+                    ?? "Choose Move or Rotate on the left to place the joint"
+                steps = [Step(verb), Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .spring:
+                steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
+                         Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }

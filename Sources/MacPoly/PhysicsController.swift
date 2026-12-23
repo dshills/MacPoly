@@ -27,8 +27,6 @@ final class PhysicsController {
     private(set) var status = PhysicsRun.Status.empty
     /// What the engine would say about the scene right now, warnings included.
     private(set) var problems = [PhysicsProblem]()
-    /// The joint whose settings are open.
-    var selectedJoint: UUID?
 
     @ObservationIgnored private var job: Task<PhysicsBake, any Error>?
     @ObservationIgnored private var serial = 0

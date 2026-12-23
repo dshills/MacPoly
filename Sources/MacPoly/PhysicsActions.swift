@@ -61,7 +61,7 @@ extension DocumentEditorState: PhysicsHost {
             let old = snapshot.physics ?? ScenePhysics()
             let add = DocumentCommand.setScenePhysics(world: old.world, joints: old.joints + [joint])
             if commit(.batch(commands: (missing.isEmpty ? [] : [.setObjectPhysics(settings: missing)]) + [add], label: "Add \(kind.title) Joint")) {
-                physics.selectedJoint = joint.id
+                selectedPhysicsJointID = joint.id
             }
         }
     }
