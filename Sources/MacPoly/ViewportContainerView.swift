@@ -107,6 +107,7 @@ struct ViewportContainerView: View {
                     if let session = editorState.modalSession { modalHUDView(session) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                    if editorState.rig.owns(editorState) || editorState.rig.job != nil { RigHUD(editor: editorState) }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { statusBadges }.fixedSize()
                         VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
@@ -153,6 +154,10 @@ struct ViewportContainerView: View {
             notice(String(format: "Soft Select, %.2f m", editorState.proportionalRadius), "circle.circle",
                    help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
+        }
+        if editorState.rig.trails.isOn {
+            notice("Motion Trails", "point.topleft.down.to.point.bottomright.curvepath", help: "Click to turn off") { editorState.rig.run("animate.motionTrails", editor: editorState) }
+                .accessibilityIdentifier("macpoly.viewport.trailsBadge")
         }
         if editorState.isTurntableActive {
             notice("Turning", "rotate.3d", help: "Click to stop") { editorState.stopTurntable() }

@@ -288,6 +288,7 @@ public final class ViewportMTKView: MTKView {
         editorState.quadDraw.leave(editor: editorState)
         editorState.knife.leave(editor: editorState)
         editorState.paint.leave()
+        editorState.rig.leave(editor: editorState)
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
@@ -297,7 +298,8 @@ public final class ViewportMTKView: MTKView {
         let pt = convert(event.locationInWindow, from: nil)
         lastHoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
-            || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState) {
+            || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
+            || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState) {
             renderer.recordInput()
         } else if editorState.paint.isOn {
             editorState.paint.hover(SIMD2(pt.x, pt.y), view: paintView())
@@ -345,7 +347,8 @@ public final class ViewportMTKView: MTKView {
             return
         }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
-            || editorState.knife.press(pt, view: quadDrawView(), editor: editorState) {
+            || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
+            || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState) {
             dragMode = .none
             return
         }
@@ -397,6 +400,16 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.rig.isPosing(editorState) {
+            if editorState.rig.pickBone(pt, toggle: mods.contains(.shift), view: quadDrawView(), editor: editorState) {
+                dragMode = .none
+            } else {
+                boxContext = token
+                dragMode = .boxSelect(start: pt, current: pt)
+            }
+            return
+        }
+
         // Double-click edit edge -> quad edge loop selection (UI-02)
         if event.clickCount == 2 && editorState.selection.mode == .edit && editorState.selection.domain == .edge {
             let outcome = pickEditableComponent(at: SIMD2(Double(pt.x), Double(pt.y)), token: token)
@@ -428,6 +441,12 @@ public final class ViewportMTKView: MTKView {
             lastMousePoint = pt
             lastHoverPoint = pt
             editorState.quadDraw.drag(pt, view: quadDrawView(), editor: editorState)
+            return
+        }
+        if editorState.rig.isHolding {
+            lastMousePoint = pt
+            lastHoverPoint = pt
+            editorState.rig.move(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             return
         }
         let dx = Double(pt.x - lastMousePoint.x)
@@ -528,6 +547,11 @@ public final class ViewportMTKView: MTKView {
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
+        if editorState.rig.isHolding {
+            editorState.rig.release(editor: editorState)
+            dragMode = .none
+            return
+        }
         switch dragMode {
         case .boxSelect(let start, _):
             onSelectionBoxChanged?(nil)
@@ -542,6 +566,7 @@ public final class ViewportMTKView: MTKView {
             if rect.width >= 4.0 || rect.height >= 4.0 {
                 performBoxSelect(rect: rect, additive: event.modifierFlags.contains(.shift), token: token)
             } else if !event.modifierFlags.contains(.shift) {
+                if editorState.rig.isPosing(editorState) { editorState.rig.clearBones(editor: editorState); break }
                 // Empty click selects a picture behind the scene, or clears the selection (UI-03)
                 if !pickReference(at: start, overModel: false, token: token) { editorState.clearSelection() }
             }
@@ -676,6 +701,11 @@ public final class ViewportMTKView: MTKView {
             }
         }
 
+        if editorState.rig.isHolding {
+            if keyCode == 53 { editorState.rig.cancelHold(editor: editorState) }
+            return
+        }
+
         // Active gizmo drag: Escape cancels cleanly, Return commits
         if editorState.activeGizmoDrag != nil {
             if keyCode == 53 { // Escape
@@ -748,6 +778,7 @@ public final class ViewportMTKView: MTKView {
         }
 
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.knife.key(keyCode, editor: editorState) { return }
+        if mods.intersection([.command, .option, .control]).isEmpty, editorState.rig.key(keyCode, chars, editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
             editorState.quadDraw.escape(editor: editorState)
             return
@@ -996,6 +1027,10 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func performBoxSelect(rect: CGRect, additive: Bool, token: PickContextToken) {
+        if editorState.rig.isPosing(editorState) {
+            editorState.rig.boxSelect(rect, additive: additive, view: quadDrawView(), editor: editorState)
+            return
+        }
         switch editorState.selection.mode {
         case .object:
             switch renderer.boxSelectObjects(rect: rect, expectedContext: token) {

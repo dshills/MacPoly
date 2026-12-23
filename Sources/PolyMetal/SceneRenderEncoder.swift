@@ -993,6 +993,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
             overlayContext.brushCursor != nil || overlayContext.snapMarker != nil || overlayContext.sketch != nil || overlayContext.sculptTint != nil ||
+            overlayContext.weights != nil ||
             !overlayContext.weightHeatmapPoints.isEmpty
         // Only one previous frame is resident. Encoded commands hold their own references.
         var current = OverlayBuffers()
@@ -1169,6 +1170,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
                 drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
             }
+        }
+
+        if let weights = overlayContext.weights {
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setCullMode(.back)
+            weights.draw(encoder, frame: frame, camera: camPos)
         }
 
         if let sketch = overlayContext.sketch {
