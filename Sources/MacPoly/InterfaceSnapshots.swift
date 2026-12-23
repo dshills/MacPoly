@@ -4,6 +4,7 @@ import SwiftUI
 import PolyCore
 import PolyEvaluation
 import PolyMetal
+import simd
 
 /// Takes pictures of the interface without using the screen, pointer or keyboard.
 ///
@@ -271,7 +272,111 @@ struct InterfacePicture {
         }
     }
 
+    private struct Unexpected: Error { let what: String }
+    private static func expect(_ ok: Bool, _ what: String) throws { if !ok { throw Unexpected(what: what) } }
+
+    /// A dense ball that was sculpted, painted and masked through the same calls as the pointer makes.
+    private static func sculpt(_ name: String, open: [String], appearance: StudioAppearance = .dark, shading: ShadingMode = .solid,
+                               _ more: @escaping @MainActor (DocumentEditorState, QuadDrawTool.Lens) async throws -> Void = { _, _ in }) -> InterfacePicture {
+        InterfacePicture("sculpt-" + name, size: NSSize(width: 1500, height: 1080), appearance: appearance, stage: .sculpt) { controller in
+            let state = editor(controller), defaults = UserPreferences.shared.defaults
+            for section in ["Brush Settings", "macpoly.sculpt.detail", "Mirror and Repeat", "macpoly.sculpt.faceSets", "Protect Areas",
+                            "macpoly.sculpt.stamp", "macpoly.sculpt.trim"] {
+                defaults.set(open.contains(section), forKey: "macpoly.section.open.\(section)")
+            }
+            let ball = try MeshHandle.uvSphere(radius: 1, segments: 160, rings: 100).commitTriangulate().get().mesh
+            _ = replaceCube(state, name: "Head", with: ball)
+            state.setInteractionMode(.sculpt)
+            state.shadingMode = shading
+            state.frameSelection()
+            try await Task.sleep(for: .milliseconds(500))
+            guard let camera = state.currentPacket?.activeCamera else { return }
+            let toward = simd_normalize(camera.position), right = simd_normalize(simd_cross(camera.up, toward)), up = simd_cross(toward, right)
+            func at(_ x: Double, _ y: Double) -> SIMD3<Double> { simd_normalize(toward + right * x + up * y) }
+            @MainActor func stroke(_ points: [SIMD3<Double>]) throws {
+                let before = state.snapshot.revision
+                state.beginSculptStroke(worldPoint: points[0], worldNormal: points[0], pressure: 1)
+                for p in points.dropFirst() { state.continueSculptStroke(worldPoint: p, worldNormal: simd_normalize(p), pressure: 1) }
+                state.endSculptStroke()
+                try expect(state.snapshot.revision == before + 1, "stroke: \(state.statusBannerMessage ?? "")")
+            }
+            state.sculptSettings.brush = .faceSet
+            state.sculptSettings.radiusMeters = 0.35
+            try stroke([at(-0.5, 0.5), at(-0.3, 0.6)])
+            try stroke([at(0.6, 0.35), at(0.6, -0.1)])
+            try expect(state.sculptTool.faceSets(in: state).count == 2, "two sets")
+            state.sculptSettings.brush = .draw
+            state.sculptSettings.strength = 0.6
+            state.sculptSettings.useStamp(.scales)
+            state.sculptSettings.placeStamp(.rolled)
+            try stroke((0...12).map { at(-0.75 + 0.11 * Double($0), -0.35) })
+            let size = state.viewportSizePoints
+            try await more(state, .init(viewProjection: camera.viewProjMatrix, size: SIMD2(Double(size.width), Double(size.height))))
+        }
+    }
+
+    private static func settle(_ state: DocumentEditorState) async throws {
+        for _ in 0..<200 where state.sculptTool.isBusy { try await Task.sleep(for: .milliseconds(50)) }
+        try expect(!state.sculptTool.isBusy, "the edit finishes")
+    }
+
+    private static func outline(_ state: DocumentEditorState, _ lens: QuadDrawTool.Lens, _ gesture: SculptTool.Gesture,
+                                _ x: Double, _ y: Double, _ radius: Double, release: Bool = true) async throws {
+        state.sculptTool.start(gesture, editor: state)
+        for i in 0...40 {
+            let angle = 2 * Double.pi * Double(i) / 44, r = radius * (1 + 0.12 * sin(3 * angle))
+            let p = NSPoint(x: lens.size.x / 2 + x + r * cos(angle), y: lens.size.y / 2 + y + r * sin(angle))
+            _ = i == 0 ? state.sculptTool.press(p, view: lens, editor: state) : state.sculptTool.drag(p, editor: state)
+        }
+        guard release else { return }
+        let before = state.snapshot.revision
+        _ = state.sculptTool.release(editor: state)
+        try await settle(state)
+        try expect(state.snapshot.revision == before + 1, "outline: \(state.statusBannerMessage ?? "")")
+    }
+
+    private static func sculptSets(_ state: DocumentEditorState, _ lens: QuadDrawTool.Lens) async throws {
+        try await outline(state, lens, .init(purpose: .mask, isLasso: true), 0, 0, 70)
+        state.sculptTool.stop(editor: state)
+        state.sculptTool.edit(.hide(1), in: state)
+        try await settle(state)
+        try expect(state.sculptTool.faceSets(in: state).first?.hidden == true, "the set is hidden")
+        try expect(state.sculptTool.trimObstacle(in: state) != nil, "no trimming with hidden parts")
+        let shown = state.currentPacket?.instances.first { $0.objectID == state.selection.activeObjectID }
+            .flatMap { state.currentPacket?.meshes[$0.contentKey]?.meshHandle.faceCount } ?? 0
+        try expect(shown > 0 && shown < state.activeMeshHandle?.faceCount ?? 0, "hidden faces leave the view, not the mesh")
+        state.sculptSettings.faceSet = 2
+        state.sculptSettings.brush = .faceSet
+    }
+
+    private static func sculptTrim(_ state: DocumentEditorState, _ lens: QuadDrawTool.Lens) async throws {
+        try await outline(state, lens, .init(purpose: .trim, isLasso: true), 170, 150, 110)
+        try expect(try state.activeMeshHandle?.inspect().get().isWatertight == true, "the cut is closed")
+        try await outline(state, lens, .init(purpose: .trim, isLasso: true), -150, 60, 80, release: false)
+    }
+
+    private static func sculptPose(_ state: DocumentEditorState, _ lens: QuadDrawTool.Lens) async throws {
+        try await outline(state, lens, .init(purpose: .mask, isLasso: true), 0, 0, 60)
+        state.sculptTool.stop(editor: state)
+        state.sculptTool.editMask(.blur, in: state)
+        try await settle(state)
+        state.sculptTool.extractMask(thickness: 0.05, in: state)
+        try await settle(state)
+        try expect(state.snapshot.objects.values.contains { $0.name == "Head Extract" }, "the masked part is an object")
+        // Back to the sculpt, with the new object lying on it.
+        if let head = state.snapshot.objects.values.first(where: { $0.name == "Head" }) { _ = state.commit(.selectObjects(ids: [head.id])) }
+        state.setInteractionMode(.sculpt)
+        try await outline(state, lens, .init(purpose: .mask, frontOnly: false), 120, -120, 60, release: false)
+        state.sculptSettings.options.autoMask = [.faceSet, .cavities]
+    }
+
     static let all: [InterfacePicture] = [
+        sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
+        sculpt("sets-light", open: ["macpoly.sculpt.faceSets", "Protect Areas"], appearance: .light, sculptSets),
+        sculpt("trim", open: ["macpoly.sculpt.stamp", "macpoly.sculpt.trim"], sculptTrim),
+        sculpt("trim-light", open: ["macpoly.sculpt.stamp", "macpoly.sculpt.trim"], appearance: .light, sculptTrim),
+        sculpt("protect", open: ["Protect Areas"], shading: .materialPreview, sculptPose),
+        sculpt("protect-light", open: ["Protect Areas"], appearance: .light, shading: .materialPreview, sculptPose),
         InterfacePicture("curve-chain") { try chain(editor($0)) },
         InterfacePicture("curve-chain-light", appearance: .light) { try chain(editor($0)) },
         InterfacePicture("curve-missing", appearance: .light) { controller in

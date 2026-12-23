@@ -172,6 +172,41 @@ final class SculptSurfaceTests: XCTestCase {
         try assertClosed(try mesh.trimming(flatView(eight), fill: false))
     }
 
+    /// Points along a cut have no weights or offsets, so a posed sculpt would tear there.
+    func testTrimRefusesRigsAndShapeKeys() throws {
+        let mesh = try ball(24, 16), root = CollectionID(), outline = flatView(circle(SIMD2(0.8, 0), 0.4))
+        func scene(_ data: MeshObjectData) -> DocumentSnapshot {
+            let object = SceneObject(name: "Ball", collectionID: root, kind: .mesh(data))
+            return DocumentSnapshot(rootCollectionID: root, collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [object.id])],
+                                    objects: [object.id: object], objectOrder: [object.id], meshes: [mesh.meshID: mesh])
+        }
+        let plain = scene(MeshObjectData(meshID: mesh.meshID))
+        guard case .replaceMesh(_, let cut, _, _) = try plain.trimmingSculpt(mesh.meshID, outline, fill: false, splitsFaces: false) else { return XCTFail("No cut") }
+        XCTAssertFalse(Set(cut.vertices.map(\.id)).isSubset(of: Set(mesh.vertices.map(\.id))), "A cut makes points that no rig knows")
+        for data in [MeshObjectData(meshID: mesh.meshID, skinBinding: MeshSkinBinding(skeletonID: SkeletonID())),
+                     MeshObjectData(meshID: mesh.meshID, shapeKeys: [ShapeKey(name: "Smile")])] {
+            for fill in [false, true] {
+                XCTAssertThrowsError(try scene(data).trimmingSculpt(mesh.meshID, outline, fill: fill, splitsFaces: true)) {
+                    XCTAssertTrue($0.localizedDescription.contains("skin weights or shape keys"), $0.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func testCancelledTrimStopsInsideTheKernel() async throws {
+        let mesh = try ball(400, 300), outline = flatView(circle(SIMD2(0.5, 0), 0.4), symmetry: true)
+        let whole = ContinuousClock.now
+        _ = try mesh.trimming(outline, fill: false)
+        let duration = ContinuousClock.now - whole
+        let job = Task.detached { try mesh.trimming(outline, fill: false) }
+        try await Task.sleep(for: duration / 10)
+        let start = ContinuousClock.now
+        job.cancel()
+        let result = await job.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        XCTAssertLessThan(ContinuousClock.now - start, duration * 0.7)
+    }
+
     // MARK: SCULPT-05 masks
 
     func testOutlineMasksTheFrontOrBothSides() throws {
@@ -296,6 +331,7 @@ final class SculptSurfaceTests: XCTestCase {
                 XCTAssertEqual(own[id], now[id])
             } }
         }
+        XCTAssertFalse(try apply(surface, .show(2)).hasHiddenFaces)
         surface = try apply(surface, .showAll)
         surface = try apply(surface, .isolate(2))
         XCTAssertEqual(surface.faceSets.map(\.hidden), [true, false])

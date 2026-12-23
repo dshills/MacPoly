@@ -26,7 +26,7 @@ public enum FaceSetAction: Sendable, Hashable {
     case fromMask, fromParts, fromUVs, fromMaterials
     /// Splits at marked sharp edges and wherever two faces bend by more degrees than this.
     case fromSharpEdges(angle: Double)
-    case grow(UInt32), shrink(UInt32), hide(UInt32), isolate(UInt32), remove(UInt32)
+    case grow(UInt32), shrink(UInt32), hide(UInt32), show(UInt32), isolate(UInt32), remove(UInt32)
     case showAll, clear
 
     public var label: String {
@@ -39,6 +39,7 @@ public enum FaceSetAction: Sendable, Hashable {
         case .grow: "Grow Face Set"
         case .shrink: "Shrink Face Set"
         case .hide: "Hide Face Set"
+        case .show: "Show Face Set"
         case .isolate: "Isolate Face Set"
         case .remove: "Remove Face Set"
         case .showAll: "Show All"
@@ -218,7 +219,7 @@ public extension MeshHandle {
         let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: faceCount * 1024))
         defer { lease.release() }
         return try outline.withRaw { raw in
-            try sculptEdit("Cannot trim this outline") { pg_mesh_trim_outline(rawRef, raw, fill, set, &$0, &$1) }
+            try sculptEdit("Cannot trim this outline") { pg_mesh_trim_outline(rawRef, raw, fill, set, { !Task.isCancelled }, &$0, &$1) }
         }
     }
 
@@ -227,6 +228,7 @@ public extension MeshHandle {
         var diagnostics = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagnostics) }
         let status = body(&out, &diagnostics)
+        if status == PG_ERR_CANCELLED { throw CancellationError() }
         guard status == PG_OK, let out else {
             throw makeGeometryError(status, diagnostics: extractDiagnostics(diagnostics), fallback: fallback)
         }
@@ -326,6 +328,9 @@ public struct SculptSurface: Sendable {
         case .hide(let set):
             let own = try existing(set)
             for i in values.indices where values[i] & bits == own { values[i] |= hidden }
+        case .show(let set):
+            let own = try existing(set)
+            for i in values.indices where values[i] & bits == own { values[i] &= bits }
         case .isolate(let set):
             let own = try existing(set)
             for i in values.indices { values[i] = values[i] & bits | (values[i] & bits == own ? 0 : hidden) }
@@ -350,6 +355,24 @@ public extension DocumentSnapshot {
     func sculptSurface(_ id: MeshID) throws -> SculptSurface {
         guard let mesh = meshes[id] else { throw PolyCoreError.invalidOperation("Select a mesh object first.") }
         return SculptSurface(meshID: id, base: mesh, sculpt: sculpts[id])
+    }
+
+    /// Weights and shape keys belong to single points. The points along a cut are new and would stay behind in a pose.
+    func isBoundToPoints(_ id: MeshID) -> Bool {
+        objects.values.contains { object in
+            object.kind.meshData.map { $0.meshID == id && ($0.skinBinding != nil || !$0.shapeKeys.isEmpty) } ?? false
+        }
+    }
+    static let boundTrimMessage = "This shape has skin weights or shape keys, and a cut would leave parts of it behind. Trim before rigging, or remove them on a copy first."
+
+    /// Cuts the outline out of a sculpt, or fills it. `splitsFaces` turns faces with more than three corners into triangles first.
+    func trimmingSculpt(_ id: MeshID, _ outline: ScreenOutline, fill: Bool, splitsFaces: Bool) throws -> DocumentCommand {
+        guard !isBoundToPoints(id) else { throw PolyCoreError.invalidOperation(Self.boundTrimMessage) }
+        var surface = try sculptSurface(id)
+        if splitsFaces, surface.sculpt == nil, surface.base.faces.contains(where: { $0.cornerCount != 3 }) {
+            surface = SculptSurface(meshID: id, base: try surface.base.commitTriangulate().get().mesh, sculpt: nil)
+        }
+        return try surface.trimming(outline, fill: fill)
     }
 
     /// A new object made of the masked part. The sculpt itself stays as it is.

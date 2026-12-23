@@ -1243,8 +1243,9 @@ PGStatus pg_mesh_mask_extract(PGMeshRef mesh, double threshold, double thickness
                               PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 // Cut the outline out of a closed triangle mesh, or fill it from front to back.
 // The result is closed. Anything else is refused and leaves no output.
+// `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
 PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet,
-                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+                              bool (*keepGoing)(void), PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh);
 PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
