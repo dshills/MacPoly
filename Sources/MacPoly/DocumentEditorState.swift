@@ -265,6 +265,7 @@ public final class DocumentEditorState {
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
+    let physics = PhysicsController()
     private(set) var activePaintStroke: TilePaintStroke?
     private var paintRequest: HistoryRequest?
     private var activePaintObjectID: ObjectID?
@@ -562,6 +563,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        physics.close()
         clearPaintStroke()
         previews.close()
         playbackEvaluation?.cancel()
@@ -892,54 +894,6 @@ public final class DocumentEditorState {
         case .failure(let err):
             reportTransientError("Auto-Repair failed: \(err.localizedDescription)")
             return nil
-        }
-    }
-
-    /// V2.0 Run deterministic rigid-body drop simulation on visible mesh objects and bake into an undoable AnimationClip.
-    public func simulateAndBakeRigidBodies(frameCount: Int = 60, fps: Int = 24) {
-        let meshIDs = snapshot.objectOrder.filter { oid in
-            guard let o = snapshot.objects[oid], o.viewportVisible else { return false }
-            return o.kind.meshData != nil
-        }
-        guard !meshIDs.isEmpty else {
-            reportTransientError("No visible mesh objects to simulate.")
-            return
-        }
-        let bodies = meshIDs.map { RigidBodyConfig(objectID: $0) }
-        let baked = PhysicsSimulator.simulateRigidBodies(
-            snapshot: snapshot,
-            bodies: bodies,
-            options: RigidBodySimulationOptions(frameCount: frameCount, fps: fps, clipName: "PhysicsSim")
-        )
-        if let error = baked.failure {
-            reportTransientError(error)
-            return
-        }
-        if commit(.createClip(clip: baked.clip)) {
-            statusBannerMessage = "Baked Rigid-Body Physics '\(baked.clip.name)' (\(baked.dynamicObjectCount) bodies, \(baked.totalCollisionContacts) contacts)"
-        }
-    }
-
-    /// V2.0 Drape active mesh object as deterministic XPBD cloth (full undo support).
-    public func drapeActiveMeshAsCloth(steps: Int = 90) {
-        guard let oid = selection.activeObjectID,
-              let obj = snapshot.objects[oid],
-              case .mesh(let mData) = obj.kind,
-              let baseMesh = snapshot.meshes[mData.meshID] else {
-            reportTransientError("Select a subdivided mesh object before draping cloth.")
-            return
-        }
-        do {
-            let res = try PhysicsSimulator.simulateClothDrape(
-                mesh: baseMesh,
-                worldMatrix: snapshot.worldMatrix(objectID: oid),
-                options: ClothSimulationOptions(steps: steps)
-            )
-            if commit(.replaceMesh(meshID: mData.meshID, newMesh: res.drapedMesh, label: "Simulate Cloth Drape")) {
-                statusBannerMessage = String(format: "Draped Cloth '%@' (%d pinned, max disp %.3fm)", obj.name, res.pinnedVertexCount, res.maxDisplacementMeters)
-            }
-        } catch {
-            reportTransientError("Cloth simulation failed: \(error.localizedDescription)")
         }
     }
 
@@ -4296,6 +4250,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         default: break
         }
     }

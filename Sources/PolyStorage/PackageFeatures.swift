@@ -41,9 +41,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
+    case physics = "physics.v1"
 
     public var minimumReader: String {
         switch self {
+        case .physics: return "1.15.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -72,6 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -141,6 +144,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        try snapshot.validatePhysics()
+        if snapshot.usesPhysics { features.append(.physics) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

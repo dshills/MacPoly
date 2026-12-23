@@ -157,12 +157,47 @@ extension PhysicsHullData {
     /// The hull of a point cloud about its center of mass. Flat and straight clouds get a small thickness.
     static func make(_ cloud: [SIMD3<Double>]) throws -> (data: PhysicsHullData, mass: PhysicsMass) {
         let cloud = try solid(cloud)
-        let hull = try ConvexHull(of: cloud, vertexLimit: vertexLimit)
+        let hull = try outline(of: cloud)
         guard let mass = PhysicsMass.closed(hull.points, hull.triangles) else {
             throw SimulationCacheError("The collision hull has no volume. Choose Box instead.")
         }
         let points = hull.points.map { $0 - mass.center }
         return (PhysicsHullData(points: points, faces: polygons(points, hull.triangles)), mass)
+    }
+
+    /// Large clouds are thinned to the points that can matter, which is much faster and gives the same corners.
+    private static func outline(of cloud: [SIMD3<Double>]) throws -> ConvexHull {
+        guard cloud.count > 2000 else { return try ConvexHull(of: cloud, vertexLimit: vertexLimit) }
+        var chosen = Set<Int>()
+        let count = 512
+        for i in 0..<count {
+            let y = 1 - 2 * (Double(i) + 0.5) / Double(count), r = (1 - y * y).squareRoot(), turn = Double(i) * 2.399963229728653
+            let d = SIMD3(r * cos(turn), y, r * sin(turn))
+            var best = 0, value = -Double.infinity
+            for (k, p) in cloud.enumerated() { let v = simd_dot(p, d); if v > value { value = v; best = k } }
+            chosen.insert(best)
+        }
+        while true {
+            try Task.checkCancellation()
+            let hull = try ConvexHull(of: chosen.sorted().map { cloud[$0] }, vertexLimit: vertexLimit)
+            guard hull.points.count < vertexLimit else { return hull }
+            // Whatever still sticks out joins, farthest first for each face.
+            let origin = hull.points[0], tolerance = 1e-6 * (hull.points.map { simd_distance($0, origin) }.max() ?? 0)
+            let planes = hull.triangles.compactMap { t -> SIMD4<Double>? in
+                let n = simd_cross(hull.points[t.y] - hull.points[t.x], hull.points[t.z] - hull.points[t.x]), l = simd_length(n)
+                return l > 0 ? SIMD4(n / l, simd_dot(n / l, hull.points[t.x])) : nil
+            }
+            var far = planes.map { _ in (index: -1, distance: tolerance) }
+            for (k, p) in cloud.enumerated() {
+                for f in planes.indices {
+                    let distance = simd_dot(SIMD3(planes[f].x, planes[f].y, planes[f].z), p) - planes[f].w
+                    if distance > far[f].distance { far[f] = (k, distance) }
+                }
+            }
+            let before = chosen.count
+            for f in far where f.index >= 0 { chosen.insert(f.index) }
+            if chosen.count == before { return hull }
+        }
     }
 
     /// Thickness given to shapes without any: a millimetre, or less for tiny ones.

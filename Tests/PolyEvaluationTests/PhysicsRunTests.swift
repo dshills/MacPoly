@@ -152,6 +152,28 @@ final class PhysicsRunTests: XCTestCase {
         XCTAssertThrowsError(try PhysicsRun.bake(doc, sourceClipID: ClipID()))
     }
 
+    func testANewRunKeepsTheIdentityAndNameOfTheResultClip() throws {
+        var scene = Scene()
+        let id = scene.add("Box", .cube(size: .one), .init(), at: at(0, 5, 0))
+        let first = try PhysicsRun.bake(scene.doc)
+        var doc = try applying(first, to: scene.doc)
+        // Linked libraries follow the clip by its ID, so a run after any change has to update it.
+        doc.clips[first.clip.id]?.name = "Crash"
+        doc.physics?.world.endFrame = 30
+        doc.objects[id]?.transform.translation.y = 7
+        for source in [nil, AnimationClip(name: "Late", fps: 30)] {
+            if let source { doc.clips[source.id] = source }
+            let next = try PhysicsRun.bake(doc, sourceClipID: source?.id)
+            XCTAssertNotEqual(next.inputs, first.inputs)
+            XCTAssertEqual(next.clip.id, first.clip.id)
+            XCTAssertEqual(next.clip.name, "Crash")
+            doc = try applying(next, to: doc)
+            XCTAssertEqual(doc.physics?.result?.clipID, first.clip.id)
+            XCTAssertEqual(doc.clips[first.clip.id], next.clip)
+            XCTAssertEqual(PhysicsRun.status(of: doc), .current)
+        }
+    }
+
     func testStripsAndPropertyCurvesOfTheSourceKeepPlaying() throws {
         for usesStrips in [true, false] {
             var scene = Scene()
