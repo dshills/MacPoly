@@ -594,8 +594,8 @@ public final class DocumentEditorState {
 
     /// Particles are solved in the background, and more of them are ready now.
     private func showSolvedParticles() {
-        // Playback asks for its next frame anyway.
-        guard !isPlaying, currentPacket?.awaitsParticles == true else { return }
+        // Playback asks for its next frame anyway, and a paint stroke is not interrupted: its end draws the scene again.
+        guard !isPlaying, activePaintStroke == nil, currentPacket?.awaitsParticles == true else { return }
         refreshScene(deferred: true)
     }
 
@@ -3556,7 +3556,7 @@ public final class DocumentEditorState {
         let addedBinding = paintPreviewImageOverride != nil
         let hadStroke = activePaintStroke != nil
         clearPaintStroke()
-        if addedBinding { reevaluateScene() }
+        if addedBinding || (hadStroke && currentPacket?.awaitsParticles == true) { reevaluateScene() }
         else if hadStroke { onRequestViewportRedraw?() }
     }
 
