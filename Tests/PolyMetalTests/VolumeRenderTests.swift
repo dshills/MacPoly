@@ -14,7 +14,7 @@ final class VolumeRenderTests: XCTestCase {
         var meshes: [MeshHandle] = []
         var materials: [MaterialResource] = []
         var bakes: [ObjectID: VolumeBake] = [:]
-        var eye = SIMD3<Double>(0, 0, 5), target = SIMD3<Double>.zero, width = 0.5
+        var eye = SIMD3<Double>(0, 0, 5), target = SIMD3<Double>.zero, width = 0.5, background = SIMD3<Double>.zero
         let root: CollectionID
         private var scene: DocumentSnapshot
 
@@ -71,7 +71,7 @@ final class VolumeRenderTests: XCTestCase {
             scene.objectOrder = all.map(\.id)
             scene.collections[root]?.objectIDs = all.map(\.id)
             scene.renderSettings.activeCameraID = camera.id
-            scene.environment = EnvironmentSettings(preset: .studio, backgroundColor: .zero, ambientIntensity: 0)
+            scene.environment = EnvironmentSettings(preset: .studio, backgroundColor: background, ambientIntensity: 0)
             scene.volumeBakes = bakes
             return scene
         }
@@ -648,17 +648,18 @@ final class VolumeRenderTests: XCTestCase {
             XCTAssertGreaterThan(bright, 3 * mean(try picture(engine, cold.packet(tick: burning.evaluatedTick), side: 32, samples: 16)).value, "\(engine)")
         }
         guard let folder = ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] else { return }
-        for kind in [SceneVolume.Kind.smoke, .fire] {
+        for (kind, light) in [(SceneVolume.Kind.smoke, false), (.smoke, true), (.fire, false), (.fire, true)] {
             stage = try solved(kind).stage
+            if light { stage.background = [0.8, 0.8, 0.8] }
             try stage.panel([3, 4], at: [-1, 2, -1.5], color: 0.6)
             try stage.panel([8, 3], at: .zero, floor: true, color: 0.5)
             stage.light(LightData(kind: .directional, intensity: 4), from: [3, 5, 3], to: .zero)
             let packet = stage.packet(tick: 28 * TimeClock.ticksPerSecond / 24), url = URL(fileURLWithPath: folder)
             try OffscreenRenderer().renderFrame(packet: packet, settings: RenderSettings(width: 256, height: 256, samplesPerPixel: 4)).pngData
-                .write(to: url.appendingPathComponent("real-raster-\(kind).png"))
+                .write(to: url.appendingPathComponent("real-raster-\(kind)\(light ? "-light" : "").png"))
             for denoise in [false, true] {
                 try tracer().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: denoise))
-                    .pngData.write(to: url.appendingPathComponent("real-metal-\(kind)\(denoise ? "-denoised" : "").png"))
+                    .pngData.write(to: url.appendingPathComponent("real-metal-\(kind)\(light ? "-light" : "")\(denoise ? "-denoised" : "").png"))
             }
         }
     }
