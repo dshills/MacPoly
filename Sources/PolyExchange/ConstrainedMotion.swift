@@ -380,7 +380,7 @@ private struct GraphSourceChanges {
             switch target {
             case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): moved.insert(id)
             case .shapeKeyWeight(let id, _): shaped.insert(id)
-            case .jointTranslation(let id, _), .jointRotation(let id, _): bent.insert(id)
+            case .jointTranslation(let id, _), .jointRotation(let id, _), .jointScale(let id, _): bent.insert(id)
             case .lightIntensity, .cameraFocalLength: break
             }
         }
