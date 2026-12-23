@@ -69,7 +69,10 @@ struct SculptLevelsView: View {
             TextField("Brush name", text: $brushName)
             Button("Save Brush") {
                 editor.changeSculpt { _, mesh in
-                    try sculpt.savingBrush(editor.currentSculptBrush, name: brushName, cage: mesh)
+                    // A picture of the artist's own is not part of the file.
+                    var brush = editor.currentSculptBrush
+                    if editor.sculptSettings.stampPicture != nil { brush.options?.stamp = nil; brush.options?.spacing = nil }
+                    return try sculpt.savingBrush(brush, name: brushName, cage: mesh)
                 }
             }
         }
@@ -137,7 +140,8 @@ extension DocumentEditorState {
         get {
             MultiresBrush(kind: sculptSettings.brush, radius: sculptSettings.radiusMeters,
                           strength: sculptSettings.strength, symmetryX: sculptSettings.symmetryX,
-                          invert: sculptSettings.invert, frontFaceOnly: sculptSettings.frontFaceOnly)
+                          invert: sculptSettings.invert, frontFaceOnly: sculptSettings.frontFaceOnly,
+                          options: sculptSettings.activeOptions)
         }
         set {
             sculptSettings.brush = newValue.kind
@@ -146,6 +150,8 @@ extension DocumentEditorState {
             sculptSettings.symmetryX = newValue.symmetryX
             sculptSettings.invert = newValue.invert
             sculptSettings.frontFaceOnly = newValue.frontFaceOnly
+            sculptSettings.options = newValue.options ?? .init()
+            sculptSettings.stampPicture = nil
         }
     }
 
@@ -163,7 +169,7 @@ extension DocumentEditorState {
             reportTransientError("Apply the source stack and remove rig or shape bindings on a separate copy first.")
             return
         }
-        let copy = (snapshot.sculpts[data.meshID]?.activeMesh ?? cage).clone(withNewID: MeshID())
+        let copy = (snapshot.sculpts[data.meshID]?.surface ?? cage).clone(withNewID: MeshID())
         var transform = source.transform
         transform.translation.x += max(0.1, copy.bounds.extents.x * abs(transform.scale.x) * 1.1)
         let object = SceneObject(name: source.name + " Dynamic", collectionID: source.collectionID,

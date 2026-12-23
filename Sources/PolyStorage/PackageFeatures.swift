@@ -10,6 +10,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case childOf = "child-of.v1"
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
+    case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
     case referencePictures = "reference-pictures.v1"
@@ -41,9 +42,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
+    case geometryScene = "geometry-scene.v1"
+    case paintLayers = "paint-layers.v1"
+    case boneRelations = "bone-relations.v1"
 
     public var minimumReader: String {
         switch self {
+        case .geometryScene, .paintLayers, .sculptTools, .boneRelations: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -72,10 +77,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
+        case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
+        case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
+        case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -141,6 +150,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
@@ -194,6 +204,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 features.append(.connectedBones)
             }
         }
+        if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.relations != nil || $0.rigAuthoring?.poses.contains { $0.goals != nil } == true }) ||
+            snapshot.clips.values.contains(where: { $0.tracks.contains { if case .jointScale = $0.target { return true }; return false } }) {
+            try snapshot.validateRigTargets()
+            features.append(.boneRelations)
+        }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
@@ -209,6 +224,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt has no cage.")
             }
             features.append(.multires)
+        }
+        if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
+            snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.folded == true || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
+            features.append(.sculptTools)
         }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.program?.containsPortal == true }) {
@@ -231,11 +250,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if layers { features.append(.surfaceLayers) }
         if typedMaterials { features.append(.materialPrograms) }
-        var typedGraph = false, usesGeometrySockets = false
+        var typedGraph = false, usesGeometrySockets = false, readsScene = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
+                if graph.usesSceneFeatures { readsScene = true }
                 if graph.nodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
                         ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)
@@ -244,6 +264,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
+        if readsScene { features.append(.geometryScene) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

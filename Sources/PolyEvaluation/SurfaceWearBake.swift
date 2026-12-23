@@ -39,7 +39,7 @@ public enum SurfaceWearBaker {
     // MARK: - Surface
 
     /// The full-detail shape at rest, in the object's own space. Poses and shape keys never move wear around.
-    static func surface(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator) throws -> MeshHandle {
+    static func surface(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator, quality: EvaluationQuality = .full) throws -> MeshHandle {
         guard let object = source.objects[id], let data = object.kind.meshData, let base = source.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation("Select a mesh object first.")
         }
@@ -59,7 +59,7 @@ public enum SurfaceWearBaker {
             scene.grooms = [:]
             scene.skeletons = [:]
         }
-        guard let mesh = GameAssetRealization.restMeshes([id], in: scene, evaluator: evaluator)[id], mesh.faceCount > 0 else {
+        guard let mesh = GameAssetRealization.restMeshes([id], in: scene, evaluator: evaluator, quality: quality)[id], mesh.faceCount > 0 else {
             throw PolyCoreError.invalidOperation("‘\(object.name)’ has no surface of its own to wear. Repair its modifiers, or turn its instances into a mesh.")
         }
         return mesh
@@ -181,7 +181,7 @@ public enum SurfaceWearBaker {
 
     // MARK: - Unwrapping
 
-    private static func unwrapObstacle(_ id: ObjectID, in snapshot: DocumentSnapshot) -> String? {
+    static func unwrapObstacle(_ id: ObjectID, in snapshot: DocumentSnapshot) -> String? {
         guard let data = snapshot.objects[id]?.kind.meshData else { return "Select a mesh object first." }
         if snapshot.geometrySources[data.meshID] != nil { return "Convert the shape to a mesh first, then unwrap it." }
         if data.geometryGraph != nil { return "Its geometry nodes make the surface. Apply them first, then unwrap it." }
@@ -190,7 +190,8 @@ public enum SurfaceWearBaker {
 
     /// Unwraps the object's mesh. A mesh whose materials rely on the present UVs gets a second map instead,
     /// so nothing that is already placed on it moves.
-    private static func unwrap(_ id: ObjectID, in snapshot: DocumentSnapshot, resolution: Int) throws -> DocumentCommand {
+    /// `purpose` names the second map and the undo step.
+    static func unwrap(_ id: ObjectID, in snapshot: DocumentSnapshot, resolution: Int, purpose: String = "Wear") throws -> DocumentCommand {
         if let obstacle = unwrapObstacle(id, in: snapshot) { throw PolyCoreError.invalidOperation(obstacle) }
         guard let data = snapshot.objects[id]?.kind.meshData, let base = snapshot.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation("Select a mesh object first.")
@@ -205,7 +206,7 @@ public enum SurfaceWearBaker {
         var mesh = base
         if relied {
             let taken = Set(base.uvLayers.map(\.name))
-            let name = (["Wear"] + (2...9).map { "Wear \($0)" }).first { !taken.contains($0) } ?? "Wear"
+            let name = ([purpose] + (2...9).map { "\(purpose) \($0)" }).first { !taken.contains($0) } ?? purpose
             mesh = try base.addingUVLayer(name: name)
             let old = Set(base.uvLayers.map(\.id))
             guard let made = mesh.uvLayers.first(where: { !old.contains($0.id) }) else {
@@ -226,9 +227,9 @@ public enum SurfaceWearBaker {
         for attempt in attempts {
             try Task.checkCancellation()
             guard let flat = try? attempt(), try problem(with: flat, layer: layer, slots: slots) == nil else { continue }
-            return .replaceMesh(meshID: data.meshID, newMesh: try flat.activatingUVLayer(active), label: "Unwrap for Wear")
+            return .replaceMesh(meshID: data.meshID, newMesh: try flat.activatingUVLayer(active), label: "Unwrap for \(purpose)")
         }
-        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then add wear.")
+        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then \(purpose == "Wear" ? "add wear" : "paint").")
     }
 
     /// Splits the surface into patches that face within `spread` degrees of their first face. Such a patch
@@ -367,7 +368,7 @@ public enum SurfaceWearBaker {
         for (step, (slot, source)) in sources.enumerated() {
             let layout = sampler.layout(slot: slot)
             if layout.mapArea > 0 { texelSize = max(texelSize, (layout.surfaceArea / layout.mapArea).squareRoot() / Double(size)) }
-            var canvas = Canvas(size: size)
+            var canvas = SurfaceCanvas(size: size)
             for start in stride(from: 0, to: size, by: band) {
                 try Task.checkCancellation()
                 let rows = start..<min(size, start + band)
@@ -416,7 +417,7 @@ public enum SurfaceWearBaker {
 
 // MARK: - Compositing
 
-private struct Canvas {
+struct SurfaceCanvas {
     let size: Int
     var color: [UInt8]
     var finish: [UInt8]
@@ -503,7 +504,7 @@ private struct Canvas {
 }
 
 /// An original material, ready to be read at any point of the surface.
-private struct SurfaceSource: Sendable {
+struct SurfaceSource: Sendable {
     struct Look {
         var color: SIMD3<Double>
         var alpha: Double
@@ -541,22 +542,22 @@ private struct SurfaceSource: Sendable {
     private var coordinates = [SIMD2<Float>]()
 
     /// Refuses a material that cannot become images. Returns the material that stands in for an empty slot otherwise.
-    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource]) throws -> MaterialResource {
+    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear") throws -> MaterialResource {
         guard let original else { return MaterialResource(name: "Plain") }
         guard original.surfacePattern == .none else {
-            throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then add wear.")
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then \(purpose).")
         }
         if original.shaderGraph?.program != nil, try MaterialIR.compile(material: original).rayPortal != nil {
-            throw PolyCoreError.invalidOperation("‘\(original.name)’ is a ray portal and has no surface to wear.")
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ is a ray portal and has no surface to \(purpose == "paint" ? "paint" : "wear").")
         }
         for id in original.referencedImageIDs where images[id].map({ $0.isMissingOrCorrupt || $0.format == .hdr }) ?? true {
-            throw PolyCoreError.invalidOperation("‘\(original.name)’ uses a missing, damaged or HDR image. Replace the image, then add wear.")
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ uses a missing, damaged or HDR image. Replace the image, then \(purpose).")
         }
         return original
     }
 
-    init(_ original: MaterialResource?, images: [ImageID: ImageResource], mesh: MeshHandle, size: Int) throws {
-        var material = try Self.check(original, images: images)
+    init(_ original: MaterialResource?, images: [ImageID: ImageResource], mesh: MeshHandle, size: Int, purpose: String = "add wear") throws {
+        var material = try Self.check(original, images: images, purpose: purpose)
         var decoded = [String: MaterialMap](), bytes = 0
         func map(_ id: ImageID, srgb: Bool) throws -> MaterialMap {
             let key = "\(id.uuidString) \(srgb)"

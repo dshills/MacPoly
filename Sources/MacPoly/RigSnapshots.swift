@@ -1,0 +1,412 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import PolyMetal
+import PolyStorage
+import simd
+
+/// Interface pictures of the rig tools. "rig-check" also drives the real canvas with made-up events,
+/// so it needs no pointer, focus or visible window. A failed check ends the run with an error.
+@MainActor
+extension InterfacePicture {
+    private static func expect(_ condition: Bool, _ what: String) throws {
+        guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
+    }
+
+    /// A smooth standing body in an A pose, made of round limbs.
+    private static func body(cell: Double = 0.03) throws -> MeshHandle {
+        let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
+            ([0, 0.98, 0], [0, 1.38, 0], 0.15), ([0, 1.45, 0], [0, 1.56, 0], 0.06), ([0, 1.68, 0], [0, 1.72, 0], 0.11),
+            ([0.12, 1.42, 0], [0.42, 1.12, 0], 0.06), ([0.42, 1.12, 0], [0.64, 0.90, 0], 0.05),
+            ([0.10, 0.92, 0], [0.12, 0.10, 0], 0.085), ([0.12, 0.07, 0], [0.12, 0.07, 0.14], 0.06)]
+        func distance(_ point: SIMD3<Double>) -> Double {
+            let p = SIMD3(abs(point.x), point.y, point.z)
+            return limbs.map { a, b, r in
+                let way = b - a, t = min(1, max(0, simd_dot(p - a, way) / simd_length_squared(way)))
+                return simd_distance(p, a + way * t) - r
+            }.min()!
+        }
+        let high = SIMD3<Int>(Int(0.75 / cell), Int(1.9 / cell), Int(0.3 / cell))
+        func solid(_ c: SIMD3<Int>) -> Bool { distance((SIMD3(Double(c.x), Double(c.y), Double(c.z)) + 0.5) * cell) < 0 }
+        var lookup = [SIMD3<Int>: UInt32](), positions = [SIMD3<Double>](), counts = [UInt32](), indices = [UInt32]()
+        func vertex(_ p: SIMD3<Int>) -> UInt32 {
+            if let known = lookup[p] { return known }
+            lookup[p] = UInt32(positions.count)
+            var place = SIMD3(Double(p.x), Double(p.y), Double(p.z)) * cell
+            let corner = place
+            for _ in 0..<3 {
+                let e = cell * 0.05
+                let slope = SIMD3(distance(place + [e, 0, 0]) - distance(place - [e, 0, 0]), distance(place + [0, e, 0]) - distance(place - [0, e, 0]),
+                                  distance(place + [0, 0, e]) - distance(place - [0, 0, e]))
+                place -= (slope.normalized() ?? .zero) * distance(place) * 0.8
+            }
+            let shift = place - corner, far = simd_length(shift)
+            positions.append(far > cell * 0.4 ? corner + shift * (cell * 0.4 / far) : place)
+            return lookup[p]!
+        }
+        for x in -high.x..<high.x { for y in 0..<high.y { for z in -high.z..<high.z where solid([x, y, z]) {
+            for axis in 0..<3 { for side in [0, 1] {
+                var n = SIMD3<Int>.zero, u = SIMD3<Int>.zero, v = SIMD3<Int>.zero, base = SIMD3(x, y, z)
+                n[axis] = side == 1 ? 1 : -1
+                if solid(base &+ n) { continue }
+                u[(axis + 1) % 3] = 1; v[(axis + 2) % 3] = 1
+                if side == 1 { base[axis] += 1 }
+                let ring = [base, base &+ u, base &+ u &+ v, base &+ v]
+                counts.append(4)
+                indices += (side == 1 ? ring : ring.reversed()).map(vertex)
+            } }
+        } } }
+        return try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices).get().mesh
+    }
+
+    private static func wait(_ what: String, _ ready: () -> Bool) async throws {
+        for _ in 0..<600 { if ready() { return }; try await Task.sleep(for: .milliseconds(100)) }
+        throw CheckFailure(description: "Timed out: \(what)")
+    }
+
+    private static func placeBody(_ controller: StudioWindowController) throws -> (DocumentEditorState, ObjectID) {
+        let state = controller.macPolyDocument.editorState, mesh = try body()
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [state.snapshot.materials.keys.sorted().first])
+        let object = SceneObject(name: "Body", collectionID: state.snapshot.rootCollectionID, kind: .mesh(data))
+        _ = state.commit(.batch(commands: [.deleteObjects(objectIDs: old, keepChildren: false), .addObject(object: object, mesh: mesh),
+                                           .selectObjects(ids: [object.id])], label: "Set Up Picture"))
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        return (state, object.id)
+    }
+
+    private static func rigged(_ controller: StudioWindowController) async throws -> (DocumentEditorState, ObjectID) {
+        let (state, id) = try placeBody(controller)
+        state.rig.startHuman(editor: state)
+        try await wait("markers") { state.rig.human.markers != nil }
+        state.rig.human.apply(editor: state)
+        try await wait("the human rig") { state.rig.job == nil && state.rig.stage == .pose }
+        return (state, id)
+    }
+
+    private static func bone(_ name: String, _ state: DocumentEditorState) throws -> EvaluatedBoneSegment {
+        guard let found = state.currentPacket?.skeletons.first(where: { $0.id == state.rig.skeletonID })?.bones.first(where: { $0.name == name })
+        else { throw CheckFailure(description: "No bone \(name)") }
+        return found
+    }
+
+    /// Sends one gesture through the canvas. `stop` leaves the button down.
+    private static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
+        // The canvas ignores a press until it shows the current scene, and off screen nothing reports that.
+        view.renderer.treatCurrentFrameAsDisplayed()
+        func send(_ type: NSEvent.EventType, _ local: NSPoint) throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: view.convert(local, to: nil), modifierFlags: flags, timestamp: 0,
+                                                 windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            else { throw CheckFailure(description: "No event") }
+            switch type { case .leftMouseDown: view.mouseDown(with: event); case .leftMouseDragged: view.mouseDragged(with: event); default: view.mouseUp(with: event) }
+        }
+        if start { try send(.leftMouseDown, points[0]) }
+        for point in points.dropFirst() { try send(.leftMouseDragged, point) }
+        if stop { try send(.leftMouseUp, points[points.count - 1]) }
+    }
+
+    private static func undo(_ state: DocumentEditorState) async throws {
+        state.performUndo()
+    }
+
+    private static func escape(_ view: ViewportMTKView) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                           context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)
+        else { throw CheckFailure(description: "No key") }
+        view.keyDown(with: event)
+    }
+
+    private static func view(_ controller: StudioWindowController) async throws -> ViewportMTKView {
+        func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
+        guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
+        try await Task.sleep(for: .milliseconds(200))
+        view.renderer.treatCurrentFrameAsDisplayed()
+        return view
+    }
+
+    private static func screen(_ p: SIMD3<Double>, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+        guard let camera = state.currentPacket?.activeCamera,
+              let at = CameraMath.project(worldPoint: p, viewProjection: camera.viewProjMatrix, viewportSize: SIMD2(Double(view.bounds.width), Double(view.bounds.height)))
+        else { throw CheckFailure(description: "No camera") }
+        return NSPoint(x: at.x, y: at.y)
+    }
+
+    /// Finds where a gizmo handle can be grabbed.
+    private static func grip(_ handle: GizmoHandle, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+        guard let pivot = state.computeCurrentPivotWorld(), let camera = state.currentPacket?.activeCamera else { throw CheckFailure(description: "No gizmo") }
+        let middle = try screen(pivot, view, state)
+        for dy in stride(from: -130.0, through: 130, by: 3) { for dx in stride(from: -130.0, through: 130, by: 3) {
+            let hit = GizmoController.hitTest(screenPointTopLeft: SIMD2(middle.x + dx, middle.y + dy), viewportSizePoints: SIMD2(Double(view.bounds.width), Double(view.bounds.height)),
+                                              camera: camera, tool: state.activeGizmoTool, pivotWorld: pivot, axisFrame: state.constraintBasisMatrix())
+            if hit == handle { return NSPoint(x: middle.x + dx, y: middle.y + dy) }
+        } }
+        throw CheckFailure(description: "No handle")
+    }
+
+    private static func check(_ controller: StudioWindowController) async throws {
+        let (state, id) = try placeBody(controller)
+        // Off screen no events arrive, so the undo manager would join separate gestures. Test the document's own steps.
+        state.undoManager = nil
+        let canvas = try await view(controller)
+        // Markers.
+        let home = state.snapshot.objects[id]!.transform
+        var aside = home
+        aside.translation.x += 3
+        try expect(state.commit(.setTransform(objectID: id, transform: aside)), "the body moves aside")
+        state.executeCommand(id: "rig.human")
+        try await wait("markers aside") { state.rig.human.markers != nil }
+        let twins = state.rig.human.overlay(editor: state)!.points.filter { $0.positions.count == 2 }.map(\.positions)
+        try expect(!twins.isEmpty && twins.allSatisfy { abs(($0[0].x + $0[1].x) / 2 - 3 - home.translation.x) < 0.02 && $0[0].x > $0[1].x }, "markers stand on both sides of a body away from zero")
+        state.rig.stop(editor: state)
+        try await undo(state)
+        state.executeCommand(id: "rig.human")
+        try await wait("markers") { state.rig.human.markers != nil }
+        let first = state.rig.human.markers!
+        let elbow = try screen(first[.elbow], canvas, state), moved = NSPoint(x: elbow.x + 9, y: elbow.y + 6)
+        try await gesture([elbow, moved], canvas, stop: false)
+        try expect(state.rig.human.markers != first, "a marker follows the pointer")
+        try escape(canvas)
+        try expect(state.rig.human.markers == first && state.rig.stage == .human, "Escape puts a held marker back")
+        try await gesture([elbow, moved], canvas)
+        try expect(state.rig.human.markers![.elbow].x > first[.elbow].x, "a marker stays where it is dropped")
+        state.rig.human.apply(editor: state)
+        try await wait("the human rig") { state.rig.job == nil && state.rig.stage == .pose }
+        let rigID = state.rig.skeletonID!
+        try expect(state.snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID == rigID, "the mesh follows the rig")
+        try await undo(state)
+        try expect(state.snapshot.skeletons.isEmpty && state.snapshot.objects[id]?.kind.meshData?.skinBinding == nil, "one undo removes the whole rig")
+        state.performRedo()
+        try expect(state.rig.isPosing(state), "redo brings it back")
+
+        // Bones: click, shift-click, box, empty click.
+        let chest = try bone("Chest", state), head = try bone("Head", state)
+        func middle(_ b: EvaluatedBoneSegment) throws -> NSPoint { try screen((b.headWorld + b.tailWorld) / 2, canvas, state) }
+        state.setActiveGizmoTool(.select)
+        _ = try await view(controller)
+        try await gesture([middle(chest)], canvas)
+        try expect(state.rig.bones == [chest.jointID], "a click selects a bone")
+        try await gesture([middle(head)], canvas, flags: .shift)
+        try expect(state.rig.bones == [chest.jointID, head.jointID], "Shift adds a bone")
+        try await gesture([NSPoint(x: 30, y: 300)], canvas)
+        try expect(state.rig.bones.isEmpty && state.selection.selectedObjectIDs == [id], "an empty click clears bones and keeps the object")
+        // A press on the panel must reach its buttons and not the canvas behind them.
+        let content = controller.window!.contentView!
+        func reaches(_ x: Double, _ y: Double) -> NSView? { content.hitTest(content.superview!.convert(canvas.convert(NSPoint(x: x, y: y), to: nil), from: nil)) }
+        try expect(reaches(300, 400) === canvas, "a press beside the panel reaches the canvas")
+        for x in [150.0, 250, 440] { try expect(reaches(x, 70) != nil && reaches(x, 70) !== canvas, "a press on the panel at \(x) reaches the panel") }
+        try await gesture([NSPoint(x: 30, y: 60), NSPoint(x: canvas.bounds.width - 30, y: canvas.bounds.height - 30)], canvas)
+        try expect(state.rig.bones.count == state.snapshot.skeletons[rigID]!.joints.count, "a box selects bones")
+
+        // Turning two bones is one undo step and leaves the bind matrices alone.
+        let bind = state.snapshot.skeletons[rigID]!.joints
+        state.rig.choose(chest.jointID, toggle: false, editor: state)
+        state.rig.choose(head.jointID, toggle: true, editor: state)
+        state.setActiveGizmoTool(.rotate)
+        let ring = try grip(.zAxis, canvas, state)
+        try await gesture([ring, NSPoint(x: ring.x + 20, y: ring.y + 30), NSPoint(x: ring.x + 40, y: ring.y + 60)], canvas, stop: false)
+        try expect(state.snapshot.skeletons[rigID]!.poseOverrides.count == 2 && state.committedSnapshot.skeletons[rigID]!.poseOverrides.isEmpty, "the drag is shown before it is stored")
+        try escape(canvas)
+        try expect(state.snapshot.skeletons[rigID]!.poseOverrides.isEmpty && !state.hasActivePreview, "Escape cancels a pose drag")
+        try await gesture([ring, NSPoint(x: ring.x + 20, y: ring.y + 30), NSPoint(x: ring.x + 40, y: ring.y + 60)], canvas)
+        try expect(state.committedSnapshot.skeletons[rigID]!.poseOverrides.count == 2, "two bones turn together")
+        try expect(state.committedSnapshot.skeletons[rigID]!.joints == bind, "posing keeps rest and bind")
+        try await undo(state)
+        try expect(state.committedSnapshot.skeletons[rigID]!.poseOverrides.isEmpty, "one undo takes back one drag")
+
+        // A dense body is followed away from the main thread. What stays after the button is up is the exact pose.
+        func shape(_ packet: RenderPacket?) -> [String] { packet?.instances.compactMap { packet?.meshes[$0.contentKey]?.meshHandle.contentHashHex } ?? [] }
+        func exact() -> [String] { shape(SceneEvaluator().evaluate(snapshot: state.snapshot, clipID: state.activeClip?.id, frame: state.currentFrame)) }
+        let usual = state.followedTriangles, still = shape(state.currentPacket)
+        state.followedTriangles = 0
+        let turn = (0...12).map { NSPoint(x: ring.x + Double($0) * 3, y: ring.y + Double($0) * 5) }
+        try await gesture(turn, canvas, stop: false)
+        try expect(shape(state.currentPacket) == still && state.hasActivePreview, "a drag step does not wait for the mesh")
+        try await wait("the newest pose") { state.currentPacket?.documentRevision == state.snapshot.revision && shape(state.currentPacket) != still }
+        let goal = exact()
+        try await wait("the exact pose under a resting pointer") { shape(state.currentPacket) == goal }
+        try await gesture(Array(turn.reversed()) + turn, canvas, start: false)
+        let released = shape(state.currentPacket)
+        try expect(!state.hasActivePreview, "releasing the mouse stores the followed pose")
+        try expect(released == exact(), "releasing the mouse shows the exact pose at once")
+        try expect(released == goal, "going back and forth ends on the same pose")
+        try await Task.sleep(for: .milliseconds(500))
+        try expect(shape(state.currentPacket) == released, "no older pose arrives after the release")
+        try await undo(state)
+        try expect(shape(state.currentPacket) == still, "one undo takes back a followed drag")
+        try await gesture(turn, canvas, stop: false)
+        try escape(canvas)
+        try expect(shape(state.currentPacket) == still, "Escape shows the pose before the drag at once")
+        try await Task.sleep(for: .milliseconds(500))
+        try expect(shape(state.currentPacket) == still && !state.hasActivePreview, "no canceled pose arrives later")
+        state.followedTriangles = usual
+
+        // The end of an IK chain, with Auto Key.
+        let hand = try bone("Hand.L", state), forearm = try bone("Forearm.L", state)
+        state.rig.choose(forearm.jointID, toggle: false, editor: state)
+        let held = try grip(.zAxis, canvas, state)
+        try await gesture([held, NSPoint(x: held.x + 30, y: held.y + 30)], canvas)
+        try expect(state.committedSnapshot.skeletons[rigID]!.poseOverrides.isEmpty && state.statusBannerMessage?.contains("Hand IK") == true, "a bone held by IK says so")
+        state.rig.choose(hand.jointID, toggle: false, editor: state)
+        state.setActiveGizmoTool(.translate)
+        state.autoKeyEnabled = true
+        let arrow = try grip(.yAxis, canvas, state), clips = state.snapshot.clips.count
+        try await gesture([arrow, NSPoint(x: arrow.x, y: arrow.y - 30), NSPoint(x: arrow.x, y: arrow.y - 70)], canvas)
+        let raised = try bone("Hand.L", state)
+        try expect(raised.headWorld.y > hand.headWorld.y + 0.05, "dragging the hand solves the arm")
+        try expect(state.snapshot.clips.values.contains { !$0.tracks.isEmpty }, "Auto Key stored the goal")
+        try expect(state.selection.selectedObjectIDs == [id] && state.selection.activeObjectID == id, "Auto Key keeps the selection")
+        let far = try bone("Hand.R", state).headWorld, near = try bone("Hand.L", state).headWorld
+        state.rig.copyPose(editor: state)
+        state.rig.pastePose(mirrored: true, editor: state)
+        try expect(simd_distance(try bone("Hand.R", state).headWorld, [-near.x, near.y, near.z]) < 0.02 && simd_distance(far, [-near.x, near.y, near.z]) > 0.05, "a mirrored pose moves the IK hand")
+        try await undo(state)
+        state.currentFrame = 12
+        _ = try await view(controller)
+        let again = try grip(.yAxis, canvas, state)
+        try await gesture([again, NSPoint(x: again.x, y: again.y + 60)], canvas)
+        func output() throws -> ([UInt8], [Data]) {
+            guard let packet = state.currentPacket else { throw CheckFailure(description: "Check failed: a scene to render") }
+            let scene = state.committedSnapshot, losses = Set(ExchangeLossCode.allCases)
+            let saved = FileManager.default.temporaryDirectory.appendingPathComponent("rig-check-\(UUID().uuidString).macpoly")
+            defer { try? FileManager.default.removeItem(at: saved) }
+            _ = try PackageWriter().write(snapshot: scene, to: saved, options: .init(includeSavedAtTimestamp: false))
+            // Each file of the package after its name.
+            var package = Data()
+            for name in try FileManager.default.subpathsOfDirectory(atPath: saved.path).sorted() {
+                package += Data(name.utf8)
+                if let content = FileManager.default.contents(atPath: saved.appendingPathComponent(name).path) { package += content }
+            }
+            try expect(package.count > 10_000, "the scene is saved")
+            return (try OffscreenRenderer().renderRGBA8SRGB(packet: packet, width: 320, height: 200),
+                    [try exportGLB(snapshot: scene, options: .init(approvedLosses: losses)).data,
+                     Data(try USDExporter.exportUSDA(snapshot: scene, options: .init(currentPoseFrame: state.currentFrame, approvedLosses: losses)).usdaString.utf8), package])
+        }
+        let plain = try output()
+        state.rig.trails.isOn = true
+        func lines() -> Int { state.buildOverlayContext().sketch?.lines.count ?? 0 }
+        try await wait("the trail") { lines() >= 2 }
+        let paths = lines(), trailed = try output()
+        try expect(trailed == plain && plain.0.contains { $0 != plain.0[0] }, "a trail changes neither the render, the saved scene, the GLB nor the USD")
+        state.rig.trails.ghostsPerSide = 2
+        try await wait("the ghosts") { lines() == paths + 4 }
+        let ghosted = try output()
+        try expect(ghosted == plain, "ghosts change neither the render, the saved scene, the GLB nor the USD")
+        state.setWorkspace(.render)
+        try expect(state.buildOverlayContext().sketch == nil, "the render stage never shows them")
+        state.setWorkspace(.model)
+        state.rig.trails.isOn = false
+        try await undo(state)
+        try expect(state.snapshot.clips.count == clips + 1 && state.snapshot.objects[id] != nil, "one undo takes back the second keyed drag only")
+        try await undo(state)
+        try expect(state.snapshot.clips.count == clips && state.snapshot.objects[id] != nil && !state.snapshot.skeletons.isEmpty, "one more takes back the first, with its clip and goal")
+        state.autoKeyEnabled = false
+
+        // Weights.
+        state.rig.startWeights(bone: head.jointID, editor: state)
+        try expect(state.rig.stage == .weights, "weight painting starts: \(state.statusBannerMessage ?? "no message"), \(state.activeObject?.name ?? "nothing selected")")
+        _ = state.buildOverlayContext()
+        try await wait("the weights") { state.rig.weights.surface(in: state) != nil }
+        let canvas2 = try await self.view(controller)
+        let before = state.committedSnapshot.objects[id]!.kind.meshData!.skinBinding!
+        let spot = try screen([0, 1.25, 0.15], canvas2, state)
+        let path = (0..<6).map { NSPoint(x: spot.x, y: spot.y + CGFloat($0) * 6) }
+        try await gesture(path, canvas2, stop: false)
+        try expect(state.rig.weights.isPainting && state.committedSnapshot.objects[id]!.kind.meshData!.skinBinding == before, "a stroke is stored at its end")
+        try escape(canvas2)
+        _ = state.buildOverlayContext()
+        try await wait("the weights again") { state.rig.weights.surface(in: state) != nil }
+        try await gesture(path, canvas2)
+        try expect(state.committedSnapshot.objects[id]!.kind.meshData!.skinBinding != before, "dragging paints weights")
+        try await undo(state)
+        try expect(state.committedSnapshot.objects[id]!.kind.meshData!.skinBinding == before, "one undo takes back one stroke")
+        try escape(canvas2)
+        try expect(state.rig.stage == nil, "Escape leaves the tool")
+        print("RIG CHECK passed")
+    }
+
+    private static func pose(_ state: DocumentEditorState) throws {
+        for (name, turn) in [("Chest", -12.0), ("Head", 18)] {
+            var rig = state.snapshot.skeletons[state.rig.skeletonID!]!
+            let bone = rig.joints.first { $0.name == name }!
+            var local = bone.restLocalTransform
+            local.rotation = local.rotation * Quatd(axis: [0, 0, 1], angleDegrees: turn)
+            rig.poseOverrides[bone.id] = local
+            _ = state.commit(.updateSkeleton(skeleton: rig))
+        }
+        state.rig.choose(try bone("Chest", state).jointID, toggle: false, editor: state)
+        state.rig.choose(try bone("Head", state).jointID, toggle: true, editor: state)
+        state.setActiveGizmoTool(.rotate)
+    }
+
+    private static func animate(_ state: DocumentEditorState) throws {
+        state.autoKeyEnabled = true
+        let rig = state.snapshot.skeletons[state.rig.skeletonID!]!, goal = rig.ikConstraints.first { $0.name == "Hand IK.L" }!
+        for (frame, offset) in [(0, SIMD3<Double>(0, 0, 0)), (16, [0.1, 0.45, 0.1]), (32, [-0.15, 0.2, 0.25]), (47, [0, 0, 0])] {
+            state.currentFrame = frame
+            let clip = state.activeClip ?? AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+            if state.activeClip == nil { _ = state.commit(.createClip(clip: clip)) }
+            let start = goal.targetWorldPosition
+            _ = state.commit(try state.committedSnapshot.poseCommand(.init(goals: [goal.id: start + offset + [0, 0.001, 0]]), skeletonID: rig.id,
+                keys: .init(clipID: clip.id, tick: clip.tick(atFrame: frame)), label: "Key"))
+        }
+        state.autoKeyEnabled = false
+        state.currentFrame = 20
+        state.rig.choose(try bone("Hand.L", state).jointID, toggle: false, editor: state)
+        state.rig.trails.isOn = true
+        state.rig.trails.ghostsPerSide = 3
+    }
+
+    /// A popover of the HUD in a window of its own.
+    private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
+        InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
+            let (state, _) = try await rigged(controller)
+            try prepare(state)
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: RigPanel(kind: kind, editor: state).environment(\.studioColors, colors).background(colors.sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            let size = host.sizeThatFits(in: NSSize(width: 400, height: 700))
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: size.width, height: size.height), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    static var rigs: [InterfacePicture] {
+        [InterfacePicture("rig-check", size: NSSize(width: 1280, height: 800), prepare: check)] + [false, true].flatMap { light -> [InterfacePicture] in
+            let look: StudioAppearance = light ? .light : .dark, end = light ? "-light" : "", size = NSSize(width: 1280, height: 800)
+            return [
+                InterfacePicture("rig-human" + end, size: size, appearance: look) { controller in
+                    let (state, _) = try placeBody(controller)
+                    state.rig.startHuman(editor: state)
+                    try await wait("markers") { state.rig.human.markers != nil }
+                },
+                InterfacePicture("rig-pose" + end, size: light ? NSSize(width: 1024, height: 728) : size, appearance: look) { try pose(await rigged($0).0) },
+                InterfacePicture("rig-weights" + end, size: light ? NSSize(width: 1024, height: 728) : size, appearance: look, settle: 2500) { controller in
+                    let (state, _) = try await rigged(controller)
+                    try pose(state)
+                    state.rig.startWeights(bone: try bone("Chest", state).jointID, editor: state)
+                },
+                InterfacePicture("rig-trails" + end, size: size, appearance: look, settle: 2000) { try animate(await rigged($0).0) },
+                rigPanel("library", .library, light: light) { state in try pose(state); state.rig.savePose("Look Aside", editor: state) },
+                rigPanel("constraints", .constraints, light: light) { state in
+                    var rig = state.snapshot.skeletons[state.rig.skeletonID!]!
+                    let head = rig.joints.first { $0.name == "Head" }!
+                    try rig.setRelation(BoneRelation(jointID: head.id, kind: .dampedTrack(target: .point([0, 1.6, 2]), axis: .posZ)))
+                    try rig.setRelation(BoneRelation(jointID: head.id, kind: .limitRotation(minDegrees: [-30, -60, -20], maxDegrees: [30, 60, 20])))
+                    _ = state.commit(.updateSkeleton(skeleton: rig))
+                    state.rig.choose(head.id, toggle: false, editor: state)
+                },
+                rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
+                rigPanel("between", .between, light: light) { _ in },
+                rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }
+            ]
+        }
+    }
+}
+#endif

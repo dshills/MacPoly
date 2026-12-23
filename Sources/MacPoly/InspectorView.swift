@@ -879,6 +879,7 @@ public struct InspectorView: View {
                 } else {
                     EmptyView()
                 }
+                GeometryGraphInspector(editor: editorState, object: obj, graph: graph)
 
                 HStack(spacing: 6) {
                     Button {
@@ -1918,6 +1919,10 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                        if let question = editorState.openPaintMoveQuestion {
+                            Text(question.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            HStack { PaintMoveButtons(editor: editorState) }.controlSize(.small)
+                        }
                     }
 
                     Divider()
@@ -2128,6 +2133,9 @@ public struct InspectorView: View {
                             }
                         }
                     }
+
+                    RigToolsCard(editor: editorState, skeletonID: effectiveSelectedID,
+                                 dualQuaternion: activeMeshData?.skinBinding?.useDualQuaternion ?? bindUseDualQuaternion)
 
                     // 2. Active Mesh Skinning Controls
                     if let obj = activeObject, let mData = activeMeshData {

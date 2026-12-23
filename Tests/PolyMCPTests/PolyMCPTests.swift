@@ -607,6 +607,38 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(unchanged.objects, scene.objects)
     }
 
+    /// A skin in the file would bend the result of the nodes, while the scene runs the nodes on the bent shape.
+    func testGLBNamesNodesOnAPosedMeshAndOffersOnePose() async throws {
+        let mesh = MeshHandle.cube(size: [0.4, 2, 0.4])
+        var scene = DocumentSnapshot.makeEmpty(), skeleton = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0]), move = GeometryNode.fresh(.setPosition)
+        move.parameters["offset"] = .vec3([0, 0.5, 0])
+        let binding = MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: skeleton)
+        var bent = skeleton.joints[1].restLocalTransform
+        bent.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 90)
+        skeleton.poseOverrides[skeleton.joints[1].id] = bent
+        let into = GeometryNode(name: "In", kind: .groupInput), out = GeometryNode(name: "Out", kind: .groupOutput)
+        let graph = GeometryNodeGraph(nodes: [into, move, out], links: [
+            NodeLink(fromNodeID: into.id, fromSocket: "Geometry", toNodeID: move.id, toSocket: "Geometry"),
+            NodeLink(fromNodeID: move.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")], formatVersion: 2)
+        let hero = SceneObject(name: "Hero", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene = try DocumentReducer.apply(command: .batch(commands: [
+            .addObject(object: hero, mesh: mesh), .createSkeleton(skeleton: skeleton), .bindMeshToSkeleton(objectID: hero.id, binding: binding),
+            .setGeometryGraph(objectID: hero.id, graph: graph)], label: "Set up"), to: scene, selection: .init()).get().snapshot
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: scene)), url = try makeTempDir().appendingPathComponent("hero.glb")
+        var args: [String: JSONValue] = ["outputPath": .string(url.path), "allowLoss": .array([.string("all")])]
+        let refused = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertTrue(refused.isError)
+        XCTAssertTrue("\(refused.parsedText ?? .null)".contains("geometry nodes that change the posed shape"), "\(refused.parsedText ?? .null)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        args["poseFrame"] = .int(-1)
+        let wrong = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertEqual(wrong.parsedText?["code"], .string("INVALID_PARAM"))
+        args["poseFrame"] = .int(0)
+        let posed = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertFalse(posed.isError, "\(posed.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testGLBMotionPivotErrorsPreserveDestination() async throws {
         let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
         let url = try makeTempDir().appendingPathComponent("existing.glb")
@@ -4592,7 +4624,7 @@ final class PolyMCPTests: XCTestCase {
         let server = MacPolyMCPServer(host: host)
         _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V94SculptParity")])
 
-        XCTAssertEqual(SculptBrushKind.allCases.count, 14, "Expected 14 Pro Sculpt Brushes in MacPoly V9.4!")
+        XCTAssertEqual(SculptBrushKind.allCases.count, 22)
 
         _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
             "kind": .string("uvSphere"),
@@ -4701,7 +4733,7 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(reportRes.parsedText?["version"]?.stringValue, PolyCoreModule.version)
         XCTAssertEqual(reportRes.parsedText?["blenderParity"]?.stringValue, "unverified")
         XCTAssertEqual(reportRes.parsedText?["liveNonDestructiveModifiers"]?.intValue, 15)
-        XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, 14)
+        XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, SculptBrushKind.allCases.count)
         XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, GeometryNodeKind.allCases.count)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 278, "Expected 278+ native MCP tools in MacPoly V9.5!")
     }

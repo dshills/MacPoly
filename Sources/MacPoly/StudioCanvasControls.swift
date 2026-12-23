@@ -25,7 +25,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
-                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : 420))
+                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
                             ViewControls(editor: editor, chrome: chrome, labels: wide)
                         }
                     }
@@ -150,7 +150,7 @@ private struct ToolRail: View {
     }
 }
 
-private struct RailButton: View {
+struct RailButton: View {
     let title: String
     let symbol: String
     let help: String

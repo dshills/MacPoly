@@ -180,6 +180,7 @@ struct BlendSavePlan {
         if doc.objects.values.contains(where: { $0.surfaceWear != nil }) {
             losses.insert("Wear and dirt transfer as images. Their settings stay in MacPoly.")
         }
+        if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.collections.count != 1 { losses.insert("Collections flatten into one scene collection.") }
         if !validName(doc.name) { errors.insert("Choose a scene name of 1–255 UTF-8 bytes.") }
         if let camera = doc.renderSettings.activeCameraID, doc.objects[camera]?.kind.cameraData == nil {
@@ -326,6 +327,7 @@ struct BlendSavePlan {
                     mesh.corners.contains(where:{$0.flags & ~UInt32(PG_CORNER_UV_PINNED.rawValue) != 0}) {
                     losses.insert("Unmapped flags, split normals, color layers and sculpt masks stay in MacPoly.")
                 }
+                if mesh.hasFaceSets { losses.insert("Sculpt face sets stay in MacPoly. Hidden faces are saved with the rest.") }
                 polygons += mesh.faceCount
                 slotsByMesh[data.meshID] = data.materialSlots
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64

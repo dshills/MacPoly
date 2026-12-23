@@ -20,6 +20,8 @@ struct StudioGuide: Equatable {
 
     enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, other }
 
+    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
+
     struct Situation {
         var workspace: WorkspaceKind = .model
         var mode: InteractionMode = .object
@@ -30,6 +32,10 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// The number of points clicked while the knife is out.
         var knifePoints: Int?
+        /// What releasing the outline does, while a sculpt outline tool is out.
+        var sculptOutline: String?
+        /// Set while the canvas works on a rig.
+        var rig: Rig?
         var viewingCamera: String?
         /// Set while a brush paints color onto the object.
         var isPainting = false
@@ -50,6 +56,10 @@ struct StudioGuide: Equatable {
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
             steps = [Step(text)] + (points > 1 ? [Step("Apply", key: "↩")] : [])
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
+        } else if let result = now.sculptOutline {
+            steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
+        } else if let rig = now.rig {
+            steps = Self.rigging(rig, now, command)
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
@@ -85,6 +95,19 @@ struct StudioGuide: Equatable {
             case .lockedPicture: steps = [Step("This picture is locked. Unlock it on the right to change it"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
+        }
+    }
+
+    private static func rigging(_ rig: Rig, _ now: Situation, _ command: (String, String) -> Step) -> [Step] {
+        switch rig {
+        case .pose(0): return [Step("Click a bone, or drag around several"), Step("Done", key: "⎋")]
+        case .pose:
+            let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
+                        "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
+            return [Step(verb), command("Add Key", "animate.insertKey"), Step("Done", key: "⎋")]
+        case .weights(let gradient):
+            return [Step(gradient ? "Drag from full weight to no weight" : "Drag on the skin to paint. Hold Command and click to choose a bone"), Step("Done", key: "⎋")]
+        case .human: return [Step("Drag each dot into the middle of its joint, then choose Add Rig"), Step("Cancel", key: "⎋")]
         }
     }
 

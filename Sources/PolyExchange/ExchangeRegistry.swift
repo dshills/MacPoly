@@ -83,7 +83,9 @@ public enum ExchangeRegistry {
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
         if snapshot.compositeGraph != nil { extras.append("Compositor") }
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
+        if !snapshot.paintStacks.isEmpty { extras.append("Paint layers (their flattened maps are delivered)") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
+        if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
         return extras
     }
 

@@ -212,6 +212,8 @@ public struct TimelineWorkspaceView: View {
             .help("Make a full turn that loops, in one click")
             .accessibilityIdentifier("macpoly.timeline.turntableMenu")
 
+            TrailButton(editor: editorState)
+
             if let clip = active {
                 Button("Keys…") {
                     editorState.stopPlayback()
@@ -554,7 +556,7 @@ public struct TimelineWorkspaceView: View {
                             let tick = TimeClock.secondsToTicks(f / clip.preciseFPS)
                             let vals: [Double]
                             switch track.target {
-                            case .objectTranslation, .objectScale, .jointTranslation:
+                            case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
                                 let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero, channel: clip.action?.channels.first { $0.trackID == track.id })
                                 vals = [v.x, v.y, v.z]
                             case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
@@ -680,6 +682,7 @@ public struct TimelineWorkspaceView: View {
         case .cameraFocalLength: return "Focal Length"
         case .jointTranslation: return "Joint Position"
         case .jointRotation: return "Joint Rotation"
+        case .jointScale: return "Joint Scale"
         case .shapeKeyWeight: return "Shape Key"
         }
     }

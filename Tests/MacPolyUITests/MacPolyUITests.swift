@@ -505,6 +505,40 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(help.waitForNonExistence(timeout: 5), "Escape must stop the tool.")
     }
 
+    /// Trims a prepared cube with a box drawn in the canvas.
+    @MainActor
+    func testSculptTrimCutsWithABoxAndUndoes() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        app.typeKey(.tab, modifierFlags: [])
+        chooseMenu("Mesh", "Triangulate Mesh", in: app)
+        app.typeKey(.tab, modifierFlags: [])
+        func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
+        element("macpoly.mode.sculpt").click()
+        let section = element("macpoly.sculpt.trim")
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
+        let cut = element("macpoly.sculpt.trim.cut")
+        XCTAssertTrue(cut.waitForExistence(timeout: 5))
+        cut.click()
+        let box = element("macpoly.sculpt.outline.box")
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "The outline tool must show its controls.")
+        box.click()
+        let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
+        let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
+        app.menuBars.menuBarItems["Edit"].click()
+        let undo = app.menuBars.menuItems["Undo Trim Outline"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "The cut must be one undo step.")
+        undo.click()
+        element("macpoly.sculpt.outline.done").click()
+        XCTAssertTrue(box.waitForNonExistence(timeout: 5))
+    }
+
     /// Cuts the cube with real clicks and keys. Written for a free Mac, like every test here.
     @MainActor
     func testKnifeCutsAlongClickedPointsAndUndoes() throws {

@@ -98,12 +98,20 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                    if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                    if editorState.rig.owns(editorState) || editorState.rig.job != nil {
+                        // Below the bars of the top row and beside the view controls, without pushing either.
+                        RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                            .frame(width: 0, alignment: .topLeading)
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { statusBadges }.fixedSize()
                         VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
@@ -150,6 +158,10 @@ struct ViewportContainerView: View {
             notice(String(format: "Soft Select, %.2f m", editorState.proportionalRadius), "circle.circle",
                    help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
+        }
+        if editorState.rig.trails.isOn {
+            notice("Motion Trails", "point.topleft.down.to.point.bottomright.curvepath", help: "Click to turn off") { editorState.rig.run("animate.motionTrails", editor: editorState) }
+                .accessibilityIdentifier("macpoly.viewport.trailsBadge")
         }
         if editorState.isTurntableActive {
             notice("Turning", "rotate.3d", help: "Click to stop") { editorState.stopTurntable() }

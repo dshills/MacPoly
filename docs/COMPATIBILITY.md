@@ -76,6 +76,19 @@ A project that uses one of these asks for reader 1.13.0, and earlier versions of
 
 Bevel now accepts corners of any number of edges and edges that end on an open border. A project whose Bevel modifier relies on this has no feature mark, so earlier versions open it but cannot make that bevel.
 
+### 2.4 Features that need reader 1.14.0
+
+A project that uses one of these asks for reader 1.14.0, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
+
+| Required feature | Holds |
+| --- | --- |
+| `geometry-scene.v1` | The curve, scene and field nodes added in 1.14, and settings shown on the object |
+| `paint-layers.v1` | Paint layers. Exports contain the flattened maps, not the layers. USD leaves out painted bumps |
+| `sculpt-tools.v1` | Face sets, folded detail levels, and saved brushes that use the new brushes, stamps or protection. Exports leave out face sets and include hidden faces |
+| `bone-relations.v1` | The bone constraints added in 1.14, scale keys on bones, and saved poses with IK goals. GLB and FBX receive baked motion. `.blend` export names each constraint it cannot store |
+
+UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

@@ -15,10 +15,11 @@ public enum SkinningEvaluator {
     public static func evaluateSkeleton(
         _ skeleton: SkeletonResource,
         pose: EvaluatedPose = EvaluatedPose(),
-        objectWorldMatrices: [ObjectID: simd_double4x4] = [:]
+        objectWorldMatrices: [ObjectID: simd_double4x4] = [:],
+        curves: [ObjectID: CurveSource] = [:]
     ) -> EvaluatedSkeleton {
         do {
-            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices)
+            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves)
         } catch {
             return EvaluatedSkeleton(id: skeleton.id, name: skeleton.name, bones: [],
                 jointWorldMatrices: [:], jointInverseBindMatrices: [:], failure: error.diagnostic)
@@ -27,7 +28,7 @@ public enum SkinningEvaluator {
 
     static func checkedSkeleton(
         _ skeleton: SkeletonResource, pose: EvaluatedPose,
-        objectWorldMatrices: [ObjectID: simd_double4x4]
+        objectWorldMatrices: [ObjectID: simd_double4x4], curves: [ObjectID: CurveSource] = [:]
     ) throws(WorldEvaluationError) -> EvaluatedSkeleton {
         let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
@@ -46,6 +47,7 @@ public enum SkinningEvaluator {
             if let animR = pose.jointRotations[joint.id], let normR = animR.normalized() {
                 local.rotation = normR
             }
+            if let size = pose.jointScales[joint.id], size.isFinite { local.scale = size }
             guard local.isValid, joint.inverseBindMatrix.isFinite else {
                 throw WorldEvaluationError("EVAL_INVALID_JOINT", joint.id,
                     "Invalid pose or bind matrix for joint '\(joint.name)'.")
@@ -57,84 +59,22 @@ public enum SkinningEvaluator {
             try constrainBones(skeleton, order: orderedIndices, constraints: constraints, locals: &localTransforms)
         }
 
-        // 2. Initial forward kinematics world matrices (parent-before-child).
-        var worldByID = computeWorldMatrices(
-            orderedIndices: orderedIndices,
-            joints: skeleton.joints,
-            localTransforms: localTransforms
-        )
-
-        // 3. Solve IK constraints sequentially.
-        for constraint in skeleton.ikConstraints {
-            let weight = constraint.weight
-            if weight == 0 { continue }
-            guard (0...1).contains(weight), (1...64).contains(constraint.maxIterations),
-                  (1...32).contains(constraint.chainLength), constraint.poleTargetPosition?.isFinite != false else {
-                throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id,
-                    "Invalid weight, iteration limit, chain length or pole for '\(constraint.name)'.")
+        // 2. Forward kinematics, IK and relations. Bones without relations keep the authored IK order.
+        let worldByID: [JointID: simd_double4x4]
+        if skeleton.relations.contains(where: \.isActive) {
+            worldByID = try solveRelations(skeleton, jointByID: jointByID,
+                                           inputs: .init(objects: objectWorldMatrices, curves: curves), locals: &localTransforms)
+        } else {
+            func forward() -> [JointID: simd_double4x4] {
+                computeWorldMatrices(orderedIndices: orderedIndices, joints: skeleton.joints, localTransforms: localTransforms)
             }
-            guard jointByID[constraint.endEffectorJointID] != nil else {
-                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
-                    "Missing end effector \(constraint.endEffectorJointID) for '\(constraint.name)'.")
+            var solved = forward()
+            for constraint in skeleton.ikConstraints where constraint.weight != 0 {
+                try solveIK(constraint, skeleton: skeleton, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
+                            localTransforms: &localTransforms, worldByID: solved)
+                solved = forward()
             }
-
-            let targetPos: SIMD3<Double>
-            if let targetID = constraint.targetObjectID {
-                guard let objWorld = objectWorldMatrices[targetID] else {
-                    throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
-                        "Missing IK target \(targetID) for '\(constraint.name)'.")
-                }
-                targetPos = matrixTranslation(objWorld)
-            } else {
-                targetPos = constraint.targetWorldPosition
-            }
-            guard targetPos.isFinite else {
-                throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
-            }
-
-            let chain = buildIKChain(
-                endEffectorID: constraint.endEffectorJointID,
-                chainLength: constraint.chainLength,
-                jointByID: jointByID
-            )
-
-            if chain.count == 1 {
-                solveSingleRootAimIK(
-                    joint: chain[0],
-                    targetPos: targetPos,
-                    weight: weight,
-                    localTransforms: &localTransforms,
-                    worldByID: worldByID
-                )
-            } else if constraint.chainLength == 2 && chain.count == 3 {
-                try solveTwoBoneAnalyticIK(
-                    root: chain[0],
-                    mid: chain[1],
-                    tip: chain[2],
-                    targetPos: targetPos,
-                    poleTargetPos: constraint.poleTargetPosition,
-                    weight: weight,
-                    localTransforms: &localTransforms,
-                    worldByID: worldByID
-                )
-            } else {
-                try solveFABRIK(
-                    chain: chain,
-                    targetPos: targetPos,
-                    poleTargetPos: constraint.poleTargetPosition,
-                    weight: weight,
-                    maxIterations: constraint.maxIterations,
-                    localTransforms: &localTransforms,
-                    worldByID: worldByID
-                )
-            }
-
-            // Refresh FK world matrices after solving this constraint.
-            worldByID = computeWorldMatrices(
-                orderedIndices: orderedIndices,
-                joints: skeleton.joints,
-                localTransforms: localTransforms
-            )
+            worldByID = solved
         }
 
         // 4. Build EvaluatedBoneSegments in authored joint index order & capture inverse bind matrices.
@@ -178,6 +118,75 @@ public enum SkinningEvaluator {
         )
     }
 
+    /// Turns the bones of one IK chain toward its goal. `worldByID` must hold the chain and the parent of its first bone.
+    static func solveIK(
+        _ constraint: IKConstraint, skeleton: SkeletonResource, jointByID: [JointID: JointNode],
+        objectWorldMatrices: [ObjectID: simd_double4x4],
+        localTransforms: inout [JointID: Transform], worldByID: [JointID: simd_double4x4]
+    ) throws(WorldEvaluationError) {
+        let weight = constraint.weight
+        guard (0...1).contains(weight), (1...64).contains(constraint.maxIterations),
+              (1...32).contains(constraint.chainLength), constraint.poleTargetPosition?.isFinite != false else {
+            throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id,
+                "Invalid weight, iteration limit, chain length or pole for '\(constraint.name)'.")
+        }
+        guard jointByID[constraint.endEffectorJointID] != nil else {
+            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
+                "Missing end effector \(constraint.endEffectorJointID) for '\(constraint.name)'.")
+        }
+
+        let targetPos: SIMD3<Double>
+        if let targetID = constraint.targetObjectID {
+            guard let objWorld = objectWorldMatrices[targetID] else {
+                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
+                    "Missing IK target \(targetID) for '\(constraint.name)'.")
+            }
+            targetPos = matrixTranslation(objWorld)
+        } else {
+            targetPos = constraint.targetWorldPosition
+        }
+        guard targetPos.isFinite else {
+            throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
+        }
+
+        let chain = buildIKChain(
+            endEffectorID: constraint.endEffectorJointID,
+            chainLength: constraint.chainLength,
+            jointByID: jointByID
+        )
+
+        if chain.count == 1 {
+            solveSingleRootAimIK(
+                joint: chain[0],
+                targetPos: targetPos,
+                weight: weight,
+                localTransforms: &localTransforms,
+                worldByID: worldByID
+            )
+        } else if constraint.chainLength == 2 && chain.count == 3 {
+            try solveTwoBoneAnalyticIK(
+                root: chain[0],
+                mid: chain[1],
+                tip: chain[2],
+                targetPos: targetPos,
+                poleTargetPos: constraint.poleTargetPosition,
+                weight: weight,
+                localTransforms: &localTransforms,
+                worldByID: worldByID
+            )
+        } else {
+            try solveFABRIK(
+                chain: chain,
+                targetPos: targetPos,
+                poleTargetPos: constraint.poleTargetPosition,
+                weight: weight,
+                maxIterations: constraint.maxIterations,
+                localTransforms: &localTransforms,
+                worldByID: worldByID
+            )
+        }
+    }
+
     // MARK: - Shape Key & Skeletal Mesh Deformation (LBS & Dual-Quaternion)
 
     /// Deforms `baseMesh` in mesh-local space by applying weighted shape-key vertex deltas first,
@@ -196,8 +205,8 @@ public enum SkinningEvaluator {
                             skeleton: skeleton).mesh
     }
 
-    // Only the position-replacement primitive guarantees that every element
-    // ID, layer and topology record is unchanged. Repair paths may split faces.
+    // `source` is the mesh whose element IDs, layers and topology the result has,
+    // because only positions were replaced. Without one, everything may differ.
     static func deformForEvaluation(
         baseMesh: MeshHandle,
         meshWorldMatrix: simd_double4x4,
@@ -206,7 +215,7 @@ public enum SkinningEvaluator {
         evaluatedSkeleton: EvaluatedSkeleton?,
         pose: EvaluatedPose,
         skeleton: SkeletonResource? = nil
-    ) -> (mesh: MeshHandle, positionClone: Bool) {
+    ) -> (mesh: MeshHandle, source: MeshHandle?) {
         let weights = correctedWeights(shapeKeys: shapeKeys, skeleton: skeleton, evaluated: evaluatedSkeleton, pose: pose)
         let activeShapeKeys: [(key: ShapeKey, weight: Double)] = zip(shapeKeys, weights).compactMap { key, w in
             guard w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty else { return nil }
@@ -224,12 +233,12 @@ public enum SkinningEvaluator {
         }()
 
         guard !activeShapeKeys.isEmpty || hasSkinning else {
-            return (baseMesh, false)
+            return (baseMesh, nil)
         }
 
         let baseVerts = baseMesh.vertices
         let vCount = baseVerts.count
-        guard vCount > 0 else { return (baseMesh, false) }
+        guard vCount > 0 else { return (baseMesh, nil) }
 
         var positions = [SIMD3<Double>](repeating: .zero, count: vCount)
         for i in 0..<vCount {
@@ -276,41 +285,37 @@ public enum SkinningEvaluator {
 
                 if binding.useDualQuaternion {
                     let dualQuats = skinMatrices.map { DualQuatd(matrix: $0) }
-                    for i in 0..<vCount {
-                        let vid = baseVerts[i].id
-                        guard let influence = binding.vertexWeights[vid] else { continue }
-                        positions[i] = applyDQS(
-                            point: positions[i],
-                            influence: influence,
-                            dualQuats: dualQuats
-                        )
-                    }
+                    bend(&positions, baseVerts, binding) { applyDQS(point: $0, influence: $1, dualQuats: dualQuats) }
                 } else {
-                    for i in 0..<vCount {
-                        let vid = baseVerts[i].id
-                        guard let influence = binding.vertexWeights[vid] else { continue }
-                        positions[i] = applyLBS(
-                            point: positions[i],
-                            influence: influence,
-                            skinMatrices: skinMatrices
-                        )
-                    }
+                    bend(&positions, baseVerts, binding) { [skinMatrices] in applyLBS(point: $0, influence: $1, skinMatrices: skinMatrices) }
                 }
             }
         }
 
         // Preserve stable IDs and every corner layer across deformation. Only the
         // legacy read-only or degenerate case requires reconstructing a preview.
-        if case .success(let mesh) = baseMesh.rebuildingWithPositions(positions) { return (mesh, true) }
-        if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
-           case .success(let split) = baseMesh.commitTriangulate(),
-           split.mesh.vertices.elementsEqual(baseVerts, by: { $0.id == $1.id }),
-           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
+        if let mesh = baseMesh.deformed(to: positions) { return (mesh, baseMesh) }
+        if let split = baseMesh.splitForBending(), let mesh = split.deformed(to: positions) { return (mesh, split) }
 
-        return (rebuildMesh(from: baseMesh, deformedPositions: positions), false)
+        return (rebuildMesh(from: baseMesh, deformedPositions: positions), nil)
     }
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
+
+    /// Moves every weighted vertex. Each one depends on itself only, so slices give the same bits as one loop.
+    static func bend(_ positions: inout [SIMD3<Double>], _ vertices: UnsafeBufferPointer<PGVertexRecord>, _ binding: MeshSkinBinding,
+                     slices wanted: Int = 16, _ move: @Sendable (SIMD3<Double>, VertexSkinInfluence) -> SIMD3<Double>) {
+        let count = positions.count, slices = count < 4096 ? 1 : wanted
+        positions.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let points = buffer, source = vertices
+            @Sendable func slice(_ k: Int) {
+                for i in (count * k / slices)..<(count * (k + 1) / slices) {
+                    if let influence = binding.vertexWeights[source[i].id] { points[i] = move(points[i], influence) }
+                }
+            }
+            if slices == 1 { slice(0) } else { DispatchQueue.concurrentPerform(iterations: slices, execute: slice) }
+        }
+    }
 
     private static func applyLBS(
         point: SIMD3<Double>,
@@ -842,7 +847,7 @@ public enum SkinningEvaluator {
         return result
     }
 
-    private static func computeWorldMatrices(
+    static func computeWorldMatrices(
         orderedIndices: [Int],
         joints: [JointNode],
         localTransforms: [JointID: Transform]
@@ -859,7 +864,7 @@ public enum SkinningEvaluator {
     }
 
     /// Walks up `chainLength` bone segments from `endEffectorID`, returning `[root, ..., endEffector]`.
-    private static func buildIKChain(
+    static func buildIKChain(
         endEffectorID: JointID,
         chainLength: Int,
         jointByID: [JointID: JointNode]
@@ -909,11 +914,11 @@ public enum SkinningEvaluator {
         return proj.normalized() ?? SIMD3<Double>(1, 0, 0)
     }
 
-    private static func matrixTranslation(_ m: simd_double4x4) -> SIMD3<Double> {
+    static func matrixTranslation(_ m: simd_double4x4) -> SIMD3<Double> {
         SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
     }
 
-    private static func extractRotation(_ m: simd_double4x4) -> Quatd {
+    static func extractRotation(_ m: simd_double4x4) -> Quatd {
         let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
         let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
         let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
@@ -926,7 +931,7 @@ public enum SkinningEvaluator {
         return Quatd.fromRotationMatrix(simd_double3x3(columns: (r0, r1, r2)))
     }
 
-    private static func quaternionFromTo(
+    static func quaternionFromTo(
         _ from: SIMD3<Double>,
         _ to: SIMD3<Double>,
         fallbackAxis: SIMD3<Double>?

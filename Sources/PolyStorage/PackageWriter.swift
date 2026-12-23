@@ -210,6 +210,9 @@ public struct PackageWriter: Sendable {
             members[path] = data
         }
 
+        // 4h. paint/<uuid>.mppaint (omit paint/ dir if empty)
+        for (id, stack) in snapshot.paintStacks { members[PaintMember.path(id)] = try stack.encoded() }
+
         // 5. Build and validate inventory
         if members.count > limits.maxInventoryEntries {
             throw StorageError.limitExceeded(

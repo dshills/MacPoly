@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + knifeSchemas + referencePictureSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -317,7 +317,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_sculpt_stroke",
-            description: "Apply a sculpt brush stroke (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten) across 3D points on a mesh (auto-triangulates if needed).",
+            description: "Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
@@ -330,7 +330,7 @@ internal struct MCPToolRegistry: Sendable {
                     "symmetryX": MCPSchemaBuilder.boolean("Enable X-axis mirror symmetry (default false)."),
                     "invert": MCPSchemaBuilder.boolean("Invert brush effect (default false)."),
                     "autoTriangulate": MCPSchemaBuilder.boolean("Automatically commit triangulation before sculpting if mesh has quads/ngons (default true).")
-                ],
+                ].merging(sculptOptionSchemas) { a, _ in a },
                 required: ["object", "brush", "points"]
             )
         ),
@@ -642,6 +642,7 @@ internal struct MCPToolRegistry: Sendable {
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
+                    "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -1019,7 +1020,8 @@ internal struct MCPToolRegistry: Sendable {
             description: "Remove any attached GeometryNodeGraph from a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID.")
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "removeKeys": MCPSchemaBuilder.boolean("Also remove keys and drivers of the graph's values. Without it a keyed graph is not removed.")
                 ],
                 required: ["object"]
             )
@@ -4296,7 +4298,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "sculpt_radial_mandala",
-            description: "Apply an N-fold Radial Symmetry sculpted stroke pattern using any of MacPoly's 14 Pro Sculpt Brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).",
+            description: "Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
@@ -4463,7 +4465,13 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
+            case "uv_edit": return try await handleUVEdit(arguments)
+            case "uv_layout_image": return try await handleUVLayoutImage(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "object_paint": return try await handlePaint(arguments)
+            case "mesh_face_sets": return try await handleFaceSets(arguments)
+            case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }
+            case "mesh_sculpt_trim": return try await handleSculptTrim(arguments) { try commandWorlds($1)[$0.id]! }
             case "mesh_groom": return try await handleGroom(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
@@ -4514,6 +4522,8 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
+            case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails":
+                return try await handleRigging(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
@@ -4523,7 +4533,10 @@ internal struct MCPToolRegistry: Sendable {
                 let snapshot = await host.readSnapshot()
                 let (object, _, input) = try resolveMeshObject(requireString("object", in: arguments), in: snapshot)
                 return try await handleGeometryFields(name, arguments, object: object, input: input,
-                                                       revision: snapshot.revision)
+                                                       snapshot: snapshot)
+            case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
+                 "geo_nodes_key_input":
+                return try await handleGeometryGraph(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)
@@ -5944,7 +5957,11 @@ internal struct MCPToolRegistry: Sendable {
             case "scrape", "chisel": brush = .scrape
             case "clothfold", "cloth": brush = .clothFold
             default:
-                throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.", suggestedAction: "Use draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, or clothFold.")
+                guard let kind = Self.sculptKind(named: rawBrush) else {
+                    throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.",
+                                       suggestedAction: "Use \(SculptBrushKind.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                brush = kind
             }
         }
         guard let rawPoints = args["points"]?.arrayValue, !rawPoints.isEmpty else {
@@ -5963,6 +5980,12 @@ internal struct MCPToolRegistry: Sendable {
         let invert = args["invert"]?.boolValue ?? false
         let autoTriangulate = args["autoTriangulate"]?.boolValue ?? true
         let remesh = rawBrush.lowercased() == "remesh"
+        if !remesh, usesSculptOptions(args, brush: brush) {
+            let world = commandMatrices[obj.id]!, local = world.inverse
+            return try await handleSculptOptionsStroke(args, snapshot: snapshot, object: obj, id: meshID, mesh: baseMesh,
+                brush: MultiresBrush(kind: brush, radius: radius, strength: strength, symmetryX: symmetryX, invert: invert),
+                points: worldPoints.map { local.transformPoint($0) }, world: world)
+        }
         if snapshot.sculpts[meshID] != nil || args["detailSize"] != nil || remesh {
             let local = commandMatrices[obj.id]!.inverse
             let tool = MultiresBrush(kind: brush, radius: radius, strength: strength, symmetryX: symmetryX, invert: invert)
@@ -6286,7 +6309,7 @@ internal struct MCPToolRegistry: Sendable {
             "axis": .string(axis.rawValue),
             "scale": .double(scale),
             "diagnostics": .array(projected.diagnostics.map(JSONValue.from))
-        ]))
+        ].merging(paintWarnings(projected.mesh, in: snapshot)) { a, _ in a }))
     }
 
     private func handleUVUnwrapAndPack(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -6348,7 +6371,7 @@ internal struct MCPToolRegistry: Sendable {
             "islandCount": .int(Int64(analysis?.islandCount ?? 0)),
             "coverage": .double(analysis?.coverage ?? 0.0),
             "overlappingFaceCount": .int(Int64(analysis?.overlappingFaces.count ?? 0))
-        ]))
+        ].merging(paintWarnings(packed.mesh, in: snapshot)) { a, _ in a }))
     }
 
     private func handleMaterialCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -7025,6 +7048,10 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
         }
+        let poseFrame = args["poseFrame"]?.intValue
+        if args["poseFrame"] != nil, poseFrame.map({ $0 >= 0 && $0 <= Int(Int64.max / TimeClock.ticksPerSecond) }) != true {
+            throw MCPToolError(code: "INVALID_PARAM", message: "poseFrame must be a frame number from 0.")
+        }
         let overwrite = args["overwrite"]?.boolValue ?? true
         if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
             throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
@@ -7033,6 +7060,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
         let options = GLBExportOptions(
+            currentPoseFrame: poseFrame,
             approvedLosses: approvedLosses,
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
@@ -8193,7 +8221,7 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
-    private func resolveSkeleton(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
+    func resolveSkeleton(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
         if let sid = SkeletonID(uuidString: identifier), let skel = snapshot.skeletons[sid] {
             return skel
         }
@@ -8216,7 +8244,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func resolveJoint(_ identifier: String, in skeleton: SkeletonResource) throws -> JointNode {
+    func resolveJoint(_ identifier: String, in skeleton: SkeletonResource) throws -> JointNode {
         if let jid = JointID(uuidString: identifier),
            let joint = skeleton.joints.first(where: { $0.id == jid }) {
             return joint
@@ -8410,7 +8438,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let previousGraph = obj.kind.meshData?.geometryGraph
         _ = try await host.applyCommand(
-            .setGeometryGraph(objectID: obj.id, graph: nil),
+            snapshot.settingGeometryGraphs([(obj.id, nil)], label: "Remove Geometry Nodes", removingKeys: args["removeKeys"]?.boolValue == true),
             label: "Remove Geometry Nodes"
         )
 
@@ -8865,7 +8893,7 @@ internal struct MCPToolRegistry: Sendable {
         return URL(fileURLWithPath: expanded)
     }
 
-    private func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
+    func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
         if let oid = ObjectID(uuidString: identifier), let obj = snapshot.objects[oid] {
             return obj
         }
@@ -8926,7 +8954,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func resolveClip(_ identifier: String?, in snapshot: DocumentSnapshot) throws -> AnimationClip {
+    func resolveClip(_ identifier: String?, in snapshot: DocumentSnapshot) throws -> AnimationClip {
         if let identifier, !identifier.isEmpty {
             if let cid = ClipID(uuidString: identifier), let clip = snapshot.clips[cid] {
                 return clip
@@ -9970,7 +9998,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetTexelsPerMeter": .double(result.report.targetTexelsPerMeter),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
-        ]))
+        ].merging(paintWarnings(result.mesh, in: snapshot)) { a, _ in a }))
     }
 
     // MARK: - V2.5 Architectural & Organic Procedural Generators
