@@ -269,6 +269,7 @@ private extension DocumentCommand {
         case .applyLibrary: return "Update Library"
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
+        case .setReferencePictures: return "Edit Reference Pictures"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
         case .setShaderAOVs: return "Edit Shader Passes"

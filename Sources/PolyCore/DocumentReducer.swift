@@ -114,6 +114,7 @@ public enum DocumentCommand: Sendable {
     // edits on the constrained stack of a cooperative worker.
     indirect case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
+    case setReferencePictures([ReferencePicture])
     case setDrawing(DrawingProject?)
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
@@ -248,6 +249,7 @@ public enum DocumentCommand: Sendable {
         case .applyLibrary(let transition): return transition.label
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
+        case .setReferencePictures: return "Edit Reference Pictures"
         case .setDrawing: return "Edit Drawing"
         case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
@@ -1013,6 +1015,11 @@ public enum DocumentReducer {
                 case .setTextBlocks(let blocks):
                     try TextBlock.validate(blocks)
                     next.textBlocks = blocks
+                case .setReferencePictures(let pictures):
+                    let old = next.referencePictures
+                    try ReferencePicture.validate(change: old, to: pictures, images: next.images)
+                    next.referencePictures = pictures
+                    next.releaseImages(of: old)
 
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
@@ -1311,7 +1318,7 @@ public enum DocumentReducer {
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
-                    let usedImages = next.referencedImages()
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1957,7 +1964,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2438,6 +2445,9 @@ public enum DocumentReducer {
         if before.textBlocks != after.textBlocks {
             bytes += before.textBlocks.reduce(0) { $0 + $1.byteCount }
             bytes += after.textBlocks.reduce(0) { $0 + $1.byteCount }
+        }
+        if before.referencePictures != after.referencePictures {
+            bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

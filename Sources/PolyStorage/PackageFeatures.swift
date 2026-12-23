@@ -11,6 +11,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case gameAssets = "game-assets.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
+    case referencePictures = "reference-pictures.v1"
     case drawing = "drawing.v1"
     case tracking = "tracking.v1"
     case sequenceFraming = "sequence-timeline.v2"
@@ -44,6 +45,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .textBlocks: return "1.12.0"
+        case .referencePictures: return "1.13.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
         case .sequenceTimeline: return "1.10.0"
@@ -71,6 +73,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
+        case .referencePictures: return "Keep reference pictures, their placement and their size."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
         case .tracking: return "Keep calibrated markers, masks and camera tracking."
         case .sequenceFraming: return "Keep per-strip picture framing and time maps."
@@ -138,6 +141,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
             features.append(.textBlocks)
+        }
+        if !snapshot.referencePictures.isEmpty {
+            try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
+            features.append(.referencePictures)
         }
         if let resource = snapshot.drawing {
             try resource.validate()

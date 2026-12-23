@@ -115,6 +115,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var pipelines: PipelineCatalog?
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
+    private var referenceRenderer: ReferencePictureRenderer?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, let device, let resourceCache {
@@ -375,6 +376,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         pipelines = nil
         resourceCache = nil
         sceneEncoder = nil
+        referenceRenderer = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -715,6 +717,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
+        drawReferences(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex, xRay: xRay)
         if !isShotPreview {
             encoder.encodeOverlaysPass(
                 commandBuffer: cmdBuf,
@@ -775,6 +778,22 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         Self.signposter.endInterval("ViewportFrame", state)
+    }
+
+    /// A shot shows what the camera records, so it has none.
+    var visibleReferences: [ReferenceOverlay] { isShotPreview ? [] : overlayContext.references }
+
+    private func drawReferences(commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                                color: any MTLTexture, depth: any MTLTexture, xRay: Bool) {
+        let references = visibleReferences
+        guard !references.isEmpty, let cache = resourceCache else {
+            referenceRenderer = nil
+            return
+        }
+        if referenceRenderer?.cache !== cache { referenceRenderer = ReferencePictureRenderer(cache: cache) }
+        referenceRenderer?.onReady = { [weak self] in self?.requestRedraw() }
+        referenceRenderer?.encode(references, camera: packet.activeCamera, commandBuffer: commandBuffer,
+                                  color: color, depth: depth, xRay: xRay)
     }
 
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
