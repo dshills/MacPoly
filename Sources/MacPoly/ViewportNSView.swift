@@ -32,6 +32,7 @@ public final class ViewportMTKView: MTKView {
         case boxSelect(start: NSPoint, current: NSPoint)
         case modalDrag(start: NSPoint, original: ModalToolSession)
         case gizmoDrag
+        case volumeSide
         case sculpt
         case texturePaint
     }
@@ -231,6 +232,22 @@ public final class ViewportMTKView: MTKView {
         setAccessibilityValue("\(editorState.selectionSummaryText), Shading: \(editorState.displayedShading.rawValue)")
     }
 
+    /// The dots on the sides of a selected smoke box, by name, for VoiceOver and the interface tests.
+    public override func accessibilityChildren() -> [Any]? {
+        let handles = volumeView().map { editorState.volumeHandlePlaces($0) } ?? []
+        guard !handles.isEmpty, let window else { return super.accessibilityChildren() }
+        return (super.accessibilityChildren() ?? []) + handles.map { side, at in
+            let area = window.convertToScreen(convert(NSRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16), to: nil))
+            let element = NSAccessibilityElement()
+            element.setAccessibilityRole(.handle)
+            element.setAccessibilityParent(self)
+            element.setAccessibilityFrame(area)
+            element.setAccessibilityLabel("\(side.title) side of the box")
+            element.setAccessibilityIdentifier("macpoly.volume.handle.\(side.rawValue)")
+            return element
+        }
+    }
+
     // MARK: - First Responder & Tracking
 
     public override var acceptsFirstResponder: Bool { editorState.workspace != .render }
@@ -289,6 +306,7 @@ public final class ViewportMTKView: MTKView {
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
+        editorState.hoverVolume(nil, nil)
     }
 
     public override func mouseMoved(with event: NSEvent) {
@@ -304,6 +322,7 @@ public final class ViewportMTKView: MTKView {
             handleModalPointerMove(to: pt)
         } else if editorState.activeGizmoDrag == nil && !editorState.isPieMenuOpen {
             updateGizmoHover(at: pt)
+            editorState.hoverVolume(SIMD2(Double(pt.x), Double(pt.y)), volumeView())
         }
     }
 
@@ -356,6 +375,13 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.isPickingVolumeSource {
+            dragMode = .none
+            let outcome = renderer.visibleObjectSelection(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token)
+            if case .hit(let hit) = outcome { editorState.pickVolumeSource(hit.objectID) } else if case .empty = outcome { editorState.pickVolumeSource(nil) }
+            return
+        }
+
         // V1.3 3D Texture Paint stroke initiation
         if editorState.isTexturePaintModeEnabled {
             if let ray = worldRayForViewportPoint(pt),
@@ -393,9 +419,21 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // The sides of a smoke box. The arrows in its middle come first, because they are smaller.
+        if let view = volumeView(), editorState.pressVolume(at: SIMD2(Double(pt.x), Double(pt.y)), view) {
+            dragMode = .volumeSide
+            return
+        }
+
         // Joints are drawn over the model, so they are also picked before it.
         if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
                                                                 size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
+            dragMode = .none
+            return
+        }
+
+        // So are the outlines of smoke, fire and fog.
+        if let view = volumeView(), editorState.pickVolume(at: SIMD2(Double(pt.x), Double(pt.y)), view, toggle: mods.contains(.shift)) {
             dragMode = .none
             return
         }
@@ -487,6 +525,11 @@ public final class ViewportMTKView: MTKView {
         case .gizmoDrag:
             continueGizmoDrag(to: pt)
 
+        case .volumeSide:
+            if let view = volumeView() {
+                editorState.volumeCanvas.move(to: SIMD2(Double(pt.x), Double(pt.y)), view, rounded: event.modifierFlags.contains(.control), in: editorState)
+            }
+
         case .sculpt:
             if let hit = pickSurfaceForSculpt(at: pt) {
                 let tablet = event.subtype == .tabletPoint
@@ -548,6 +591,11 @@ public final class ViewportMTKView: MTKView {
         case .gizmoDrag:
             _ = editorState.commitGizmoPreview()
             updateGizmoHover(at: pt)
+
+        case .volumeSide:
+            editorState.volumeCanvas.release(in: editorState)
+            editorState.hoverVolume(SIMD2(Double(pt.x), Double(pt.y)), volumeView())
+            editorState.onRequestViewportRedraw?()
 
         case .sculpt:
             editorState.endSculptStroke()
@@ -667,6 +715,12 @@ public final class ViewportMTKView: MTKView {
             }
         }
 
+        if editorState.volumeCanvas.isDragging {
+            if keyCode == 53 { editorState.volumeCanvas.cancel(in: editorState) } else if keyCode == 36 || keyCode == 76 { editorState.volumeCanvas.release(in: editorState) } else { return }
+            dragMode = .none
+            return
+        }
+
         // Active gizmo drag: Escape cancels cleanly, Return commits
         if editorState.activeGizmoDrag != nil {
             if keyCode == 53 { // Escape
@@ -745,6 +799,10 @@ public final class ViewportMTKView: MTKView {
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {
             editorState.references.stopMarking(in: editorState)
+            return
+        }
+        if keyCode == 53 && editorState.isPickingVolumeSource {
+            editorState.volumeCanvas.stopPicking()
             return
         }
         if keyCode == 53 && editorState.physicsCanvas.selected(in: editorState) != nil {
@@ -1069,6 +1127,11 @@ public final class ViewportMTKView: MTKView {
     private func quadDrawView() -> QuadDrawTool.Lens? {
         guard let cam = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
         return .init(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
+    }
+
+    private func volumeView() -> VolumeView? {
+        guard let cam = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
+        return VolumeView(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
     }
 
     private func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {

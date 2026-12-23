@@ -18,6 +18,7 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var volumes = VolumeService.live
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
@@ -26,7 +27,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + volumeSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4546,6 +4547,8 @@ internal struct MCPToolRegistry: Sendable {
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "scene_volume": return try await handleSceneVolume(arguments)
+            case "volume_bake": return try await handleVolumeBake(arguments)
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)

@@ -87,6 +87,7 @@ public final class MacPolyDocument: NSDocument {
             wasMigratedFrom: recoveredResult.wasMigrated ? recoveredResult.migratedFromVersion : nil,
             markDirty: true
         )
+        editorState.showLoadWarnings(recoveredResult.diagnostics)
     }
 
     public enum TemplateKind: Sendable {
@@ -143,6 +144,7 @@ public final class MacPolyDocument: NSDocument {
                 wasMigratedFrom: loadResult.wasMigrated ? (loadResult.migratedFromVersion ?? "0.9") : nil,
                 markDirty: false
             )
+            self.editorState.showLoadWarnings(loadResult.diagnostics)
             if loadResult.wasMigrated {
                 let fromVer = loadResult.migratedFromVersion ?? "older"
                 Task { @MainActor [weak self] in
