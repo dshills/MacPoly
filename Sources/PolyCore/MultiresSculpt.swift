@@ -15,7 +15,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         public let name: String
         public var faces: [UInt32]
         public var hidden: Bool
-        /// Set once the face set tools have changed the record. Parts named before that go by their place in the list.
+        /// Written once the face set tools change the record, or a named part would lose its number. Before that a part goes by its place in the list.
         public var number: UInt32? = nil
     }
     public struct Level: Codable, Sendable, Equatable {
@@ -276,16 +276,24 @@ public struct MultiresSculpt: Sendable, Equatable {
     public func settingFaceSet(_ name: String, indices: [UInt32], hidden: Bool, cage: MeshHandle) throws -> Self {
         guard activeLevel > 0 else { throw Self.invalid("Select a subdivision level for face sets.") }
         var next = record
-        next.levels[activeLevel - 1].faceSets.removeAll { $0.name == name }
-        if !indices.isEmpty {
-            next.levels[activeLevel - 1].faceSets.append(FaceSet(
-                name: name, faces: indices.sorted(), hidden: hidden,
-                number: record.numbersFaceSets && name != Self.restName ? Self.numbers(record.levels)[name] ?? nextFaceSet : nil))
+        let part = indices.isEmpty ? [] : [FaceSet(name: name, faces: indices.sorted(), hidden: hidden)]
+        // A part keeps its place in the list, because the place is its number until numbers are written down.
+        if let place = next.levels[activeLevel - 1].faceSets.firstIndex(where: { $0.name == name }) {
+            next.levels[activeLevel - 1].faceSets.replaceSubrange(place...place, with: part)
+        } else { next.levels[activeLevel - 1].faceSets += part }
+        // Write the numbers down once this would shift one. Before that older versions can still open the project.
+        let before = Self.numbers(record.levels), after = Self.numbers(next.levels), added = nextFaceSet
+        if record.numbersFaceSets || after.contains(where: { before[$0] ?? $1 != $1 }) {
+            for level in next.levels.indices {
+                for i in next.levels[level].faceSets.indices where next.levels[level].faceSets[i].name != Self.restName {
+                    next.levels[level].faceSets[i].number = before[next.levels[level].faceSets[i].name] ?? added
+                }
+            }
         }
         return try Self(cage: cage, record: next)
     }
 
-    /// The number of each set. A set is known by its name on every level. Records from before the face set tools have no
+    /// The number of each set. A set is known by its name on every level. Older records have no
     /// numbers: a part takes its place in the list, or a free number where two levels disagree.
     private static func numbers(_ levels: [Level]) -> [String: UInt32] {
         var numbers: [String: UInt32] = [:], used = Set<UInt32>()
