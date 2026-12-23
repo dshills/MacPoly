@@ -45,6 +45,19 @@ final class BoneRelationStorageTests: XCTestCase {
         // Removing all relations gives the first bytes back.
         try rig.setRelations([])
         XCTAssertEqual(try PackageCodec.encodeSkeleton(rig), plainBytes)
+        // A saved pose with an IK goal needs the reader too. Without IK it does not.
+        doc.objects[aim.id] = aim
+        doc.objectOrder = [aim.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [aim.id]
+        var saved = rig
+        let still = try saved.copiedPose(name: "Plain"); saved.rigAuthoring?.poses = [still]
+        doc.skeletons[rig.id] = saved
+        XCTAssertEqual(try PackageWriter().write(snapshot: doc, to: file).manifest.requiredFeatures, ["rig-authoring.v1"])
+        saved.ikConstraints = [.init(name: "Reach", endEffectorJointID: ids[2], targetWorldPosition: [1, 1, 0])]
+        let reach = try saved.copiedPose(name: "Reach"); saved.rigAuthoring?.poses = [reach]
+        doc.skeletons[rig.id] = saved
+        XCTAssertEqual(try PackageWriter().write(snapshot: doc, to: file).manifest.requiredFeatures, ["bone-relations.v1", "rig-authoring.v1"])
+        XCTAssertEqual(try PackageReader().read(at: file).snapshot.skeletons[rig.id], saved)
         doc.skeletons[rig.id] = rig
         var clip = AnimationClip(name: "Grow", fps: 24, startFrame: 0, endFrame: 10)
         clip.tracks = [.init(target: .jointScale(rig.id, ids[0]), keyframes: [.init(tick: 0, value: .vec3([1, 2, 1]))])]

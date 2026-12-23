@@ -270,6 +270,15 @@ private struct TrailPanel: View {
     }
 }
 
+private struct UnsolvedButton: View {
+    let missing: RigTool.Unsolved
+    let editor: DocumentEditorState
+    var body: some View {
+        Button("Select \(missing.vertices.count.formatted()) \(missing.bound ? "Unsolved" : "Skipped") \(missing.vertices.count == 1 ? "Point" : "Points")") { editor.rig.selectUnsolved(editor: editor) }
+            .help(missing.bound ? "These points follow the nearest bone, because the shape gave no answer" : "The last weight tool left these points as they were")
+    }
+}
+
 private struct WeightToolPanel: View {
     @Bindable var editor: DocumentEditorState
     @State private var strength = 0.5
@@ -301,6 +310,9 @@ private struct WeightToolPanel: View {
                 StudioSlider(title: "Remove Below", value: threshold, range: 0.001...0.2, format: { String(format: "%.1f%%", $0 * 100) }) { threshold = $0 }
                 Button("Clean") { painter.apply(.clean(below: threshold), editor: editor) }.accessibilityIdentifier("macpoly.rig.weights.clean")
             }
+            if let missing = editor.rig.unsolved {
+                UnsolvedButton(missing: missing, editor: editor).accessibilityIdentifier("macpoly.rig.weights.unsolved")
+            }
             StudioHint("Locked bones keep their weights.")
         }
         .disabled(busy)
@@ -313,7 +325,7 @@ struct BoneConstraintPanel: View {
 
     private var rig: SkeletonResource? { editor.rig.rig(editor) }
     private var bone: JointNode? { rig?.joints.first { $0.id == editor.rig.activeBone } }
-    private var curves: [SceneObject] { editor.snapshot.rigCurves.keys.compactMap { editor.snapshot.objects[$0] }.sorted { $0.name < $1.name } }
+    private var curves: [SceneObject] { editor.snapshot.curveObjects }
 
     private func store(_ label: String, _ edit: (inout SkeletonResource) throws -> Void) {
         guard var rig else { return }
@@ -506,8 +518,7 @@ struct RigToolsCard: View {
                 }
             }
             if let missing = editor.rig.unsolved {
-                Button("Select \(missing.vertices.count.formatted()) Unsolved Points") { editor.rig.selectUnsolved(editor: editor) }
-                    .help("These points follow the nearest bone, because the shape gave no answer").accessibilityIdentifier("macpoly.inspector.rigging.unsolved")
+                UnsolvedButton(missing: missing, editor: editor).accessibilityIdentifier("macpoly.inspector.rigging.unsolved")
             }
         }
         .controlSize(.small)

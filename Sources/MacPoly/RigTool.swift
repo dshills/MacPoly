@@ -13,13 +13,17 @@ final class RigTool {
     /// A calculation away from the main thread. The artist can stop it.
     struct Job { let title: String; var share = 0.0; let work: WeightWork; let id: UUID }
 
+    /// `bound` tells points a solve could not reach from points a weight tool left alone.
+    struct Unsolved { let object: ObjectID; let vertices: [UInt64]; let bound: Bool }
+    static func list(_ ids: [UInt64]) -> String { ids.prefix(6).map(String.init).joined(separator: ", ") + (ids.count > 6 ? " and more" : "") }
+
     private(set) var stage: Stage?
     private(set) var skeletonID: SkeletonID?
     private(set) var bones = Set<JointID>()
     private(set) var activeBone: JointID?
     private(set) var job: Job?
     /// Vertices the last calculation could not solve, for a button that selects them.
-    var unsolved: (object: ObjectID, vertices: [UInt64])?
+    var unsolved: Unsolved?
     /// Above zero, Move turns this many bones above the dragged one.
     var chain = 0
     /// Where the blend and in-between sliders stand while they are held.
@@ -31,6 +35,8 @@ final class RigTool {
 
     @ObservationIgnored private var pose: PoseDrag?
     @ObservationIgnored private var liveStart: [JointID: Transform]?
+    /// World matrices when the drag or slider began. The preview moves the ones on screen.
+    @ObservationIgnored private var startWorlds: [ObjectID: simd_double4x4]?
     @ObservationIgnored private var refused: String?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
@@ -220,10 +226,9 @@ final class RigTool {
 
     func explain(_ result: ShapeWeights, object: ObjectID, editor: DocumentEditorState) {
         let name = editor.snapshot.objects[object]?.name ?? "The mesh", failed = result.unsolvedVertexIDs
-        unsolved = failed.isEmpty ? nil : (object, failed)
+        unsolved = failed.isEmpty ? nil : Unsolved(object: object, vertices: failed, bound: true)
         if !failed.isEmpty {
-            let list = failed.prefix(6).map(String.init).joined(separator: ", ")
-            editor.statusBannerMessage = "\(failed.count.formatted()) \(failed.count == 1 ? "point" : "points") could not be solved: \(list)\(failed.count > 6 ? " and more" : ""). They follow the nearest bone."
+            editor.statusBannerMessage = "\(failed.count.formatted()) \(failed.count == 1 ? "point" : "points") could not be solved: \(Self.list(failed)). They follow the nearest bone."
         } else if result.hiddenParts > 0 {
             editor.statusBannerMessage = "“\(name)” follows its bones. \(result.hiddenParts) \(result.hiddenParts == 1 ? "part has" : "parts have") no bone inside and \(result.hiddenParts == 1 ? "uses" : "use") the nearest one."
         } else {
@@ -321,6 +326,11 @@ final class RigTool {
         rig(editor).map { PoseDrag.locals(of: $0, pose: evaluated(editor)) } ?? [:]
     }
 
+    /// Where the IK goals are, before the change in hand.
+    private func goals(_ editor: DocumentEditorState) -> [UUID: SIMD3<Double>] {
+        skeletonID.map { editor.committedSnapshot.goalPositions(of: $0, objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:]) } ?? [:]
+    }
+
     func beginDrag(_ session: GizmoDragSession, in editor: DocumentEditorState) -> Bool {
         guard let rig = rig(editor), !bones.isEmpty else { return false }
         do {
@@ -332,6 +342,7 @@ final class RigTool {
             _ = try keyPlace(editor)
             guard case .success = editor.history.beginPreview(label: "Pose Bones") else { return false }
             pose = drag
+            startWorlds = editor.currentPacket?.worldMatrices
             refused = nil
             editor.statusBannerMessage = nil
             return true
@@ -362,10 +373,11 @@ final class RigTool {
 
     func endDrag(in editor: DocumentEditorState) -> Bool {
         pose = nil
+        startWorlds = nil
         return finishPreview(editor)
     }
 
-    func cancelDrag() { pose = nil }
+    func cancelDrag() { pose = nil; startWorlds = nil }
 
     private func show(_ change: PoseChange, start: [JointID: Transform], label: String, _ editor: DocumentEditorState) throws {
         guard let skeletonID else { return }
@@ -418,7 +430,8 @@ final class RigTool {
     private func command(_ change: PoseChange, start: [JointID: Transform], label: String, id: SkeletonID,
                          _ editor: DocumentEditorState) throws -> DocumentCommand {
         let place = try keyPlace(editor)
-        let posed = try editor.committedSnapshot.poseCommand(change, skeletonID: id, current: start, keys: place?.target,
+        let posed = try editor.committedSnapshot.poseCommand(change, skeletonID: id, current: start,
+                                                            objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:], keys: place?.target,
                                                             activeClip: editor.activeClip?.id, label: label)
         var commands = (place?.create).map { [$0] } ?? []
         commands.append(posed)
@@ -463,7 +476,7 @@ final class RigTool {
     func copyPose(editor: DocumentEditorState) {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
         do {
-            let pose = try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor))
+            let pose = try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor))
             Self.clipboard = Clipboard(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
             editor.statusBannerMessage = "Copied the pose of \(pose.joints.count) \(pose.joints.count == 1 ? "bone" : "bones")."
         } catch { editor.reportTransientError(error.localizedDescription) }
@@ -487,7 +500,7 @@ final class RigTool {
         guard var rig = rig(editor) else { return }
         do {
             var settings = rig.rigAuthoring ?? RigAuthoring()
-            settings.poses.append(try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), name: name))
+            settings.poses.append(try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor), name: name))
             rig.rigAuthoring = settings
             try rig.validateRig()
             _ = editor.commit(.batch(commands: [.updateSkeleton(skeleton: rig)], label: "Save Pose"))
@@ -510,6 +523,7 @@ final class RigTool {
         if live == nil {
             guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
             liveStart = current(editor)
+            startWorlds = editor.currentPacket?.worldMatrices
             guard case .success = editor.history.beginPreview(label: label) else { return }
         }
         live = amount
@@ -527,7 +541,7 @@ final class RigTool {
         guard isPosing(editor), let rig = editor.committedSnapshot.skeletons[skeletonID ?? SkeletonID()] else { return }
         slide(amount, label: "Blend Pose", editor: editor) { start in
             guard amount > 0 else { backToStart("Blend Pose", editor); return }
-            try show(rig.blending(toward: poseID, amount: amount, current: start, bones: bones.isEmpty ? nil : bones), start: start, label: "Blend Pose", editor)
+            try show(rig.blending(toward: poseID, amount: amount, current: start, goals: goals(editor), bones: bones.isEmpty ? nil : bones), start: start, label: "Blend Pose", editor)
         }
     }
 
@@ -554,6 +568,7 @@ final class RigTool {
         guard live != nil else { return }
         live = nil
         liveStart = nil
+        startWorlds = nil
         let message = editor.statusBannerMessage
         if !finishPreview(editor) { editor.statusBannerMessage = message }
     }
@@ -561,6 +576,7 @@ final class RigTool {
     func cancelLive(editor: DocumentEditorState) {
         live = nil
         liveStart = nil
+        startWorlds = nil
         editor.history.cancelPreview()
         editor.reevaluateScene()
     }

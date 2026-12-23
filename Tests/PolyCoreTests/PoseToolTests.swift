@@ -129,6 +129,64 @@ final class PoseToolTests: XCTestCase {
         XCTAssertEqual(keyed.clips[clip.id]?.tracks.map(\.target), [.objectTranslation(object.id)])
     }
 
+    func testGoalsFollowCopyMirrorResetAndBlend() throws {
+        var rig = try human()
+        let left = try XCTUnwrap(rig.joints.first { $0.name == "Hand.L" }?.id), right = try XCTUnwrap(rig.joints.first { $0.name == "Hand.R" }?.id)
+        let a = try XCTUnwrap(rig.ikConstraints.firstIndex { $0.endEffectorJointID == left }), b = try XCTUnwrap(rig.ikConstraints.firstIndex { $0.endEffectorJointID == right })
+        let home = rig.ikConstraints[a].targetWorldPosition, other = rig.ikConstraints[b].targetWorldPosition
+        rig.ikConstraints[a].targetWorldPosition = home + [-0.2, 0.3, 0.1]
+        let change = try rig.pasting(rig.copiedPose([left]), mirrored: true)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(change.goals[rig.ikConstraints[b].id]), other + [0.2, 0.3, 0.1]), 1e-9)
+        XCTAssertEqual(change.goals.count, 1)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(rig.resetting([left]).goals[rig.ikConstraints[a].id]), home), 1e-9)
+        XCTAssertNil(rig.resetting([rig.joints[0].id]).goals[rig.ikConstraints[a].id])
+        let saved = try rig.copiedPose(name: "Wave")
+        rig.rigAuthoring?.poses = [saved]
+        rig.ikConstraints[a].targetWorldPosition = home
+        let half = try rig.blending(toward: saved.id, amount: 0.5)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(half.goals[rig.ikConstraints[a].id]), home + [-0.1, 0.15, 0.05]), 1e-9)
+        try rig.applyPose(saved.id)
+        XCTAssertLessThan(simd_distance(rig.ikConstraints[a].targetWorldPosition, home + [-0.2, 0.3, 0.1]), 1e-9)
+
+        // A goal that follows an object. Its parent is placed by a clip, which only the evaluated matrices know.
+        var doc = document(rig)
+        let cart = SceneObject(name: "Cart", collectionID: doc.rootCollectionID, kind: .empty)
+        var grip = SceneObject(name: "Grip", collectionID: doc.rootCollectionID, kind: .empty)
+        grip.parentID = cart.id
+        doc.objects = [cart.id: cart, grip.id: grip]
+        doc.objectOrder = [cart.id, grip.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        rig.ikConstraints[a].targetObjectID = grip.id
+        doc.skeletons[rig.id] = rig
+        XCTAssertNil(try rig.copiedPose([left]).goals, "Without its place an object goal is not guessed.")
+        let moved = Transform(translation: [5, 0, 0]).matrix, placed = [cart.id: moved, grip.id: moved]
+        let goals = doc.goalPositions(of: rig.id, objects: placed)
+        XCTAssertEqual(goals[rig.ikConstraints[a].id], [5, 0, 0])
+        XCTAssertEqual(try rig.copiedPose([left], goals: goals).goals?.count, 1)
+        let reset = try DocumentReducer.apply(command: doc.poseCommand(rig.resetting([left]), skeletonID: rig.id, objects: placed, label: "Reset"),
+                                              to: doc, selection: .init()).get().snapshot
+        let local = try XCTUnwrap(reset.objects[grip.id]).transform.translation
+        XCTAssertLessThan(simd_distance(moved.transformPoint(local), home), 1e-9, "The goal stands at the wrist under its moved parent.")
+    }
+
+    func testAutoKeyLeavesThePoseOfOtherClipsAlone() throws {
+        var rig = SkeletonResource.makeTwoBoneRig()
+        let bone = rig.joints[1]
+        rig.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: rig.joints[2].id, targetWorldPosition: [0, 2, 0], weight: 0.5)]
+        let wave = AnimationClip(name: "Wave", fps: 24, startFrame: 0, endFrame: 47), walk = AnimationClip(name: "Walk", fps: 24, startFrame: 0, endFrame: 47)
+        var doc = document(rig, clip: wave)
+        doc.clips[walk.id] = walk
+        var value = bone.restLocalTransform
+        value.rotation = Quatd(axis: [1, 0, 0], angleDegrees: 30)
+        let change = PoseChange(bones: [bone.id: value], goals: [rig.ikConstraints[0].id: [1, 1, 0]])
+        let next = try DocumentReducer.apply(command: doc.poseCommand(change, skeletonID: rig.id, keys: .init(clipID: wave.id, tick: 0), label: "Turn"),
+                                             to: doc, selection: .init()).get().snapshot
+        XCTAssertEqual(next.skeletons[rig.id]?.poseOverrides, [:])
+        XCTAssertEqual(next.clips[wave.id]?.tracks.count, 2)
+        XCTAssertEqual(next.clips[walk.id]?.tracks.count, 0)
+        XCTAssertEqual(next.objects.values.first?.transform.translation, [0, 2, 0], "Without the key the goal stays where it was.")
+    }
+
     func testInBetweenKeys() throws {
         let rig = SkeletonResource.makeTwoBoneRig(), bone = rig.joints[1].id
         var clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47)
@@ -198,6 +256,17 @@ final class HumanRigTests: XCTestCase {
         _ = try history.undo().get()
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hash)
         XCTAssertThrowsError(try doc.humanRigCommand(objectID: ObjectID(), markers: markers))
+        // A clip can carry the body away from where the document has it. Weights are solved where the markers are.
+        let away = Transform(translation: [0, 4, 0]).matrix
+        let there = try HumanRigMarkers(mesh: mesh, world: away)
+        func difference(_ other: MeshSkinBinding) -> Float {
+            mesh.vertices.reduce(0) { worst, vertex in
+                (0..<rig.joints.count).reduce(worst) { max($0, abs(other.weight(forVertexID: vertex.id, jointIndex: $1) - binding.weight(forVertexID: vertex.id, jointIndex: $1))) }
+            }
+        }
+        // The solver stops at a tolerance, so equal shapes agree to about a hundredth.
+        XCTAssertLessThan(difference(try doc.humanRigCommand(objectID: object.id, markers: there, meshWorldMatrix: away).weights.binding), 0.02)
+        XCTAssertGreaterThan(difference(try doc.humanRigCommand(objectID: object.id, markers: there).weights.binding), 0.3, "Solving at the document's place would be wrong.")
     }
 
     func testMarkersMirrorAndExplainProblems() throws {

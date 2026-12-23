@@ -168,7 +168,7 @@ public struct HumanRigMarkers: Sendable, Equatable {
 
 public extension DocumentSnapshot {
     /// Bones, goals and weights in one undo step. Heavy: call it away from the main thread.
-    func humanRigCommand(objectID: ObjectID, markers: HumanRigMarkers, name: String? = nil, work: WeightWork? = nil,
+    func humanRigCommand(objectID: ObjectID, markers: HumanRigMarkers, name: String? = nil, meshWorldMatrix: simd_double4x4? = nil, work: WeightWork? = nil,
                          progress: (@Sendable (Double) -> Void)? = nil) throws -> (command: DocumentCommand, skeletonID: SkeletonID, weights: ShapeWeights) {
         guard let object = objects[objectID], let data = object.kind.meshData, let mesh = meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation("Select the mesh of a body first.")
@@ -180,7 +180,7 @@ public extension DocumentSnapshot {
         var title = base, number = 2
         while taken.contains(title) { title = "\(base) \(number)"; number += 1 }
         let rig = try markers.skeleton(name: title)
-        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: worldMatrix(objectID: objectID), skeleton: rig, work: work, progress: progress)
+        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: meshWorldMatrix ?? worldMatrix(objectID: objectID), skeleton: rig, work: work, progress: progress)
         return (.batch(commands: [
             .requireRevision(documentID: documentID, revision: revision),
             .createSkeleton(skeleton: rig),

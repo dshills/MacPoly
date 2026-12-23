@@ -207,6 +207,9 @@ public extension SkeletonResource {
 }
 
 public extension DocumentSnapshot {
+    /// Every curve a Spline IK can follow, by name.
+    var curveObjects: [SceneObject] { objects.values.filter { curveSource(for: $0.id) != nil }.sorted { ($0.name, $0.id) < ($1.name, $1.id) } }
+
     /// The curves that armatures follow. Empty, and free, for a scene without Spline IK.
     var rigCurves: [ObjectID: CurveSource] {
         var result = [ObjectID: CurveSource]()

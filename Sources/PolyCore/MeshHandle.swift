@@ -564,6 +564,7 @@ public final class SculptSessionHandle: @unchecked Sendable {
 public final class MeshHandle: @unchecked Sendable, Equatable {
     public let rawRef: PGMeshRef
     private let cachedHashLock = OSAllocatedUnfairLock<(data: Data, hex: String)?>(initialState: nil)
+    private let cachedSplitLock = OSAllocatedUnfairLock<MeshHandle??>(initialState: nil)
 
     public init(retaining ref: PGMeshRef) {
         pg_mesh_retain(ref)
@@ -824,6 +825,17 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     public func faceCenter(faceID: UInt64) -> SIMD3<Double> {
         SIMD3<Double>(pgVec3d: pg_mesh_face_center(rawRef, faceID))
+    }
+
+    /// This mesh in triangles with the same vertices, or nil where that needs other ones. Bending turns flat faces
+    /// into faces that are not flat, so every frame of a moving character asks for this again.
+    public func splitForBending() -> MeshHandle? {
+        if let known = cachedSplitLock.withLock({ $0 }) { return known }
+        var split: MeshHandle?
+        if faces.contains(where: { $0.cornerCount > 3 }), case .success(let result) = commitTriangulate(),
+           result.mesh.vertices.elementsEqual(vertices, by: { $0.id == $1.id }) { split = result.mesh }
+        cachedSplitLock.withLock { [split] in $0 = .some(split) }
+        return split
     }
 
     private func cachedHash() -> (data: Data, hex: String) {
@@ -2554,6 +2566,14 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
                                               fallback: "Invalid vertex positions"))
         }
         return .success(MeshHandle(takingOwnership: result))
+    }
+
+    /// `rebuildingWithPositions` for one frame of a moving mesh: the same answer, quickly and without reasons.
+    public func deformed(to positions: [SIMD3<Double>]) -> MeshHandle? {
+        var moved: PGMeshRef?
+        let status = positions.map(\.pgVec3d).withUnsafeBufferPointer { pg_mesh_deform_positions(rawRef, $0.baseAddress, $0.count, &moved) }
+        guard status == PG_OK, let moved else { return nil }
+        return MeshHandle(takingOwnership: moved)
     }
 
     /// Computes area-weighted smooth vertex normals across all vertices in index order.
