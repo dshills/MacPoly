@@ -154,7 +154,7 @@ extension DocumentSnapshot {
                     }
                 }
                 let mesh = try next.generateMesh(id: id)
-                guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("The new shape is not valid.") }
+                guard mesh.validateForModifierApplication().isValid else { throw PolyCoreError.invalidOperation("The new shape is not valid.") }
                 meshes[id] = mesh
                 geometrySources[id] = next
             } catch {

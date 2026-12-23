@@ -625,7 +625,7 @@ public enum DocumentReducer {
                         }
                     }
                     let mesh = try source.generateMesh(id: id)
-                    guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
+                    guard mesh.validateForModifierApplication().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
                     next.meshes[id] = mesh
                     next.geometrySources[id] = source
                     nextSelection.clearComponentSelection()

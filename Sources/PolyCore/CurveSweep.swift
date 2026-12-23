@@ -1,9 +1,10 @@
 import Foundation
+import os
 import simd
 
 /// Sweeps outlines along curve frames. Curve objects and the Curve to Mesh node both use it.
 public enum CurveSweep {
-    public struct Section: Sendable {
+    public struct Section: Sendable, Equatable {
         /// X runs along the curve's binormal, Y along its normal, Z along the path.
         public let points: [SIMD3<Double>]
         /// One value per point, and one more for the seam of a closed outline.
@@ -63,6 +64,8 @@ public enum CurveSweep {
         public var usesDepth = true
         /// Document commands always finish. Evaluation stops when its task does.
         public var stopsWhenCancelled = true
+        /// Leaves out faces and UVs, for a mesh that already has them.
+        var onlyPositions = false
         public init() {}
     }
 
@@ -73,6 +76,31 @@ public enum CurveSweep {
         public var indices: [UInt32] = []
         public var uv: [SIMD2<Float>] = []
         public var body: [Range<Int>] = []
+
+        /// A tube wider than a bend folds its faces there, and a folded outline is no face.
+        /// Two triangles always are. Caps are flat and stay. The result has no `body`.
+        func splittingFoldedFaces() -> Surface {
+            var out = self, start = 0
+            out.counts = []; out.indices = []; out.uv = []; out.body = []
+            for (face, count) in counts.map(Int.init).enumerated() {
+                let p = (0..<count).map { positions[Int(indices[start + $0])] }
+                var corners = Array(0..<count)
+                if count == 4, body.contains(where: { $0.contains(face) }) {
+                    let normal = simd_cross(p[2] - p[0], p[3] - p[1])
+                    // The kernel looks along the main axis of the normal, and also refuses corners that are almost flat.
+                    let size = simd_abs(normal), limit = 0.5 * size.max()
+                    let folded = !(limit > 0) || (0..<4).contains { i in
+                        let turn = simd_cross(p[(i + 1) % 4] - p[i], p[(i + 2) % 4] - p[(i + 1) % 4])
+                        return (0..<3).contains { size[$0] >= limit && turn[$0] * normal[$0] <= 1e-3 * size[$0] * size[$0] }
+                    }
+                    if folded { corners = simd_distance(p[0], p[2]) <= simd_distance(p[1], p[3]) ? [0, 1, 2, 0, 2, 3] : [0, 1, 3, 1, 2, 3] }
+                }
+                if corners.count > count { out.counts += [3, 3] } else { out.counts.append(UInt32(count)) }
+                for corner in corners { out.indices.append(indices[start + corner]); out.uv.append(uv[start + corner]) }
+                start += count
+            }
+            return out
+        }
     }
 
     public static func surface(along curves: [CurveSource], sections: [Section], options: Options) throws -> Surface {
@@ -95,9 +123,11 @@ public enum CurveSweep {
                 }
                 let base = out.positions.count, faces = spans * columns
                 out.positions.reserveCapacity(base + rings.count * n)
-                out.counts.reserveCapacity(out.counts.count + faces + 2)
-                out.indices.reserveCapacity(out.indices.count + faces * 4 + 2 * n)
-                out.uv.reserveCapacity(out.uv.count + faces * 4 + 2 * n)
+                if !options.onlyPositions {
+                    out.counts.reserveCapacity(out.counts.count + faces + 2)
+                    out.indices.reserveCapacity(out.indices.count + faces * 4 + 2 * n)
+                    out.uv.reserveCapacity(out.uv.count + faces * 4 + 2 * n)
+                }
                 for ring in rings {
                     let scale = section.round || options.scaleSections ? ring.radius : 1
                     let binormal = ring.binormal
@@ -107,6 +137,7 @@ public enum CurveSweep {
                         for p in section.points { out.positions.append(ring.position + (binormal * p.x + ring.normal * p.y) * scale) }
                     }
                 }
+                if options.onlyPositions { continue }
                 out.body.append(out.counts.count..<out.counts.count + faces)
                 for i in 0..<spans {
                     let v0 = Float(i) / Float(spans), v1 = Float(i + 1) / Float(spans)
@@ -150,8 +181,47 @@ public enum CurveSweep {
         options.stopsWhenCancelled = false
         options.discCaps = curve.profile == nil
         let section = try curve.profile.map { try Section(path: $0.flat).scaled(by: $0.scale) } ?? .circle(sides: curve.profileSides)
+        // Faces, IDs and UVs of a tube depend only on its layout. While a point is dragged only positions change.
+        options.onlyPositions = true
+        let positions = try surface(along: [curve], sections: [section], options: options).positions
+        let layout = Layout(id: id, vertices: positions.count, closed: curve.closed, caps: curve.capEnds, section: section)
+        let last = recent.withLock { $0.first { $0.layout == layout && $0.mesh != nil }?.mesh }
+        if let moved = last?.deformed(to: positions) {
+            remember(moved, layout)
+            return moved
+        }
+        options.onlyPositions = false
         let made = try surface(along: [curve], sections: [section], options: options)
-        return try MeshHandle.buildFromRaw(id: id, positions: made.positions, faceCornerCounts: made.counts,
-                                            faceVertexIndices: made.indices, cornerUVs: made.uv).get().mesh
+        func build(_ made: Surface) -> Result<MeshHandle, PolyCoreError> {
+            MeshHandle.buildFromRaw(id: id, positions: made.positions, faceCornerCounts: made.counts,
+                                    faceVertexIndices: made.indices, cornerUVs: made.uv).map(\.mesh)
+        }
+        // The kernel refused these positions already when there was a mesh to move.
+        if last == nil, let mesh = try? build(made).get() {
+            remember(mesh, layout)
+            return mesh
+        }
+        return try build(made.splittingFoldedFaces()).get()
+    }
+
+    private struct Layout: Equatable {
+        let id: MeshID, vertices: Int, closed: Bool, caps: Bool, section: Section
+    }
+
+    private struct Recent {
+        let layout: Layout
+        // The document owns its meshes. This keeps none of them alive.
+        weak var mesh: MeshHandle?
+    }
+
+    private static let recent = OSAllocatedUnfairLock(initialState: [Recent]())
+
+    private static func remember(_ mesh: MeshHandle, _ layout: Layout) {
+        recent.withLock {
+            // The mesh from before a drag stays listed. It still helps when a later step folds.
+            $0.removeAll { $0.mesh == nil }
+            $0.insert(Recent(layout: layout, mesh: mesh), at: 0)
+            if $0.count > 16 { $0.removeLast() }
+        }
     }
 }
