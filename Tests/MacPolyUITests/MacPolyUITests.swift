@@ -514,11 +514,11 @@ final class MacPolyUITests: XCTestCase {
         let cube = sceneRow("Cube", in: app)
         XCTAssertTrue(cube.waitForExistence(timeout: 5))
         cube.click()
-        app.typeKey(.tab, modifierFlags: [])
-        chooseMenu("Mesh", "Triangulate Mesh", in: app)
-        app.typeKey(.tab, modifierFlags: [])
         func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
-        element("macpoly.mode.sculpt").click()
+        // The scene list keeps the keyboard after a click, so Tab would not change the mode.
+        element("macpoly.mode.edit").click()
+        chooseMenu("Mesh", "Triangulate Mesh", in: app)
+        element("macpoly.workspace.sculpt").click()
         let section = element("macpoly.sculpt.trim")
         XCTAssertTrue(section.waitForExistence(timeout: 5))
         section.click()
@@ -530,7 +530,7 @@ final class MacPolyUITests: XCTestCase {
         box.click()
         let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
         let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
         app.menuBars.menuBarItems["Edit"].click()
         let undo = app.menuBars.menuItems["Undo Trim Outline"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "The cut must be one undo step.")
