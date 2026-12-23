@@ -639,7 +639,7 @@ public final class DocumentEditorState {
         self.selection = history.effectiveSelection
         // Parts hidden while sculpting leave the picture only.
         if !shot, selection.mode == .sculpt, let id = activeMeshObjectData?.meshID, evalSnapshot.sculpts[id] == nil,
-           let mesh = evalSnapshot.meshes[id], let visible = sculptTool.hidingFaces(mesh) {
+           let mesh = evalSnapshot.meshes[id], let visible = sculptTool.hidingFaces(mesh, inStroke: isSculpting) {
             evalSnapshot.meshes[id] = visible
         }
 

@@ -54,9 +54,9 @@ final class SculptTool {
     }
 
     /// Hidden faces leave the view, never the document.
-    func hidingFaces(_ mesh: MeshHandle) -> MeshHandle? {
+    func hidingFaces(_ mesh: MeshHandle, inStroke: Bool) -> MeshHandle? {
         if let shown, shown.source === mesh { return shown.result }
-        guard mesh.hasHiddenFaces, let result = try? mesh.hidingSculptedFaces() else { return nil }
+        guard mesh.hasHiddenFaces, let result = try? mesh.hidingSculptedFaces(after: inStroke ? shown?.result : nil) else { return nil }
         shown = (mesh, result)
         return result
     }

@@ -302,6 +302,80 @@ final class SculptSurfaceTests: XCTestCase {
         XCTAssertThrowsError(try apply(sharp, .fromSharpEdges(angle: 0)))
     }
 
+    func testAnyFacesCanBeHiddenAndTheViewFollowsAStroke() throws {
+        // Every third face hidden leaves many pieces that only touch in points.
+        let mesh = try ball(), marked = try mesh.settingFaceSetValues(mesh.faces.indices.map { $0 % 3 == 0 ? hidden | 2 << 8 : 1 << 8 })
+        let view = try marked.hidingSculptedFaces()
+        XCTAssertEqual(view.faces.map(\.id), marked.faces.filter { $0.flags & hidden == 0 }.map(\.id))
+        XCTAssertEqual(view.faceSetValues, .init(repeating: 1 << 8, count: view.faceCount))
+        XCTAssertTrue(try view.inspect().get().nonManifoldEdges.isEmpty)
+        for f in 0..<20 { XCTAssertEqual(centers(view)[f], centers(marked)[f + f / 2 + 1], "\(f)") }
+        let moved = try marked.applyTransform(Transform(translation: V(0.5, 0, 0)).matrix).get().mesh
+        let followed = try moved.hidingSculptedFaces(after: view), fresh = try moved.hidingSculptedFaces()
+        XCTAssertEqual(followed.contentHashHex, fresh.contentHashHex)
+        XCTAssertEqual(followed.bounds, fresh.bounds)
+        // Another choice of faces is built again.
+        XCTAssertEqual(try moved.hidingSculptedFaces([1], after: view).faceCount, view.faceCount - 1)
+        XCTAssertThrowsError(try marked.hidingSculptedFaces(marked.faces.indices.map(UInt32.init))) {
+            XCTAssertTrue($0.localizedDescription.contains("visible"), $0.localizedDescription)
+        }
+        XCTAssertThrowsError(try marked.hidingSculptedFaces([UInt32(marked.faceCount)]))
+    }
+
+    /// Everything on the visible corners is what the sculpt has there, whatever the choice of hidden faces.
+    func testVisiblePartKeepsEveryAttribute() throws {
+        func check(_ mesh: MeshHandle, _ view: MeshHandle, hiding: Set<UInt32>, splits: Bool, _ name: String, line: UInt = #line) {
+            let kept = mesh.faces.indices.filter { !hiding.contains(UInt32($0)) }
+            XCTAssertEqual(view.meshID, mesh.meshID, name, line: line)
+            XCTAssertEqual(view.faces.map(\.id), kept.map { mesh.faces[$0].id }, name, line: line)
+            XCTAssertEqual(view.faceSetValues, kept.map { mesh.faceSetValues[$0] }, name, line: line)
+            XCTAssertEqual(view.faces.map(\.materialSlot), kept.map { mesh.faces[$0].materialSlot }, name, line: line)
+            let sources = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, $0) }), points = Dictionary(uniqueKeysWithValues: view.vertices.map { ($0.id, $0) })
+            let corners = mesh.corners, seen = view.corners
+            var index = 0, wrong = 0, copies = Set<UInt64>()
+            for f in kept { for c in Int(mesh.faces[f].cornerStart)..<Int(mesh.faces[f].cornerStart + mesh.faces[f].cornerCount) {
+                let from = corners[c], to = seen[index], a = sources[from.vertexID]!, b = points[to.vertexID]!
+                index += 1
+                if to.vertexID != from.vertexID { copies.insert(to.vertexID); if sources[to.vertexID] != nil { wrong += 1 } }
+                if to.id != from.id || to.uv.x != from.uv.x || to.uv.y != from.uv.y || to.flags != from.flags || a.mask != b.mask ||
+                    V(pgVec3d: a.position) != V(pgVec3d: b.position) { wrong += 1 }
+            } }
+            XCTAssertEqual(index, seen.count, name, line: line)
+            XCTAssertEqual(wrong, 0, name, line: line)
+            XCTAssertEqual(!copies.isEmpty, splits, "\(name): \(copies.count) split points", line: line)
+        }
+        let plain = try ball(24, 16), mesh = try plain.masking(flatView(circle(SIMD2(0.2, 0.1), 0.6)), frontOnly: false, erase: false)
+            .settingFaceSetValues(centers(plain).map { ($0.x > 0 ? 7 : 300) << 8 })
+        XCTAssertGreaterThan(Set(mesh.vertices.map(\.mask)).count, 1)
+        XCTAssertGreaterThan(Set(mesh.corners.map(\.uv.x)).count, 1)
+        // Two faces that share one point and no edge: the smallest pinch.
+        let corners = mesh.corners, ids = mesh.faces.map { f in Set((f.cornerStart..<(f.cornerStart + f.cornerCount)).map { corners[Int($0)].vertexID }) }
+        let other = try XCTUnwrap(ids.indices.dropFirst().first { ids[$0].intersection(ids[0]).count == 1 })
+        let all = Set(mesh.faces.indices.map(UInt32.init)), middle = centers(mesh)
+        let choices: [(String, Set<UInt32>, Bool)] = [
+            ("pinch", all.subtracting([0, UInt32(other)]), true),
+            ("two caps", Set(middle.indices.filter { abs(middle[$0].y) < 0.6 }.map(UInt32.init)), false),
+            ("scattered", Set(all.filter { $0 % 3 == 0 }), true),
+            ("one face", all.subtracting([5]), false)
+        ]
+        for (name, hiding, splits) in choices {
+            let listed = try mesh.hidingSculptedFaces(hiding.sorted())
+            check(mesh, listed, hiding: hiding, splits: splits, name)
+            let flagged = try mesh.settingFaceSetValues(mesh.faceSetValues.enumerated().map { $1 | (hiding.contains(UInt32($0)) ? hidden : 0) })
+            XCTAssertEqual(try flagged.hidingSculptedFaces().contentHashHex, listed.contentHashHex, "\(name): marked and listed faces agree")
+            // Later previews of a stroke change masks and points.
+            let changed = try mesh.invertMask().get().applyTransform(Transform(translation: V(0, 1, 0)).matrix).get().mesh
+            let followed = try changed.hidingSculptedFaces(hiding.sorted(), after: listed)
+            check(changed, followed, hiding: hiding, splits: splits, name + " followed")
+            XCTAssertEqual(followed.contentHashHex, try changed.hidingSculptedFaces(hiding.sorted()).contentHashHex, name)
+        }
+        XCTAssertThrowsError(try mesh.hidingSculptedFaces(all.sorted()), "Everything hidden")
+        let before = mesh.contentHashHex
+        _ = try mesh.hidingSculptedFaces([1, 2])
+        XCTAssertEqual(mesh.contentHashHex, before)
+        XCTAssertTrue(try mesh.hidingSculptedFaces() === mesh, "Nothing hidden")
+    }
+
     func testGrowShrinkHideAndIsolate() throws {
         let mesh = try ball()
         var surface = SculptSurface(meshID: mesh.meshID, base: try mesh.settingFaceSetValues(centers(mesh).map { $0.y > 0.5 ? 1 << 8 : 2 << 8 }), sculpt: nil)
