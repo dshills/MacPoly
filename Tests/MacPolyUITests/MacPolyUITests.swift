@@ -770,6 +770,7 @@ final class MacPolyUITests: XCTestCase {
         }
     }
 
+    @MainActor
     func testKeyboardNavigationAndAccessibilityIdentifiers() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }
