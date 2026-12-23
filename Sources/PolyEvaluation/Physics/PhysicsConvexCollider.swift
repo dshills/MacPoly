@@ -202,6 +202,18 @@ struct PlacedConvex: PhysicsSupport {
         }
     }
 
+    /// Half the edges of a box around the shape, along its own axes. Nil for hulls.
+    var cage: SIMD3<Double>? {
+        let r = shape.radius
+        switch shape.kind {
+        case .box: return shape.half
+        case .sphere: return SIMD3(repeating: r)
+        case .cylinder: return SIMD3(r, shape.half.y, r)
+        case .capsule: return SIMD3(r, shape.half.y + r, r)
+        case .hull: return nil
+        }
+    }
+
     @inline(__always) func local(_ d: SIMD3<Double>) -> SIMD3<Double> {
         SIMD3(simd_dot(m.columns.0, d), simd_dot(m.columns.1, d), simd_dot(m.columns.2, d))
     }

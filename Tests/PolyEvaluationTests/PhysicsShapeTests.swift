@@ -432,6 +432,77 @@ final class PhysicsShapeTests: XCTestCase {
         }
     }
 
+    func testUnevenGroundAgreesWithEveryTriangle() throws {
+        var r = Random(state: 81)
+        for scale in [1.0, 1e-3, 1e3] {
+            func height(_ x: Double, _ z: Double) -> Double { scale * (0.25 * sin(3 * x / scale) * cos(2.3 * z / scale) + 0.04 * sin(9 * (x + z) / scale)) }
+            let n = 12, cell = 0.25 * scale, land = try grid(n, cell, height: height)
+            var tiles = [(Solid, V, Double)]()
+            for z in 0..<n { for x in 0..<n {
+                func p(_ i: Int, _ k: Int) -> V { let a = (Double(i) - Double(n) / 2) * cell, b = (Double(k) - Double(n) / 2) * cell; return [a, height(a, b), b] }
+                let (a, b, c, d) = (p(x, z), p(x + 1, z), p(x, z + 1), p(x + 1, z + 1))
+                for t in (x + z) % 2 == 0 ? [[a, c, b], [b, c, d]] : [[a, c, d], [a, d, b]] {
+                    let middle = (t[0] + t[1] + t[2]) / 3
+                    tiles.append((Solid(t, [[0, 1, 2], [2, 1, 0]]), middle, t.map { simd_distance($0, middle) }.max() ?? 0))
+                }
+            } }
+            let at = PhysicsPose(position: scale == 1 ? [300, -20, 40] : .zero, rotation: r.rotation())
+            for i in 0..<30 {
+                let h = V(r.value(0.1, 0.4), r.value(0.1, 0.4), r.value(0.1, 0.4)) * scale
+                // In the land's own frame.
+                var place = PhysicsPose(position: V(r.value(-0.7, 0.7), 0, r.value(-0.7, 0.7)) * scale, rotation: r.rotation())
+                let shape = i % 3 == 0 ? PhysicsConvexCollider.capsule(radius: h.x, halfLine: h.y) : i % 3 == 1 ? .box(half: h) : try .hull(box(h, .init()).points)
+                func outline() -> (Solid, Double) { i % 3 == 0 ? (Solid(line: place.point([0, -h.y, 0]), place.point([0, h.y, 0])), h.x) : (box(h, place), 0) }
+                func truth() -> Double {
+                    let (o, radius) = outline(), reach = o.points.map { simd_distance($0, place.position) }.max() ?? 0
+                    var best = Double.infinity
+                    // Tiles that cannot be the closest one are left out.
+                    for (tile, middle, size) in tiles where simd_distance(middle, place.position) - size - reach < best { best = min(best, gap(tile, o)) }
+                    return best - radius
+                }
+                func world() -> PhysicsPose { .init(position: at.point(place.position), rotation: at.rotation * place.rotation) }
+                let home = PhysicsPose(position: at.point(land.center), rotation: at.rotation), margin = 0.05 * scale
+                // Down to just above the ground.
+                var low = -0.5 * scale, high = 2 * scale
+                for _ in 0..<22 { place.position.y = (low + high) / 2; if truth() > 0.02 * scale { high = place.position.y } else { low = place.position.y } }
+                place.position.y = high
+                let found = deepest(land.contacts(home, with: shape, world(), margin: margin)), exact = truth()
+                XCTAssertEqual(found?.depth ?? .nan, -exact, accuracy: 1e-5 * scale, "\(i) \(shape.kind) at \(scale)")
+                let normal = at.rotation.inverse.act(found?.normal ?? .zero)
+                // A short way, since another triangle may be almost as close.
+                place.position += normal * 1e-6 * scale
+                XCTAssertEqual(truth(), exact + 1e-6 * scale, accuracy: 1e-9 * scale, "\(i) \(shape.kind) at \(scale): normal")
+                // Pushed in, it comes out again where it went in.
+                place.position -= normal * 0.04 * scale
+                let deep = place.position
+                for _ in 0..<40 {
+                    guard let hit = deepest(land.contacts(home, with: shape, world(), margin: 0)), hit.depth > 1e-6 * scale else { break }
+                    place.position += at.rotation.inverse.act(hit.normal) * hit.depth
+                }
+                XCTAssertGreaterThan(truth(), -1e-4 * scale, "\(i) \(shape.kind) at \(scale): still inside")
+                XCTAssertLessThan(simd_distance(place.position, deep), 0.15 * scale, "\(i) \(shape.kind) at \(scale): thrown out")
+            }
+        }
+    }
+
+    func testLargeCloudsKeepTheirCorners() throws {
+        var r = Random(state: 91)
+        // A finely divided block, turned so that no direction is special.
+        let turn = r.rotation(), h = V(0.5, 0.2, 0.9)
+        var points = [V]()
+        for a in 0...40 { for b in 0...40 {
+            let u = Double(a) / 20 - 1, v = Double(b) / 20 - 1
+            for s in [-1.0, 1] { points += [V(u, v, s), V(u, s, v), V(s, u, v)].map { turn.act($0 * h) } }
+        } }
+        let block = try PhysicsConvexCollider.hull(points)
+        XCTAssertEqual(block.hull?.vertexCount, 8)
+        XCTAssertEqual(block.hull?.faceCount, 6)
+        XCTAssertEqual(block.volume, 8 * h.x * h.y * h.z, accuracy: 1e-9)
+        let ball = try PhysicsConvexCollider.hull((0..<20_000).map { _ in r.direction() })
+        XCTAssertLessThanOrEqual(ball.hull?.vertexCount ?? 0, 128)
+        XCTAssertGreaterThan(ball.volume, 0.9 * 4 / 3 * .pi)
+    }
+
     func testStepsSheetsAndSlabsPushOutward() throws {
         let unit = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5]), up = V(0, 1, 0)
         // Leaning a millimetre into the side of a low step.

@@ -447,6 +447,20 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
         var points: PhysicsClipping.Contacts
         var count = 0
         let size: Double
+        /// The deepest overlap that no face or edge of the mesh answered for.
+        var missed: (hit: PhysicsConvexContacts.Hit, source: Int32)?
+
+        mutating func miss(_ hit: PhysicsConvexContacts.Hit, source: Int32) {
+            if hit.depth > missed?.hit.depth ?? 0 { missed = (hit, source) }
+        }
+
+        /// Used only when the contacts that were found do not come near that depth.
+        mutating func addMissed(_ spare: PhysicsClipping.Contacts) {
+            guard let missed else { return }
+            for g in 0..<count where groups[g].depth > missed.hit.depth / 2 { return }
+            spare.initialize(to: .init(position: (missed.hit.a + missed.hit.b) / 2, depth: missed.hit.depth, feature: PhysicsFeature.deepest))
+            add(missed.hit.normal, spare, 1, source: missed.source)
+        }
 
         mutating func add(_ normal: SIMD3<Double>, _ new: PhysicsClipping.Contacts, _ newCount: Int, source: Int32) {
             var n = newCount
@@ -489,9 +503,98 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
             withUnsafeTemporaryAllocation(of: Group.self, capacity: Gathered.groupLimit) { groups in
                 let spare = buffer.baseAddress! + Gathered.groupLimit * Gathered.pointLimit
                 var all = Gathered(groups: groups.baseAddress!, points: buffer.baseAddress!, size: size)
-                visit(o + low - margin, o + high + margin) { touch($0, shape, o, size, margin, spare, &all) }
+                let a = o + low - margin, b = o + high + margin
+                withFloors(shape, a, b, o, size, margin, spare, &all) { gathered, covered in
+                    visit(a, b) { if !covered($0) { touch($0, shape, o, size, margin, spare, &gathered) } }
+                }
+                all.addMissed(spare)
                 if all.count == 0, isClosed { sunk(shape, o, size, spare, &all) }
                 return finish(&all, shape, size) { n, p in (axes * n, pose.position + axes * (p + o)) }
+            }
+        }
+    }
+
+    /// A flat stretch of the mesh below the shape.
+    private struct Floor {
+        var n: SIMD3<Double>, height: Double
+        var frame: PhysicsContactFrame
+        /// Bits of the shape's lowest corners that still need a triangle below them.
+        var open: UInt32
+        var count: Int
+    }
+
+    /// Most contacts rest on flat ground. When every corner of the shape's lower face stands on triangles of one plane,
+    /// the corners are the whole answer and nothing has to be clipped.
+    private func withFloors(_ shape: PlacedConvex, _ low: SIMD3<Double>, _ high: SIMD3<Double>, _ o: SIMD3<Double>, _ size: Double, _ margin: Double,
+                            _ out: PhysicsClipping.Contacts, _ all: inout Gathered, _ rest: (inout Gathered, (Int) -> Bool) -> Void) {
+        let room = shape.largestFace, limit = 3
+        guard room >= 2, room <= 32 else { rest(&all) { _ in false }; return }
+        withUnsafeTemporaryAllocation(of: Floor.self, capacity: limit) { floors in
+            withUnsafeTemporaryAllocation(of: PhysicsClipVertex.self, capacity: limit * room) { corners in
+                var count = 0, others = false
+                @inline(__always) func find(_ t: Triangle, _ height: Double) -> Int {
+                    var f = 0
+                    while f < count, abs(floors[f].height - height) > 1e-9 * size || simd_dot(floors[f].n, t.n) < 1 - 1e-14 { f += 1 }
+                    return f
+                }
+                visit(low, high) { index in
+                    let t = triangles[index]
+                    let height = simd_dot(o - t.a, t.n)
+                    if height < 0 || t.bend.x > 0 || t.bend.y > 0 || t.bend.z > 0 { others = true; return }
+                    let f = find(t, height)
+                    if f == count {
+                        let depth = shape.rounding - height - simd_dot(shape.support(-t.n).point, t.n)
+                        if depth <= -margin { return }
+                        guard count < limit, depth <= 0.01 * size else { others = true; return }
+                        let frame = PhysicsContactFrame(t.n), list = corners.baseAddress! + f * room
+                        let n = shape.face(along: -t.n, frame, list).count
+                        var open: UInt32 = 0
+                        for k in 0..<n where shape.rounding - height - list[k].h > -margin { open |= 1 << UInt32(k) }
+                        (floors.baseAddress! + f).initialize(to: Floor(n: t.n, height: height, frame: frame, open: n < 2 ? 1 << 31 : open, count: n))
+                        count += 1
+                    }
+                    if floors[f].open == 0 { return }
+                    let frame = floors[f].frame
+                    let a = frame.vertex(t.a - o, 0), b = frame.vertex(t.b - o, 0), c = frame.vertex(t.c - o, 0)
+                    for k in 0..<floors[f].count where floors[f].open & 1 << UInt32(k) != 0 {
+                        let p = corners[f * room + k]
+                        func left(_ s: PhysicsClipVertex, _ e: PhysicsClipVertex) -> Bool {
+                            let area = (e.x - s.x) * (p.y - s.y) - (e.y - s.y) * (p.x - s.x)
+                            return area >= -1e-7 * size * (abs(e.x - s.x) + abs(e.y - s.y))
+                        }
+                        if left(a, b), left(b, c), left(c, a) { floors[f].open &= ~(1 << UInt32(k)) }
+                    }
+                }
+                for f in 0..<count {
+                    let floor = floors[f]
+                    if floor.open != 0 { others = true; continue }
+                    var n = 0, deepest = -margin
+                    for k in 0..<floor.count {
+                        let p = corners[f * room + k], depth = shape.rounding - floor.height - p.h
+                        guard depth > -margin else { continue }
+                        deepest = max(deepest, depth)
+                        (out + n).initialize(to: .init(position: floor.frame.point(p.x, p.y, p.h - shape.rounding + depth / 2), depth: depth,
+                                                       feature: PhysicsFeature.corner(Int(p.leaving), second: true)))
+                        n += 1
+                    }
+                    if shape.isCurved {
+                        let foot = shape.support(-floor.n).point, depth = -floor.height - simd_dot(foot, floor.n)
+                        if depth > deepest + 1e-6 * size {
+                            (out + n).initialize(to: .init(position: foot + floor.n * (depth / 2), depth: depth, feature: PhysicsFeature.corner(42, second: true)))
+                            n += 1
+                        }
+                    }
+                    all.add(floor.n, out, n, source: 0)
+                }
+                if !others { return }
+                rest(&all) { index in
+                    let t = triangles[index]
+                    if t.bend.x > 0 || t.bend.y > 0 || t.bend.z > 0 { return false }
+                    let height = simd_dot(o - t.a, t.n)
+                    guard height >= 0 else { return false }
+                    let f = find(t, height)
+                    return f < count && floors[f].open == 0
+                }
             }
         }
     }
@@ -534,6 +637,11 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
             all.add(m, out, 1, source: 0)
             return
         }
+        if let cage = shape.cage {
+            // Beside the shape's own box, though within the upright one.
+            let x = shape.local(tri.a), y = shape.local(tri.b), z = shape.local(tri.c)
+            if any(simd_min(simd_min(x, y), z) .> cage + margin) || any(simd_max(simd_max(x, y), z) .< -cage - margin) { return }
+        }
         let foot = shape.support(-n).point - n * shape.rounding
         let depth = -(height + simd_dot(foot, n))
         if depth <= -margin { return }
@@ -575,6 +683,7 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
         // The height below the face says nothing about a tilted shape that passes beside it.
         if !overlaps, depth > 1e-6 * size { count = 0 }
         let m = hit.normal
+        if overlaps, count == 0, simd_dot(m, n) > 0 { all.miss(hit, source: t.source) }
         if overlaps && !active { all.add(n, out, count, source: t.source); return }
         if simd_dot(m, n) > Self.flat {
             for i in 0..<count where out[i].depth >= hit.depth - 1e-5 * size { all.add(n, out, count, source: t.source); return }
