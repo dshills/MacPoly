@@ -985,7 +985,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         overlayContext: ViewportOverlayContext,
         xRay: Bool,
         pixelsPerPoint: Float = 1,
-        viewportTable: ViewportDrawTable? = nil
+        viewportTable: ViewportDrawTable? = nil,
+        beforeHandles: ((any MTLRenderCommandEncoder) -> Void)? = nil
     ) {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let opts = overlayContext.options
@@ -994,7 +995,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
             overlayContext.brushCursor != nil || overlayContext.snapMarker != nil || overlayContext.sketch != nil || overlayContext.sculptTint != nil ||
             overlayContext.weights != nil ||
-            !overlayContext.weightHeatmapPoints.isEmpty
+            !overlayContext.weightHeatmapPoints.isEmpty || beforeHandles != nil
         // Only one previous frame is resident. Encoded commands hold their own references.
         var current = OverlayBuffers()
         let prior = overlayBuffers.withLock { $0 }
@@ -1197,6 +1198,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
             drawOverlayBuffer(encoder, .sketchPoints, prior, &current, vertices(sketch.points), .point)
         }
+
+        beforeHandles?(encoder)
 
         // 4. Always-on-top overlays: Skeleton Armature Bones, 3D Gizmos (filled arrowheads/cubes/planes + shafts/rings), Sculpt Brush Ring, Snap Marker
         var topTriangles: [OverlayVertex] = []

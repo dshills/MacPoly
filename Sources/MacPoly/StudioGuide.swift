@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, other }
+    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, other }
 
     enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
 
@@ -41,6 +41,12 @@ struct StudioGuide: Equatable {
         var isPainting = false
         var isUnwrapping = false
         var tool = "Move"
+        /// What pressing Simulate would do for the scene. Nil when there is no need to.
+        var physicsRun: String?
+        /// The selected object takes part in physics.
+        var hasPhysics = false
+        /// The edited mesh is cloth or soft, so its points can be pinned.
+        var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
     }
 
@@ -64,6 +70,9 @@ struct StudioGuide: Equatable {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
             steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+        } else if now.workspace == .animate, let run = now.physicsRun, now.hasPhysics || now.subject == .nothing {
+            steps = [Step(run == "Update" ? "The physics motion is out of date" : "Physics is set up. Work out the motion to see it"),
+                     command(run, "physics.simulate")]
         } else if now.workspace == .animate {
             steps = now.subject == .nothing
                 ? [Step("Click an object to animate it")]
@@ -87,12 +96,21 @@ struct StudioGuide: Equatable {
             case .mesh:
                 let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
                             "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
-                steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"), command("Frame", "viewport.frameSelection")]
+                steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"),
+                         now.hasPhysics ? now.physicsRun.map { command($0 == "Update" ? "Update Physics" : "Simulate Physics", "physics.simulate") } : nil,
+                         command("Frame", "viewport.frameSelection")].compactMap { $0 }
             case .camera: steps = [Step("Move the camera here, or set its lens on the right"), command("Frame", "viewport.frameSelection")]
             case .light: steps = [Step("Move the light here, or set its brightness on the right"), command("Frame", "viewport.frameSelection")]
             case .picture:
                 steps = [Step("Move or resize the picture here, or set its real size on the right"), command("Frame", "viewport.frameSelection")]
             case .lockedPicture: steps = [Step("This picture is locked. Unlock it on the right to change it"), command("Frame", "viewport.frameSelection")]
+            case .joint:
+                let verb = ["Move": "Drag the arrows to move the joint", "Rotate": "Drag the rings to turn its axis"][now.tool]
+                    ?? "Choose Move or Rotate on the left to place the joint"
+                steps = [Step(verb), Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .spring:
+                steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
+                         Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }
@@ -120,7 +138,8 @@ struct StudioGuide: Equatable {
         switch now.domain {
         case .face: return [command("Extrude", "model.extrude"), command("Inset", "model.inset"), done]
         case .edge: return [command("Bevel", "model.bevel"), command("Loop Cut", "model.loopCut"), done]
-        case .vertex: return [command("Move", "transform.move"), command("Connect", "model.connect"), done]
+        case .vertex:
+            return [command("Move", "transform.move"), now.canPin ? command("Pin Selected Points", "physics.pin") : command("Connect", "model.connect"), done]
         }
     }
 

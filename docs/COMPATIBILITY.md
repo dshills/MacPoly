@@ -90,6 +90,17 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 
 UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
 
+### 2.5 Physics needs reader 1.15.0
+
+A project with physics settings, joints or a solved motion has the required feature `physics.v1`, and earlier versions of MacPoly refuse to open it. Projects without physics are written as before.
+
+- MacPoly has its own solver. The same project gives exactly the same motion each time, but not the motion that Blender would give.
+- Moving objects collide as a hull of at most 128 corners, or as the simpler shape you choose. Only obstacles can use their exact surface.
+- Joints cannot hold cloth or soft bodies. Cloth and soft bodies do not push solids or collide with other cloth objects.
+- Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth and soft bodies exports to USD only. OBJ, STL, PLY, SVG and Alembic hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
+- Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
+- `macpoly physics` always writes a new project and leaves the original as it is.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
@@ -156,7 +167,7 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Advanced Modeling & Sculpt** | **Delivered (V1.3 / V1.9)** | Exact CSG Booleans, plane bisect, curve sweeps, lathe, 3D extruded beveled text, SDF voxel remeshing, QEM decimation, **One-Click Mesh Auto-Repair**, **9 Pro Sculpt brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), 3D texture painting, and BVH high-to-low map baking. |
 | **Procedural Authoring** | **Delivered (V1.6)** | Interactive node-based geometry and shader graphs, deterministic surface scattering, 3D fBM noise displacement, live MSL compilation, and PBR map baking. |
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
-| **Dynamics & Simulation** | **Delivered (V2.0)** | Deterministic fixed-step Rigid-Body physics baked to undoable Animation Clips + XPBD Cloth draping with gravity, wind, pinning, and obstacle collisions. |
+| **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **322 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **333 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

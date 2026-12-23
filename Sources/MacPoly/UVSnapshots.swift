@@ -94,10 +94,6 @@ extension InterfacePicture {
 
     // MARK: - Driving the canvas
 
-    private static func check(_ condition: Bool, _ what: String) throws {
-        guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
-    }
-
     /// The first change of a painted map asks, whatever makes it. After a yes nothing asks again.
     private static func checkPaintQuestion(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState, tool = state.uv

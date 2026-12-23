@@ -45,7 +45,8 @@ fileprivate enum HistoryDelta: Sendable {
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
         guard before.textBlocks == after.textBlocks,
-              before.referencePictures == after.referencePictures, before.drawing == after.drawing, before.grooms == after.grooms, before.paintStacks == after.paintStacks, changes.domains.isSubset(of: simple),
+              before.referencePictures == after.referencePictures, before.drawing == after.drawing, before.grooms == after.grooms,
+              before.paintStacks == after.paintStacks, before.physics == after.physics, before.meshMotions == after.meshMotions, changes.domains.isSubset(of: simple),
               changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
               changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
               changes.meshes.keys.allSatisfy({ before.meshes[$0] != nil && after.meshes[$0] != nil }),
