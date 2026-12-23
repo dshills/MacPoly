@@ -141,8 +141,8 @@ final class EffectsEditingTests: XCTestCase {
         for feel in ShatterFeel.allCases {
             XCTAssertEqual(ShatterFeel.matching(ShatterFeel.strength(at: ShatterFeel.position(of: feel.strength))), feel)
         }
-        XCTAssertEqual(ShatterFeel.position(of: 0), 2)
-        XCTAssertEqual(ShatterFeel.position(of: 1e12), 8)
+        XCTAssertEqual(ShatterFeel.position(of: 0), 3)
+        XCTAssertEqual(ShatterFeel.position(of: 1e12), 9)
         XCTAssertNil(ShatterFeel.matching(123))
     }
 
