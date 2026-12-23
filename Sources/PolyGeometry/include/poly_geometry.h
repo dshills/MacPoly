@@ -1137,6 +1137,10 @@ PGStatus pg_sculpt_session_set_stroke_state(PGSculptSessionRef session, PGSculpt
 // One value per face: PG_FACE_SET_BITS and PG_FACE_SCULPT_HIDDEN, nothing else.
 PGStatus pg_mesh_set_face_sets(PGMeshRef mesh, const uint32_t* values, size_t count, PGMeshRef* outMesh);
 bool pg_mesh_has_face_sets(PGMeshRef mesh);
+// The surface without its hidden faces and the listed ones, for display only. Pieces that touch in one point are
+// split there. `previous` may be null or an earlier result: when only points moved, it is updated instead of rebuilt.
+PGStatus pg_mesh_visible_part(PGMeshRef mesh, const uint32_t* hiddenFaces, size_t hiddenCount, PGMeshRef previous,
+                              PGMeshRef* outMesh);
 // Add a ring of faces around one set, or give its outermost ring to the sets next to it.
 PGStatus pg_mesh_face_set_resize(PGMeshRef mesh, uint32_t faceSet, bool grow, uint32_t steps, PGMeshRef* outMesh);
 typedef enum PGFaceSetSource {
@@ -1173,8 +1177,9 @@ PGStatus pg_mesh_mask_extract(PGMeshRef mesh, double threshold, double thickness
                               PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 // Cut the outline out of a closed triangle mesh, or fill it from front to back.
 // The result is closed. Anything else is refused and leaves no output.
+// `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
 PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet,
-                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+                              bool (*keepGoing)(void), PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh);
 PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);

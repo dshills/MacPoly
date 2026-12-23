@@ -144,6 +144,12 @@ std::vector<P2> cleanOutline(const double* xy, size_t count) {
     return ring;
 }
 
+struct Cancelled {};
+struct KeepGoing {
+    bool (*ask)(void);
+    void operator()() const { if (ask && !ask()) throw Cancelled{}; }
+};
+
 struct Trimmer {
     struct Node {
         PGVertexRecord record;
@@ -303,10 +309,11 @@ struct Trimmer {
         ++kept;
     }
 
-    void splitFaces(const std::vector<uint32_t>& part) {
+    void splitFaces(const std::vector<uint32_t>& part, const KeepGoing& check) {
         const size_t count = outline.size();
         struct Mark { uint32_t wall; Spot spot; };
         for (uint32_t fi = 0; fi < src.faces.size(); ++fi) {
+            if (fi % 4096 == 0) check();
             const auto& f = src.faces[fi];
             const uint32_t c0 = f.cornerStart;
             const uint32_t v[3] = {vertexOf(c0), vertexOf(c0 + 1), vertexOf(c0 + 2)};
@@ -648,7 +655,8 @@ std::vector<uint32_t> partsOf(const PGMeshOpaque& mesh) {
     return part;
 }
 
-PGMeshRef trimOnce(const PGMeshOpaque& mesh, const PGScreenOutline& outline, const PGMat4d& toClip, const double eye[4], bool fill, uint32_t faceSet, bool& touched) {
+PGMeshRef trimOnce(const PGMeshOpaque& mesh, const PGScreenOutline& outline, const PGMat4d& toClip, const double eye[4], bool fill, uint32_t faceSet,
+                   const KeepGoing& check, bool& touched) {
     const auto ring = cleanOutline(outline.xy, outline.count);
     const auto part = partsOf(mesh);
     touched = true;
@@ -656,11 +664,13 @@ PGMeshRef trimOnce(const PGMeshOpaque& mesh, const PGScreenOutline& outline, con
         try {
             Trimmer trim(mesh, toClip, eye, ring, fill, faceSet);
             trim.disturb(attempt);
+            check();
             trim.prepare();
-            trim.splitFaces(part);
+            trim.splitFaces(part, check);
             if (!trim.removed) { touched = false; return nullptr; }
             if (!trim.kept) throw Refusal(fill ? "The outline covers the whole sculpt. Draw across a part of it." : "This would cut away the whole sculpt. Draw around a part of it.");
             trim.capWalls();
+            check();
             std::unique_ptr<PGMeshOpaque, decltype(&pg_mesh_release)> result(trim.build(mesh.uuid), pg_mesh_release);
             if (pg_mesh_validate(result.get(), nullptr) != PG_OK) throw Retry("invalid face");
             return result.release();
@@ -671,10 +681,11 @@ PGMeshRef trimOnce(const PGMeshOpaque& mesh, const PGScreenOutline& outline, con
 
 } // namespace
 
-PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet, PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet, bool (*keepGoing)(void), PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
     if (outMesh) *outMesh = nullptr;
     if (!mesh || !outMesh || !outline.xy || faceSet > 0xFFFF || !isFinite(outline.toClip)) return PG_ERR_INVALID_ARGUMENT;
     PGMeshRef first = nullptr;
+    const KeepGoing check{keepGoing};
     auto refuse = [&](PGStatus code, const std::string& message) {
         DiagBuilder db;
         db.add(code, PG_DOMAIN_FACE, 0, message);
@@ -693,13 +704,13 @@ PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill
         for (uint32_t c = 0; c < mesh->corners.size(); ++c) if (mesh->cornerTwin[c] == kInvalidIdx)
             return refuse(PG_ERR_UNSUPPORTED_OPERATION, "The sculpt has open or shared borders. Close them before trimming.");
         bool touched = false, again = false;
-        first = trimOnce(*mesh, outline, outline.toClip, outline.eye, fill, faceSet, touched);
+        first = trimOnce(*mesh, outline, outline.toClip, outline.eye, fill, faceSet, check, touched);
         PGMeshRef result = first;
         if (outline.symmetryX) {
             PGMat4d mirrored = outline.toClip;
             for (int i = 0; i < 4; ++i) mirrored.m[i] = -mirrored.m[i];
             const double eye[4] = {-outline.eye[0], outline.eye[1], outline.eye[2], outline.eye[3]};
-            result = trimOnce(first ? *first : *mesh, outline, mirrored, eye, fill, faceSet, again);
+            result = trimOnce(first ? *first : *mesh, outline, mirrored, eye, fill, faceSet, check, again);
             if (!again) result = first;
         }
         if (!touched && !again) return refuse(PG_ERR_INVALID_ARGUMENT, "The outline does not touch the sculpt.");
@@ -708,6 +719,8 @@ PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill
         result->validated.store(true);
         *outMesh = result;
         return PG_OK;
+    } catch (const Cancelled&) {
+        return refuse(PG_ERR_CANCELLED, "Trimming was cancelled.");
     } catch (const Refusal& e) {
         return refuse(PG_ERR_UNSUPPORTED_OPERATION, e.what());
     } catch (const std::exception& e) {

@@ -50,6 +50,8 @@ final class SculptLevelTests: XCTestCase {
             XCTAssertEqual(try sets(without, at: level), old.map { $0 == 2 << 8 ? $0 | hidden : $0 })
         }
         XCTAssertEqual(try sets(apply(without, .showAll), at: 4), before)
+        let two = try apply(without, .hide(3))
+        for level in 1...4 { XCTAssertEqual(try sets(apply(two, .show(2)), at: level), try sets(two, at: level).map { $0 & bits == 2 << 8 ? 2 << 8 : $0 }) }
         XCTAssertEqual(try sets(apply(coarse, .isolate(2)), at: 4), before.map { $0 == 2 << 8 ? $0 : $0 | hidden })
         XCTAssertEqual(try sets(apply(coarse, .remove(1)), at: 4), before.map { $0 == 1 << 8 ? 0 : $0 })
         for level in 1...4 { XCTAssertTrue(try sets(apply(coarse, .clear), at: level).allSatisfy { $0 == 0 }) }

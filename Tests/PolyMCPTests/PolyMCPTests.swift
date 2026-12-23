@@ -4701,7 +4701,7 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(reportRes.parsedText?["version"]?.stringValue, PolyCoreModule.version)
         XCTAssertEqual(reportRes.parsedText?["blenderParity"]?.stringValue, "unverified")
         XCTAssertEqual(reportRes.parsedText?["liveNonDestructiveModifiers"]?.intValue, 15)
-        XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, 14)
+        XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, SculptBrushKind.allCases.count)
         XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, GeometryNodeKind.allCases.count)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 278, "Expected 278+ native MCP tools in MacPoly V9.5!")
     }

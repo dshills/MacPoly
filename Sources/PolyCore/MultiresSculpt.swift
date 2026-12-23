@@ -151,11 +151,11 @@ public struct MultiresSculpt: Sendable, Equatable {
         visibleMesh = try Self.visible(activeMesh, hiding: hidden)
     }
 
-    fileprivate static func visible(_ mesh: MeshHandle, hiding hidden: [UInt32]) throws -> MeshHandle {
-        if hidden.isEmpty { return mesh }
+    /// For display and picking only. Where parts touch in one point it has a point for each, so take positions from it
+    /// and never point IDs. Hiding everything is refused, and the edit or file with it.
+    fileprivate static func visible(_ mesh: MeshHandle, hiding hidden: [UInt32], after previous: MeshHandle? = nil) throws -> MeshHandle {
         guard hidden.count < mesh.faceCount else { throw invalid("Keep some faces visible.") }
-        let ids = hidden.map { mesh.faces[Int($0)].id }
-        return try mesh.deleteElements(domain: .face, elementIDs: ids).get().mesh
+        return hidden.isEmpty ? mesh : try mesh.hidingSculptedFaces(hidden, after: previous)
     }
 
     private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
@@ -391,6 +391,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         var divided = false, only: UInt32?
         switch action {
         case .hide(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? $0 | hidden : $0 }
+        case .show(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 }
         case .isolate(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? own : $0 | hidden }
         case .remove(let set): let own = set << MeshHandle.faceSetShift; whole = { $0 & bits == own ? 0 : $0 }
         case .showAll: whole = { $0 & bits }
@@ -465,6 +466,7 @@ public final class MultiresSession {
     private let cage: MeshHandle
     private let handle: SculptSessionHandle
     private var radial = false
+    private var preview: MeshHandle?
 
     public init(sculpt: MultiresSculpt, cage: MeshHandle) throws {
         guard let level = sculpt.current, sculpt.cageHash == cage.contentHashHex else {
@@ -503,7 +505,9 @@ public final class MultiresSession {
 
     public func snapshot() throws -> MeshHandle {
         guard let mesh = handle.snapshot() else { throw PolyCoreError.invalidOperation("Sculpt stroke ended.") }
-        return try MultiresSculpt.visible(mesh, hiding: source.current?.hidden ?? [])
+        let shown = try MultiresSculpt.visible(mesh, hiding: source.current?.hidden ?? [], after: preview)
+        preview = shown
+        return shown
     }
 
     public func finish() throws -> MultiresSculpt { try finish(paintedFaceSets: false) }
