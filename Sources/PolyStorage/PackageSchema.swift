@@ -1348,8 +1348,14 @@ public enum PackageCodec {
                 ))
             }
 
-            let extrapStr = cObj["extrapolation"]?.stringValue
-            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            var extrap = TrackExtrapolation.constant
+            if let stored = cObj["extrapolation"], !stored.isNull {
+                guard let known = stored.stringValue.flatMap(TrackExtrapolation.init(rawValue:)),
+                      known.worksOnRotation || target.expectedComponentCount != 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported extrapolation in channel \(trackID.uuidString).")
+                }
+                extrap = known
+            }
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 

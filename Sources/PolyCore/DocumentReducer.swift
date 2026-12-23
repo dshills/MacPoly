@@ -174,6 +174,9 @@ public enum DocumentCommand: Sendable {
     // Animation
     case createClip(clip: AnimationClip)
     case setAction(clipID: ClipID, settings: ActionSettings?)
+    /// Edit keys, curves or what surrounds them in one step.
+    case editCurves(clipID: ClipID, edit: KeyCurveEdit)
+    case setMarkers(clipID: ClipID, markers: [ActionMarker])
     case deleteClip(clipID: ClipID)
     case updateClipRange(
         clipID: ClipID,
@@ -292,6 +295,8 @@ public enum DocumentCommand: Sendable {
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
+        case .editCurves(_, let edit): return edit.undoLabel
+        case .setMarkers: return "Edit Markers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"
@@ -765,6 +770,7 @@ public enum DocumentReducer {
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
                     }
+                    next.clearMarkerCameras(toDelete)
                     // Remove animation tracks targeting deleted objects
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
@@ -1052,7 +1058,7 @@ public enum DocumentReducer {
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
-                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation
+                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation?.droppingSettings(ofKeysRemovedFrom: next.propertyAnimation)
                     affectedObjectIDs = next.objectOrder
 
                 case .setTracking(let project):
@@ -1569,6 +1575,13 @@ public enum DocumentReducer {
             @inline(never)
             func editAnimation() throws {
                 switch command {
+                case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _),
+                     .scaleKeyframes(let id, _, _, _, _), .updateKeyframeTangents(let id, _, _, _, _),
+                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _):
+                    if let reason = next.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
+                default: break
+                }
+                switch command {
                 // MARK: Animation
 
                 case .createClip(let clip):
@@ -1584,6 +1597,20 @@ public enum DocumentReducer {
                 case .setAction(let clipID, let settings):
                     guard next.clips[clipID] != nil else { throw PolyCoreError.clipNotFound(clipID) }
                     next.clips[clipID]?.action = settings
+
+                case .editCurves(let clipID, let edit):
+                    next = try next.applying(edit, clipID: clipID)
+                    if case .paste(let clipboard, _, let object) = edit {
+                        let skipped = snapshot.channelsSkipped(pasting: clipboard, onto: object)
+                        if !skipped.isEmpty {
+                            diagnostics.append(.init(code: "ANIM_PASTE_SKIPPED", severity: .warning,
+                                message: "Left out \(skipped.count) of \(clipboard.channels.count) copied channels. \(skipped.prefix(8).joined(separator: ". ")).",
+                                targetEntity: clipID.uuidString))
+                        }
+                    }
+
+                case .setMarkers(let clipID, let markers):
+                    next = try next.settingMarkers(markers, clipID: clipID)
 
                 case .deleteClip(let clipID):
                     guard next.clips.removeValue(forKey: clipID) != nil else {
@@ -1765,6 +1792,9 @@ public enum DocumentReducer {
                     guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
                         throw PolyCoreError.invalidAnimationParameter("Animation track \(trackID.uuidString) not found.")
                     }
+                    guard extrapolation.worksOnRotation || clip.tracks[tIdx].target.expectedComponentCount != 4 else {
+                        throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
+                    }
                     clip.tracks[tIdx].extrapolation = extrapolation
                     next.clips[clipID] = clip
 
@@ -1833,6 +1863,7 @@ public enum DocumentReducer {
                         }
                     }
                     clip.tracks[tIdx] = track
+                    if let at = clip.action?.channels.firstIndex(where: { $0.trackID == trackID }) { clip.action?.channels[at].eases = nil }
                     next.clips[clipID] = clip
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editAnimation.")
@@ -1991,7 +2022,7 @@ public enum DocumentReducer {
                  .applyModifiersThrough, .setMultires, .replaceMesh, .updateCamera, .updateLight,
                  .updateEnvironment, .setSequenceTimeline, .updateRenderSettings, .setActiveCamera:
                 try editModifiersAndCamera()
-            case .createClip, .setAction, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
+            case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
@@ -2102,7 +2133,7 @@ public enum DocumentReducer {
             }
             if next.clips.values.contains(where: { $0.action != nil }) {
                 switch command {
-                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes:
+                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents:
                     for id in next.clips.keys { next.clips[id]?.pruneDeletedHandles() }
                 default: break
                 }

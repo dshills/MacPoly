@@ -196,10 +196,13 @@ public struct ActionMarker: Sendable, Hashable, Codable, Identifiable {
     public let id: UUID
     public var name: String
     public var tick: Int64
-    public init(id: UUID = UUID(), name: String, tick: Int64) {
+    /// From this marker on, the shot uses this camera.
+    public var camera: ObjectID?
+    public init(id: UUID = UUID(), name: String, tick: Int64, camera: ObjectID? = nil) {
         self.id = id
         self.name = name
         self.tick = tick
+        self.camera = camera
     }
 }
 
@@ -207,9 +210,43 @@ public enum ActionModifier: Sendable, Hashable, Codable {
     case affine(scale: Double, offset: Double)
     case limit(minimum: Double, maximum: Double)
     case wave(amplitude: Double, hertz: Double)
+    /// Smooth random motion. The same seed gives the same motion.
+    case noise(amplitude: Double, hertz: Double, seed: Int64)
+    /// Holds the curve and the modifiers above it for this long at a time.
+    case stepped(ticks: Int64)
 
-    public func apply(_ value: Double, at tick: Int64) -> Double {
+    /// Whether files that hold this modifier need a reader that knows it.
+    public var isAnimationEditing: Bool {
         switch self {
+        case .noise, .stepped: true
+        default: false
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .affine: "Scale and Offset"
+        case .limit: "Limit"
+        case .wave: "Wave"
+        case .noise: "Noise"
+        case .stepped: "Stepped Time"
+        }
+    }
+
+    /// The time at which this modifier reads what is above it.
+    public func inputTick(_ tick: Int64) -> Int64 {
+        guard case .stepped(let step) = self, step > 1 else { return tick }
+        let part = tick % step
+        let held = tick.subtractingReportingOverflow(part < 0 ? part + step : part)
+        return held.overflow ? tick : held.partialValue
+    }
+
+    /// Noise moves each axis on its own. Every other modifier treats the axes alike.
+    public func apply(_ value: Double, at tick: Int64, axis: Int = 0) -> Double {
+        switch self {
+        case .noise(let amplitude, let hertz, let seed):
+            return value + amplitude * CurveNoise.value(TimeClock.ticksToSeconds(tick) * hertz, seed: seed &+ Int64(axis) &* 7_919)
+        case .stepped: return value
         case .affine(let scale, let offset): return scale * value + offset
         case .limit(let low, let high): return min(max(value, low), high)
         case .wave(let amplitude, let hertz):
@@ -236,11 +273,28 @@ public struct ActionChannel: Sendable, Hashable, Codable {
     public var group: String
     public var handles: [ActionHandle]
     public var modifiers: [ActionModifier]
-    public init(trackID: TrackID, group: String = "", handles: [ActionHandle] = [], modifiers: [ActionModifier] = []) {
+    /// Nil when no segment is eased.
+    public var eases: [KeyEase]?
+    public init(trackID: TrackID, group: String = "", handles: [ActionHandle] = [], modifiers: [ActionModifier] = [],
+                eases: [KeyEase]? = nil) {
         self.trackID = trackID
         self.group = group
         self.handles = handles
         self.modifiers = modifiers
+        self.eases = eases
+    }
+
+    /// Whether files that hold this channel need a reader that knows eases and the newer modifiers.
+    public var usesAnimationEditing: Bool { eases != nil || modifiers.contains(where: \.isAnimationEditing) }
+
+    /// Drops handles and eases of keys that are gone, and eases of segments that are no longer linear.
+    public mutating func prune(to keys: [Keyframe]) {
+        guard !handles.isEmpty || eases != nil else { return }
+        var linear = [KeyID: Bool](minimumCapacity: keys.count)
+        for key in keys { linear[key.id] = key.interpolation == .linear }
+        handles.removeAll { linear[$0.keyID] == nil }
+        eases?.removeAll { linear[$0.keyID] != true }
+        if eases?.isEmpty == true { eases = nil }
     }
 }
 
@@ -275,8 +329,9 @@ public extension AnimationClip {
     }
 
     var requiresActionBake: Bool {
+        if tracks.contains(where: { $0.extrapolation == .continueSlope || $0.extrapolation == .cycleOffset }) { return true }
         guard let action else { return false }
-        return !action.layers.isEmpty || action.channels.contains { !$0.handles.isEmpty || !$0.modifiers.isEmpty }
+        return !action.layers.isEmpty || action.channels.contains { !$0.handles.isEmpty || !$0.modifiers.isEmpty || $0.eases != nil }
     }
 
     /// A self-reference means this clip's raw channels, never recursive evaluation.
@@ -361,19 +416,16 @@ public extension AnimationClip {
     /// Deleting a key or replacing it with a different ID must not leave a dangling handle.
     mutating func pruneDeletedHandles() {
         guard var settings = action, !settings.channels.isEmpty else { return }
-        var ids = [TrackID: Set<KeyID>]()
-        for track in tracks { ids[track.id] = Set(track.keyframes.map(\.id)) }
-        settings.channels.removeAll { ids[$0.trackID] == nil }
-        for i in settings.channels.indices {
-            let keys = ids[settings.channels[i].trackID] ?? []
-            settings.channels[i].handles.removeAll { !keys.contains($0.keyID) }
-        }
+        let keys = Dictionary(tracks.map { ($0.id, $0.keyframes) }) { a, _ in a }
+        settings.channels.removeAll { keys[$0.trackID] == nil }
+        for i in settings.channels.indices { settings.channels[i].prune(to: keys[settings.channels[i].trackID] ?? []) }
         action = settings
     }
 }
 
 public extension DocumentSnapshot {
     func validateActions() throws {
+        try validateMarkerCameras()
         for clip in clips.values {
             guard let action = clip.action else { continue }
             try clip.validateAction()
@@ -413,10 +465,11 @@ public extension ActionChannel {
         func fail(_ message: String) -> PolyCoreError {
             .invalidAnimationParameter("Channel [\(trackID.uuidString)]: \(message)")
         }
-        guard modifiers.count <= 32, handles.count <= keys.count else {
-            throw fail("Too many modifiers or handles.")
+        guard modifiers.count <= 32, handles.count <= keys.count, (eases?.count ?? 0) <= keys.count else {
+            throw fail("Too many modifiers, handles or eases.")
         }
-        if isQuaternion && (!modifiers.isEmpty || !handles.isEmpty) {
+        func steps(_ modifier: ActionModifier) -> Bool { if case .stepped = modifier { true } else { false } }
+        if isQuaternion && (!modifiers.allSatisfy(steps) || !handles.isEmpty) {
             throw fail("Quaternion channels use shortest-path interpolation and cannot take scalar modifiers.")
         }
         let keys = Set(keys.map(\.id))
@@ -427,8 +480,16 @@ public extension ActionChannel {
                 throw fail("Invalid weighted handle [\(handle.keyID.uuidString)].")
             }
         }
+        var eased = Set<KeyID>()
+        for ease in eases ?? [] {
+            guard keys.contains(ease.keyID), eased.insert(ease.keyID).inserted else {
+                throw fail("Missing or repeated key for an ease [\(ease.keyID.uuidString)].")
+            }
+        }
         for modifier in modifiers {
             switch modifier {
+            case .noise(let amplitude, let hertz, _) where amplitude.isFinite && abs(hertz) <= 1e6: break
+            case .stepped(let ticks) where (1...(1 << 60)).contains(ticks): break
             case .limit(let lo, let hi) where lo.isFinite && hi.isFinite && lo <= hi: break
             case .wave(let amplitude, let hertz) where amplitude.isFinite && abs(hertz) <= 1e6: break
             case .affine(let scale, let offset) where scale.isFinite && offset.isFinite: break

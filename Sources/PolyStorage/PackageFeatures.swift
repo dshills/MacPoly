@@ -45,9 +45,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryScene = "geometry-scene.v1"
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
+    case animationEditing = "animation-editing.v1"
 
     public var minimumReader: String {
         switch self {
+        case .animationEditing: return "1.16.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -77,6 +79,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
@@ -193,6 +196,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
+        if snapshot.usesAnimationEditing { features.append(.animationEditing) }
         if let animation = snapshot.propertyAnimation {
             try animation.validate(in: snapshot)
             features.append(.propertyAnimation)
