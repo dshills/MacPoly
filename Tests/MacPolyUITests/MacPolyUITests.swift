@@ -13,6 +13,20 @@ extension XCTestCase {
         return app
     }
 
+    /// Scrolls until the whole element is clear of the status bar, which small screens need.
+    /// Some controls are only made once they are near the visible part.
+    @MainActor
+    func reveal(_ element: XCUIElement, scrolling content: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        let bottom = app.windows.firstMatch.frame.maxY - 60
+        for _ in 0..<8 {
+            let hidden = element.waitForExistence(timeout: 1) ? element.frame.maxY - bottom : 160
+            if hidden <= 0 { break }
+            content.scroll(byDeltaX: 0, deltaY: -min(200, hidden + 40))
+        }
+        XCTAssertTrue(element.exists)
+    }
+
     /// A path of this test's own. Nothing exists there yet, and whatever does afterwards is removed.
     func temporaryLocation() -> URL {
         let url = FileManager.default.temporaryDirectory
@@ -357,6 +371,32 @@ final class MacPolyUITests: XCTestCase {
         return XCTWaiter().wait(for: [found], timeout: timeout) == .completed
     }
 
+    /// A project that has a file must save there, without asking for its name again.
+    @MainActor
+    func testSavingANewProjectAgainUsesTheSameFile() throws {
+        let folder = temporaryLocation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let scene = folder.appendingPathComponent("Twice.macpoly/scene.json")
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        XCTAssertTrue(sceneRow("Cube", in: app).waitForExistence(timeout: 5))
+        app.typeKey("s", modifierFlags: [.command])
+        saveFile(as: "Twice", in: folder, app: app)
+        XCTAssertTrue(waitForFile(scene), "Saving must write the project.")
+
+        app.menuBars.menuBarItems["Add"].click()
+        app.menuItems["Torus"].firstMatch.click()
+        XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 5))
+        app.typeKey("s", modifierFlags: [.command])
+        XCTAssertFalse(app.textFields["saveAsNameTextField"].firstMatch.waitForExistence(timeout: 3),
+                       "The second save must not ask for a name.")
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? String(contentsOf: scene, encoding: .utf8))?.contains("Torus") == true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "The second save must write the change.")
+    }
+
     @MainActor
     func testBuildSaveReopenAndExportProp() throws {
         let folder = temporaryLocation()
@@ -398,7 +438,10 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
         // Click the project itself: Go to Folder can open a file that the panel's type filter disables.
         goTo(folder, in: app)
-        let file = app.textFields.matching(NSPredicate(format: "value BEGINSWITH 'Prop'")).firstMatch
+        // The panel remembers the person's own view: names are text fields in a list and pictures among icons.
+        let file = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(elementType == %d AND value BEGINSWITH 'Prop') OR (elementType == %d AND identifier BEGINSWITH 'Prop')",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.image.rawValue)).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 5), "The open panel must list the saved project.")
         file.click()
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.isEnabled, "The saved project must be selectable.")
@@ -591,7 +634,9 @@ final class MacPolyUITests: XCTestCase {
         addLevel.click()
         app.menuItems["Generate Three Levels"].firstMatch.click()
         XCTAssertTrue(app.staticTexts["LOD3"].firstMatch.waitForExistence(timeout: 5))
-        element("macpoly.inspector.gameAsset.addCollision").click()
+        let addCollision = element("macpoly.inspector.gameAsset.addCollision")
+        reveal(addCollision, scrolling: title, in: app)
+        addCollision.click()
         // The menu bar can hold an item of the same name.
         let box = app.menuItems.matching(NSPredicate(format: "title == 'Box'")).allElementsBoundByIndex.first { $0.isHittable }
         try XCTUnwrap(box, "The collision menu must offer a box.").click()
