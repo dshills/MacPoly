@@ -11,6 +11,8 @@ public struct ReferenceOverlay: Sendable, Equatable {
     public var picture: ReferencePicture
     public var image: ImageResource
     public var isSelected: Bool
+    /// Covers the model, so that an artist can mark points anywhere on the picture.
+    public var isOnTop = false
 
     public init(picture: ReferencePicture, image: ImageResource, isSelected: Bool = false) {
         self.picture = picture
@@ -19,7 +21,7 @@ public struct ReferenceOverlay: Sendable, Equatable {
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.picture == rhs.picture && lhs.isSelected == rhs.isSelected && lhs.image.sha256 == rhs.image.sha256
+        lhs.picture == rhs.picture && lhs.isSelected == rhs.isSelected && lhs.isOnTop == rhs.isOnTop && lhs.image.sha256 == rhs.image.sha256
     }
 }
 
@@ -71,6 +73,7 @@ final class ReferencePictureRenderer {
             textures[key] = nil
         }
         let shown = references.filter { $0.picture.isShown(forward: camera.forward) }.sorted { a, b in
+            if a.isOnTop != b.isOnTop { return b.isOnTop }
             if a.picture.depth != b.picture.depth { return a.picture.depth == .behind }
             return simd_dot(a.picture.position - camera.position, camera.forward) > simd_dot(b.picture.position - camera.position, camera.forward)
         }
@@ -90,10 +93,10 @@ final class ReferencePictureRenderer {
         encoder.setDepthStencilState(depthState)
         encoder.setCullMode(.none)
         for (item, texture) in ready {
-            let picture = item.picture, behind = picture.depth == .behind
+            let picture = item.picture, behind = picture.depth == .behind && !item.isOnTop
             // The far end of the depth range, so any surface covers a picture that stays behind.
             encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(color.width), height: Double(color.height),
-                                            znear: behind ? 1 : 0, zfar: 1))
+                                            znear: behind ? 1 : 0, zfar: item.isOnTop ? 0 : 1))
             func corner(_ x: Double, _ y: Double) -> SIMD4<Float> {
                 SIMD4(SIMD3<Float>(picture.worldPoint(SIMD2(x, y)) - camera.position), 1)
             }

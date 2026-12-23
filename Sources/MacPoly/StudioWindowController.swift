@@ -13,6 +13,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     private(set) var previewSession: QuickRenderSession?
     private(set) var chrome: StudioChrome
     private var hostingController: NSHostingController<StudioRootView>
+    /// Work from a drop that waits for the sheet before it to close.
+    var dropSteps: [DropStep] = []
 
     public init(document: MacPolyDocument) {
         self.macPolyDocument = document
@@ -40,6 +42,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
         super.init(window: window)
         window.delegate = self
+        connectDrops()
     }
 
     @available(*, unavailable)
@@ -52,6 +55,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
+        dropSteps = []
+        connectDrops()
     }
 
     /// Powers the native macOS `+` button in the window tab bar!
@@ -59,13 +64,18 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         (NSDocumentController.shared as? MacPolyDocumentController)?.newTabAction(sender)
     }
 
-    private var state: DocumentEditorState { macPolyDocument.editorState }
+    var state: DocumentEditorState { macPolyDocument.editorState }
 
     // MARK: - NSWindowDelegate (Suspend Live Preview on Document Switch per UI-01)
 
     public func windowDidResignKey(_ notification: Notification) {
         // Persist editor camera layout separately from authored cameras (UI-01)
         state.persistEditorCamera()
+    }
+
+    public func windowDidEndSheet(_ notification: Notification) {
+        guard !dropSteps.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in self?.continueDrop() }
     }
 
     // MARK: - Menu Validation (Never Route to Background Document, PLAT-02)
@@ -190,23 +200,31 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func motionCaptureAction(_ sender: Any?) {
+        presentMotionCapture()
+    }
+
+    func presentMotionCapture(source: URL? = nil) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.title = "Motion Capture (BVH)"
         sheet.styleMask = [.titled]
-        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state) { [weak sheet, weak window] in
+        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state, source: source) { [weak sheet, weak window] in
             if let sheet { window?.endSheet(sheet) }
         })
         window.beginSheet(sheet)
     }
 
     @objc public func exchangeProfilesAction(_ sender: Any?) {
+        presentExchangeProfiles()
+    }
+
+    func presentExchangeProfiles(source: (format: ExchangeFormat, url: URL)? = nil) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.title = "Exchange Profiles"
         sheet.styleMask = [.titled]
         let content = ExchangeStudioView(snapshot: state.committedSnapshot, selection: state.selection,
-                                        frame: state.currentFrame) { [weak window, weak sheet] in
+                                        frame: state.currentFrame, source: source) { [weak window, weak sheet] in
             if let sheet { window?.endSheet(sheet) }
         }
         sheet.contentViewController = NSHostingController(rootView: content)
@@ -248,12 +266,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     // Attach preflight to the document that handled the File menu action.
     // The save panel remains a separate step after explicit loss approval.
-    private func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind) {
+    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, source: URL? = nil) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.styleMask = [.titled]
         sheet.title = "Exchange Preflight"
-        let content = ExchangeSheetContainerView(editorState: state, kind: kind) { [weak sheet, weak window] in
+        let content = ExchangeSheetContainerView(editorState: state, kind: kind, source: source) { [weak sheet, weak window] in
             guard let sheet, window?.attachedSheet === sheet else { return }
             window?.endSheet(sheet)
         }
@@ -309,11 +327,22 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         ]
         panel.title = "Import USD / USDZ Scene"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        importUSD(from: url)
+    }
+
+    /// Opens the scene in a window of its own, as a GLB import does, so the scene that is open stays as it is.
+    func importUSD(from url: URL) {
         do {
             let data = try Data(contentsOf: url)
             let imported = try USDImporter.importUSD(data: data, name: url.deletingPathExtension().lastPathComponent)
-            state.replaceDocumentFromImport(snapshot: imported.snapshot)
-            state.statusBannerMessage = "Imported USDZ '\(url.lastPathComponent)' (\(imported.importedObjectCount) objects, \(imported.importedMaterialCount) materials)"
+            guard let controller = NSDocumentController.shared as? MacPolyDocumentController else {
+                throw ExchangeError.invalidInput("Cannot open a separate document.")
+            }
+            let document = MacPolyDocument(imported: imported.snapshot)
+            controller.addDocument(document)
+            controller.presentDocument(document, forceNewWindow: true)
+            document.editorState.frameVisibleScene()
+            document.editorState.statusBannerMessage = "Imported USDZ '\(url.lastPathComponent)' (\(imported.importedObjectCount) objects, \(imported.importedMaterialCount) materials)"
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -330,6 +359,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         panel.allowedContentTypes = [UTType(filenameExtension: "stl")].compactMap { $0 }
         panel.title = "Import Binary or ASCII STL (mm → m)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        importSTL(from: url)
+    }
+
+    func importSTL(from url: URL) {
         do {
             let imported = try STLExchange.importSTL(from: url, unitScale: 0.001)
             let name = state.makeUniqueName(imported.objectName)
@@ -397,6 +430,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func batchRenameAction(_ sender: Any?) { state.beginBatchRename() }
 
     @objc public func duplicateObjectsAction(_ sender: Any?) {
+        if state.references.duplicateSelected(in: state) { return }
         guard !state.selection.selectedObjectIDs.isEmpty else { return }
         _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
     }

@@ -447,6 +447,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return token
     }
 
+#if DEBUG
+    /// A window beyond every display never reports a frame as shown. Interface pictures call this before a made-up click.
+    public func treatCurrentFrameAsDisplayed() { displayedToken = currentPickContextToken() }
+#endif
+
     public func currentPickContextToken() -> PickContextToken? {
         if let view = attachedView { updateViewportMetrics(from: view) }
         guard let packet = currentPacket else { return nil }

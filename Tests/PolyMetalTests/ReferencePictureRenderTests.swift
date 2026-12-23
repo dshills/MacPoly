@@ -115,6 +115,19 @@ final class ReferencePictureRenderTests: XCTestCase {
         for order in [[near, far], [far, near]] { XCTAssertEqual(try draw(order).at(1.2, 1.2), red) }
     }
 
+    /// While an artist marks points, the model must not cover the picture.
+    func testPictureOnTopCoversTheModelAndOtherPictures() throws {
+        let image = try card()
+        var marking = reference(image) { $0.position.z = -3 }
+        marking.isOnTop = true
+        let other = reference(image) { $0.depth = .inScene; $0.position.z = 3; $0.flipHorizontal = true }
+        for order in [[marking, other], [other, marking]] {
+            let shown = try draw(order)
+            XCTAssertEqual(shown.at(0.2, 0.2), green)
+            XCTAssertEqual(shown.at(-1.2, 1.2), red)
+        }
+    }
+
     func testOpacityFlipVisibilityAndDirection() throws {
         let image = try card(), empty = try draw([])
         let half = try draw([reference(image) { $0.opacity = 0.5 }]).at(1.2, -1.2), under = empty.at(1.2, -1.2)

@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, other }
+    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, other }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -62,7 +62,7 @@ struct StudioGuide: Equatable {
             steps = [Step("Follow the steps on the right to lay the surface flat"), command("Edit Shape", "mode.toggleEdit")]
         } else if now.workspace == .uvMaterials, now.subject == .mesh {
             steps = [Step("Pick a material on the right to change how the object looks")]
-        } else if now.sceneIsEmpty {
+        } else if now.sceneIsEmpty, now.subject == .nothing {
             steps = [Step("Your scene is empty. Choose Add in the toolbar to place your first shape")]
         } else {
             switch now.subject {
@@ -73,6 +73,9 @@ struct StudioGuide: Equatable {
                 steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"), command("Frame", "viewport.frameSelection")]
             case .camera: steps = [Step("Move the camera here, or set its lens on the right"), command("Frame", "viewport.frameSelection")]
             case .light: steps = [Step("Move the light here, or set its brightness on the right"), command("Frame", "viewport.frameSelection")]
+            case .picture:
+                steps = [Step("Move or resize the picture here, or set its real size on the right"), command("Frame", "viewport.frameSelection")]
+            case .lockedPicture: steps = [Step("This picture is locked. Unlock it on the right to change it"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }

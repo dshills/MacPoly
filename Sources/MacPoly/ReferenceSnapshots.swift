@@ -1,0 +1,290 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import PolyExchange
+import PolyMetal
+import simd
+
+/// Files dragged over the canvas, on a pasteboard of their own.
+@MainActor
+private final class SnapshotDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingLocation: NSPoint
+    let draggingDestinationWindow: NSWindow?
+    init(_ files: [URL], at place: NSPoint, in window: NSWindow) {
+        draggingLocation = place
+        draggingDestinationWindow = window
+        super.init()
+        draggingPasteboard.writeObjects(files as [NSURL])
+    }
+    let draggingSourceOperationMask = NSDragOperation.copy
+    var draggedImageLocation: NSPoint { draggingLocation }
+    let draggedImage: NSImage? = nil
+    let draggingSource: Any? = nil
+    let draggingSequenceNumber = 1
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    let springLoadingHighlight = NSSpringLoadingHighlight.none
+    func resetSpringLoading() {}
+}
+
+/// Interface pictures of reference pictures and drops. "reference-check" also drives the real canvas, sheets and drop code
+/// with made-up events, so it needs no pointer, focus or visible window. A failed check ends the run with an error.
+@MainActor
+extension InterfacePicture {
+    struct CheckFailure: Error, CustomStringConvertible { let description: String }
+
+    private static func check(_ condition: Bool, _ what: String) throws {
+        guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
+    }
+
+    private static func drawing(_ name: String, width: CGFloat = 800, height: CGFloat = 500) throws -> URL {
+        let context = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(srgbRed: 0.08, green: 0.24, blue: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.25))
+        for i in stride(from: 0, through: width, by: 50) { context.strokeLineSegments(between: [CGPoint(x: i, y: 0), CGPoint(x: i, y: height)]) }
+        for i in stride(from: 0, through: height, by: 50) { context.strokeLineSegments(between: [CGPoint(x: 0, y: i), CGPoint(x: width, y: i)]) }
+        context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.setLineWidth(5)
+        context.stroke(CGRect(x: 100, y: 100, width: 600, height: 200))
+        context.strokeLineSegments(between: [CGPoint(x: 220, y: 300), CGPoint(x: 300, y: 420), CGPoint(x: 300, y: 420), CGPoint(x: 540, y: 420),
+                                             CGPoint(x: 540, y: 420), CGPoint(x: 620, y: 300)])
+        for x in [220.0, 580] { context.strokeEllipse(in: CGRect(x: x - 55, y: 45, width: 110, height: 110)) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacPolyReferenceSnapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name)
+        try NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!.write(to: url)
+        return url
+    }
+
+    private static func canvas(_ controller: StudioWindowController) throws -> ViewportMTKView {
+        func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
+        guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
+        return view
+    }
+
+    /// The canvas and the window position over a point in the scene, once the canvas shows the current scene.
+    private static func aim(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws -> (ViewportMTKView, NSPoint) {
+        let view = try canvas(controller), state = controller.macPolyDocument.editorState
+        try await Task.sleep(for: .milliseconds(150))
+        view.renderer.treatCurrentFrameAsDisplayed()
+        guard let camera = state.currentPacket?.activeCamera else { throw CheckFailure(description: "No camera") }
+        let clip = camera.viewProjMatrix * SIMD4(point, 1)
+        let local = NSPoint(x: (clip.x / clip.w + 1) / 2 * view.bounds.width, y: (1 - clip.y / clip.w) / 2 * view.bounds.height)
+        return (view, view.convert(local, to: nil))
+    }
+
+    private static func click(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws {
+        let (view, place) = try await aim(point, controller)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: 0,
+                                                 windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                                                 clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+    }
+
+    private static func add(_ names: [String], to controller: StudioWindowController) async throws -> DocumentEditorState {
+        let state = controller.macPolyDocument.editorState
+        await state.references.add(try names.map { try drawing($0) }, in: state)?.value
+        return state
+    }
+
+    private static func showcase(_ name: String, _ appearance: StudioAppearance, size: NSSize = NSSize(width: 1728, height: 1080), settle: Int = 1500,
+                                 _ more: @escaping @MainActor (StudioWindowController, DocumentEditorState) async throws -> Void) -> InterfacePicture {
+        InterfacePicture(name, size: size, appearance: appearance, settle: settle) { controller in
+            controller.macPolyDocument.editorState.alignCamera(to: .front)
+            let state = try await add(["Side view.png"], to: controller)
+            state.frameSelection()
+            try await more(controller, state)
+        }
+    }
+
+    static var references: [InterfacePicture] { [
+        showcase("reference", .dark) { _, _ in },
+        showcase("reference-light", .light, size: NSSize(width: 1280, height: 900)) { controller, state in
+            _ = try await add(["Front view.png", "Top view.png"], to: controller)
+            guard let id = state.references.selected(in: state)?.id else { return }
+            state.references.edit(id, in: state) { $0.isLocked = true }
+        },
+        showcase("reference-marking", .dark) { controller, state in
+            guard let picture = state.references.selected(in: state) else { return }
+            state.references.startMarking(in: state)
+            try await Task.sleep(for: .milliseconds(300))
+            for point in [SIMD2(0.125, 0.8), SIMD2(0.875, 0.8)] { try await click(picture.worldPoint(point), controller) }
+        },
+        showcase("reference-drop", .light, settle: 4000) { controller, state in
+            guard let id = state.snapshot.objects.first(where: { $0.value.kind.meshData != nil })?.key else { return }
+            controller.receiveDrop([try drawing("Side view.png")], on: DropTarget(objectID: id, slot: 0))
+        },
+        showcase("reference-drop-dark", .dark, settle: 3000) { controller, state in
+            guard let id = state.snapshot.objects.first(where: { $0.value.kind.meshData != nil })?.key else { return }
+            controller.receiveDrop([try drawing("Side view.png")], on: DropTarget(objectID: id, slot: 0))
+        },
+        showcase("reference-dragging", .dark) { controller, _ in controller.chrome.isDropTarget = true },
+        InterfacePicture("reference-check", settle: 1200) { controller in try await runChecks(controller) }
+    ] }
+
+    private static func runChecks(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState, tool = state.references
+        // The undo manager gathers the changes of one event, so each pause sends the app an empty one.
+        func pause() async throws {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        func undo() async throws {
+            try await pause()
+            state.performUndo()
+            try await pause()
+        }
+        func picture() -> ReferencePicture? { state.snapshot.referencePictures.first }
+        state.alignCamera(to: .front)
+        let bounds = state.currentPacket?.sceneBounds
+
+        // Adding several files, one of them unusable, is one undo step.
+        let bad = FileManager.default.temporaryDirectory.appendingPathComponent("Bad-\(UUID().uuidString).png")
+        try Data("not a picture".utf8).write(to: bad)
+        await tool.add([try drawing("Side.png"), bad, try drawing("Plan.png")], in: state)?.value
+        try check(state.snapshot.referencePictures.map(\.name) == ["Side", "Plan"], "good files are added")
+        try check(state.statusBannerMessage?.contains(bad.lastPathComponent) == true, "the bad file is named")
+        try check(state.currentPacket?.sceneBounds == bounds, "scene bounds stay the same")
+        let two = state.snapshot.referencePictures
+        try check(!two[0].corners.contains { two[1].corners[0].x < $0.x && $0.x < two[1].corners[1].x }, "side by side")
+        try await undo()
+        try check(state.snapshot.referencePictures.isEmpty && state.snapshot.images.isEmpty, "one undo step")
+        try? FileManager.default.removeItem(at: bad)
+        try await pause()
+
+        // Picking on the canvas.
+        await tool.add([try drawing("Side.png")], in: state)?.value
+        let id = try picture().map(\.id) ?? { throw CheckFailure(description: "No picture") }()
+        try check(tool.selected(in: state)?.id == id, "a new picture is selected")
+        state.activeGizmoTool = .select
+        state.editorCamera.frame(bounds: BoundingBox3d(points: picture()!.corners).union(bounds ?? .empty), marginFraction: 0.6)
+        state.reevaluateScene()
+        try await pause()
+        let corner = picture()!.worldPoint(SIMD2(0.03, 0.04)), outside = picture()!.position + picture()!.frame.columns.1 * picture()!.size.y * 0.8
+        try await click(outside, controller)
+        try check(tool.selected(in: state) == nil, "a click on nothing clears the selection")
+        try await click(corner, controller)
+        try check(tool.selected(in: state)?.id == id, "a click selects a picture behind the model")
+        tool.edit(id, in: state) { $0.isLocked = true }
+        tool.deselect()
+        try await click(corner, controller)
+        try check(tool.selected(in: state) == nil, "a locked picture cannot be clicked")
+        tool.select(id, in: state)
+        try check(tool.selected(in: state)?.id == id && state.computeCurrentPivotWorld() == nil, "it can be chosen in the list, without handles")
+        try check(!tool.edit(id, in: state) { $0.opacity = 0.1 }, "and not changed")
+        tool.edit(id, in: state) { $0.isLocked = false }
+        state.selectAll()
+        try check(!state.selection.selectedObjectIDs.isEmpty && tool.selected(in: state) == nil, "objects replace the picture")
+        try await click(corner, controller)
+        try check(state.selection.selectedObjectIDs.isEmpty && tool.selected(in: state)?.id == id, "a picture replaces objects")
+
+        // Handles: one step for a drag, none for a cancelled one.
+        state.activeGizmoTool = .translate
+        try await pause()
+        func session(_ tool: GizmoToolKind) -> GizmoDragSession {
+            GizmoDragSession(tool: tool, handle: .xAxis, space: .world, pivotWorld: picture()!.position, axisFrame: matrix_identity_double3x3,
+                             startRayOrigin: .zero, startRayDirection: SIMD3(0, 0, -1), startHitPoint: .zero, startScreenPoint: .zero)
+        }
+        let start = picture()!, revision = state.snapshot.revision
+        try check(state.computeCurrentPivotWorld() == start.position, "handles sit on the picture")
+        try check(state.beginGizmoPreview(session: session(.translate)), "a drag starts")
+        for step in 1...3 { state.updateGizmoPreview(delta: GizmoDragDelta(translationDelta: SIMD3(Double(step), 0, 0))) }
+        try check(tool.selected(in: state)?.position.x == start.position.x + 3 && picture() == start, "a drag is only shown")
+        state.cancelGizmoPreview()
+        try check(picture() == start && tool.selected(in: state) == start && state.snapshot.revision == revision, "Escape restores it")
+        _ = state.beginGizmoPreview(session: session(.translate))
+        state.updateGizmoPreview(delta: GizmoDragDelta(translationDelta: SIMD3(2, 0, 0)))
+        try check(state.commitGizmoPreview() && picture()?.position.x == start.position.x + 2, "a drag moves it")
+        try await undo()
+        try check(picture() == start, "in one undo step")
+        _ = state.beginGizmoPreview(session: session(.scale))
+        state.updateGizmoPreview(delta: GizmoDragDelta(scaleFactor: SIMD3(1.5, 1, 1)))
+        try check(state.commitGizmoPreview() && picture()?.size == start.size * 1.5, "scaling keeps the shape")
+        try await undo()
+        for value in [0.2, 0.3, 0.9] { tool.preview(id, in: state) { $0.opacity = value } }
+        try check(picture() == start && tool.applyPreview(in: state) && picture()?.opacity == 0.9, "a slider applies once")
+        try await undo()
+        try check(picture() == start, "in one undo step too")
+
+        // Two marked points and a real distance.
+        tool.startMarking(in: state)
+        try await pause()
+        for x in [0.1, 0.6] { try await click(picture()!.worldPoint(SIMD2(x, 0.05)), controller) }
+        try check(tool.points?.count == 2, "two clicks mark two points")
+        tool.setDistance(3, in: state)
+        try check(abs((picture()?.size.x ?? 0) - 6) < 0.05 && tool.points == nil, "the distance sets the size")
+        try await undo()
+
+        // The current view, duplicate and delete.
+        state.editorCamera.yaw = 0.7
+        state.editorCamera.pitch = 0.3
+        state.reevaluateScene()
+        tool.matchView(id, in: state)
+        try check(picture()?.isStraightOn(forward: state.currentPacket!.activeCamera.forward) == true, "it takes the current view")
+        tool.edit(id, in: state) { $0.rotation = ReferencePicture.Facing.top.rotation }
+        tool.lookStraightAt(picture()!, in: state)
+        try check(picture()?.isStraightOn(forward: state.currentPacket!.activeCamera.forward) == true, "the view turns to it")
+        try check(tool.duplicateSelected(in: state) && state.snapshot.referencePictures.count == 2, "duplicate")
+        state.deleteSelection()
+        try check(state.snapshot.referencePictures.map(\.id) == [id] && !state.snapshot.objects.isEmpty, "Delete removes only the picture")
+
+        // Drops: refused files, then a model sheet each, in turn.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Drop-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let note = folder.appendingPathComponent("Notes.txt"), obj = folder.appendingPathComponent("Part.obj")
+        let ply = folder.appendingPathComponent("Scan.ply"), stl = folder.appendingPathComponent("Print.stl")
+        try Data("x".utf8).write(to: note)
+        try Data("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".utf8).write(to: obj)
+        try Data("ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n".utf8).write(to: ply)
+        try Data("solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid a\n".utf8).write(to: stl)
+        try check(!controller.receiveDrop([note], on: nil) && state.statusBannerMessage?.contains("Notes.txt") == true, "a text file is refused with a reason")
+        let count = state.snapshot.objects.count
+        try check(controller.receiveDrop([obj, note, ply, stl], on: nil), "a mixed drop is accepted")
+        try await pause()
+        guard let window = controller.window, let first = window.attachedSheet else { throw CheckFailure(description: "No review sheet") }
+        try check(first.title == "Exchange Preflight" && state.snapshot.objects.count == count, "OBJ opens the same review as its menu command")
+        try check(!controller.receiveDrop([stl], on: nil), "a second drop waits its turn")
+        window.endSheet(first)
+        try await Task.sleep(for: .milliseconds(1200))
+        guard let second = window.attachedSheet else { throw CheckFailure(description: "No second sheet") }
+        try check(second.title == "Exchange Profiles", "PLY opens Exchange Profiles after it")
+        window.endSheet(second)
+        try await Task.sleep(for: .milliseconds(1200))
+        try check(window.attachedSheet == nil && state.snapshot.objects.count == count + 1, "STL is then added, as its menu command does")
+
+        // One picture dropped on a mesh asks what it is for.
+        guard let mesh = state.snapshot.objects.first(where: { $0.value.kind.meshData != nil }) else { throw CheckFailure(description: "No mesh") }
+        let painting = DropTarget(objectID: mesh.key, slot: 0)
+        state.alignCamera(to: .front)
+        state.frameVisibleScene()
+        let (view, place) = try await aim(state.evaluatedBounds([mesh.key]).center, controller)
+        let drag = SnapshotDrag([try drawing("Paint.png")], at: place, in: window)
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try check(view.draggingEntered(drag) == .copy && controller.chrome.isDropTarget, "the canvas accepts files")
+        try check(view.performDragOperation(drag) && !controller.chrome.isDropTarget, "and takes the drop")
+        try await pause()
+        guard let question = window.attachedSheet else { throw CheckFailure(description: "No question") }
+        try check(question.title == "Use This Picture" && state.snapshot.referencePictures.count == 1, "a picture on a mesh asks first")
+        window.endSheet(question)
+        try await Task.sleep(for: .milliseconds(1200))
+        await controller.applyBaseColor(try drawing("Paint.png"), to: painting).value
+        let material = state.snapshot.objects[mesh.key]?.kind.meshData?.materialSlots.first.flatMap { $0 }.flatMap { state.snapshot.materials[$0] }
+        try check(material?.baseColorTexture.flatMap { state.snapshot.images[$0.imageID]?.name } == "Paint.png", "a picture becomes the base color")
+        tool.select(id, in: state)
+        state.frameVisibleScene()
+        print("REFERENCE CHECKS PASSED")
+    }
+}
+#endif

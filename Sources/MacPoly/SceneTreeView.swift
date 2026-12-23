@@ -347,6 +347,8 @@ public struct SceneTreeView: View {
             }
             .accessibilityIdentifier("macpoly.sceneTree.list")
 
+            ReferenceList(editor: editorState)
+
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
             if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)

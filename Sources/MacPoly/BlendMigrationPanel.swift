@@ -40,6 +40,10 @@ extension StudioWindowController {
         panel.title = "Inspect Blender Project"
         panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        inspectBlend(url)
+    }
+
+    func inspectBlend(_ url: URL) {
         do {
             let project = try BlendProject(from:url)
             let info = project.inventory
@@ -120,7 +124,7 @@ extension StudioWindowController {
                 let target = NSSavePanel()
                 target.directoryURL = root ?? url.deletingLastPathComponent()
                 target.nameFieldStringValue = url.deletingPathExtension().lastPathComponent+"-edited.blend"
-                target.allowedContentTypes = panel.allowedContentTypes
+                target.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
                 guard target.runModal() == .OK, let destination = target.url else { return }
                 let result = try project.writeCopy(.init(sourceSHA256:info.sourceSHA256,values:values),
                                                    to:destination,relativeRemapRoot:root)

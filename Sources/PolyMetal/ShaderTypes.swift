@@ -314,6 +314,8 @@ public struct SketchOverlayState: Sendable {
     public var triangles: [Mark] = []
     public var lines: [Mark] = []
     public var points: [Mark] = []
+    /// Drawn over everything, for marks that belong to no surface.
+    public var isOnTop = false
     public init() {}
 }
 

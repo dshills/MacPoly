@@ -62,6 +62,7 @@ public final class ViewportMTKView: MTKView {
         installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
+        registerForDraggedTypes([.fileURL])
         self.setAccessibilityElement(true)
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")
@@ -345,6 +346,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.references.isMarking(in: editorState) {
+            dragMode = .none
+            if let ray = worldRayForViewportPoint(pt) { editorState.references.mark(ray, in: editorState) }
+            return
+        }
+
         // V1.3 3D Texture Paint stroke initiation
         if editorState.isTexturePaintModeEnabled {
             if let ray = worldRayForViewportPoint(pt),
@@ -392,7 +399,8 @@ public final class ViewportMTKView: MTKView {
         }
 
         // Check whether click hit something or empty space (drag on empty space starts box select per UI-02)
-        let hitSomething = performClickPick(at: pt, toggle: mods.contains(.shift), token: token)
+        let hitSomething = (!mods.contains(.shift) && pickReference(at: pt, overModel: true, token: token)) ||
+            performClickPick(at: pt, toggle: mods.contains(.shift), token: token)
         if !hitSomething {
             boxContext = token
             dragMode = .boxSelect(start: pt, current: pt)
@@ -522,8 +530,8 @@ public final class ViewportMTKView: MTKView {
             if rect.width >= 4.0 || rect.height >= 4.0 {
                 performBoxSelect(rect: rect, additive: event.modifierFlags.contains(.shift), token: token)
             } else if !event.modifierFlags.contains(.shift) {
-                // Empty click clears selection (UI-03)
-                editorState.clearSelection()
+                // Empty click selects a picture behind the scene, or clears the selection (UI-03)
+                if !pickReference(at: start, overModel: false, token: token) { editorState.clearSelection() }
             }
 
         case .gizmoDrag:
@@ -723,6 +731,10 @@ public final class ViewportMTKView: MTKView {
             editorState.quadDraw.escape(editor: editorState)
             return
         }
+        if keyCode == 53 && editorState.references.isMarking(in: editorState) {
+            editorState.references.stopMarking(in: editorState)
+            return
+        }
         if keyCode == 53 && editorState.groomTool.drawing {
             editorState.groomTool.cancel()
             return
@@ -820,6 +832,7 @@ public final class ViewportMTKView: MTKView {
             case "f": editorState.frameVisibleScene(); return
             case "r": editorState.beginModalTransform(.rotate); return
             case "d":
+                if editorState.references.duplicateSelected(in: editorState) { return }
                 if !editorState.selection.selectedObjectIDs.isEmpty {
                     _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
                 }
@@ -876,6 +889,25 @@ public final class ViewportMTKView: MTKView {
             }
         }
         return best.map(PickOutcome.hit) ?? .empty
+    }
+
+    /// Selects the reference picture at a point. `overModel` limits the search to pictures that stand in front of the model,
+    /// so that a drag which starts on empty space can still draw a selection box.
+    private func pickReference(at pt: NSPoint, overModel: Bool, token: PickContextToken) -> Bool {
+        guard editorState.selection.mode == .object, !editorState.snapshot.referencePictures.isEmpty,
+              let ray = worldRayForViewportPoint(pt), let forward = editorState.currentPacket?.activeCamera.forward else { return false }
+        var nearest: Double?
+        if overModel {
+            switch renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) {
+            case .hit(let hit): nearest = simd_distance(hit.worldPoint, ray.origin)
+            case .empty: nearest = .infinity
+            case .stale: return false
+            }
+        }
+        guard let id = ReferencePicture.pick(editorState.snapshot.referencePictures, origin: ray.origin, direction: ray.direction,
+                                             forward: forward, nearest: nearest) else { return false }
+        editorState.references.select(id, in: editorState)
+        return true
     }
 
     private func performClickPick(at pt: NSPoint, toggle: Bool, token: PickContextToken) -> Bool {
@@ -1041,6 +1073,20 @@ public final class ViewportMTKView: MTKView {
         } else {
             editorState.updateBrushCursor(worldPoint: nil, worldNormal: nil)
         }
+    }
+
+    /// The unlocked mesh at a point and the material slot there, for a picture dropped on it.
+    func dropTarget(at pt: NSPoint) -> DropTarget? {
+        guard editorState.workspace != .render, let token = selectionContext(),
+              case .hit(let hit) = renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false),
+              let object = editorState.snapshot.objects[hit.objectID], let data = object.kind.meshData,
+              !editorState.snapshot.effectiveLocked(objectID: hit.objectID) else { return nil }
+        let face = hit.faceID.flatMap { id in
+            editorState.currentPacket?.instances.first { $0.objectID == hit.objectID }
+                .flatMap { editorState.currentPacket?.meshes[$0.contentKey]?.meshHandle.faces.first { $0.id == id } }
+        }
+        let slot = Int(face?.materialSlot ?? 0)
+        return DropTarget(objectID: hit.objectID, slot: slot < max(data.materialSlots.count, 1) ? slot : 0)
     }
 
     // MARK: - Interactive 3D Gizmo Hit-Test & Drag Helpers (V1.1)

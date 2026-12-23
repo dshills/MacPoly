@@ -105,12 +105,41 @@ public struct ReferencePicture: Identifiable, Equatable, Sendable {
         return Self(name: name, imageID: image.id, position: center, rotation: facing.rotation, size: size)
     }
 
+    /// Moved sideways past any picture that faces the same way and is already at the same spot.
+    public func beside(_ others: [Self]) -> Self {
+        var result = self
+        let right = frame.columns.0
+        for _ in 0...others.count {
+            guard let taken = others.first(where: {
+                simd_dot($0.normal, normal) > 0.999 && simd_distance($0.position, result.position) < ($0.size.x + size.x) * 0.5
+            }) else { break }
+            // Measure from the other picture, so that the gap is the same however the two overlap.
+            result.position += right * (simd_dot(taken.position - result.position, right) + (taken.size.x + size.x) * 0.55)
+        }
+        return result
+    }
+
     /// Turned square to a viewer and moved to the middle of the view, as far away as it was.
     public mutating func face(eye: SIMD3<Double>, right: SIMD3<Double>, up: SIMD3<Double>, distance: Double) {
         let back = simd_cross(right, up)
         rotation = Quatd.fromRotationMatrix(simd_double3x3(columns: (right, up, back))).normalized() ?? rotation
         let current = simd_dot(position - eye, -back)
         position = eye - back * (current > 0.01 ? current : distance)
+    }
+
+    /// Turned around a point in the scene.
+    public mutating func turn(axis: SIMD3<Double>, radians: Double, around pivot: SIMD3<Double>) {
+        let turn = Quatd(axis: axis, angleRadians: radians)
+        rotation = (turn * rotation).normalized() ?? rotation
+        position = pivot + turn.rotate(position - pivot)
+    }
+
+    /// Resized without changing its shape, as far as the allowed sizes go.
+    public mutating func resize(by factor: Double) {
+        guard factor.isFinite else { return }
+        let least = Self.sizeRange.lowerBound / min(size.x, size.y), most = Self.sizeRange.upperBound / max(size.x, size.y)
+        size *= min(max(abs(factor), least), most)
+        size = simd_clamp(size, SIMD2(repeating: Self.sizeRange.lowerBound), SIMD2(repeating: Self.sizeRange.upperBound))
     }
 
     // MARK: - Points
@@ -130,6 +159,31 @@ public struct ReferencePicture: Identifiable, Equatable, Sendable {
         let point = SIMD2(local.x / size.x + 0.5, 0.5 - local.y / size.y)
         guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
         return (point, distance)
+    }
+
+    /// The picture a press reaches, or nil. `nearest` is the distance to the model under the pointer. A picture that stands
+    /// in the scene can be in front of the model. One that stays behind is reached only where nothing covers it.
+    /// Hidden and locked pictures, and those this view does not show, are never picked.
+    public static func pick(_ pictures: [Self], origin: SIMD3<Double>, direction: SIMD3<Double>, forward: SIMD3<Double>,
+                            nearest: Double?) -> UUID? {
+        let hits = pictures.compactMap { picture -> (picture: Self, distance: Double)? in
+            guard !picture.isLocked, picture.isShown(forward: forward),
+                  let hit = picture.hit(origin: origin, direction: direction) else { return nil }
+            return (picture, hit.distance)
+        }.sorted { $0.distance < $1.distance }
+        if let front = hits.first(where: { $0.picture.depth == .inScene }), nearest.map({ front.distance < $0 }) ?? true {
+            return front.picture.id
+        }
+        return nearest == nil ? hits.first?.picture.id : nil
+    }
+
+    /// Its right, up and facing directions.
+    public var frame: simd_double3x3 {
+        simd_double3x3(columns: (rotation.rotate(SIMD3(1, 0, 0)), rotation.rotate(SIMD3(0, 1, 0)), normal))
+    }
+
+    public var corners: [SIMD3<Double>] {
+        [SIMD2(0.0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)].map(worldPoint)
     }
 
     /// The picture resized so that two marked points are `distance` meters apart. The first point stays where it is.

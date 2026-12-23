@@ -21,6 +21,10 @@ final class StudioChrome {
     /// Width of the document window, which decides how much text the toolbar shows.
     var width: CGFloat = 1440
     @ObservationIgnored let photo: StudioPhotoDesk
+    /// Files are over the window and a drop would be accepted.
+    var isDropTarget = false
+    /// Takes files dropped anywhere but on the canvas. The window controller sets it.
+    @ObservationIgnored var receive: @MainActor ([URL]) -> Bool = { _ in false }
 
     init(editor: DocumentEditorState) { photo = StudioPhotoDesk(editor: editor) }
 

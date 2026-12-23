@@ -229,3 +229,70 @@ extension ReferencePictureTests {
         XCTAssertEqual(simd_distance(turned.position, eye), 5, accuracy: 1e-9, "Never behind the viewer")
     }
 }
+
+extension ReferencePictureTests {
+    func testPickingSkipsLockedAndHiddenPicturesAndRespectsTheModel() {
+        func picture(_ z: Double, _ depth: ReferencePicture.Depth = .inScene) -> ReferencePicture {
+            ReferencePicture(name: "P", imageID: ImageID(), position: SIMD3(0, 0, z), size: SIMD2(2, 2), depth: depth)
+        }
+        let forward = SIMD3(0.0, 0, -1)
+        func pick(_ pictures: [ReferencePicture], nearest: Double? = nil, x: Double = 0) -> UUID? {
+            ReferencePicture.pick(pictures, origin: SIMD3(x, 0, 10), direction: forward, forward: forward, nearest: nearest)
+        }
+        let near = picture(2), far = picture(-3), behind = picture(5, .behind)
+        XCTAssertEqual(pick([far, near]), near.id)
+        XCTAssertEqual(pick([far, near, behind]), near.id, "A picture in the scene covers one that stays behind")
+        XCTAssertEqual(pick([behind]), behind.id)
+        XCTAssertNil(pick([behind], nearest: 9), "The model covers it, however far away the model is")
+        XCTAssertEqual(pick([near, far], nearest: 9), near.id, "In front of the model")
+        XCTAssertNil(pick([far], nearest: 9))
+        XCTAssertNil(pick([near], x: 3))
+
+        var locked = near
+        locked.isLocked = true
+        XCTAssertNil(pick([locked]), "A locked picture cannot be picked")
+        XCTAssertEqual(pick([locked, far]), far.id)
+        var hidden = near
+        hidden.isVisible = false
+        XCTAssertNil(pick([hidden]))
+        var side = near
+        side.rotation = ReferencePicture.Facing.right.rotation
+        side.onlyStraightOn = true
+        XCTAssertNil(pick([side]))
+    }
+
+    func testTurningAndResizingKeepTheShape() throws {
+        var picture = ReferencePicture(name: "P", imageID: ImageID(), position: SIMD3(1, 0, 0), size: SIMD2(4, 2))
+        picture.turn(axis: SIMD3(0, 1, 0), radians: .pi / 2, around: .zero)
+        XCTAssertLessThan(simd_distance(picture.position, SIMD3(0, 0, -1)), 1e-12)
+        XCTAssertEqual(picture.facing, .right)
+        picture.resize(by: 1.5)
+        XCTAssertEqual(picture.size, SIMD2(6, 3))
+        XCTAssertEqual(picture.corners.count, 4)
+        XCTAssertEqual(simd_distance(picture.corners[0], picture.corners[1]), 6, accuracy: 1e-9)
+        for factor in [0, -2, 1e30, -1e30, .infinity, .nan] {
+            var edge = picture
+            edge.resize(by: factor)
+            XCTAssertNoThrow(try edge.validate(), "\(factor)")
+        }
+    }
+}
+
+extension ReferencePictureTests {
+    func testAnotherPictureOnTheSameSideGoesBesideTheFirst() {
+        func picture(_ x: Double = 0, width: Double = 2, facing: ReferencePicture.Facing = .right) -> ReferencePicture {
+            var result = ReferencePicture(name: "P", imageID: ImageID(), size: SIMD2(width, 1))
+            result.rotation = facing.rotation
+            result.position = facing.rotation.rotate(SIMD3(x, 0, 0))
+            return result
+        }
+        func offset(_ others: [ReferencePicture]) -> Double {
+            simd_dot(picture().beside(others).position, picture().frame.columns.0)
+        }
+        XCTAssertEqual(offset([]), 0)
+        XCTAssertEqual(offset([picture(facing: .front)]), 0, "Another side is free")
+        XCTAssertEqual(offset([picture()]), 2.2, accuracy: 1e-9)
+        XCTAssertEqual(offset([picture(), picture(2.2)]), 4.4, accuracy: 1e-9)
+        XCTAssertEqual(offset([picture(1, width: 4)]), 4.3, accuracy: 1e-9)
+    }
+}

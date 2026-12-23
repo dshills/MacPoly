@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 /// another document or edits an unrelated skin.
 struct BVHMotionView: View {
     @Bindable var editor: DocumentEditorState
+    var source: URL?
     let close: () -> Void
     @State private var exporting = false
     @State private var busy = false
@@ -97,6 +98,7 @@ struct BVHMotionView: View {
         .onAppear {
             rig = document.skeletons.keys.sorted().first
             clip = editor.activeClip?.id
+            if let source { read(source) }
         }
         .onChange(of:axes) { _,_ in clear() }
         .onChange(of:exporting) { _,_ in clear() }
@@ -128,15 +130,20 @@ struct BVHMotionView: View {
             panel.allowedContentTypes = [type]
             panel.allowsMultipleSelection = false
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            busy = true
-            Task {
-                defer { busy = false }
-                do {
-                    incoming = try await Task.detached(priority:.userInitiated) {
-                        try BVHMotion.read(url,coordinates:settings)
-                    }.value
-                } catch { message = error.localizedDescription }
-            }
+            read(url)
+        }
+    }
+
+    private func read(_ url: URL) {
+        let settings = axes
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                incoming = try await Task.detached(priority:.userInitiated) {
+                    try BVHMotion.read(url,coordinates:settings)
+                }.value
+            } catch { message = error.localizedDescription }
         }
     }
 

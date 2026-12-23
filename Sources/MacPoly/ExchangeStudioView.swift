@@ -12,6 +12,7 @@ struct ExchangeStudioView: View {
     let snapshot: DocumentSnapshot
     let selection: SelectionState
     let frame: Int
+    private let source: URL?
     let close: () -> Void
     @State private var format = ExchangeFormat.gltf
     @State private var direction = ExchangeDirection.write
@@ -29,6 +30,20 @@ struct ExchangeStudioView: View {
     @State private var failure: String?
     @State private var busy = false
     @State private var showBatch = false
+    @State private var readSource = false
+
+    init(snapshot: DocumentSnapshot, selection: SelectionState, frame: Int, source: (format: ExchangeFormat, url: URL)? = nil,
+         close: @escaping () -> Void) {
+        self.snapshot = snapshot
+        self.selection = selection
+        self.frame = frame
+        self.source = source?.url
+        self.close = close
+        if let source {
+            _format = State(initialValue: source.format)
+            _direction = State(initialValue: .read)
+        }
+    }
 
     private var importCurves: Bool { direction == .read && format == .svg && svgCurves }
     private var profile: ExchangeProfile {
@@ -153,7 +168,13 @@ struct ExchangeStudioView: View {
             check = nil
             imported = nil
             approvals.removeAll()
-            guard direction == .write else { return }
+            guard direction == .write else {
+                if let source, !readSource {
+                    readSource = true
+                    read(source)
+                }
+                return
+            }
             let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
             let report = await Task.detached { [snapshot] in
                 ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets)
@@ -188,6 +209,10 @@ struct ExchangeStudioView: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: format.rawValue) ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        read(url)
+    }
+
+    private func read(_ url: URL) {
         failure = nil
         imported = nil
         check = nil
