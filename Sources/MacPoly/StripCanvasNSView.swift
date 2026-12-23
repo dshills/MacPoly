@@ -8,13 +8,6 @@ enum StripRows {
     /// Free space above the layers. A strip that lands here gets a layer of its own.
     static let lane: CGFloat = 24
 
-    /// The timeline grows while the Strips tab is open, so that a few layers show at once.
-    @MainActor static func dockHeight(for editor: DocumentEditorState, preferred: CGFloat, room: CGFloat) -> CGFloat {
-        guard editor.timeline.tab == .strips, let clip = editor.activeClip else { return preferred }
-        let layers = clip.action?.layers.count ?? 0
-        return max(preferred, min(room, layers == 0 ? 220 : 148 + height(layers: min(max(layers, 2), 4))))
-    }
-
     static func height(layers: Int) -> CGFloat { lane + CGFloat(layers) * height }
     static func top(_ layer: Int, of layers: Int) -> CGFloat { lane + CGFloat(layers - 1 - layer) * height }
 }

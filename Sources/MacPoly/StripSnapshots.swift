@@ -56,6 +56,12 @@ extension InterfacePicture {
         return (state, Shot(clip: main.id, walk: walk, wave: wave, wide: wide, close: close.id))
     }
 
+    /// The same shot for the checks of all tabs together: the state, the shot and the clip of its second layer.
+    static func mixedForTimeline(_ controller: StudioWindowController) throws -> (DocumentEditorState, ClipID, ClipID) {
+        let (state, shot) = try mixed(controller)
+        return (state, shot.clip, shot.wave.id)
+    }
+
     private static func click(_ view: NSView, _ points: [CGPoint], count: Int = 1, _ flags: NSEvent.ModifierFlags = [], release: Bool = true) throws {
         func send(_ type: NSEvent.EventType, _ p: CGPoint) throws {
             guard let event = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: 0,

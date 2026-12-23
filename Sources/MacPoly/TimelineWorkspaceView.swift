@@ -7,14 +7,13 @@ import PolyEvaluation
 public struct TimelineWorkspaceView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
-    @State private var showChannelX: Bool = true
-    @State private var showChannelY: Bool = true
-    @State private var showChannelZ: Bool = true
-    @State private var replaceCollidingKeys: Bool = true
+    @State private var showsEasing = false
+    @State private var showsModifiers = false
+    @State private var heightBefore: Double?
     @State private var newClipName: String = "Turn"
     @State private var browsingKeys = false
     @FocusState private var keyButtonFocused: Bool
-    @State private var editingAction = false
+    @State private var editingClip = false
     @State private var showingCreateClipPopover: Bool = false
 
     public init(editorState: DocumentEditorState) {
@@ -24,8 +23,18 @@ public struct TimelineWorkspaceView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                transportBar
-                ScrollView(.horizontal, showsIndicators: false) { transportBar }
+                ForEach(Room.allCases, id: \.self) { room in
+                    HStack(spacing: 0) {
+                        transportBar(room)
+                        tabs
+                    }
+                }
+                // In a narrow window the tools scroll and the tabs stay in reach.
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) { transportBar(.small) }
+                    StudioHairlineDivider(length: 18).padding(.trailing, 8)
+                    tabs
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             if let warn = editorState.pendingTemporaryPoseWarning {
@@ -45,18 +54,24 @@ public struct TimelineWorkspaceView: View {
             }
 
             StripBanner(editor: editorState)
+            if editorState.timeline.tab != .strips {
+                refusal
+                keyBar
+            }
             rulerRow
             Divider()
-            switch editorState.timeline.tab {
-            case .keys: dopeSheetView
-            case .curves: valueCurvesView
-            case .strips: StripsTab(editor: editorState)
-            }
+            if editorState.timeline.tab == .strips { StripsTab(editor: editorState) } else { canvas }
         }
         .background(colors.sidebar)
-        .onChange(of: editorState.activeClip?.id) { _, _ in
-            editorState.selectedTrackID = nil
-            editorState.selectedKeyIDs.removeAll()
+        .overlay(alignment: .top) { resizeHandle }
+        .sheet(isPresented: $browsingKeys, onDismiss: { keyButtonFocused = true }) {
+            if let source = TimelineSource.keys(editorState) { KeyframeBrowser(editor: editorState, clip: source.clip) }
+        }
+        .background {
+            // The Strips tab has no room for this button, but its shortcut works on every tab.
+            if editorState.timeline.tab == .strips {
+                exactValues.opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.timeline.root")
@@ -64,7 +79,10 @@ public struct TimelineWorkspaceView: View {
 
     // MARK: - Transport & Clip Bar
 
-    private var transportBar: some View {
+    /// What the tools leave out as the window gets narrower: first the seconds, then the words on one button.
+    private enum Room: CaseIterable { case wide, medium, small }
+
+    private func transportBar(_ room: Room) -> some View {
         let clips = Array(editorState.snapshot.clips.values).sorted { $0.name < $1.name }
         let active = editorState.activeClip
         let startF = active?.startFrame ?? 0
@@ -119,6 +137,16 @@ public struct TimelineWorkspaceView: View {
                 .padding(12)
             }
 
+            if let clip = active {
+                Button { editingClip = true } label: {
+                    if room == .small { Image(systemName: "gearshape") } else { Text("Rate and Bake…") }
+                }
+                    .accessibilityLabel("Rate and Bake…")
+                    .help("Set the frame rate, read a motion path in numbers, or bake the mix into a new animation")
+                    .accessibilityIdentifier("macpoly.timeline.actions")
+                    .sheet(isPresented: $editingClip) { ActionEditor(editor: editorState, clip: clip) }
+            }
+
             Spacer(minLength: 12)
 
             HStack(spacing: 4) {
@@ -141,7 +169,8 @@ public struct TimelineWorkspaceView: View {
             }
 
             HStack(spacing: 5) {
-                Text("Frame").foregroundStyle(.secondary)
+                // The ruler counts the frames of an open strip, this field those of the shot.
+                Text(active?.openStrip == nil ? "Frame" : "Shot frame").foregroundStyle(.secondary)
                 TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
                     editorState.stopPlayback()
                     editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
@@ -152,9 +181,9 @@ public struct TimelineWorkspaceView: View {
                     .frame(width: 52)
                     .accessibilityIdentifier("macpoly.timeline.currentFrameField")
                 Text("of \(String(endF))").foregroundStyle(.secondary)
-                Text(String(format: "%.2f s", Double(editorState.currentFrame - startF) / max(fps, 0.001)))
+                if room == .wide { Text(String(format: "%.2f s", Double(editorState.currentFrame - startF) / max(fps, 0.001)))
                     .foregroundStyle(.tertiary).frame(width: 52, alignment: .leading)
-                    .help(editorState.isPlaying ? String(format: "Playing at %.1f of %.3f frames a second", editorState.actualFPS, fps) : "Time from the start")
+                    .help(editorState.isPlaying ? String(format: "Playing at %.1f of %.3f frames a second", editorState.actualFPS, fps) : "Time from the start") }
             }
             .font(.system(size: 12).monospacedDigit())
             .fixedSize()
@@ -183,27 +212,6 @@ public struct TimelineWorkspaceView: View {
 
             Spacer(minLength: 12)
 
-            if !editorState.selectedKeyIDs.isEmpty, let clip = active {
-                let count = editorState.selectedKeyIDs.count
-                Menu(count == 1 ? "1 Key Selected" : "\(count) Keys Selected") {
-                    Button("Move One Frame Later") {
-                        _ = editorState.commit(.moveKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
-                                                              deltaTicks: clip.tick(atFrame: 1), replaceCollisions: replaceCollidingKeys))
-                    }
-                    Button("Spread Out by a Quarter") {
-                        _ = editorState.commit(.scaleKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
-                                                               pivotTick: clip.tick(atFrame: editorState.currentFrame), factor: 1.25,
-                                                               replaceCollisions: replaceCollidingKeys))
-                    }
-                    Divider()
-                    Button("Delete", role: .destructive) {
-                        _ = editorState.commit(.deleteKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs))
-                        editorState.selectedKeyIDs.removeAll()
-                    }
-                }
-                .fixedSize()
-            }
-
             Menu {
                 Button("Turn the Camera Around the Scene") { editorState.createTurntableAnimation(mode: .orbitCamera) }
                 Button("Spin the Selected Object") { editorState.createTurntableAnimation(mode: .spinObject) }
@@ -215,40 +223,23 @@ public struct TimelineWorkspaceView: View {
             .accessibilityIdentifier("macpoly.timeline.turntableMenu")
 
             TrailButton(editor: editorState)
-
-            if let clip = active {
-                Button("Keys…") {
-                    editorState.stopPlayback()
-                    browsingKeys = true
-                }
-                .focused($keyButtonFocused)
-                .keyboardShortcut("k", modifiers: [.command, .option])
-                .disabled(clip.tracks.isEmpty)
-                .help("Find, move and type exact values for keys (⌥⌘K)")
-                .accessibilityIdentifier("macpoly.timeline.keyframes")
-                .sheet(isPresented: $browsingKeys, onDismiss: { keyButtonFocused = true }) {
-                    KeyframeBrowser(editor: editorState, clip: clip)
-                }
-                Button("Mix…") { editingAction = true }
-                    .help("Mix and layer animations")
-                    .accessibilityIdentifier("macpoly.timeline.actions")
-                    .sheet(isPresented: $editingAction) {
-                        ActionEditor(editor: editorState, clip: clip)
-                    }
-            }
-
-            StudioSegments(items: [.init(value: TimelineViewState.Tab.keys, title: "Keys", systemImage: "diamond", help: "When things change"),
-                                   .init(value: .curves, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                         help: "How fast things change"),
-                                   .init(value: .strips, title: "Strips", systemImage: "rectangle.stack", help: "Mix and layer animations")],
-                           selection: editorState.timeline.tab, height: 22) { editorState.timeline.tab = $0 }
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .fixedSize()
-                .accessibilityIdentifier("macpoly.timeline.viewModePicker")
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 12)
+        .padding(.leading, 12).padding(.trailing, 8)
         .padding(.vertical, 8)
+    }
+
+    private var tabs: some View {
+        StudioSegments(items: [.init(value: TimelineViewState.Tab.keys, title: "Keys", systemImage: "diamond", help: "When things change"),
+                               .init(value: .curves, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                                     help: "How fast things change"),
+                               .init(value: .strips, title: "Strips", systemImage: "rectangle.stack", help: "Mix and layer animations")],
+                       selection: editorState.timeline.tab, height: 22) { editorState.timeline.tab = $0 }
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .fixedSize()
+            .accessibilityIdentifier("macpoly.timeline.viewModePicker")
+            .font(.system(size: 12))
+            .padding(.trailing, 12)
     }
 
     private func transport(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -288,384 +279,160 @@ public struct TimelineWorkspaceView: View {
 
     private func layoutTime() { editorState.timeline.layout(width: editorState.timeline.width, clip: source?.clip) }
 
-    // MARK: - Dope Sheet View
+    // MARK: - Keys and curves
 
-    private var dopeSheetView: some View {
-        let clip = editorState.activeClip
-        let startF = clip?.startFrame ?? 0
-        let endF = max(startF + 1, clip?.endFrame ?? 47)
+    private var keys: KeyEditSession { editorState.keys }
 
-        return VStack(spacing: 0) {
-            if let clip, !clip.tracks.isEmpty {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(clip.tracks, id: \.id) { track in
-                            dopeSheetTrackRow(track: track, clip: clip, startF: startF, endF: endF)
-                            Divider()
-                        }
-                    }
-                }
-            } else {
-                VStack(spacing: 5) {
-                    Text("Nothing moves yet").font(.system(size: 13, weight: .semibold))
-                    StudioHint("Select an object and add a key. Go to another frame, move the object and add another key. MacPoly fills in the motion between them.")
-                        .multilineTextAlignment(.center).frame(maxWidth: 460)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+    @ViewBuilder private var refusal: some View {
+        if let reason = keys.refusal {
+            Label(reason, systemImage: "lock.fill")
+                .font(.system(size: 12)).padding(.horizontal, 12).padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.14))
         }
     }
 
-    private func dopeSheetTrackRow(track: AnimationTrack, clip: AnimationClip, startF: Int, endF: Int) -> some View {
-        let objName = editorState.snapshot.objects[track.target.objectID]?.name ?? "Object"
-        let channelLabel = targetDisplayName(track.target)
-        let isSelectedTrack = editorState.selectedTrackID == track.id
+    private var keyBar: some View {
+        @Bindable var keys = editorState.keys
+        let isCurves = editorState.timeline.tab == .curves, isPosing = editorState.rig.isPosing(editorState)
+        return HStack(spacing: 8) {
+            Toggle(isPosing ? "Selected Bones" : "Only Selected", isOn: $keys.showsOnlySelected)
+                .toggleStyle(.checkbox)
+                .help(isPosing ? "Show only the keys of the bones you selected" : "Show only the keys of the objects you selected")
+                .accessibilityIdentifier("macpoly.timeline.onlySelected")
+                .frame(width: TimelineViewState.labelWidth - 20, alignment: .leading)
 
-        return GeometryReader { geo in
-            let labelWidth: CGFloat = 190
-            let trackWidth = max(100, geo.size.width - labelWidth - 16)
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(objName).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                    Text(channelLabel).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
-                    Spacer()
+            if isCurves {
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { axis in axisButton(axis) }
                 }
-                .padding(.leading, 12)
-                .frame(width: labelWidth, height: 28, alignment: .leading)
-                .background(isSelectedTrack ? colors.accent.opacity(0.16) : Color.clear)
+                Toggle("Same Height", isOn: $keys.isNormalized)
+                    .toggleStyle(.checkbox)
+                    .help("Stretch every curve to the same height, to compare their timing")
+                    .accessibilityIdentifier("macpoly.timeline.normalize")
+                StudioHairlineDivider(length: 16)
+            }
+
+            Button("Easing", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { showsEasing = true }
+                .disabled(keys.easedSegments.isEmpty)
+                .help(keys.easedSegments.isEmpty ? "Select a key first. Easing shapes the motion from it to the next key." : "How the motion gets from one key to the next")
+                .popover(isPresented: $showsEasing, arrowEdge: .top) { EasingPicker(editor: editorState).environment(\.studioColors, colors) }
+                .accessibilityIdentifier("macpoly.timeline.easing")
+            Button("Modifiers", systemImage: "waveform.path") { showsModifiers = true }
+                .disabled(keys.clip == nil || keys.curves.isEmpty)
+                .help("Add noise, waves or steps to a curve, and choose what happens after its last key")
+                .popover(isPresented: $showsModifiers, arrowEdge: .top) { CurveModifierPanel(editor: editorState).environment(\.studioColors, colors) }
+                .accessibilityIdentifier("macpoly.timeline.modifiers")
+
+            exactValues
+                .focused($keyButtonFocused)
+                .accessibilityIdentifier("macpoly.timeline.keyframes")
+
+            Text(hint(isCurves: isCurves))
+                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 6)
+                .accessibilityIdentifier("macpoly.timeline.hint")
+
+            Button("Fit All", systemImage: "arrow.left.and.right") { keys.fitAll() }
+                .help("Show the whole animation (⇧F)")
+            Button("Fit Selected", systemImage: "arrow.right.and.line.vertical.and.arrow.left") { keys.fitSelection() }
+                .disabled(keys.selection.isEmpty)
+                .help("Show the selected keys (F)")
+        }
+        .font(.system(size: 12))
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background(Color.primary.opacity(0.03))
+    }
+
+    private var exactValues: some View {
+        Button("Exact Values…", systemImage: "number") {
+            editorState.stopPlayback()
+            browsingKeys = true
+        }
+        .keyboardShortcut("k", modifiers: [.command, .option])
+        .disabled(TimelineSource.keys(editorState)?.clip.tracks.isEmpty ?? true)
+        .help("List the keys and type exact frames and values (⌥⌘K)")
+    }
+
+    private func axisButton(_ axis: Int) -> some View {
+        let isOn = keys.axes.contains(axis), name = ["X", "Y", "Z"][axis]
+        let tint = Color(nsColor: KeyCanvasColors(isLight: colors.isLight).axis(axis))
+        return Button {
+            if isOn { keys.axes.remove(axis) } else { keys.axes.insert(axis) }
+        } label: {
+            Text(name).font(.system(size: 11, weight: .bold))
+                .foregroundStyle(isOn ? (colors.isLight ? Color.white : .black) : tint)
+                .frame(width: 22, height: 19)
+                .background(isOn ? tint : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .contentShape(Rectangle())
-                .accessibilityAddTraits(isSelectedTrack ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { editorState.selectedTrackID = track.id }
-                .onTapGesture { editorState.selectedTrackID = track.id }
-
-                ZStack(alignment: .leading) {
-                    Color.clear
-                    // Playhead line
-                    let playX = trackWidth * CGFloat(min(max(editorState.currentFrame, startF), endF) - startF) / CGFloat(max(1, endF - startF))
-                    Rectangle().fill(colors.accent.opacity(0.6)).frame(width: 1.5, height: 28).position(x: playX + 8, y: 14)
-
-                    // Keyframe diamonds
-                    ForEach(track.keyframes, id: \.id) { key in
-                        let framePos = clip.frame(atTick: key.tick)
-                        let frac = (framePos - Double(startF)) / Double(max(1, endF - startF))
-                        let x = 8 + trackWidth * CGFloat(min(max(frac, 0), 1.04))
-                        let isSelKey = editorState.selectedKeyIDs.contains(key.id)
-
-                        Image(systemName: "diamond.fill")
-                            .font(.system(size: isSelKey ? 14 : 12))
-                            .foregroundStyle(isSelKey ? Color.orange : Color.primary.opacity(0.75))
-                            .frame(width: 20, height: 24).contentShape(Rectangle())
-                            .position(x: x, y: 14)
-                            .accessibilityLabel("\(objName), \(channelLabel), frame \(framePos), \(key.interpolation.rawValue)")
-                            .accessibilityAddTraits(isSelKey ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityAction {
-                                editorState.selectedTrackID = track.id
-                                editorState.selectedKeyIDs = [key.id]
-                            }
-                            .onTapGesture {
-                                editorState.selectedTrackID = track.id
-                                if NSEvent.modifierFlags.contains(.shift) {
-                                    if editorState.selectedKeyIDs.contains(key.id) {
-                                        editorState.selectedKeyIDs.remove(key.id)
-                                    } else {
-                                        editorState.selectedKeyIDs.insert(key.id)
-                                    }
-                                } else {
-                                    editorState.selectedKeyIDs = [key.id]
-                                }
-                            }
-                            .contextMenu {
-                                Button("Jump at This Key") {
-                                    _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: .step))
-                                }
-                                Button("Move at an Even Speed") {
-                                    _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: .linear))
-                                }
-                                if track.target.expectedComponentCount == 4 {
-                                    // Cubic Hermite is unsupported for quaternions per ANIM-02
-                                } else {
-                                    Button("Speed Up and Slow Down Smoothly") {
-                                        _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: .cubicHermite))
-                                    }
-                                }
-                                Divider()
-                                Button("Delete Key", role: .destructive) {
-                                    _ = editorState.commit(.deleteKeyframes(clipID: clip.id, keyIDs: [key.id]))
-                                    editorState.selectedKeyIDs.remove(key.id)
-                                }
-                            }
-                    }
-                }
-                .frame(width: trackWidth + 16, height: 28)
-            }
         }
-        .frame(height: 28)
+        .buttonStyle(.plain)
+        .help("Show or hide \(name)")
+        .accessibilityLabel("\(name) curves")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
-    // MARK: - V9.2 Interactive Multi-Channel F-Curve Graph Editor (ANIM-02)
+    /// One thing worth knowing now: what is selected, or what to do.
+    private func hint(isCurves: Bool) -> String {
+        let count = keys.selection.count
+        if isCurves, keys.wantedCurves > KeyEditSession.maximumShown {
+            return "Showing \(KeyEditSession.maximumShown) of \(keys.wantedCurves) curves. Click names on the left to choose."
+        }
+        if isCurves, count > 0, keys.selectsOnlyRotation {
+            return "Rotation takes the shortest turn, so it has no handles. Drag its keys or choose an easing."
+        }
+        if count == 0 { return isCurves ? "Drag a key to change its time or value. Click a name to show only that curve." : "Drag keys to move them. Drag from an empty place to select several." }
+        let what = count == 1 ? "1 key selected" : "\(count.formatted()) keys selected"
+        if isCurves { return what + (keys.speed == .smooth ? ". Drag a handle to bend the curve, with ⌥ to bend one side." : ". Choose Smooth in Easing to get handles.") }
+        return what + (count == 1 ? ". Hold ⌥ while dragging to copy." : ". Drag an end of the selection to stretch it.")
+    }
 
-    private var valueCurvesView: some View {
-        let clip = editorState.activeClip
-        let track = clip?.tracks.first(where: { $0.id == editorState.selectedTrackID }) ?? clip?.tracks.first
-        let startF = clip?.startFrame ?? 0
-        let endF = max(startF + 1, clip?.endFrame ?? 47)
+    private var canvas: some View {
+        KeyCanvas(editor: editorState, colors: colors)
+            .overlay {
+                if keys.rows.isEmpty { emptyMessage }
+            }
+    }
 
-        return VStack(spacing: 0) {
-            if let clip, let track {
-                HStack(spacing: 8) {
-                    // Track Picker
-                    Picker("Track", selection: Binding<TrackID?>(
-                        get: { track.id },
-                        set: { editorState.selectedTrackID = $0 }
-                    )) {
-                        ForEach(clip.tracks, id: \.id) { t in
-                            Text("\(editorState.snapshot.objects[t.target.objectID]?.name ?? "Object") · \(targetDisplayName(t.target))")
-                                .tag(TrackID?.some(t.id))
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .frame(maxWidth: 200)
-
-                    // Channel visibility toggles (X / Y / Z)
-                    if track.target.expectedComponentCount >= 3 {
-                        HStack(spacing: 3) {
-                            Toggle("X", isOn: $showChannelX).toggleStyle(.button).tint(.red).controlSize(.small)
-                            Toggle("Y", isOn: $showChannelY).toggleStyle(.button).tint(.green).controlSize(.small)
-                            Toggle("Z", isOn: $showChannelZ).toggleStyle(.button).tint(.blue).controlSize(.small)
-                        }
-                    }
-
-                    // 1-Click F-Curve Easing Presets
-                    Menu {
-                        ForEach(FCurveEasingPreset.allCases, id: \.self) { preset in
-                            Button(preset.displayName) {
-                                _ = editorState.commit(.applyTrackEasing(clipID: clip.id, trackID: track.id, preset: preset))
-                            }
-                        }
-                    } label: {
-                        Label("Easing", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    }
-                    .controlSize(.small)
-                    .help("Change how every key on this line speeds up and slows down")
-
-                    // Extrapolation Mode
-                    Picker("Extrapolation", selection: Binding(
-                        get: { track.extrapolation },
-                        set: { mode in
-                            _ = editorState.commit(.setTrackExtrapolation(clipID: clip.id, trackID: track.id, extrapolation: mode))
-                        }
-                    )) {
-                        ForEach(TrackExtrapolation.allCases, id: \.self) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .fixedSize()
-
-                    if let key = track.keyframes.first(where: { editorState.selectedKeyIDs.contains($0.id) }) {
-                        Picker("Interpolation", selection: Binding(
-                            get: { key.interpolation },
-                            set: { mode in
-                                _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: mode))
-                            }
-                        )) {
-                            Text("Jump").tag(InterpolationMode.step)
-                            Text("Even Speed").tag(InterpolationMode.linear)
-                            if track.target.expectedComponentCount == 4 {
-                                // Quaternion cubic disabled per ANIM-02
-                            } else {
-                                Text("Smooth").tag(InterpolationMode.cubicHermite)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .fixedSize()
-
-                        if key.interpolation == .cubicHermite {
-                            let curOut = key.outTangent?.first ?? 0.0
-                            HStack(spacing: 4) {
-                                Text("Slope").font(.caption2).foregroundStyle(.secondary)
-                                Slider(value: Binding(
-                                    get: { curOut },
-                                    set: { v in
-                                        let count = track.target.expectedComponentCount
-                                        let vec = Array(repeating: v, count: count)
-                                        _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, outTangent: .some(vec)))
-                                    }
-                                ), in: -10...10)
-                                .accessibilityLabel("Outgoing slope for all components")
-                                .frame(width: 78)
-                                Text(String(format: "%.1f", curOut)).font(.caption2.monospacedDigit())
-                            }
-                        }
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-
-                Divider()
-
-                GeometryReader { geo in
-                    let padX: CGFloat = 34
-                    let padY: CGFloat = 14
-                    let plotW = max(20, geo.size.width - padX - 16)
-                    let plotH = max(20, geo.size.height - padY * 2)
-                    let channelMask = [showChannelX, showChannelY, showChannelZ]
-
-                    Canvas { context, _ in
-                        // Background subtle grid lines (5 horizontal rules)
-                        for row in 0...4 {
-                            let y = padY + plotH * CGFloat(row) / 4.0
-                            var grid = Path()
-                            grid.move(to: CGPoint(x: padX, y: y))
-                            grid.addLine(to: CGPoint(x: padX + plotW, y: y))
-                            context.stroke(grid, with: .color(.secondary.opacity(row == 2 ? 0.30 : 0.14)), lineWidth: row == 2 ? 1.0 : 0.6)
-                        }
-
-                        // Sample curve across 96 subdivisions for smooth visual accuracy
-                        let samples = 96
-                        var minV = -1.0
-                        var maxV = 1.0
-                        var sampledValues: [[Double]] = []
-                        sampledValues.reserveCapacity(samples + 1)
-                        for i in 0...samples {
-                            let frac = Double(i) / Double(samples)
-                            let f = Double(startF) + frac * Double(endF - startF)
-                            let tick = TimeClock.secondsToTicks(f / clip.preciseFPS)
-                            let vals: [Double]
-                            switch track.target {
-                            case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
-                                let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero, channel: clip.action?.channels.first { $0.trackID == track.id })
-                                vals = [v.x, v.y, v.z]
-                            case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
-                                let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0, channel: clip.action?.channels.first { $0.trackID == track.id })
-                                vals = [s]
-                            case .objectRotation, .jointRotation:
-                                let q = AnimationEvaluator.sampleQuaternion(track: track, at: tick, defaultValue: .identity)
-                                let deg = q.toEulerXYZDegrees()
-                                vals = [deg.x, deg.y, deg.z]
-                            }
-                            for (ci, v) in vals.enumerated() where v.isFinite {
-                                if vals.count == 1 || channelMask[ci % 3] {
-                                    minV = min(minV, v)
-                                    maxV = max(maxV, v)
-                                }
-                            }
-                            sampledValues.append(vals)
-                        }
-
-                        let span = max(maxV - minV, 0.01)
-                        // Draw Y-axis max / min labels
-                        context.draw(
-                            Text(String(format: "%.1f", maxV)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.secondary),
-                            at: CGPoint(x: 16, y: padY + 4)
-                        )
-                        context.draw(
-                            Text(String(format: "%.1f", minV)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.secondary),
-                            at: CGPoint(x: 16, y: padY + plotH - 4)
-                        )
-
-                        let colors: [Color] = [AppleStudioPalette.axisX, AppleStudioPalette.axisY, AppleStudioPalette.axisZ]
-                        let compCount = sampledValues.first?.count ?? 1
-
-                        for comp in 0..<compCount {
-                            if compCount >= 3 && !channelMask[comp % 3] { continue }
-                            var curvePath = Path()
-                            for i in 0...samples {
-                                let x = padX + plotW * CGFloat(i) / CGFloat(samples)
-                                let val = sampledValues[i][comp]
-                                let normY = (val - minV) / span
-                                let y = padY + plotH * CGFloat(1.0 - normY)
-                                if i == 0 { curvePath.move(to: CGPoint(x: x, y: y)) } else { curvePath.addLine(to: CGPoint(x: x, y: y)) }
-                            }
-                            context.stroke(curvePath, with: .color(colors[comp % colors.count]), lineWidth: 1.9)
-                        }
-
-                        // Keyframe diamonds on ALL visible channels + tangent handles
-                        for key in track.keyframes {
-                            let fPos = clip.frame(atTick: key.tick)
-                            let x = padX + plotW * CGFloat((fPos - Double(startF)) / Double(max(1, endF - startF)))
-                            let vals: [Double]
-                            switch key.value {
-                            case .scalar(let s): vals = [s]
-                            case .vec3(let v): vals = [v.x, v.y, v.z]
-                            case .quat(let q): let e = q.toEulerXYZDegrees(); vals = [e.x, e.y, e.z]
-                            }
-                            let isSelected = editorState.selectedKeyIDs.contains(key.id)
-                            for (ci, kv) in vals.enumerated() {
-                                if vals.count >= 3 && !channelMask[ci % 3] { continue }
-                                let y = padY + plotH * CGFloat(1.0 - (kv - minV) / span)
-                                let sz: CGFloat = isSelected ? 5.0 : 3.8
-                                var diamond = Path()
-                                diamond.move(to: CGPoint(x: x, y: y - sz))
-                                diamond.addLine(to: CGPoint(x: x + sz, y: y))
-                                diamond.addLine(to: CGPoint(x: x, y: y + sz))
-                                diamond.addLine(to: CGPoint(x: x - sz, y: y))
-                                diamond.closeSubpath()
-                                context.fill(diamond, with: .color(isSelected ? .yellow : colors[ci % colors.count]))
-                                context.stroke(diamond, with: .color(.black.opacity(0.6)), lineWidth: 0.75)
-
-                                if isSelected && key.interpolation == .cubicHermite,
-                                   let outT = key.outTangent, ci < outT.count {
-                                    var handle = Path()
-                                    handle.move(to: CGPoint(x: x, y: y))
-                                    handle.addLine(to: CGPoint(x: x + 24, y: y - CGFloat(outT[ci] / span) * 24))
-                                    context.stroke(handle, with: .color(.orange), lineWidth: 1.3)
-                                }
-                            }
-                        }
-
-                        // Playhead
-                        let playX = padX + plotW * CGFloat(Double(editorState.currentFrame - startF) / Double(max(1, endF - startF)))
-                        var ph = Path()
-                        ph.move(to: CGPoint(x: playX, y: padY))
-                        ph.addLine(to: CGPoint(x: playX, y: padY + plotH))
-                        context.stroke(ph, with: .color(.accentColor), lineWidth: 1.6)
-                    }
-                    .accessibilityLabel("\(targetDisplayName(track.target)) curves")
-                    .accessibilityValue("Frame \(editorState.currentFrame), \(track.keyframes.count) keys")
-                    .accessibilityHint("Use Keys to select keys and edit values or slopes.")
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let frac = max(0.0, min(1.0, Double((value.location.x - padX) / plotW)))
-                                let targetFrame = startF + Int((frac * Double(max(1, endF - startF))).rounded())
-                                // Snap-select nearest keyframe within 1 frame if clicked
-                                if let hitKey = track.keyframes.first(where: { abs(clip.frame(atTick: $0.tick) - Double(targetFrame)) <= 0.8 }) {
-                                    editorState.selectedKeyIDs = [hitKey.id]
-                                }
-                                if editorState.currentFrame != targetFrame {
-                                    editorState.currentFrame = targetFrame
-                                    editorState.reevaluateScene()
-                                }
-                            }
-                    )
-                }
+    private var emptyMessage: some View {
+        VStack(spacing: 5) {
+            if keys.showsOnlySelected, !keys.curves.isEmpty {
+                Text("The selection has no keys").font(.system(size: 13, weight: .semibold))
+                StudioHint("Select something else, or turn off \(editorState.rig.isPosing(editorState) ? "Selected Bones" : "Only Selected") to see every key.")
             } else {
-                Text("Add a key to an object to see how its motion speeds up and slows down.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("Nothing moves yet").font(.system(size: 13, weight: .semibold))
+                StudioHint("Select an object and add a key. Go to another frame, move the object and add another key. MacPoly fills in the motion between them.")
             }
         }
+        .multilineTextAlignment(.center).frame(maxWidth: 460)
+        .padding(.leading, TimelineViewState.labelWidth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 
-    private func targetDisplayName(_ target: TrackTarget) -> String {
-        switch target {
-        case .objectTranslation: return "Position"
-        case .objectRotation: return "Rotation"
-        case .objectScale: return "Scale"
-        case .lightIntensity: return "Light Intensity"
-        case .cameraFocalLength: return "Focal Length"
-        case .jointTranslation: return "Joint Position"
-        case .jointRotation: return "Joint Rotation"
-        case .jointScale: return "Joint Scale"
-        case .shapeKeyWeight: return "Shape Key"
-        }
+    // MARK: - Height
+
+    /// The top edge makes the timeline taller, for many rows or detailed curves.
+    private var resizeHandle: some View {
+        Capsule().fill(Color.primary.opacity(0.22)).frame(width: 36, height: 3)
+            .frame(maxWidth: .infinity).frame(height: 7)
+            .contentShape(Rectangle())
+            .pointerStyle(.rowResize)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { drag in
+                let start = heightBefore ?? editorState.preferences.timelineHeight
+                heightBefore = start
+                editorState.preferences.timelineHeight = min(max(start - drag.translation.height, 180), 900)
+            }.onEnded { _ in heightBefore = nil })
+            .help("Drag to make the timeline taller")
+            .accessibilityLabel("Timeline height")
+            .accessibilityValue("\(Int(editorState.preferences.timelineHeight)) points")
+            .accessibilityAdjustableAction { direction in
+                let next = editorState.preferences.timelineHeight + (direction == .increment ? 40 : -40)
+                editorState.preferences.timelineHeight = min(max(next, 180), 900)
+            }
+            .accessibilityIdentifier("macpoly.timeline.resize")
     }
 }

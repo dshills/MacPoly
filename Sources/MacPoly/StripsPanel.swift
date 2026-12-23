@@ -186,7 +186,7 @@ struct StripDetails: View {
                     Text("Repeats").foregroundStyle(.secondary)
                     Stepper("\(strip.repeats)", value: value(\.repeats), in: 1...4096).accessibilityLabel("Repeats")
                     Text("Direction").foregroundStyle(.secondary)
-                    Toggle("Backwards", isOn: value(\.reversed)).toggleStyle(.checkbox)
+                    Toggle("Backwards", isOn: value(\.reversed)).toggleStyle(.checkbox).fixedSize()
                 }
                 GridRow {
                     Text("Blend").foregroundStyle(.secondary)
@@ -203,14 +203,53 @@ struct StripDetails: View {
                     Text("\(Int((strength * 100).rounded()))%").monospacedDigit()
                 }
             }
+            if let source { sourceRows(source) }
             StudioHint(strip.mix == .replace ? "Replace covers the layers below while this strip plays." : "This strip blends with the layers below.")
         }
         .font(.system(size: 12))
         .controlSize(.small)
         .padding(16)
-        .frame(width: 380)
+        .frame(width: 400)
         .onChange(of: strip.influence, initial: true) { _, now in strength = now }
     }
+
+    /// Which part of the animation plays, and on which object.
+    @ViewBuilder private func sourceRows(_ source: AnimationClip) -> some View {
+        Divider()
+        Text("From ‘\(source.name)’").font(.system(size: 11.5, weight: .semibold))
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+            GridRow {
+                frame("First frame", strip.sourceStart, in: source) { $0.sourceStart = $1 }
+                frame("Last frame", strip.sourceEnd, in: source) { $0.sourceEnd = $1 }
+            }
+            GridRow {
+                Text("Moves").foregroundStyle(.secondary)
+                Menu(slotName) {
+                    Button("Everything It Animates") { commit { $0.slot = nil } }
+                    ForEach(Set(source.tracks.map(\.target.objectID)).filter { editor.snapshot.objects[$0] != nil }.sorted(), id: \.self) { from in
+                        Menu("Put the Motion of \(name(from)) On") {
+                            ForEach(editor.snapshot.objectOrder, id: \.self) { target in
+                                Button(name(target)) { commit { $0.slot = .init(source: from, target: target) } }
+                            }
+                        }
+                    }
+                }
+                .gridCellColumns(3)
+                .accessibilityLabel("Moves").accessibilityValue(slotName)
+                .accessibilityIdentifier("macpoly.strips.slot")
+            }
+            GridRow {
+                Text("Grow").foregroundStyle(.secondary)
+                Toggle("Strength rises over the whole strip", isOn: Binding(get: { !strip.influenceKeys.isEmpty }, set: { on in
+                    commit { $0.influenceKeys = on ? [.init(offset: 0, value: 0), .init(offset: $0.end - $0.start, value: 1)] : [] }
+                }))
+                .toggleStyle(.checkbox).gridCellColumns(3)
+            }
+        }
+    }
+
+    private func name(_ id: ObjectID) -> String { editor.snapshot.objects[id]?.name ?? "Missing object" }
+    private var slotName: String { strip.slot.map { "\(name($0.source)) → \(name($0.target))" } ?? "Everything It Animates" }
 
     private func commit(_ change: (inout ActionStrip) -> Void) {
         var next = strip
@@ -222,7 +261,8 @@ struct StripDetails: View {
         Binding(get: { strip[keyPath: path] }, set: { new in commit { $0[keyPath: path] = new } })
     }
 
-    @ViewBuilder private func frame(_ title: String, _ tick: Int64, _ change: @escaping (inout ActionStrip, Int64) -> Void) -> some View {
+    @ViewBuilder private func frame(_ title: String, _ tick: Int64, in timing: AnimationClip? = nil, _ change: @escaping (inout ActionStrip, Int64) -> Void) -> some View {
+        let clip = timing ?? self.clip
         Text(title).foregroundStyle(.secondary)
         TextField(title, value: Binding(get: { clip.nearestFrame(atTick: tick) }, set: { frame in
             // Typing the frame that already shows keeps a time between frames.

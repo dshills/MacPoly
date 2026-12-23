@@ -266,7 +266,8 @@ public final class DocumentEditorState {
     let sculptTool = SculptTool()
     let rig = RigTool()
     let paint = PaintTool()
-    let timeline = TimelineViewState()
+    let keys = KeyEditSession()
+    @ObservationIgnored var keyStamp: KeyStamp?
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     // V1.9 Weight Heatmap overlay state
@@ -288,9 +289,6 @@ public final class DocumentEditorState {
     public private(set) var isPlaying: Bool = false
     public private(set) var actualFPS: Double = 0.0
     public var autoKeyEnabled: Bool = false
-    public var selectedTrackID: TrackID?
-    public var selectedKeyIDs: Set<KeyID> = []
-    public var copiedKeyframes: [(target: TrackTarget, relativeTick: Int64, keyframe: Keyframe)] = []
     public var pendingTemporaryPoseWarning: String?
     public var isTextFieldFocused: Bool = false
 
@@ -593,7 +591,7 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && rig.isChangingPose && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
