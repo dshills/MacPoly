@@ -99,82 +99,6 @@ private enum NodeCardMetrics {
             }
         }
     }
-
-    static func shaderInputs(for kind: ShaderNodeKind) -> [NodeSocketDescriptor] {
-        switch kind {
-        case .texCoord, .fresnel:
-            return []
-        case .noiseTexture, .voronoiTexture, .checkerTexture, .waveTexture:
-            return [NodeSocketDescriptor(name: "Vector", type: .vec3)]
-        case .colorRamp:
-            return [NodeSocketDescriptor(name: "Fac", type: .float)]
-        case .mixColor:
-            return [
-                NodeSocketDescriptor(name: "Fac", type: .float),
-                NodeSocketDescriptor(name: "ColorA", type: .color),
-                NodeSocketDescriptor(name: "ColorB", type: .color)
-            ]
-        case .math:
-            return [
-                NodeSocketDescriptor(name: "ValueA", type: .float),
-                NodeSocketDescriptor(name: "ValueB", type: .float)
-            ]
-        case .principledOutput:
-            return [
-                NodeSocketDescriptor(name: "BaseColor", type: .color),
-                NodeSocketDescriptor(name: "Metallic", type: .float),
-                NodeSocketDescriptor(name: "Roughness", type: .float)
-            ]
-        }
-    }
-
-    static func shaderOutputs(for kind: ShaderNodeKind) -> [NodeSocketDescriptor] {
-        switch kind {
-        case .principledOutput:
-            return []
-        case .texCoord:
-            return [
-                NodeSocketDescriptor(name: "UV", type: .vec3),
-                NodeSocketDescriptor(name: "Object", type: .vec3)
-            ]
-        case .noiseTexture, .waveTexture:
-            return [
-                NodeSocketDescriptor(name: "Fac", type: .float),
-                NodeSocketDescriptor(name: "Color", type: .color)
-            ]
-        case .voronoiTexture:
-            return [
-                NodeSocketDescriptor(name: "Distance", type: .float),
-                NodeSocketDescriptor(name: "Color", type: .color)
-            ]
-        case .checkerTexture:
-            return [
-                NodeSocketDescriptor(name: "Color", type: .color),
-                NodeSocketDescriptor(name: "Fac", type: .float)
-            ]
-        case .colorRamp, .mixColor:
-            return [NodeSocketDescriptor(name: "Color", type: .color)]
-        case .math:
-            return [NodeSocketDescriptor(name: "Value", type: .float)]
-        case .fresnel:
-            return [NodeSocketDescriptor(name: "Fac", type: .float)]
-        }
-    }
-
-    static func shaderHeaderColor(for kind: ShaderNodeKind) -> Color {
-        switch kind {
-        case .texCoord:
-            return Color(red: 0.30, green: 0.34, blue: 0.68)
-        case .noiseTexture, .voronoiTexture, .checkerTexture, .waveTexture:
-            return Color(red: 0.66, green: 0.42, blue: 0.14)
-        case .colorRamp, .mixColor:
-            return Color(red: 0.68, green: 0.50, blue: 0.16)
-        case .math, .fresnel:
-            return Color(red: 0.16, green: 0.54, blue: 0.40)
-        case .principledOutput:
-            return Color(red: 0.64, green: 0.22, blue: 0.34)
-        }
-    }
 }
 
 private struct PendingWireSource: Equatable {
@@ -208,8 +132,6 @@ public struct NodeGraphEditorView: View {
     @State private var pendingWire: PendingWireSource? = nil
     @State private var attemptedCycleError: NodeGraphCycleError? = nil
 
-    // Shader MSL inspection popover
-    @State private var showingMSLPopover: Bool = false
     @State private var fieldEditorNode: GeometryNode?
     @State private var showingNodeMenu = false
 
@@ -241,14 +163,6 @@ public struct NodeGraphEditorView: View {
         activeMeshObject?.kind.meshData?.geometryGraph
     }
 
-    private var activeMaterial: MaterialResource? {
-        editorState.activeShaderMaterial
-    }
-
-    private var activeShaderGraph: ShaderNodeGraph? {
-        activeMaterial?.shaderGraph
-    }
-
     private var currentCycleError: NodeGraphCycleError? {
         if let attempted = attemptedCycleError {
             return attempted
@@ -258,15 +172,20 @@ public struct NodeGraphEditorView: View {
             if let graph = activeGeometryGraph, case .failure(let err) = graph.topologicalOrder() {
                 return err
             }
-        case .shader:
-            if let graph = activeShaderGraph, case .failure(let err) = graph.topologicalOrder() {
-                return err
-            }
+        case .shader: break
         }
         return nil
     }
 
     public var body: some View {
+        Group {
+            if editorState.nodeEditorMode == .shader { MaterialNodeEditor(editor: editorState) } else { geometryEditor }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.nodeEditor.root")
+    }
+
+    private var geometryEditor: some View {
         VStack(spacing: 0) {
             topActionBar
             Divider()
@@ -277,11 +196,7 @@ public struct NodeGraphEditorView: View {
             }
 
             ZStack(alignment: .bottomLeading) {
-                if editorState.nodeEditorMode == .shader, let material = activeMaterial,
-                   let program = material.shaderGraph?.program {
-                    MaterialProgramEditor(editor: editorState, material: material, program: program)
-                        .id(material.id)
-                } else if useNodeList {
+                if useNodeList {
                     nodeList
                 } else {
                     interactiveCanvasSurface
@@ -336,17 +251,11 @@ public struct NodeGraphEditorView: View {
         .onChange(of: pendingWire) { _, wire in
             if useNodeList && wire != nil { listFocused = true }
         }
-        .onChange(of: activeMaterial?.id) { _, _ in
-            pendingWire = nil
-            attemptedCycleError = nil
-        }
         .onChange(of: editorState.snapshot.revision) { _, _ in
             // Undo and external edits can remove a pending source socket.
             pendingWire = nil
             refreshGeometryEvaluationTelemetry()
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("macpoly.nodeEditor.root")
     }
 
     // MARK: - Top Preset & Action Bar
@@ -355,33 +264,18 @@ public struct NodeGraphEditorView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 // Mode Switcher: Geometry Nodes vs Shader Nodes
-                Picker("Node Graph Mode", selection: $editorState.nodeEditorMode) {
-                    ForEach(NodeEditorMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 230)
-                .controlSize(.small)
-                .accessibilityIdentifier("macpoly.nodeEditor.modePicker")
+                NodeEditorModePicker(editor: editorState)
 
                 Divider().frame(height: 16)
 
-                if editorState.nodeEditorMode == .geometry || activeShaderGraph?.program == nil {
-                    Toggle("Node List", isOn: $useNodeList)
-                        .toggleStyle(.button)
-                        .controlSize(.small)
-                        .keyboardShortcut("l", modifiers: [.command, .option])
-                        .accessibilityIdentifier("macpoly.nodeEditor.listToggle")
-                        .help("Browse all nodes and their connections without panning")
-                }
+                Toggle("Node List", isOn: $useNodeList)
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+                    .accessibilityIdentifier("macpoly.nodeEditor.listToggle")
+                    .help("Browse all nodes and their connections without panning")
 
-                if editorState.nodeEditorMode == .geometry {
-                    geometryModeToolbarItems
-                } else {
-                    shaderModeToolbarItems
-                }
+                geometryModeToolbarItems
 
                 Divider().frame(height: 16)
 
@@ -536,136 +430,6 @@ public struct NodeGraphEditorView: View {
         }
     }
 
-    @ViewBuilder
-    private var shaderModeToolbarItems: some View {
-        let allMaterials = Array(editorState.snapshot.materials.values).sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-
-        // Material Selector Menu
-        Menu {
-            if allMaterials.isEmpty {
-                Text("No Materials")
-            } else {
-                ForEach(allMaterials, id: \.id) { mat in
-                    Button {
-                        editorState.activeNodeShaderMaterialID = mat.id
-                    } label: {
-                        HStack {
-                            Text(mat.name)
-                            if mat.id == activeMaterial?.id {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "circle.lefthalf.filled")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                Text(activeMaterial?.name ?? "No Material")
-                    .font(.caption.weight(.semibold))
-            }
-        }
-        .menuStyle(.borderedButton)
-        .controlSize(.small)
-        .accessibilityIdentifier("macpoly.nodeEditor.materialPicker")
-
-        Menu("Surface") {
-            ForEach(MaterialPreset.allCases, id: \.self) { preset in
-                Button(preset == .rayPortal ? "Ray Portal" : preset.rawValue.capitalized) {
-                    guard var material = activeMaterial else { return }
-                    material.shaderGraph = preset.graph()
-                    material.alphaMode = preset.alphaMode
-                    pendingWire = nil
-                    attemptedCycleError = nil
-                    _ = editorState.commit(.updateMaterial(material: material))
-                }
-            }
-        }
-        .disabled(activeMaterial == nil)
-        .accessibilityIdentifier("macpoly.nodeEditor.surface")
-
-        // Shader Presets
-        Group {
-            shaderPresetButton("Marble", key: "marble")
-            shaderPresetButton("Voronoi", key: "voronoi")
-            shaderPresetButton("Wood Grain", key: "wood")
-            shaderPresetButton("Brushed Metal", key: "brushedmetal")
-            shaderPresetButton("Checker", key: "checker")
-        }
-
-        // + Add Shader Node Menu
-        Menu {
-            Button("Tex Coord") { addShaderNode(kind: .texCoord) }
-            Button("Noise Texture") { addShaderNode(kind: .noiseTexture) }
-            Button("Voronoi Texture") { addShaderNode(kind: .voronoiTexture) }
-            Button("Wave Texture") { addShaderNode(kind: .waveTexture) }
-            Button("Checker Texture") { addShaderNode(kind: .checkerTexture) }
-            Divider()
-            Button("Color Ramp") { addShaderNode(kind: .colorRamp) }
-            Button("Mix Color") { addShaderNode(kind: .mixColor) }
-            Button("Math") { addShaderNode(kind: .math) }
-            Button("Fresnel") { addShaderNode(kind: .fresnel) }
-            Divider()
-            Button("Principled BSDF") { addShaderNode(kind: .principledOutput) }
-        } label: {
-            Label("Add Node", systemImage: "plus")
-        }
-        .menuStyle(.borderedButton)
-        .controlSize(.small)
-        .disabled(activeMaterial == nil || activeShaderGraph?.program != nil)
-        .accessibilityIdentifier("macpoly.nodeEditor.addShaderNode")
-
-        Button("Clear") {
-            attemptedCycleError = nil
-            pendingWire = nil
-            if let mat = activeMaterial {
-                editorState.setShaderGraph(nil, for: mat.id)
-            }
-        }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-        .disabled(activeShaderGraph == nil)
-
-        // Bake & Apply to Material (1 undoable step)
-        Button {
-            editorState.bakeShaderGraphToActiveMaterial(resolution: 256)
-        } label: {
-            Label("Bake & Apply to Material", systemImage: "wand.and.stars")
-        }
-        .controlSize(.small)
-        .buttonStyle(.studioPrimary)
-        .disabled(activeShaderGraph == nil || currentCycleError != nil)
-        .accessibilityIdentifier("macpoly.nodeEditor.bakeAndApplyButton")
-
-        // View Compiled MSL Popover
-        Button {
-            showingMSLPopover.toggle()
-        } label: {
-            Label("View Compiled MSL", systemImage: "chevron.left.forwardslash.chevron.right")
-        }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-        .disabled(activeShaderGraph == nil || activeShaderGraph?.program != nil)
-        .accessibilityIdentifier("macpoly.nodeEditor.viewMSLButton")
-        .popover(isPresented: $showingMSLPopover, arrowEdge: .top) {
-            compiledMSLPopoverContent
-        }
-    }
-
-    private func shaderPresetButton(_ title: String, key: String) -> some View {
-        Button(title) {
-            attemptedCycleError = nil
-            editorState.applyShaderNodePreset(key, bakeToMaterial: true)
-        }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-        .accessibilityIdentifier("macpoly.nodeEditor.shaderPreset.\(key)")
-    }
-
     // MARK: - Live Cycle Validation Banner
 
     private func cycleValidationBanner(_ error: NodeGraphCycleError) -> some View {
@@ -699,69 +463,6 @@ public struct NodeGraphEditorView: View {
         .accessibilityIdentifier("macpoly.nodeEditor.cycleBanner")
     }
 
-    // MARK: - Compiled MSL Popover
-
-    private var compiledMSLPopoverContent: some View {
-        let compilationResult: Result<String, PolyCoreError>? = activeShaderGraph.map {
-            ShaderGraphCompiler.compileToMSL(graph: $0)
-        }
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Compiled Metal Shading Language (MSL)", systemImage: "cpu")
-                    .font(.headline)
-                Spacer()
-                if case .success(let msl) = compilationResult {
-                    Button("Copy MSL") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(msl, forType: .string)
-                        editorState.statusBannerMessage = "Copied compiled MSL shader to clipboard."
-                    }
-                    .controlSize(.small)
-                    .buttonStyle(.bordered)
-                }
-            }
-
-            Divider()
-
-            switch compilationResult {
-            case .success(let msl):
-                let lineCount = msl.split(separator: "\n", omittingEmptySubsequences: false).count
-                Text("\(activeShaderGraph?.name ?? "Shader Graph") · \(lineCount) lines")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                ScrollView([.vertical, .horizontal]) {
-                    Text(msl)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color(red: 0.86, green: 0.92, blue: 0.98))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                }
-                .background(Color(red: 0.08, green: 0.09, blue: 0.12), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3), lineWidth: 0.75))
-                .frame(height: 320)
-
-            case .failure(let err):
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                    Text(err.localizedDescription)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                }
-                .padding(8)
-
-            case .none:
-                Text("No shader graph attached to the active material.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .frame(width: 560)
-    }
-
     /// Both layouts render the same cards, sockets, parameters and undoable operations.
     @ViewBuilder private var nodeList: some View {
         switch editorState.nodeEditorMode {
@@ -776,17 +477,7 @@ public struct NodeGraphEditorView: View {
                     updateGeometryNode(nodeID: id, in: graph, objectID: object.id) { $0.canvasPosition = position }
                 }
             } else { geometryEmptyStateOverlay }
-        case .shader:
-            if let graph = activeShaderGraph, let material = activeMaterial {
-                browse(graph.nodes.map { ($0.id, $0.name, $0.canvasPosition) }, links: graph.links) { id in
-                    if let node = graph.nodes.first(where: { $0.id == id }) {
-                        shaderNodeCard(node: node, graph: graph, materialID: material.id,
-                                       isInCycle: currentCycleError?.cycleNodeIDs.contains(id) == true)
-                    }
-                } move: { id, position in
-                    updateShaderNode(nodeID: id, in: graph, materialID: material.id) { $0.canvasPosition = position }
-                }
-            } else { shaderEmptyStateOverlay }
+        case .shader: EmptyView()
         }
     }
 
@@ -913,19 +604,7 @@ public struct NodeGraphEditorView: View {
                     geometryEmptyStateOverlay
                 }
 
-            case .shader:
-                if let mat = activeMaterial, let graph = activeShaderGraph {
-                    ForEach(graph.nodes) { node in
-                        shaderNodeCard(
-                            node: node,
-                            graph: graph,
-                            materialID: mat.id,
-                            isInCycle: cycleNodeSet.contains(node.id)
-                        )
-                    }
-                } else {
-                    shaderEmptyStateOverlay
-                }
+            case .shader: EmptyView()
             }
         }
         .coordinateSpace(name: "nodeGraphCanvas")
@@ -965,34 +644,7 @@ public struct NodeGraphEditorView: View {
                     drawCubicBezierNoodle(in: &context, from: fromPos, to: toPos, color: strokeColor)
                 }
 
-            case .shader:
-                guard let graph = activeShaderGraph else { return }
-                let nodeMap = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) })
-                for link in graph.links {
-                    guard let fromNode = nodeMap[link.fromNodeID],
-                          let toNode = nodeMap[link.toNodeID] else { continue }
-                    let outputs = NodeCardMetrics.shaderOutputs(for: fromNode.kind)
-                    let inputs = NodeCardMetrics.shaderInputs(for: toNode.kind)
-                    let outIdx = outputs.firstIndex(where: { $0.name == link.fromSocket }) ?? 0
-                    let inIdx = inputs.firstIndex(where: { $0.name == link.toSocket }) ?? 0
-                    let socketType = outputs.indices.contains(outIdx) ? outputs[outIdx].type : .float
-
-                    let fromPos = screenSocketPoint(
-                        nodeID: fromNode.id,
-                        canvasOrigin: fromNode.canvasPosition,
-                        isOutput: true,
-                        rowIndex: outIdx
-                    )
-                    let toPos = screenSocketPoint(
-                        nodeID: toNode.id,
-                        canvasOrigin: toNode.canvasPosition,
-                        isOutput: false,
-                        rowIndex: inIdx
-                    )
-                    let isCycleLink = cycleNodeSet.contains(link.fromNodeID) && cycleNodeSet.contains(link.toNodeID)
-                    let strokeColor = isCycleLink ? Color.red : NodeCardMetrics.color(for: socketType)
-                    drawCubicBezierNoodle(in: &context, from: fromPos, to: toPos, color: strokeColor)
-                }
+            case .shader: break
             }
         }
     }
@@ -1442,265 +1094,6 @@ public struct NodeGraphEditorView: View {
         }
     }
 
-    // MARK: - Shader Node Card
-
-    private func shaderNodeCard(
-        node: ShaderNode,
-        graph: ShaderNodeGraph,
-        materialID: MaterialID,
-        isInCycle: Bool
-    ) -> some View {
-        let inputs = NodeCardMetrics.shaderInputs(for: node.kind)
-        let outputs = NodeCardMetrics.shaderOutputs(for: node.kind)
-        let effectiveOrigin = effectiveCanvasOrigin(nodeID: node.id, base: node.canvasPosition)
-        let screenX = CGFloat(effectiveOrigin.x) * zoom + totalPan.width
-        let screenY = CGFloat(effectiveOrigin.y) * zoom + totalPan.height
-        let headerColor = NodeCardMetrics.shaderHeaderColor(for: node.kind)
-        let canDelete = node.kind != .principledOutput
-
-        return nodeCardShell(
-            nodeID: node.id,
-            title: node.name,
-            headerColor: headerColor,
-            isInCycle: isInCycle,
-            canDelete: canDelete,
-            inputs: inputs,
-            outputs: outputs,
-            linkedInputSockets: Set(graph.links.filter { $0.toNodeID == node.id }.map(\.toSocket)),
-            linkedOutputSockets: Set(graph.links.filter { $0.fromNodeID == node.id }.map(\.fromSocket)),
-            onDelete: {
-                deleteShaderNode(nodeID: node.id, in: graph, materialID: materialID)
-            },
-            onTapOutput: { socket in
-                pendingWire = PendingWireSource(
-                    nodeID: node.id,
-                    nodeName: node.name,
-                    socketName: socket.name,
-                    socketType: socket.type
-                )
-                attemptedCycleError = nil
-            },
-            onTapInput: { socket in
-                if let source = pendingWire {
-                    connectShaderLink(
-                        from: source,
-                        toNodeID: node.id,
-                        toSocket: socket.name,
-                        in: graph,
-                        materialID: materialID
-                    )
-                    pendingWire = nil
-                } else {
-                    disconnectShaderInput(nodeID: node.id, socketName: socket.name, in: graph, materialID: materialID)
-                }
-            },
-            onCommitDrag: { canvasDelta in
-                updateShaderNode(nodeID: node.id, in: graph, materialID: materialID) { n in
-                    n.canvasPosition = SIMD2<Double>(
-                        (n.canvasPosition.x + canvasDelta.x).rounded(),
-                        (n.canvasPosition.y + canvasDelta.y).rounded()
-                    )
-                }
-            },
-            parametersBody: {
-                shaderNodeParametersView(node: node, graph: graph, materialID: materialID)
-            }
-        )
-        .scaleEffect(useNodeList ? 1 : zoom, anchor: .topLeading)
-        .offset(x: useNodeList ? 0 : screenX, y: useNodeList ? 0 : screenY)
-    }
-
-    @ViewBuilder
-    private func shaderNodeParametersView(
-        node: ShaderNode,
-        graph: ShaderNodeGraph,
-        materialID: MaterialID
-    ) -> some View {
-        switch node.kind {
-        case .noiseTexture:
-            floatSliderRow(
-                label: "Scale",
-                value: node.parameters["scale"]?.floatValue ?? 8.0,
-                range: 0.5...40.0,
-                format: "%.1f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "scale", value: .float(v), in: graph, materialID: materialID)
-            }
-            intParamRow(
-                label: "Detail",
-                value: node.parameters["detail"]?.intValue ?? 4,
-                range: 1...8
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "detail", value: .int(v), in: graph, materialID: materialID)
-            }
-            floatSliderRow(
-                label: "Rough",
-                value: node.parameters["roughness"]?.floatValue ?? 0.5,
-                range: 0.0...1.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "roughness", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .voronoiTexture:
-            floatSliderRow(
-                label: "Scale",
-                value: node.parameters["scale"]?.floatValue ?? 8.0,
-                range: 0.5...40.0,
-                format: "%.1f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "scale", value: .float(v), in: graph, materialID: materialID)
-            }
-            floatSliderRow(
-                label: "Jitter",
-                value: node.parameters["randomness"]?.floatValue ?? 1.0,
-                range: 0.0...1.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "randomness", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .waveTexture:
-            floatSliderRow(
-                label: "Scale",
-                value: node.parameters["scale"]?.floatValue ?? 6.0,
-                range: 0.5...30.0,
-                format: "%.1f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "scale", value: .float(v), in: graph, materialID: materialID)
-            }
-            floatSliderRow(
-                label: "Distort",
-                value: node.parameters["distortion"]?.floatValue ?? 4.0,
-                range: 0.0...15.0,
-                format: "%.1f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "distortion", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .checkerTexture:
-            floatSliderRow(
-                label: "Scale",
-                value: node.parameters["scale"]?.floatValue ?? 8.0,
-                range: 1.0...32.0,
-                format: "%.0f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "scale", value: .float(v), in: graph, materialID: materialID)
-            }
-            colorPairRow(
-                colorA: node.parameters["colorA"]?.colorValue ?? SIMD4<Double>(0.15, 0.16, 0.18, 1.0),
-                colorB: node.parameters["colorB"]?.colorValue ?? SIMD4<Double>(0.88, 0.89, 0.91, 1.0),
-                onChangeA: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorA", value: .color(c), in: graph, materialID: materialID)
-                },
-                onChangeB: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorB", value: .color(c), in: graph, materialID: materialID)
-                }
-            )
-
-        case .colorRamp:
-            let cA = node.parameters["colorA"]?.colorValue ?? SIMD4<Double>(0.15, 0.18, 0.22, 1.0)
-            let cB = node.parameters["colorB"]?.colorValue ?? SIMD4<Double>(0.92, 0.90, 0.88, 1.0)
-            RoundedRectangle(cornerRadius: 4)
-                .fill(
-                    LinearGradient(
-                        colors: [swiftUIColor(from: cA), swiftUIColor(from: cB)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(height: 12)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.25), lineWidth: 0.75))
-            colorPairRow(
-                colorA: cA,
-                colorB: cB,
-                onChangeA: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorA", value: .color(c), in: graph, materialID: materialID)
-                },
-                onChangeB: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorB", value: .color(c), in: graph, materialID: materialID)
-                }
-            )
-
-        case .mixColor:
-            floatSliderRow(
-                label: "Fac",
-                value: node.parameters["fac"]?.floatValue ?? 0.5,
-                range: 0.0...1.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "fac", value: .float(v), in: graph, materialID: materialID)
-            }
-            colorPairRow(
-                colorA: node.parameters["colorA"]?.colorValue ?? SIMD4<Double>(0.2, 0.2, 0.2, 1.0),
-                colorB: node.parameters["colorB"]?.colorValue ?? SIMD4<Double>(0.9, 0.9, 0.9, 1.0),
-                onChangeA: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorA", value: .color(c), in: graph, materialID: materialID)
-                },
-                onChangeB: { c in
-                    updateShaderParam(nodeID: node.id, key: "colorB", value: .color(c), in: graph, materialID: materialID)
-                }
-            )
-
-        case .math:
-            let op = node.parameters["operation"]?.stringValue ?? "multiply"
-            Picker("Math", selection: Binding(
-                get: { op },
-                set: { v in
-                    updateShaderParam(nodeID: node.id, key: "operation", value: .string(v), in: graph, materialID: materialID)
-                }
-            )) {
-                Text("Add").tag("add")
-                Text("Mul").tag("multiply")
-                Text("Pow").tag("power")
-                Text("Sin").tag("sine")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.mini)
-
-            floatSliderRow(
-                label: "Value",
-                value: node.parameters["value"]?.floatValue ?? 1.0,
-                range: 0.0...4.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "value", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .fresnel:
-            floatSliderRow(
-                label: "IOR",
-                value: node.parameters["ior"]?.floatValue ?? 1.45,
-                range: 1.0...3.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "ior", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .principledOutput:
-            floatSliderRow(
-                label: "Metallic",
-                value: node.parameters["metallic"]?.floatValue ?? 0.0,
-                range: 0.0...1.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "metallic", value: .float(v), in: graph, materialID: materialID)
-            }
-            floatSliderRow(
-                label: "Roughness",
-                value: node.parameters["roughness"]?.floatValue ?? 0.45,
-                range: 0.0...1.0,
-                format: "%.2f"
-            ) { v in
-                updateShaderParam(nodeID: node.id, key: "roughness", value: .float(v), in: graph, materialID: materialID)
-            }
-
-        case .texCoord:
-            EmptyView()
-        }
-    }
-
     // MARK: - Shared Node Card Chrome
 
     private func nodeCardShell<ParametersContent: View>(
@@ -2036,31 +1429,6 @@ public struct NodeGraphEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var shaderEmptyStateOverlay: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "sparkles.rectangle.stack")
-                .font(.system(size: 28))
-                .foregroundStyle(.orange.opacity(0.9))
-            Text(activeMaterial.map { "No Shader Node Graph on '\($0.name)'" } ?? "No Material Selected")
-                .font(.headline)
-                .foregroundStyle(.white)
-            Text("Choose a procedural PBR preset to build the node graph and bake live textures.")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.68))
-            HStack(spacing: 6) {
-                shaderPresetButton("Marble", key: "marble")
-                shaderPresetButton("Voronoi", key: "voronoi")
-                shaderPresetButton("Wood Grain", key: "wood")
-                shaderPresetButton("Brushed Metal", key: "brushedmetal")
-                shaderPresetButton("Checker", key: "checker")
-            }
-        }
-        .padding(18)
-        .background(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.14), lineWidth: 1))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     // MARK: - Graph Mutation Helpers (Transactional via DocumentEditorState)
 
     private func updateGeometryNode(
@@ -2242,131 +1610,6 @@ public struct NodeGraphEditorView: View {
         }
     }
 
-    private func updateShaderNode(
-        nodeID: NodeID,
-        in graph: ShaderNodeGraph,
-        materialID: MaterialID,
-        mutate: (inout ShaderNode) -> Void
-    ) {
-        var copy = graph
-        guard let idx = copy.nodes.firstIndex(where: { $0.id == nodeID }) else { return }
-        mutate(&copy.nodes[idx])
-        attemptedCycleError = nil
-        editorState.setShaderGraph(copy, for: materialID)
-    }
-
-    private func updateShaderParam(
-        nodeID: NodeID,
-        key: String,
-        value: NodeValue,
-        in graph: ShaderNodeGraph,
-        materialID: MaterialID
-    ) {
-        updateShaderNode(nodeID: nodeID, in: graph, materialID: materialID) { node in
-            node.parameters[key] = value
-        }
-    }
-
-    private func deleteShaderNode(nodeID: NodeID, in graph: ShaderNodeGraph, materialID: MaterialID) {
-        var copy = graph
-        copy.nodes.removeAll { $0.id == nodeID }
-        copy.links.removeAll { $0.fromNodeID == nodeID || $0.toNodeID == nodeID }
-        attemptedCycleError = nil
-        if pendingWire?.nodeID == nodeID { pendingWire = nil }
-        editorState.setShaderGraph(copy, for: materialID)
-    }
-
-    private func connectShaderLink(
-        from source: PendingWireSource,
-        toNodeID: NodeID,
-        toSocket: String,
-        in graph: ShaderNodeGraph,
-        materialID: MaterialID
-    ) {
-        var candidate = graph
-        candidate.links.removeAll { $0.toNodeID == toNodeID && $0.toSocket == toSocket }
-        candidate.links.append(
-            NodeLink(fromNodeID: source.nodeID, fromSocket: source.socketName, toNodeID: toNodeID, toSocket: toSocket)
-        )
-        if case .failure(let cycleErr) = candidate.topologicalOrder() {
-            attemptedCycleError = cycleErr
-            editorState.reportTransientError(cycleErr.message)
-            return
-        }
-        attemptedCycleError = nil
-        editorState.setShaderGraph(candidate, for: materialID)
-    }
-
-    private func disconnectShaderInput(
-        nodeID: NodeID,
-        socketName: String,
-        in graph: ShaderNodeGraph,
-        materialID: MaterialID
-    ) {
-        var copy = graph
-        let before = copy.links.count
-        copy.links.removeAll { $0.toNodeID == nodeID && $0.toSocket == socketName }
-        guard copy.links.count != before else { return }
-        attemptedCycleError = nil
-        editorState.setShaderGraph(copy, for: materialID)
-    }
-
-    private func addShaderNode(kind: ShaderNodeKind) {
-        guard let mat = activeMaterial else { return }
-        var graph = activeShaderGraph ?? ShaderNodeGraph(
-            name: "\(mat.name) Shader",
-            nodes: [
-                ShaderNode(name: "Principled BSDF", kind: .principledOutput, canvasPosition: SIMD2<Double>(560, 120), parameters: [
-                    "metallic": .float(mat.metallicFactor),
-                    "roughness": .float(mat.roughnessFactor)
-                ])
-            ],
-            links: []
-        )
-
-        let newPos = nextPlacementPosition(existing: graph.nodes.map(\.canvasPosition))
-        let newNode = makeDefaultShaderNode(kind: kind, position: newPos)
-        graph.nodes.append(newNode)
-        attemptedCycleError = nil
-        editorState.setShaderGraph(graph, for: mat.id)
-    }
-
-    private func makeDefaultShaderNode(kind: ShaderNodeKind, position: SIMD2<Double>) -> ShaderNode {
-        switch kind {
-        case .texCoord:
-            return ShaderNode(name: "Tex Coord", kind: kind, canvasPosition: position)
-        case .noiseTexture:
-            return ShaderNode(name: "Noise Texture", kind: kind, canvasPosition: position, parameters: ["scale": .float(8.0), "detail": .int(4), "roughness": .float(0.5)])
-        case .voronoiTexture:
-            return ShaderNode(name: "Voronoi", kind: kind, canvasPosition: position, parameters: ["scale": .float(8.0), "randomness": .float(1.0)])
-        case .checkerTexture:
-            return ShaderNode(name: "Checker", kind: kind, canvasPosition: position, parameters: [
-                "scale": .float(8.0),
-                "colorA": .color(SIMD4<Double>(0.15, 0.16, 0.18, 1.0)),
-                "colorB": .color(SIMD4<Double>(0.88, 0.89, 0.91, 1.0))
-            ])
-        case .waveTexture:
-            return ShaderNode(name: "Wave Texture", kind: kind, canvasPosition: position, parameters: ["scale": .float(6.0), "distortion": .float(4.0)])
-        case .colorRamp:
-            return ShaderNode(name: "Color Ramp", kind: kind, canvasPosition: position, parameters: [
-                "colorA": .color(SIMD4<Double>(0.14, 0.22, 0.34, 1.0)),
-                "colorB": .color(SIMD4<Double>(0.90, 0.88, 0.84, 1.0))
-            ])
-        case .mixColor:
-            return ShaderNode(name: "Mix Color", kind: kind, canvasPosition: position, parameters: [
-                "fac": .float(0.5),
-                "colorA": .color(SIMD4<Double>(0.2, 0.2, 0.2, 1.0)),
-                "colorB": .color(SIMD4<Double>(0.85, 0.85, 0.85, 1.0))
-            ])
-        case .math:
-            return ShaderNode(name: "Math", kind: kind, canvasPosition: position, parameters: ["operation": .string("multiply"), "value": .float(1.0)])
-        case .fresnel:
-            return ShaderNode(name: "Fresnel", kind: kind, canvasPosition: position, parameters: ["ior": .float(1.45)])
-        case .principledOutput:
-            return ShaderNode(name: "Principled BSDF", kind: kind, canvasPosition: position, parameters: ["metallic": .float(0.0), "roughness": .float(0.45)])
-        }
-    }
-
     private func nextPlacementPosition(existing: [SIMD2<Double>]) -> SIMD2<Double> {
         guard !existing.isEmpty else { return SIMD2<Double>(260, 140) }
         let avgX = existing.reduce(0.0) { $0 + $1.x } / Double(existing.count)
@@ -2451,7 +1694,7 @@ private extension CGFloat {
     }
 }
 
-private struct NodePositionControl: View {
+struct NodePositionControl: View {
     let position: SIMD2<Double>
     let revision: UInt64
     let move: (SIMD2<Double>) -> Void

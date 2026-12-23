@@ -86,6 +86,7 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 | `paint-layers.v1` | Paint layers. Exports contain the flattened maps, not the layers. USD leaves out painted bumps |
 | `sculpt-tools.v1` | Face sets, folded detail levels, and saved brushes that use the new brushes, stamps or protection. Exports leave out face sets and include hidden faces |
 | `bone-relations.v1` | The bone constraints added in 1.14, scale keys on bones, and saved poses with IK goals. GLB and FBX receive baked motion. `.blend` export names each constraint it cannot store |
+| `material-nodes.v1` | Live [material nodes](MATERIAL_NODES.md), their pictures and the images made from them. Exports carry the images |
 
 UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
 
@@ -157,5 +158,5 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Deterministic fixed-step Rigid-Body physics baked to undoable Animation Clips + XPBD Cloth draping with gravity, wind, pinning, and obstacle collisions. |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **295 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **322 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

@@ -327,66 +327,46 @@ struct SurfacePanelView: View {
     }
 
     private func shaderNodeGraphSection(_ mat: MaterialResource) -> some View {
-        let presets: [(title: String, key: String)] = [
-            ("Marble", "marble"),
-            ("Cells", "voronoi"),
-            ("Wood", "wood"),
-            ("Brushed Metal", "brushedmetal"),
-            ("Checker", "checker")
-        ]
-        let columns = [GridItem(.adaptive(minimum: 84), spacing: 6)]
-
-        return StudioSection("Material Nodes", systemImage: "point.3.connected.trianglepath.dotted") {
-                Button("Open Node Editor") {
-                    editorState.openNodeEditor(mode: .shader, materialID: mat.id)
+        let session = editorState.materialNodes, graph = session.graph(for: mat.id)
+        return StudioSection("Material Nodes", systemImage: "point.3.connected.trianglepath.dotted", count: graph?.nodes.count) {
+            if let graph {
+                HStack(spacing: 8) {
+                    Text(graph.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if graph.program == nil { MaterialNodeStatus(session: session, id: mat.id) }
                 }
-                .accessibilityIdentifier("macpoly.materials.shaderNodes.openEditor")
-
-                if let graph = mat.shaderGraph {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                        Text("\(graph.name) · \(graph.nodes.count) nodes")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer()
-                        Button("Bake") {
-                            editorState.activeNodeShaderMaterialID = mat.id
-                            editorState.bakeShaderGraphToActiveMaterial(resolution: 256)
-                        }
-                        .controlSize(.mini)
-                        .buttonStyle(.bordered)
-                        .help("Turns the nodes into images that other apps can read")
-
-                        Button {
-                            editorState.setShaderGraph(nil, for: mat.id)
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Remove the nodes")
-                    }
-                } else {
-                    StudioHint("Build a pattern from connected blocks. Start from one of these, or open the editor.")
+            } else {
+                StudioHint("Build a surface from connected cards, such as noise, bricks and color ramps. Start from a ready material, or open the editor.")
+            }
+            HStack(spacing: 8) {
+                Button("Edit Nodes") { editorState.openNodeEditor(mode: .shader, materialID: mat.id) }
+                    .buttonStyle(.studioPrimary)
+                    .accessibilityIdentifier("macpoly.materials.shaderNodes.openEditor")
+                if graph != nil {
+                    Button("Remove Nodes") { session.removeNodes(from: mat.id) }
+                        .help("Keeps the look as ordinary images")
+                        .accessibilityIdentifier("macpoly.materials.shaderNodes.remove")
                 }
-
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
-                    ForEach(presets, id: \.key) { preset in
-                        Button {
-                            editorState.activeNodeShaderMaterialID = mat.id
-                            editorState.applyShaderNodePreset(preset.key, bakeToMaterial: true)
-                        } label: {
-                            Text(preset.title).lineLimit(1).frame(maxWidth: .infinity)
-                        }
-                        .accessibilityIdentifier("macpoly.materials.shaderNodes.preset.\(preset.key)")
-                    }
+            }
+            if let graph, graph.program == nil {
+                MaterialNodeNotices(editor: editorState, id: mat.id)
+                MaterialSurfaceControls(editor: editorState, id: mat.id, graph: graph, stacked: true)
+            } else if graph?.program != nil {
+                Button("Make Images") {
+                    editorState.activeNodeShaderMaterialID = mat.id
+                    editorState.bakeShaderGraphToActiveMaterial(resolution: 256)
                 }
+                .help("Turns this surface into images that other apps can read")
+            }
+            StudioCaption("Ready Materials").padding(.top, 4)
+            MaterialStarterGrid(minimum: 82, height: 62) { session.use($0, on: mat.id) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.materials.shaderNodes")
+        .task(id: SurfaceCheck(id: mat.id, revision: editorState.snapshot.revision)) { await session.checkSurface(of: mat.id) }
     }
+
+    private struct SurfaceCheck: Hashable { let id: MaterialID, revision: UInt64 }
 
     // MARK: - Paint
 

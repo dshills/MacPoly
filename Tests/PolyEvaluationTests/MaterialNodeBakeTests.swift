@@ -1,0 +1,388 @@
+import PolyCore
+@testable import PolyEvaluation
+import simd
+import XCTest
+
+final class MaterialNodeBakeTests: XCTestCase {
+    // MARK: Helpers
+
+    private func pixels(_ png: Data, srgb: Bool) throws -> [UInt8] { try XCTUnwrap(ColorService.decodeRGBA8(data: png, isSRGB: srgb)).bytes }
+
+    private func scene(_ graph: ShaderNodeGraph, mesh: MeshHandle? = nil) throws -> (DocumentSnapshot, MaterialID, ObjectID) {
+        let material = MaterialResource(name: "Test", shaderGraph: graph), mesh = mesh ?? MeshHandle.cube(size: .one)
+        var snapshot = DocumentSnapshot.makeEmpty(name: "Nodes")
+        let object = SceneObject(name: "Thing", collectionID: snapshot.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+        for command in [DocumentCommand.createMaterial(material: material), .addObject(object: object, mesh: mesh)] {
+            snapshot = try apply(command, snapshot)
+        }
+        return (snapshot, material.id, object.id)
+    }
+
+    private func apply(_ command: DocumentCommand, _ snapshot: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get().snapshot
+    }
+
+    private func node(_ kind: ShaderNodeKind, _ changes: [String: NodeValue] = [:]) -> ShaderNode {
+        var node = kind.fresh()
+        node.parameters.merge(changes) { $1 }
+        return node
+    }
+
+    private func wire(_ a: ShaderNode, _ output: String, _ b: ShaderNode, _ input: String) -> NodeLink {
+        NodeLink(fromNodeID: a.id, fromSocket: output, toNodeID: b.id, toSocket: input)
+    }
+
+    /// What one node gives at the middle of a flat map.
+    private func result(_ node: ShaderNode, output: Int = 0) throws -> SIMD4<Float> {
+        let program = try MaterialNodeProgram(ShaderNodeGraph(name: "One", nodes: [node], links: []), roots: [.output(node.id)])
+        return try XCTUnwrap(try XCTUnwrap(program.roots[.output(node.id)]).constant)
+    }
+
+    // MARK: Older projects
+
+    func testOlderGraphsKeepTheirImages() throws {
+        for (name, graph) in MaterialNodeBaselineGraphs.all {
+            let maps = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 12, height: 12).get()
+            let color = try pixels(maps.baseColorPNG, srgb: true), finish = try pixels(maps.metallicRoughnessPNG, srgb: false)
+            let expected = [UInt8](try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(MaterialNodeBaselineImages.all[name]))))
+            var worst = 0
+            for i in 0..<144 {
+                let now = [color[i * 4], color[i * 4 + 1], color[i * 4 + 2], finish[i * 4 + 1], finish[i * 4 + 2]]
+                for k in 0..<5 { worst = max(worst, abs(Int(now[k]) - Int(expected[i * 5 + k]))) }
+            }
+            XCTAssertLessThanOrEqual(worst, 1, name)
+        }
+    }
+
+    func testLiveImagesMatchTheOlderBake() throws {
+        let graph = ShaderNodeGraph.makePreset("marble")
+        let (snapshot, id, _) = try scene(graph)
+        let live = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        let plain = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 64, height: 64).get()
+        XCTAssertEqual(live.images.count, 1, "Constant metal and roughness need no image.")
+        XCTAssertEqual(try pixels(live.images[0].encodedBytes, srgb: true), try pixels(plain.baseColorPNG, srgb: true))
+        XCTAssertEqual(live.material.roughnessFactor, 0.18, accuracy: 1e-6)
+        XCTAssertNil(live.material.metallicRoughnessTexture)
+    }
+
+    // MARK: Every node
+
+    func testEveryNodeAndChoiceGivesFiniteVaryingResults() throws {
+        for kind in ShaderNodeKind.allCases where !kind.outputs.isEmpty {
+            let choices = kind.settings.first { !$0.choices.isEmpty }
+            for choice in choices?.choices.map(\.value) ?? [""] {
+                var tested = node(kind)
+                if let choices { tested.parameters[choices.key] = .string(choice) }
+                let place = node(.texCoord), noise = node(.noiseTexture, ["scale": .float(5)])
+                var links = [wire(place, "UV", noise, "Vector")]
+                for input in kind.inputs { links.append(input.name == "Vector" ? wire(place, "Object", tested, "Vector") : wire(noise, input.type == .float ? "Fac" : "Color", tested, input.name)) }
+                for output in kind.outputs {
+                    let surface = node(.principledOutput)
+                    let graph = ShaderNodeGraph(name: "All", nodes: [place, noise, tested, surface], links: links + [wire(tested, output.name, surface, "BaseColor")])
+                    let program = try MaterialNodeProgram(graph, roots: [.input(surface.id, "BaseColor")])
+                    let register = try XCTUnwrap(program.roots[.input(surface.id, "BaseColor")]).register
+                    let good = NodePixels(count: 256)
+                    try NodeCanvas(width: 16, height: 16).run(program) { pixels, frame in
+                        for i in 0..<frame.count { let c = frame[register][i]; good.bytes[pixels[i]] = c.x.isFinite && c.y.isFinite && c.z.isFinite ? 1 : 0 }
+                    }
+                    XCTAssertTrue(good.bytes.allSatisfy { $0 == 1 }, "\(kind) \(choice) \(output.name)")
+                }
+            }
+        }
+    }
+
+    func testMathVectorAndColorResults() throws {
+        func math(_ op: String, _ a: Double, _ b: Double = 0, _ c: Double = 0) throws -> Float {
+            try result(node(.math, ["operation": .string(op), "valueA": .float(a), "valueB": .float(b), "valueC": .float(c)])).x
+        }
+        let cases: [(String, Double, Double, Double, Float)] = [
+            ("add", 2, 3, 0, 5), ("divide", 1, 0, 0, 0), ("multiplyAdd", 2, 3, 4, 10), ("logarithm", 8, 2, 0, 3), ("sqrt", 9, 0, 0, 3), ("inverseSqrt", 4, 0, 0, 0.5),
+            ("lessThan", 1, 2, 0, 1), ("greaterThan", 1, 2, 0, 0), ("sign", -3, 0, 0, -1), ("compare", 1, 1.05, 0.1, 1), ("smoothMin", 1, 5, 0.5, 1),
+            ("smoothMax", 1, 5, 0.5, 5), ("round", 1.5, 0, 0, 2), ("truncate", -1.5, 0, 0, -1), ("fraction", -0.25, 0, 0, 0.75), ("modulo", -5, 3, 0, -2),
+            ("flooredModulo", -5, 3, 0, 1), ("wrap", 5.5, 2, 0, 1.5), ("snap", 7, 2, 0, 6), ("pingpong", 3, 2, 0, 1), ("arctan2", 1, 1, 0, .pi / 4),
+            ("radians", 180, 0, 0, .pi), ("degrees", .pi, 0, 0, 180), ("invert", 0.25, 0, 0, 0.75), ("exponent", 200, 0, 0, 0)
+        ]
+        for (op, a, b, c, expected) in cases { XCTAssertEqual(try math(op, a, b, c), expected, accuracy: 1e-4, op) }
+        for operation in ShaderNodeKind.mathOperations { XCTAssertNotNil(NodePattern.Sum(rawValue: operation.value.lowercased()), operation.value) }
+        for operation in ShaderNodeKind.vectorOperations { XCTAssertNotNil(NodePattern.VectorSum(rawValue: operation.value), operation.value) }
+        for mode in ShaderNodeKind.mixModes { XCTAssertNotNil(NodePattern.Blend(rawValue: mode.0), mode.0) }
+
+        let cross = try result(node(.vectorMath, ["operation": .string("cross"), "vectorA": .vec3([1, 0, 0]), "vectorB": .vec3([0, 1, 0])]))
+        XCTAssertEqual(cross, SIMD4(0, 0, 1, 1))
+        func mixed(_ mode: String) throws -> SIMD4<Float> {
+            try result(node(.mixColor, ["mode": .string(mode), "fac": .float(1), "colorA": .color([0.2, 0.6, 1, 1]), "colorB": .color([0.5, 0.5, 0.25, 1])]))
+        }
+        for (mode, expected) in [("overlay", SIMD3<Float>(0.2, 0.6, 1)), ("difference", [0.3, 0.1, 0.75]), ("darken", [0.2, 0.5, 0.25]), ("subtract", [-0.3, 0.1, 0.75]),
+                                 ("divide", [0.4, 1.2, 4]), ("burn", [0, 0.2, 1]), ("dodge", [0.4, 1, 1]), ("linearLight", [0.2, 0.6, 0.5])] {
+            let c = try mixed(mode)
+            XCTAssertLessThan(simd_length(SIMD3(c.x, c.y, c.z) - expected), 1e-4, "\(mode) \(c)")
+            XCTAssertEqual(c.w, 1, accuracy: 1e-6)
+        }
+        for c in [SIMD3<Float>(0.2, 0.6, 1), [1, 0, 0], [0.3, 0.3, 0.3], [0.9, 0.1, 0.8]] {
+            XCTAssertLessThan(simd_length(NodePattern.rgb(NodePattern.hsv(c)) - c), 1e-5)
+        }
+        let red = try result(node(.hueSaturation, ["hue": .float(0.5 + 1.0 / 3), "color": .color([1, 0, 0, 1])]))
+        XCTAssertLessThan(simd_length(red - SIMD4(0, 1, 0, 1)), 1e-4, "A third of the circle turns red into green.")
+        let turned = try result(node(.mapRange, ["value": .float(5), "fromMin": .float(0), "fromMax": .float(10), "toMin": .float(1), "toMax": .float(3)]))
+        XCTAssertEqual(turned.x, 2, accuracy: 1e-5)
+        var curved = node(.colorCurves, ["color": .color([0.5, 0.5, 0.5, 1])])
+        curved.curves[.red] = [[0, 0], [0.5, 0.8], [1, 1]]
+        let bent = try result(curved)
+        XCTAssertEqual(bent.x, 0.8, accuracy: 1e-3)
+        XCTAssertEqual(bent.y, 0.5, accuracy: 1e-3)
+    }
+
+    func testRampsWithManyStops() throws {
+        func at(_ x: Double, _ blend: String) throws -> Float {
+            var ramp = node(.colorRamp, ["fac": .float(x), "interpolation": .string(blend)])
+            ramp.ramp = ShaderColorRamp(stops: [.init(0, [0, 0, 0, 1]), .init(0.5, [1, 1, 1, 1]), .init(1, [0.2, 0.2, 0.2, 1])])
+            return try result(ramp).x
+        }
+        XCTAssertEqual(try at(0.25, "linear"), 0.5, accuracy: 1e-5)
+        XCTAssertEqual(try at(0.75, "linear"), 0.6, accuracy: 1e-5)
+        XCTAssertEqual(try at(0.49, "constant"), 0)
+        XCTAssertEqual(try at(0.5, "constant"), 1)
+        XCTAssertEqual(try at(0.125, "ease"), 0.15625, accuracy: 1e-5)
+    }
+
+    // MARK: Surface
+
+    func testConstantsNeedNoImages() throws {
+        let surface = node(.principledOutput, ["baseColor": .color([0.2, 0.4, 0.6, 1]), "metallic": .float(1), "alpha": .float(0.5),
+                                               "emission": .color([1, 0.5, 0, 1]), "emissionStrength": .float(3)])
+        let gray = node(.value, ["value": .float(0.25)])
+        let graph = ShaderNodeGraph(name: "Plain", nodes: [surface, gray], links: [wire(gray, "Value", surface, "Roughness")])
+        let (snapshot, id, _) = try scene(graph)
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 32)
+        XCTAssertTrue(result.images.isEmpty)
+        XCTAssertLessThan(simd_length(result.material.baseColorFactor - SIMD4(0.2, 0.4, 0.6, 0.5)), 1e-6)
+        XCTAssertEqual(result.material.roughnessFactor, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(result.material.metallicFactor, 1)
+        XCTAssertLessThan(simd_length(result.material.emissiveFactor - SIMD3(3, 1.5, 0)), 1e-6)
+        XCTAssertEqual(result.material.alphaMode, .blend)
+    }
+
+    func testGlowColorsAboveOneAreNotClipped() throws {
+        let ramp = node(.gradientTexture), power = node(.math, ["operation": .string("multiply"), "valueB": .float(8)])
+        let surface = node(.principledOutput, ["emissionStrength": .float(2)])
+        let graph = ShaderNodeGraph(name: "Bright", nodes: [ramp, power, surface], links: [
+            wire(ramp, "Fac", power, "ValueA"), wire(power, "Value", surface, "Emission")])
+        let (snapshot, id, _) = try scene(graph)
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        XCTAssertEqual(result.material.emissiveFactor.x, 16 * 63.5 / 64, accuracy: 1e-3)
+    }
+
+    func testGlowOpacityAndTakingThemBack() throws {
+        let ramp = node(.gradientTexture), power = node(.math, ["operation": .string("multiply"), "valueB": .float(8)]), surface = node(.principledOutput)
+        let graph = ShaderNodeGraph(name: "Glow", nodes: [ramp, power, surface], links: [
+            wire(ramp, "Fac", power, "ValueA"), wire(power, "Value", surface, "EmissionStrength"), wire(ramp, "Fac", surface, "Alpha")])
+        var (snapshot, id, _) = try scene(graph)
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        XCTAssertEqual(result.material.emissiveFactor.x, 8 * 63.5 / 64, accuracy: 1e-3, "The brightest point sets the factor.")
+        XCTAssertNotNil(result.material.emissiveTexture)
+        XCTAssertEqual(result.material.alphaMode, .blend)
+        let color = try XCTUnwrap(result.images.first { $0.id == result.material.baseColorTexture?.imageID })
+        let bytes = try pixels(color.encodedBytes, srgb: true)
+        XCTAssertLessThan(bytes[3], 5)
+        XCTAssertGreaterThan(bytes[63 * 4 + 3], 250)
+        snapshot = try apply(result.command(), snapshot)
+        let bare = ShaderNodeGraph(name: "Bare", nodes: [surface], links: [])
+        let cleared = try MaterialNodeBaker.bake(bare, for: id, in: snapshot, resolution: 64)
+        XCTAssertNil(cleared.material.emissiveTexture)
+        XCTAssertEqual(cleared.material.emissiveFactor, .zero)
+        XCTAssertEqual(cleared.material.alphaMode, .opaque)
+        snapshot = try apply(cleared.command(), snapshot)
+        XCTAssertTrue(snapshot.images.isEmpty, "Images that nothing shows are gone.")
+    }
+
+    func testBumpsLeanAwayFromRisingGround() throws {
+        // Height grows to the right by one, times 0.1 m, over one meter.
+        let ramp = node(.gradientTexture), bump = node(.bump, ["strength": .float(1), "distance": .float(0.1)]), surface = node(.principledOutput)
+        let graph = ShaderNodeGraph(name: "Slope", nodes: [ramp, bump, surface], links: [wire(ramp, "Fac", bump, "Height"), wire(bump, "Normal", surface, "Normal")])
+        let (snapshot, id, _) = try scene(graph)
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 32)
+        let bytes = try pixels(try XCTUnwrap(result.images.first { $0.id == result.material.normalTexture?.imageID }).encodedBytes, srgb: false)
+        let i = (16 * 32 + 10) * 4, expected = -0.1 / (1.01 as Double).squareRoot()
+        XCTAssertEqual(Double(bytes[i]) / 255 * 2 - 1, expected, accuracy: 0.01)
+        XCTAssertEqual(Double(bytes[i + 1]) / 255 * 2 - 1, 0, accuracy: 0.01)
+    }
+
+    func testCancelledWorkStops() async throws {
+        let graph = MaterialNodeStarter.rust.graph()
+        let (snapshot, id, _) = try scene(graph)
+        let task = Task.detached { try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 2048) }
+        task.cancel()
+        do { _ = try await task.value; XCTFail("The bake went on.") } catch is CancellationError {}
+    }
+
+    func testUnchangedImagesKeepTheirIdentity() throws {
+        var graph = MaterialNodeStarter.bricks.graph()
+        var (snapshot, id, _) = try scene(graph)
+        let first = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        XCTAssertEqual(first.images.count, 2)
+        snapshot = try apply(first.command(), snapshot)
+        graph = try XCTUnwrap(snapshot.materials[id]?.shaderGraph)
+        let i = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .principledOutput })
+        graph.nodes[i].parameters["roughness"] = .float(0.3)
+        let second = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        XCTAssertTrue(second.images.isEmpty)
+        XCTAssertEqual(second.material.baseColorTexture, first.material.baseColorTexture)
+        XCTAssertEqual(second.material.roughnessFactor, 0.3, accuracy: 1e-6)
+        // Taking the nodes off keeps the images.
+        snapshot = try apply(try MaterialNodeBaker.detach(id, in: snapshot), snapshot)
+        XCTAssertNil(snapshot.materials[id]?.shaderGraph)
+        XCTAssertEqual(snapshot.images.count, 2)
+    }
+
+    func testPicturesOfImagesAndMissingPictures() throws {
+        var bytes = [UInt8]()
+        for y in 0..<8 { for x in 0..<8 { bytes += x < 4 ? [255, 0, 0, 255] : [0, 0, UInt8(y * 30), 128] } }
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: 8, height: 8, isSRGB: true, preserveAlpha: true).get()
+        let image = ImageResource(name: "Half.png", format: .png, width: 8, height: 8, encodedBytes: png)
+        var picture = node(.imageTexture)
+        let surface = node(.principledOutput)
+        func graph() -> ShaderNodeGraph { ShaderNodeGraph(name: "Picture", nodes: [picture, surface], links: [wire(picture, "Color", surface, "BaseColor")]) }
+        var (snapshot, id, _) = try scene(graph())
+        XCTAssertEqual(try MaterialNodeBaker.bake(graph(), for: id, in: snapshot, resolution: 32).notes.count, 1)
+        snapshot = try apply(.addImage(image: image), snapshot)
+        picture.texture = TextureBinding(imageID: image.id)
+        let result = try MaterialNodeBaker.bake(graph(), for: id, in: snapshot, resolution: 8)
+        XCTAssertEqual(result.notes, [])
+        let out = try pixels(result.images[0].encodedBytes, srgb: true)
+        XCTAssertEqual(Array(out[4..<7]), [255, 0, 0])
+        XCTAssertEqual(Int(out[(7 * 8 + 5) * 4 + 2]), 210, accuracy: 2, "Rows keep their order.")
+        let shown = MaterialNodeBaker.pictures(of: graph(), images: snapshot.images, side: 16)
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertEqual(shown[picture.id]?.count, 16 * 16 * 4)
+    }
+
+    // MARK: Following a shape
+
+    func testPatternsCrossSeamsOnACube() throws {
+        var graph = MaterialNodeStarter.marble.graph()
+        var (snapshot, id, object) = try scene(graph)
+        graph.maps = ShaderNodeMaps(resolution: 1024, surface: .init(objectID: object))
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, unwrap: true)
+        snapshot = try apply(result.command(), snapshot)
+        XCTAssertEqual(MaterialNodeBaker.surfaceState(of: id, in: snapshot), .current)
+        let live = try XCTUnwrap(snapshot.materials[id]), binding = try XCTUnwrap(live.baseColorTexture)
+        let map = try XCTUnwrap(snapshot.images[binding.imageID]), rgba = try XCTUnwrap(ColorService.decodeRGBA8(data: map.encodedBytes, isSRGB: true))
+        let picture = MaterialMap(width: rgba.width, height: rgba.height, pixels: rgba.bytes, srgb: true)
+        let mesh = try XCTUnwrap(snapshot.meshes[try XCTUnwrap(snapshot.objects[object]?.kind.meshData).meshID])
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: binding.uvLayerID))
+        // The same place on an edge looks the same from both faces.
+        var sides = [UInt64: [(UInt64, SIMD4<Double>)]]()
+        let corners = mesh.corners
+        for face in mesh.faces {
+            let first = Int(face.cornerStart), count = Int(face.cornerCount)
+            for k in 0..<count {
+                let a = first + k, b = first + (k + 1) % count, middle = (uv[a] + uv[b]) / 2
+                sides[corners[a].edgeID, default: []].append((corners[a].vertexID, picture.sample(SIMD2(Double(middle.x), Double(middle.y)), binding)))
+            }
+        }
+        XCTAssertEqual(sides.count, 12)
+        for pair in sides.values { XCTAssertLessThan(simd_length(pair[0].1 - pair[1].1), 0.08) }
+
+        // A changed shape asks for an update, and a removed one says so.
+        let meshID = try XCTUnwrap(snapshot.objects[object]?.kind.meshData).meshID
+        let old = try XCTUnwrap(snapshot.meshes[meshID])
+        let moved = try old.transformVertices(vertexIDs: [try XCTUnwrap(old.vertices.first).id], transform: simd_double4x4(diagonal: [2, 2, 2, 1]), pivot: .zero).get().mesh
+        let changed = try apply(.replaceMesh(meshID: meshID, newMesh: moved, label: "Move"), snapshot)
+        XCTAssertEqual(MaterialNodeBaker.surfaceState(of: id, in: changed), .outOfDate)
+        guard case .missing = MaterialNodeBaker.surfaceState(of: id, in: try apply(.deleteObjects(objectIDs: [object], keepChildren: false), snapshot)) else { return XCTFail("The object is gone.") }
+    }
+
+    func testAnObjectWithoutUVsAsksFirst() throws {
+        var graph = MaterialNodeStarter.oak.graph()
+        let (snapshot, id, object) = try scene(graph)
+        graph.maps = ShaderNodeMaps(resolution: 256, surface: .init(objectID: object))
+        do {
+            _ = try MaterialNodeBaker.bake(graph, for: id, in: snapshot)
+            XCTFail("The faces of a new cube share one place in its UV map.")
+        } catch let error as MaterialNodeBaker.NeedsUnwrap {
+            XCTAssertEqual(error.objectID, object)
+            XCTAssertNotNil(try MaterialNodeBaker.bake(graph, for: id, in: snapshot, unwrap: true).unwrap)
+        }
+    }
+
+    func testReadyMaterialsFollowOnlyAShapeThatIsReady() throws {
+        let graph = MaterialNodeStarter.marble.graph(), ready = MeshHandle.uvSphere(radius: 1, segments: 16, rings: 8)
+        var (snapshot, id, object) = try scene(graph, mesh: ready)
+        XCTAssertEqual(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot)?.objectID, object)
+        let other = SceneObject(name: "Other", collectionID: snapshot.rootCollectionID, kind: .mesh(.init(meshID: ready.meshID, materialSlots: [id])))
+        snapshot = try apply(.addObject(object: other, mesh: nil), snapshot)
+        XCTAssertNil(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot), "Two objects share the material.")
+        (snapshot, id, object) = try scene(graph)
+        XCTAssertNil(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot), "A new cube would first need a UV map.")
+    }
+
+    func testStartersBakeAndDiffer() throws {
+        var seen = Set<Data>()
+        for starter in MaterialNodeStarter.allCases {
+            let graph = starter.graph()
+            XCTAssertNoThrow(try graph.validateNodes())
+            let (snapshot, id, _) = try scene(graph)
+            let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+            XCTAssertEqual(result.notes, [], starter.title)
+            let color = try XCTUnwrap(result.images.first { $0.id == result.material.baseColorTexture?.imageID }, starter.title)
+            seen.insert(color.encodedBytes)
+            for a in graph.nodes { for b in graph.nodes where a.id != b.id { XCTAssertNotEqual(a.canvasPosition, b.canvasPosition, starter.title) } }
+        }
+        XCTAssertEqual(seen.count, MaterialNodeStarter.allCases.count)
+    }
+
+    /// The half of a ball that faces the viewer, seen straight on by its UV map, and a speck at the back so that it measures as a whole ball.
+    private func frontOfABall() throws -> MeshHandle {
+        let n = 48, side = n + 1
+        var points = [SIMD3<Double>](), places = [SIMD2<Float>](), faces = [UInt32]()
+        for y in 0..<side {
+            for x in 0..<side {
+                let square = SIMD2(Float(x), Float(y)) / Float(n) * 2 - 1
+                let p = SIMD2(square.x * (1 - square.y * square.y / 2).squareRoot(), square.y * (1 - square.x * square.x / 2).squareRoot())
+                points.append(SIMD3(Double(p.x), Double(p.y), Double(max(0, 1 - simd_length_squared(p)).squareRoot())))
+                places.append(SIMD2(0.5 + 0.49 * p.x, 0.5 - 0.49 * p.y))
+            }
+        }
+        for y in 0..<n {
+            for x in 0..<n { faces += [y * side + x, y * side + x + 1, (y + 1) * side + x + 1, (y + 1) * side + x].map(UInt32.init) }
+        }
+        let back = UInt32(points.count)
+        points += [SIMD3(0, 0, -1), SIMD3(0.01, 0, -1), SIMD3(0, 0.01, -1)]
+        places += [SIMD2(0.001, 0.001), SIMD2(0.01, 0.001), SIMD2(0.001, 0.01)]
+        faces += [back, back + 1, back + 2]
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: n * n) + [3], faceVertexIndices: faces,
+                                           cornerUVs: faces.map { places[Int($0)] }).get().mesh
+    }
+
+    /// Prints speeds and draws the ready materials in one picture, lit from the upper left, when NODE_SHEET names a file.
+    func testSheetOfReadyMaterials() throws {
+        guard let file = ProcessInfo.processInfo.environment["NODE_SHEET"] else { throw XCTSkip("Only for looking.") }
+        let size = 256, columns = 4, rows = 3, light = simd_normalize(SIMD3<Double>(-0.5, -0.6, 0.65))
+        var sheet = [UInt8](repeating: 255, count: columns * rows * size * size * 4)
+        let round = ProcessInfo.processInfo.environment["NODE_BALL"] != nil, ball = try frontOfABall()
+        for (k, starter) in MaterialNodeStarter.allCases.enumerated() {
+            var graph = starter.graph()
+            let (snapshot, id, object) = try scene(graph, mesh: round ? ball : nil), start = Date()
+            if round { graph.maps = ShaderNodeMaps(surface: .init(objectID: object)) }
+            let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: size)
+            print("PRINT \(starter.rawValue) \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+            func part(_ binding: TextureBinding?, srgb: Bool) throws -> [UInt8]? {
+                try result.images.first { $0.id == binding?.imageID }.map { try pixels($0.encodedBytes, srgb: srgb) }
+            }
+            let color = try XCTUnwrap(try part(result.material.baseColorTexture, srgb: true))
+            let bumps = try part(result.material.normalTexture, srgb: false), glow = try part(result.material.emissiveTexture, srgb: true)
+            for y in 0..<size {
+                for x in 0..<size {
+                    let i = (y * size + x) * 4, o = ((k / columns * size + y) * columns * size + k % columns * size + x) * 4
+                    let n = bumps.map { b in SIMD3(Double(b[i]), Double(b[i + 1]), Double(b[i + 2])) / 127.5 - 1 } ?? SIMD3(0, 0, 1)
+                    let shade = 0.25 + 1.1 * max(0, simd_dot(n, light))
+                    for c in 0..<3 {
+                        let lit = MaterialMap.linear[Int(color[i + c])] * shade + (glow.map { MaterialMap.linear[Int($0[i + c])] * result.material.emissiveFactor[c] } ?? 0)
+                        sheet[o + c] = ColorService.linearToSRGB8(Float(min(1, lit)))
+                    }
+                }
+            }
+        }
+        try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(sheet), width: columns * size, height: rows * size, isSRGB: true, preserveAlpha: false).get().write(to: URL(fileURLWithPath: file))
+    }
+}
