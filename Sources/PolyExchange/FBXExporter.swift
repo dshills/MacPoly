@@ -96,10 +96,9 @@ struct FBXExporter {
         var notes = [String]()
         report.errors += PlacementExport.preflight(.fbx, snapshot: snapshot, packet: packet, ids: Set(order), frame: options.frame, notes: &notes)
         if options.frame == nil {
-            var motion = snapshot
-            // Sampled joints already contain the IK result.
-            if !snapshot.clips.isEmpty { for id in snapshot.skeletons.keys { motion.skeletons[id]?.ikConstraints = []; motion.skeletons[id]?.rigAuthoring?.relations = nil } }
-            report.errors += ConstrainedMotion.unsupportedMotion(motion, ids: included)
+            // Sampled joints already contain the result of IK and bone relations.
+            report.errors += ConstrainedMotion.unsupportedMotion(
+                snapshot, ids: included, sampledJoints: !snapshot.clips.isEmpty, basePose: true)
             for object in included.compactMap({ snapshot.objects[$0] }) where snapshot.clips.isEmpty && ConstrainedMotion.timeDriven(object) {
                 fail("Add a clip for ‘\(object.name)’ or export a single pose.", object.id.rawValue)
             }

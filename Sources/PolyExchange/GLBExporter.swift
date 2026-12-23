@@ -372,13 +372,10 @@ public enum GLBExporter {
             snapshot: snapshot, ids: constrained, frame: options.currentPoseFrame))
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {
-            // The sampled action captures IK as local joint channels. Keep all other
+            // The sampled action captures IK and bone relations as local joint channels. Keep all other
             // time-dependent geometry checks, including the no-clip IK diagnostic.
-            var motionScope = snapshot
-            if !snapshot.clips.isEmpty {
-                for id in snapshot.skeletons.keys { motionScope.skeletons[id]?.ikConstraints = []; motionScope.skeletons[id]?.rigAuthoring?.relations = nil }
-            }
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(motionScope, ids: includedIDs))
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(
+                snapshot, ids: includedIDs, sampledJoints: !snapshot.clips.isEmpty, basePose: true))
             if !moving.isEmpty && !snapshot.clips.isEmpty && !options.useMotionPivots {
                 informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
             }

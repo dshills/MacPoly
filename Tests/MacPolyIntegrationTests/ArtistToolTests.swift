@@ -397,11 +397,9 @@ final class ArtistToolTests: XCTestCase {
         let made = try project(), (scene, host) = try reader(made)
         XCTAssertGreaterThan(far(try positions(host, scene, frame: 0), try positions(host, scene, frame: 12)), 0.05)
         let reports = [("glb", GLBExporter.preflightGLBExport(snapshot: scene)), ("fbx", FBXExporter(scene, options: .init()).report)]
-        // Known: readsChange in ConstrainedMotion takes no notice of armatures. Take this line out when it does.
-        expectFailure("Nodes that read a posed mesh are written as a still shape.", only: "still copy")
+        // Only a bone relation bends the body here. No joint has keys of its own.
         for (name, report) in reports {
-            let said = report.errors.map(\.message) + report.losses.filter { $0.affectedEntities.contains { $0.contains("Copy") } }.map(\.message)
-            XCTAssertTrue(said.contains { $0.contains("nodes") }, "still copy in \(name): \(report.errors.map(\.message)) \(report.losses.map(\.message))")
+            XCTAssertTrue(report.errors.contains { $0.message.contains("nodes that read the changing object") }, "\(name): \(report.errors.map(\.message)) \(report.losses.map(\.message))")
         }
         let still = GLBExporter.preflightGLBExport(snapshot: scene, options: .init(currentPoseFrame: 12))
         XCTAssertFalse(still.isBlocked, "\(still.errors)")
