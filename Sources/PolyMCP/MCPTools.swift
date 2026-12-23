@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + animationSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -521,7 +521,7 @@ internal struct MCPToolRegistry: Sendable {
 
         MCPToolSchema(
             name: "clip_action",
-            description: "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.",
+            description: "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "clip": MCPSchemaBuilder.string("Clip name or UUID, defaults to active."),
                 "operation": MCPSchemaBuilder.string("Operation", enumValues: ["inspect", "migrate", "set", "clear", "bake"]),
@@ -4468,6 +4468,9 @@ internal struct MCPToolRegistry: Sendable {
             case "uv_edit": return try await handleUVEdit(arguments)
             case "uv_layout_image": return try await handleUVLayoutImage(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "animation_curves": return try await handleAnimationCurves(arguments)
+            case "animation_edit": return try await handleAnimationEdit(arguments)
+            case "animation_markers": return try await handleAnimationMarkers(arguments)
             case "object_paint": return try await handlePaint(arguments)
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }

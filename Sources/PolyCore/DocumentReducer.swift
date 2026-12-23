@@ -2164,6 +2164,8 @@ public enum DocumentReducer {
                 deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
             } else if case .setPaintLayers(let change) = command {
                 deltaBytes = PaintLayersDelta(change: change, before: snapshot, after: next).estimatedBytes
+            } else if case .editCurves(let id, _) = command {
+                deltaBytes = next.curveEditBytes(from: snapshot, clipID: id)
             } else {
                 deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             }
@@ -2376,6 +2378,9 @@ public enum DocumentReducer {
         }
         if let terminal = clip.terminalKeyFrame, terminal < clip.endFrame {
             throw PolyCoreError.invalidAnimationParameter("Terminal key frame must be >= endFrame.")
+        }
+        for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
+            throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
         }
     }
 

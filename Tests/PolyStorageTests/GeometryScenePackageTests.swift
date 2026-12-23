@@ -95,6 +95,6 @@ final class GeometryScenePackageTests: XCTestCase {
         }
         let new = PackageFeature.allCases.filter { $0.minimumReader == "1.14.0" }
         XCTAssertGreaterThanOrEqual(new.count, 4)
-        for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0"], feature.rawValue) }
+        for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"], feature.rawValue) }
     }
 }
