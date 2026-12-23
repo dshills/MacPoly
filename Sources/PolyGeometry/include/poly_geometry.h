@@ -1307,6 +1307,143 @@ PGStatus pg_wear_fingerprint(PGMeshRef mesh, uint64_t outHash[2]);
 // Extend covered RGBA8 texels by `steps` rings, 64 at most. `covered` holds one byte per texel and is updated.
 void pg_dilate_islands(uint8_t* rgba8, uint8_t* covered, uint32_t width, uint32_t height, uint32_t steps);
 
+// MARK: - Surface painting
+
+// Finds the texels of a UV map that lie near a place on the surface, so that a brush measures distance on the
+// object and never in the map. Work is split into square blocks of texels. Positions are in world space.
+#define PG_PAINT_BLOCK 128
+#define PG_PAINT_BLOCK_TEXELS 16384
+
+typedef struct PGPaintSessionOpaque* PGPaintSessionRef;
+typedef struct PGPaintPatchOpaque* PGPaintPatchRef;
+
+typedef struct PGPaintSetup {
+    PGMat4d transform;  // Object to world.
+    uint32_t width;     // Texels in one tile.
+    uint32_t height;
+    uint32_t margin;    // Texels painted past the border of a UV piece, 0...7.
+    bool tiled;         // UDIM tiles. Otherwise only the 0...1 square counts.
+} PGPaintSetup;
+
+typedef struct PGPaintHit {
+    bool hit;
+    double distance;
+    PGVec3d point;
+    PGVec3d normal;     // Faces the ray.
+    uint64_t faceID;
+    uint32_t slot;
+    uint32_t triangle;
+    uint32_t tile;      // UDIM number, or 0 when the place has no texel.
+    uint32_t x;
+    uint32_t y;
+    double texelSize;   // World length of one texel here. Zero where the map is collapsed.
+} PGPaintHit;
+
+typedef struct PGPaintBlock {
+    uint32_t tile;
+    uint16_t x;
+    uint16_t y;
+} PGPaintBlock;
+
+typedef struct PGPaintTexel {
+    float x, y, z;      // Relative to the origin of the patch.
+    float facing;       // Cosine to the normal of the patch, or -2 where the texel is not part of it.
+} PGPaintTexel;
+
+// The mesh may be released after this call. Uses the render UV map.
+PGStatus pg_paint_begin(PGMeshRef mesh, const PGPaintSetup* setup, PGPaintSessionRef* outSession);
+void pg_paint_end(PGPaintSessionRef session);
+// Claims texels for the nearest UV piece. Rows are block rows. Every row of a tile has to be prepared once before
+// patches of that slot are read. Different rows may be prepared at the same time.
+PGStatus pg_paint_tiles(PGPaintSessionRef session, uint32_t slot, uint32_t* outTiles, size_t capacity, size_t* outCount);
+PGStatus pg_paint_prepare(PGPaintSessionRef session, uint32_t slot, uint32_t tile, uint32_t blockRow);
+PGPaintHit pg_paint_raycast(PGPaintSessionRef session, PGVec3d origin, PGVec3d direction);
+// Surface within `radius` of a point that does not face away from `normal`.
+PGStatus pg_paint_near(PGPaintSessionRef session, uint32_t slot, PGVec3d center, PGVec3d normal, double radius, PGPaintPatchRef* outPatch);
+// Whole faces. NULL takes the whole slot.
+PGStatus pg_paint_faces(PGPaintSessionRef session, uint32_t slot, const uint64_t* faceIDs, size_t count, PGPaintPatchRef* outPatch);
+// The UV piece that holds a triangle.
+PGStatus pg_paint_island(PGPaintSessionRef session, uint32_t triangle, PGPaintPatchRef* outPatch);
+void pg_paint_patch_release(PGPaintPatchRef patch);
+size_t pg_paint_patch_blocks(PGPaintPatchRef patch, const PGPaintBlock** outBlocks, PGVec3d* outOrigin);
+// Fills PG_PAINT_BLOCK_TEXELS entries and returns how many are part of the patch. Safe from several threads.
+size_t pg_paint_patch_read(PGPaintPatchRef patch, size_t block, PGPaintTexel* outTexels);
+// `marks` holds one byte per texel of each tile in order, 1 where the color is similar. Connected texels become 2.
+// Follows the surface across the borders of UV pieces.
+PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t* tiles, size_t tileCount,
+                        uint32_t tile, uint32_t x, uint32_t y, uint8_t* marks);
+
+typedef struct PGPaintPicture {
+    const uint8_t* pixels; // RGBA8, straight alpha.
+    uint32_t width;
+    uint32_t height;
+} PGPaintPicture;
+
+typedef struct PGPaintDab {
+    float center[3];    // Relative to the origin of the patch.
+    float across[3];    // Unit vectors in the plane of the brush, already turned.
+    float down[3];
+    float radius;
+    float hardness;     // 0...1
+    float flow;         // 0...1
+    bool buildUp;       // Passing twice adds up. Otherwise the strongest dab counts.
+    PGPaintPicture tip; // Alpha times brightness shapes the brush. NULL is round.
+} PGPaintDab;
+
+typedef enum PGPaintPlane {
+    PG_PAINT_COLOR = 0,  // sRGB color, coverage
+    PG_PAINT_FINISH = 1, // Roughness, its coverage, metalness, its coverage
+    PG_PAINT_HEIGHT = 2, // 16-bit height, low byte first, coverage
+    PG_PAINT_MASK = 3    // Value in the first byte
+} PGPaintPlane;
+
+// Adds one dab to a block of stroke coverage. `added` receives the share of the new coverage that this dab brought.
+bool pg_paint_stamp(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added);
+// Mixes a picture into per-texel paint, four floats each. `projection` holds three rows of four that give u*w, v*w and w.
+// NULL lays the picture over the brush. Color planes convert to linear light. Alpha scales the paint.
+void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const float* projection, PGPaintPicture picture,
+                   PGPaintPlane plane, const float* added, float* paint);
+// Lays a stroke over layer pixels. `paint` is per texel, or `value` is used for all. With `fade`, `paint` belongs to
+// the color plane and only its alpha scales `value`. Values are premultiplied by their coverage.
+void pg_paint_apply(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
+                    const float value[4], const bool channels[2], float strength, bool erase, bool fade);
+// Coverage and paint of a gradient drawn on screen from `line[0,1]` to `line[2,3]`. `projection` as in pg_paint_tint.
+void pg_paint_gradient(const PGPaintTexel* texels, const float projection[12], const float line[4], bool radial,
+                       const float from[4], const float to[4], float* coverage, float* paint);
+// Sets marks to 1 where a pixel is close to `color`. `tolerance` is the largest difference of one channel, 0...255.
+void pg_paint_similar(const uint8_t* pixels, const uint8_t color[4], uint32_t tolerance, uint8_t* marks, size_t count);
+
+// A square picture of the surface below the brush, for smear, blur and clone. Cells hold four premultiplied values and a weight.
+void pg_paint_gather(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const uint8_t* pixels, PGPaintPlane plane,
+                     float* cells, uint32_t size);
+void pg_paint_complete(float* cells, uint32_t size, float blur);
+// Pulls layer pixels toward the picture, shifted by `offset` in brush radii.
+bool pg_paint_pull(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const float* cells, uint32_t size,
+                   const float offset[2], PGPaintPlane plane, const bool channels[2], uint8_t* pixels);
+// Mixes the picture into per-texel paint, like pg_paint_tint.
+void pg_paint_tint_cells(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const float* cells, uint32_t size,
+                         const float* added, float* paint);
+
+typedef enum PGPaintBlend {
+    PG_PAINT_NORMAL = 0, PG_PAINT_MULTIPLY, PG_PAINT_SCREEN, PG_PAINT_OVERLAY, PG_PAINT_ADD, PG_PAINT_SUBTRACT, PG_PAINT_HUE
+} PGPaintBlend;
+
+// Layer compositing over `count` texels. Color works in linear light with 4 floats, finish with roughness and metalness,
+// height with 1 float where 0.5 is level. `mask` is a mask plane or NULL.
+void pg_paint_read_color(const uint8_t* pixels, const float factor[3], float* out, size_t count);
+void pg_paint_blend(float* below, const uint8_t* layer, const uint8_t* mask, PGPaintPlane plane, PGPaintBlend blend,
+                    float opacity, size_t count);
+void pg_paint_write_color(const float* color, uint8_t* out, size_t count);
+// Green is roughness and blue is metalness. Red and alpha come from `pixels`, or are white.
+void pg_paint_read_finish(const uint8_t* pixels, const float factor[2], float* out, size_t count);
+void pg_paint_write_finish(const float* finish, const uint8_t* pixels, uint8_t* out, size_t count);
+// Bends a tangent-space normal map by the slope of a height field that has one more texel on every side.
+void pg_paint_write_normal(const float* height, const uint8_t* pixels, float scale, const float slope[2], uint8_t* out,
+                           uint32_t width, uint32_t rows);
+// Joins one layer onto the one below it, both as layer pixels.
+void pg_paint_merge(const uint8_t* lower, float lowerOpacity, const uint8_t* lowerMask, const uint8_t* upper, float upperOpacity,
+                    const uint8_t* upperMask, PGPaintPlane plane, PGPaintBlend blend, uint8_t* out, size_t count);
+
 // V1.9 One-Click Mesh Auto-Repair (weld coincident vertices, remove degenerate/duplicate faces,
 // cap open boundary holes up to maxHoleEdges, and orient consistent outward normals).
 typedef struct PGMeshRepairReport {

@@ -42,10 +42,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
     case geometryScene = "geometry-scene.v1"
+    case paintLayers = "paint-layers.v1"
 
     public var minimumReader: String {
         switch self {
-        case .geometryScene: return "1.14.0"
+        case .geometryScene, .paintLayers: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -79,6 +80,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
+        case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -144,6 +146,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

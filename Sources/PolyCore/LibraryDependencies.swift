@@ -95,6 +95,7 @@ public extension DocumentSnapshot {
                 throw LibraryError("Shape \(shape.name) references removed vertices.")
             }
         }
+        do { try validatePaintLayers() } catch { throw LibraryError(error.localizedDescription) }
         for (host,groom) in grooms {
             guard let meshID = objects[host]?.kind.meshData?.meshID, let mesh = meshes[meshID] else {
                 throw LibraryError("Missing groom emitter.")

@@ -98,6 +98,8 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)

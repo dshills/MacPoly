@@ -41,6 +41,7 @@ public final class ViewportMTKView: MTKView {
     private var navigationPending = false
     private var lastMousePoint: NSPoint = .zero
     private var lastHoverPoint: NSPoint? = nil
+    private var optionPress: NSPoint?
     private var trackingAreaRef: NSTrackingArea?
 
     // V1.4 Progressive Path Tracing display timer (~30 Hz up to 64 spp, stops cleanly when converged)
@@ -285,6 +286,7 @@ public final class ViewportMTKView: MTKView {
         lastHoverPoint = nil
         editorState.quadDraw.leave(editor: editorState)
         editorState.knife.leave(editor: editorState)
+        editorState.paint.leave()
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
@@ -296,6 +298,8 @@ public final class ViewportMTKView: MTKView {
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState) {
             renderer.recordInput()
+        } else if editorState.paint.isOn {
+            editorState.paint.hover(SIMD2(pt.x, pt.y), view: paintView())
         } else if editorState.selection.mode == .sculpt {
             updateSculptHoverCursor(at: pt)
         } else if editorState.modalSession != nil {
@@ -330,6 +334,7 @@ public final class ViewportMTKView: MTKView {
         if mods.contains(.option) {
             editorState.stopTurntable()
             dragMode = mods.contains(.shift) ? .pan : .orbit
+            optionPress = pt
             return
         }
 
@@ -355,14 +360,9 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
-        // V1.3 3D Texture Paint stroke initiation
-        if editorState.isTexturePaintModeEnabled {
-            if let ray = worldRayForViewportPoint(pt),
-               editorState.beginTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction, pressure: event.subtype == .tabletPoint ? event.pressure : 1) {
-                dragMode = .texturePaint
-            } else {
-                dragMode = .none
-            }
+        if editorState.paint.isOn {
+            let started = editorState.paint.press(SIMD2(pt.x, pt.y), view: paintView(), pressure: event.subtype == .tabletPoint ? Double(event.pressure) : 1)
+            dragMode = started ? .texturePaint : .none
             return
         }
 
@@ -489,9 +489,7 @@ public final class ViewportMTKView: MTKView {
             }
 
         case .texturePaint:
-            if let ray = worldRayForViewportPoint(pt) {
-                editorState.continueTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction, pressure: event.subtype == .tabletPoint ? event.pressure : 1)
-            }
+            editorState.paint.drag(SIMD2(pt.x, pt.y), view: paintView(), pressure: event.subtype == .tabletPoint ? Double(event.pressure) : 1)
 
         case .none:
             break
@@ -545,10 +543,15 @@ public final class ViewportMTKView: MTKView {
             editorState.endSculptStroke()
 
         case .texturePaint:
-            editorState.endTexturePaintStroke()
+            editorState.paint.releasePress()
 
         case .orbit, .pan:
             editorState.syncLockedCameraIfNeeded()
+            // Option without a drag picks the place that Clone copies from.
+            if let press = optionPress, hypot(press.x - pt.x, press.y - pt.y) < 3 {
+                editorState.paint.setCloneSource(at: SIMD2(pt.x, pt.y), view: paintView())
+            }
+            optionPress = nil
 
         case .modalDrag, .none:
             break
@@ -1054,6 +1057,11 @@ public final class ViewportMTKView: MTKView {
         return nil
     }
 
+    private func paintView() -> PaintView? {
+        guard let camera = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
+        return PaintView(viewProjection: camera.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
+    }
+
     private func quadDrawView() -> QuadDrawTool.Lens? {
         guard let cam = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
         return .init(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
@@ -1096,7 +1104,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Interactive 3D Gizmo Hit-Test & Drag Helpers (V1.1)
 
     private func updateGizmoHover(at pt: NSPoint) {
-        guard editorState.overlayOptions.showGizmos,
+        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               let cam = editorState.currentPacket?.activeCamera,
@@ -1120,7 +1128,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func tryBeginGizmoDrag(at pt: NSPoint) -> Bool {
-        guard editorState.overlayOptions.showGizmos,
+        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               editorState.modalSession == nil,

@@ -230,9 +230,13 @@ struct SurfacePanelView: View {
     @ViewBuilder
     private func imageControls(_ mat: MaterialResource) -> some View {
         let images = editorState.snapshot.images.values.sorted { $0.name < $1.name }
+        let paint = editorState.snapshot.paintStacks[mat.id]
+        if paint != nil { StudioHint("Paint layers make the color, bump, metal and roughness images. Flatten or remove the layers under Paint to choose others.") }
         textureSlotPicker("Color", binding: mat.baseColorTexture, images: images) { new in update(mat) { $0.baseColorTexture = new } }
+            .disabled(paint != nil)
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
+            .disabled(paint != nil)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }
@@ -240,6 +244,7 @@ struct SurfacePanelView: View {
             update(mat) { $0.metallicRoughnessTexture = new }
         }
         .help("One image: green is roughness and blue is metal")
+        .disabled(paint != nil)
         textureSlotPicker("Soft shadows", binding: mat.occlusionTexture, images: images) { new in update(mat) { $0.occlusionTexture = new } }
             .help("An ambient occlusion map, read from the red channel")
         if mat.occlusionTexture != nil {
@@ -385,43 +390,7 @@ struct SurfacePanelView: View {
 
     // MARK: - Paint
 
-    @ViewBuilder
-    private var paintTask: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Paint on the Object").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            StudioHint(editorState.activeMeshHandle == nil
-                ? "Select a shape first."
-                : "Drag on the shape to paint. Hold Option and drag to look around.")
-            Toggle("Brush is on", isOn: Binding(get: { editorState.isTexturePaintModeEnabled }, set: { editorState.setTexturePaintMode($0) }))
-                .toggleStyle(.switch).controlSize(.small)
-                .accessibilityIdentifier("macpoly.materials.paintOn3DMeshToggle")
-        }
-        .padding(.horizontal, 2).padding(.vertical, 4)
-        StudioSection("Brush", systemImage: "paintbrush.pointed", open: true) {
-            ColorPicker("Color", selection: brushColor, supportsOpacity: true).disabled(editorState.paintBrushSettings.erase)
-            StudioSlider(title: "Size", value: Double(editorState.paintBrushSettings.radiusPixels), range: 2...128,
-                         format: { "\(Int($0.rounded())) px" }) { editorState.paintBrushSettings.radiusPixels = Float($0) }
-            slider("Strength", Double(editorState.paintBrushSettings.strength), range: 0.05...1) { editorState.paintBrushSettings.strength = Float($0) }
-            slider("Hard edge", Double(editorState.paintBrushSettings.hardness), range: 0...0.98) { editorState.paintBrushSettings.hardness = Float($0) }
-            Toggle("Erase", isOn: $editorState.paintBrushSettings.erase)
-        }
-        .accessibilityIdentifier("macpoly.materials.texturePaint")
-        StudioSection("More Paint Options", systemImage: "slider.horizontal.3") { TilePaintControls(editor: editorState) }
-    }
-
-    private var brushColor: Binding<Color> {
-        Binding(
-            get: {
-                let c = editorState.paintBrushSettings.color
-                return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: Double(c.w))
-            },
-            set: { color in
-                guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
-                editorState.paintBrushSettings.color = SIMD4(Float(c.redComponent), Float(c.greenComponent),
-                                                             Float(c.blueComponent), Float(c.alphaComponent))
-            }
-        )
-    }
+    private var paintTask: some View { PaintPanel(editor: editorState, paint: editorState.paint) }
 
     // MARK: - Unwrap
 
@@ -572,40 +541,5 @@ extension Color {
         let color = NSColor(self).usingColorSpace(.sRGB) ?? .black
         func decode(_ value: CGFloat) -> Double { pow(max(0, Double(value)), 2.2) }
         return SIMD3(decode(color.redComponent), decode(color.greenComponent), decode(color.blueComponent))
-    }
-}
-
-private struct TilePaintControls: View {
-    @Bindable var editor: DocumentEditorState
-
-    private func channel(_ title: String, _ flag: PaintChannels) -> some View {
-        Toggle(title, isOn: Binding(get: { editor.paintChannels.contains(flag) }, set: { enabled in
-            if enabled { editor.paintChannels.insert(flag) }
-            else { editor.paintChannels.remove(flag) }
-        }))
-        .toggleStyle(.button)
-        .controlSize(.small)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button("New 2 × 2 UDIM") { editor.makePaintTiles() }
-                .help("Assign four blank 2048² tiles to the active edit UV layer in slot 1. Undo restores the previous texture.")
-            HStack {
-                channel("R", .red)
-                channel("G", .green)
-                channel("B", .blue)
-                channel("A", .alpha)
-                Toggle("Clone", isOn: $editor.usePaintClone)
-            }
-            if editor.usePaintClone {
-                HStack {
-                    TextField("ΔU", value: $editor.paintCloneOffset.x, format: .number)
-                    TextField("ΔV", value: $editor.paintCloneOffset.y, format: .number)
-                }.textFieldStyle(.roundedBorder)
-            }
-        }
-        .controlSize(.small)
-        .font(.caption)
     }
 }
