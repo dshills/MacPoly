@@ -34,6 +34,8 @@ final class PaintTimingTests: XCTestCase {
             if name != "C" { stack = try stack.filling(.object, layer: layer.id, values: values, surface: surface, slot: 0, compositor: compositor) }
         }
         _ = try surface.prepare(slot: 0)
+        // The app makes missing maps before the first stroke. Without them nothing is flattened for the live view.
+        let maps = try XCTUnwrap(compositor.rehearse(stack, values: values)).stack.maps
         for (radius, tip, tool) in [(20.0, PaintTip?.none, PaintBrush.Tool.paint), (40, nil, .paint), (40, .chalk, .paint), (40, nil, .smear), (40, nil, .blur), (100, nil, .paint)] {
             var brush = PaintBrush()
             brush.radius = radius
@@ -42,7 +44,7 @@ final class PaintTimingTests: XCTestCase {
             brush.values = values
             // Four points per move is a fast stroke on a 120 Hz display.
             let view = try XCTUnwrap(PaintView(viewProjection: simd_double4x4(rows: [[0.9, 0, 0, 0], [0, 0.9, 0, 0], [0, 0, -0.1, 0.5], [0, 0, 0, 1]]), size: [1000, 1000]))
-            let stroke = try PaintStroke(stack: stack, layer: stack.layers[2].id, surface: surface, slot: 0, compositor: compositor, brush: brush, view: view)
+            let stroke = try PaintStroke(stack: stack, layer: stack.layers[2].id, surface: surface, slot: 0, compositor: compositor, brush: brush, view: view, maps: maps)
             var wall = [Double](), cpu = [Double]()
             for i in 0..<400 {
                 let t = Double(i) / 400, start = ContinuousClock.now, used = clock()
@@ -51,6 +53,8 @@ final class PaintTimingTests: XCTestCase {
                 wall.append((ContinuousClock.now - start) / .milliseconds(1))
                 cpu.append(Double(clock() - used) / Double(CLOCKS_PER_SEC) * 1000)
             }
+            XCTAssertGreaterThan(wall.count, 100, "The stroke paints.")
+            guard !wall.isEmpty else { continue }
             wall.sort(); cpu.sort()
             print(String(format: "DAB radius %.0f %@ %@: wall p50 %.2f p95 %.2f max %.2f ms, all cores p50 %.2f p95 %.2f ms", radius, tip?.rawValue ?? "round", "\(tool)",
                          wall[wall.count / 2], wall[wall.count * 95 / 100], wall[wall.count - 1], cpu[cpu.count / 2], cpu[cpu.count * 95 / 100]) + ", \(wall.count) moves with dabs")
