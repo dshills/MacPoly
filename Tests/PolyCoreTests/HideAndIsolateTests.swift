@@ -156,6 +156,8 @@ final class HideAndIsolateTests: XCTestCase {
         let after = positions(moved)
         for vertex in still { XCTAssertEqual(after[vertex], before[vertex]) }
         XCTAssertTrue(after.contains { $0.value != before[$0.key] })
+        XCTAssertEqual(moved.hiddenComponents(in: .vertex), still)
+        XCTAssertGreaterThanOrEqual(moved.hiddenComponents(in: .face).count, hidden.count)
 
         // Without a selection these act on everything one can see.
         let smooth = positions(try edit(.shrinkFatten(distance: 0.1), editing(object)))

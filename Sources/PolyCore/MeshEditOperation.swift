@@ -40,36 +40,14 @@ public struct MeshEditTransform: Sendable {
             throw PolyCoreError.invalidOperation("Choose a finite transform and a positive falloff radius.")
         }
         let result: simd_double4x4
-        switch motion {
-        case .move(let delta):
-            let requested: SIMD3<Double>
-            if let value = numericOverride {
-                switch constraint {
-                case .none: requested = basis.columns.0 * value
-                case .axis(let axis): requested = basis * axis.unitVector * value
-                case .plane(let normal): requested = basis * (SIMD3(repeating: 1) - normal.unitVector) * value
-                }
-            } else { requested = delta }
-            let constrained = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
-                                                               constraint: constraint, basis: basis)
-            result = Transform(translation: constrained).matrix
+        switch try resolved().motion {
+        case .move(let delta): result = Transform(translation: delta).matrix
         case .rotate(let degrees, let axis):
-            let direction: SIMD3<Double>
-            switch constraint {
-            case .none: direction = axis
-            case .axis(let a), .plane(let a): direction = basis * a.unitVector
-            }
-            guard let unit = direction.normalized(), (numericOverride ?? degrees).isFinite else {
+            guard let unit = axis.normalized(), degrees.isFinite else {
                 throw PolyCoreError.invalidOperation("Rotation needs a valid axis and angle.")
             }
-            result = Transform(rotation: Quatd(axis: unit, angleDegrees: numericOverride ?? degrees)).matrix
-        case .scale(let factors):
-            var scale = numericOverride.map { SIMD3<Double>(repeating: $0) } ?? factors
-            switch constraint {
-            case .none: break
-            case .axis(let a): scale = 1 + (scale - 1) * a.unitVector
-            case .plane(let n): scale = 1 + (scale - 1) * (SIMD3(repeating: 1) - n.unitVector)
-            }
+            result = Transform(rotation: Quatd(axis: unit, angleDegrees: degrees)).matrix
+        case .scale(let scale):
             guard scale.isFinite, min(abs(scale.x), abs(scale.y), abs(scale.z)) > 1e-12 else {
                 throw PolyCoreError.invalidOperation("Scale must be finite and nonzero.")
             }
@@ -351,7 +329,7 @@ public enum MeshEditOperation: Sendable {
                     edited = try mesh.shrinkFatten(vertexIDs: vertices, distance: distance).get()
                 default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
                 }
-                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited, onlyMoves: true)))
                 continue
             case .mergeFaces(let settings):
                 output = try mesh.mergeFaces(faceIDs: ids, settings: settings).get()
@@ -386,7 +364,9 @@ public enum MeshEditOperation: Sendable {
             if !output.remap.createdVertices.isEmpty || !output.remap.deletedVertices.isEmpty {
                 try snapshot.requireUnboundVertices(data.meshID)
             }
-            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh)))
+            var onlyMoves = false
+            if case .transform = self { onlyMoves = true }
+            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh, onlyMoves: onlyMoves)))
             remaps[id] = output.remap
             if case .transform = self { continue }
             var after = MeshComponentSelection()

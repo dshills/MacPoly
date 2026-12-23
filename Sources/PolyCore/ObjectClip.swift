@@ -117,6 +117,23 @@ public extension DocumentSnapshot {
                           worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, worldMatrix(objectID: $0)) }), looseDrivers: loose)
     }
 
+    /// Removes objects with their children and what is animated on them, as one undo step.
+    func cutObjects(_ selected: [ObjectID]) throws -> DocumentCommand {
+        let gone = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
+        guard !gone.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to cut first.") }
+        let names = objectOrder.filter(gone.contains).compactMap { objects[$0]?.name }
+        var commands: [DocumentCommand] = []
+        if var motion = propertyAnimation {
+            let owners = Set(gone.map(\.rawValue))
+            motion.curves.removeAll { owners.contains($0.target.owner) }
+            motion.drivers.removeAll { owners.contains($0.target.owner) }
+            motion.custom.removeAll { owners.contains($0.path.owner) }
+            if motion != propertyAnimation { commands.append(.setPropertyAnimation(motion.isEmpty ? nil : motion)) }
+        }
+        commands.append(.deleteObjects(objectIDs: objectOrder.filter(gone.contains), keepChildren: false))
+        return .batch(commands: commands, label: names.count == 1 ? "Cut \(names[0])" : "Cut \(names.count) Objects")
+    }
+
     /// One undo step that adds the copy and selects it. In the document it came from, a copy shares materials and points at the
     /// same things as its original. In another document it brings them along, and shares what an earlier paste brought already.
     func paste(_ clip: ObjectClip, into chosen: CollectionID? = nil, offset: SIMD3<Double> = .zero) throws -> ObjectPaste {
@@ -157,7 +174,11 @@ public extension DocumentSnapshot {
             next.materials[new] = try ns.remap(source.materials[id]!)
             next.paintStacks[new] = try source.paintStacks[id]?.remapped(by: ns)
         }
-        for (id, rig) in source.skeletons { next.skeletons[ns.map(id)] = try ns.remap(rig) }
+        // A rig that was left without a mesh, as after Cut, is taken up again. Otherwise the copy gets a rig of its own.
+        let worn = Set(objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
+        let newRigs = Set(source.skeletons.keys.filter { !home || skeletons[$0] == nil || worn.contains($0) })
+        ns.kept.formUnion(source.skeletons.keys.filter { !newRigs.contains($0) }.map(\.rawValue))
+        for id in newRigs { next.skeletons[ns.map(id)] = try ns.remap(source.skeletons[id]!) }
 
         let fallback = chosen.flatMap { collections[$0] == nil ? nil : $0 } ?? sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID
         for id in added {
@@ -203,7 +224,7 @@ public extension DocumentSnapshot {
         let addedObjects = Set(added)
         func arrives(_ target: TrackTarget) -> Bool {
             switch target {
-            case .jointTranslation, .jointRotation, .jointScale: true
+            case .jointTranslation(let id, _), .jointRotation(let id, _), .jointScale(let id, _): newRigs.contains(id)
             default: addedObjects.contains(target.objectID)
             }
         }
@@ -229,7 +250,7 @@ public extension DocumentSnapshot {
             next.renderSettings.activeClipID = ns.map(first)
         }
         if let motion = source.propertyAnimation {
-            let owners = Set(added.map(\.rawValue)).union(source.skeletons.keys.map(\.rawValue)).union(newMaterials.map(\.rawValue))
+            let owners = Set(added.map(\.rawValue)).union(newRigs.map(\.rawValue)).union(newMaterials.map(\.rawValue))
             let known = home ? nil : Set(source.objects.keys.map(\.rawValue)).union(source.skeletons.keys.map(\.rawValue)).union(source.materials.keys.map(\.rawValue))
             let moved = ns.remap(PropertyAnimation(
                 curves: motion.curves.filter { owners.contains($0.target.owner) },

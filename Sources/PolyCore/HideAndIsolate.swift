@@ -195,15 +195,16 @@ public extension MeshHandle {
     }
 
     /// Checks an edit of this mesh. Hidden faces must still be there and hidden points stay where they were. When the
-    /// edit took away every visible face, the rest comes back into view.
-    internal func protectingHiddenParts(in edited: MeshHandle) throws -> MeshHandle {
+    /// edit took away every visible face, the rest comes back into view. An edit that `onlyMoves` points can split a
+    /// hidden face at the border that no longer lies flat, and all its pieces stay hidden.
+    internal func protectingHiddenParts(in edited: MeshHandle, onlyMoves: Bool = false) throws -> MeshHandle {
         guard let shown = visibleComponents() else { return edited }
         let before = Set(faces.lazy.filter { $0.flags & Self.hiddenBit != 0 }.map(\.id))
-        guard before.isSubset(of: edited.faces.lazy.map(\.id)) else {
+        guard onlyMoves || before.isSubset(of: edited.faces.lazy.map(\.id)) else {
             throw PolyCoreError.invalidOperation("This would change hidden faces. Reveal them first.")
         }
         // New faces can take the mark over from a hidden neighbour, but only what was hidden stays hidden.
-        var result = try edited.settingFaceSetValues(zip(edited.faces, edited.faceSetValues).map { face, value in
+        var result = onlyMoves ? edited : try edited.settingFaceSetValues(zip(edited.faces, edited.faceSetValues).map { face, value in
             before.contains(face.id) ? value | Self.hiddenBit : value & Self.faceSetBits
         })
         let own = vertices

@@ -62,9 +62,9 @@ extension DocumentEditorState {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         let ids = selection.selectedObjectIDs, names = ids.compactMap { snapshot.objects[$0]?.name }
         guard copySelectedObjects() else { return }
-        if commit(.batch(commands: [.deleteObjects(objectIDs: ids, keepChildren: false)], label: names.count == 1 ? "Cut \(names[0])" : "Cut \(names.count) Objects")) {
-            statusBannerMessage = "Cut \(Self.counted(names)). Paste here or in another open project."
-        }
+        do {
+            if commit(try snapshot.cutObjects(ids)) { statusBannerMessage = "Cut \(Self.counted(names)). Paste here or in another open project." }
+        } catch { reportTransientError(error.localizedDescription) }
     }
 
     func pasteObjects(inPlace: Bool = false) {

@@ -58,7 +58,8 @@ extension MCPToolRegistry {
         }
         let clip = try snapshot.copyObjects(ids)
         if action == "cut" {
-            _ = try await host.applyCommand(.deleteObjects(objectIDs: ids, keepChildren: false), label: ids.count == 1 ? "Cut \(clip.names[0])" : "Cut \(ids.count) Objects")
+            let command = try snapshot.cutObjects(ids)
+            _ = try await host.applyCommand(command, label: command.undoLabel)
         }
         Self.objectClip.withLock { $0 = clip }
         return .json(.object([action == "cut" ? "removed" : "copied": listed(clip.objects, in: snapshot)]))
