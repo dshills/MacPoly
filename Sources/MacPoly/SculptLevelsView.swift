@@ -12,13 +12,17 @@ struct SculptLevelsView: View {
         VStack(alignment: .leading, spacing: 9) {
             if let id = editor.activeMeshObjectData?.meshID, let cage = editor.snapshot.meshes[id] {
                 if let sculpt = editor.snapshot.sculpts[id] {
-                    Picker("Detail level", selection: Binding(get: { sculpt.activeLevel }, set: { value in
+                    // A segmented picker can give every level the width of "Base", which is too wide for the panel.
+                    StudioSegments(items: (0...sculpt.levels).map {
+                        .init(value: $0, title: $0 == 0 ? "Base" : "\($0)", systemImage: nil, help: $0 == 0 ? "The simple base shape" : "Detail level \($0)",
+                              label: $0 == 0 ? "Base level" : "Detail level \($0)", identifier: "macpoly.sculpt.level.\($0)")
+                    }, selection: sculpt.activeLevel, height: 22, fill: true) { value in
+                        guard value != sculpt.activeLevel else { return }
                         editor.changeSculpt { _, mesh in try sculpt.switching(to: value, cage: mesh) }
-                    })) {
-                        Text("Base").tag(0)
-                        ForEach(1...sculpt.levels, id: \.self) { Text("\($0)").tag($0) }
                     }
-                    .pickerStyle(.segmented).labelsHidden()
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Detail level")
                     .accessibilityIdentifier("macpoly.sculpt.level")
                     StudioHint(sculpt.activeLevel == 0
                         ? "You see the simple base shape. Use Edit mode to move its points without losing the detail."

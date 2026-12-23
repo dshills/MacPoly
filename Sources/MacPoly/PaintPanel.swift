@@ -514,12 +514,15 @@ struct PaintPanel: View {
                     Spacer()
                     Button("Take Away") { paint.overlay = nil }.controlSize(.small).accessibilityIdentifier("macpoly.paint.stencil.remove")
                 }
-                Picker("Dragging", selection: Binding(get: { overlay.isAdjusting }, set: { paint.overlay?.isAdjusting = $0 })) {
-                    Text("Moves Picture").tag(true)
-                    Text("Paints").tag(false)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Dragging")
+                    Picker("Dragging", selection: Binding(get: { overlay.isAdjusting }, set: { paint.overlay?.isAdjusting = $0 })) {
+                        Text("Moves Picture").tag(true)
+                        Text("Paints").tag(false)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .accessibilityIdentifier("macpoly.paint.stencil.mode")
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("macpoly.paint.stencil.mode")
                 percent("Picture size", overlay.width, "stencil.size", range: 0.05...2) { paint.overlay?.width = $0 }
                 StudioSlider(title: "Turn", value: overlay.angle, range: -180...180, format: { "\(Int($0.rounded()))°" }) { paint.overlay?.angle = $0 }
                     .accessibilityIdentifier("macpoly.paint.stencil.angle")

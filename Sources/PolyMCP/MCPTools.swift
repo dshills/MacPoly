@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4472,6 +4472,8 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }
             case "mesh_sculpt_trim": return try await handleSculptTrim(arguments) { try commandWorlds($1)[$0.id]! }
+            case "material_nodes_catalog", "material_nodes_get", "material_nodes_set", "material_nodes_edit", "material_nodes_apply_ready",
+                 "material_nodes_update", "material_nodes_remove": return try await handleMaterialNodes(name, arguments)
             case "mesh_groom": return try await handleGroom(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
@@ -8644,7 +8646,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "NO_SHADER_GRAPH",
                     message: "Material '\(mat.name)' does not have an attached shader node graph.",
-                    suggestedAction: "Attach one with shader_nodes_create_preset."
+                    suggestedAction: "Attach one with material_nodes_apply_ready, material_nodes_set or shader_nodes_create_preset."
                 )
             }
             let nodeNames = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.name) })
@@ -8931,7 +8933,7 @@ internal struct MCPToolRegistry: Sendable {
         return (obj, mData.meshID, mesh)
     }
 
-    private func resolveMaterial(_ identifier: String, in snapshot: DocumentSnapshot) throws -> MaterialResource {
+    func resolveMaterial(_ identifier: String, in snapshot: DocumentSnapshot) throws -> MaterialResource {
         if let mid = MaterialID(uuidString: identifier), let mat = snapshot.materials[mid] {
             return mat
         }

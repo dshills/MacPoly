@@ -20,7 +20,7 @@
 			<key>LSTypeIsPackage</key>
 			<true/>
 			<key>NSDocumentClass</key>
-			<string>$(PRODUCT_MODULE_NAME).MacPolyDocument</string>
+			<string>MacPolyDocument</string>
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>

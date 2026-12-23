@@ -84,4 +84,59 @@ final class CombinedFeatureTests: XCTestCase {
         XCTAssertGreaterThan(opened.clips.count, 0)
         XCTAssertNotNil(opened.objects[body]?.surfaceWear)
     }
+
+    /// Paint covers live nodes and gives them back. A copy of the material may change its nodes in the meantime.
+    func testPaintAndLiveMaterialNodesShareAProject() throws {
+        let id = MaterialID(), copy = MaterialID(), mesh = MeshHandle.cube(size: .one)
+        let graph = ShaderNodeGraph.makePreset("marble"), start = DocumentSnapshot.makeEmpty(name: "Nodes and paint")
+        let object = SceneObject(name: "Crate", collectionID: start.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [id])))
+        let plain = try apply([.createMaterial(material: MaterialResource(id: id, name: "Marble")), .addObject(object: object, mesh: mesh)], start)
+        let live = try apply([MaterialNodeBaker.bake(graph, for: id, in: plain, resolution: 64).command(), .duplicateMaterial(materialID: id, newID: copy)], plain)
+        let original = try XCTUnwrap(live.materials[id]), pictures = Set(original.shaderGraph?.maps?.images ?? [])
+        XCTAssertFalse(pictures.isEmpty)
+
+        let target = try PaintTarget(objectID: object.id, slot: 0, in: live, size: 1024, unwrap: true), tools = PaintCompositor(images: target.images)
+        let layer = PaintLayer(name: "Layer 1"), first = try target.stack.applying(.add(layer))
+        let filled = try first.filling(.object, layer: layer.id, values: .init(color: [0, 0, 1]), surface: target.surface(in: live), slot: 0, compositor: tools)
+        let painted = try apply([target.command("Fill", to: filled, compositor: tools)], live)
+        XCTAssertNil(painted.materials[id]?.shaderGraph, "The paint shows, not the nodes.")
+
+        // Only the paint still needs these pictures once the copy has others.
+        var other = ShaderNodeGraph.makePreset("wood")
+        other.maps = nil
+        let edited = try apply([MaterialNodeBaker.bake(other, for: copy, in: painted, resolution: 64).command()], painted)
+        XCTAssertNotEqual(Set(edited.materials[copy]?.shaderGraph?.maps?.images ?? []), pictures)
+        XCTAssertTrue(pictures.isSubset(of: edited.images.keys), "The material below the paint keeps its pictures.")
+
+        // Nodes cannot replace the look below the paint without a word.
+        XCTAssertThrowsError(try apply([MaterialNodeBaker.bake(other, for: id, in: edited, resolution: 64).command()], edited))
+
+        let (opened, manifest) = try reopen(edited)
+        XCTAssertEqual(opened.semanticHash(), edited.semanticHash())
+        XCTAssertTrue(Set(manifest.requiredFeatures).isSuperset(of: ["material-nodes.v1", "paint-layers.v1"]))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.14.0")
+
+        func unpainted(_ scene: DocumentSnapshot, _ id: MaterialID) throws -> DocumentSnapshot {
+            try apply([.setPaintLayers(.remove(try XCTUnwrap(scene.paintStacks[id]), from: id, keepingMaps: false))], scene)
+        }
+        let back = try unpainted(opened, id)
+        XCTAssertEqual(back.materials[id], original)
+        XCTAssertTrue(pictures.isSubset(of: back.images.keys))
+
+        // Another project that links to this one gets both materials whole, and a new version with other pictures too.
+        let shot = DocumentSnapshot.makeEmpty(name: "Shot")
+        let linked = try apply([LibraryService.prepare(.link, source: opened, path: "Crate.macpoly", destination: shot).command()], shot), paintedID = try XCTUnwrap(linked.paintStacks.keys.first)
+        var next = try apply([MaterialNodeBaker.bake(other, for: copy, in: opened, resolution: 32).command()], opened)
+        next.generation = max(next.generation, opened.generation + 1)
+        let link = try XCTUnwrap(linked.libraryLinks.first)
+        let resync = try LibraryService.prepare(.resync(link.id), source: next, path: link.path, destination: linked)
+        XCTAssertTrue(resync.conflicts.isEmpty, "\(resync.conflicts)")
+        for scene in [linked, try apply([resync.command()], linked)] {
+            let (again, _) = try reopen(scene)
+            XCTAssertEqual(again.semanticHash(), scene.semanticHash())
+            let bare = try unpainted(scene, paintedID), maps = try XCTUnwrap(bare.materials[paintedID]?.shaderGraph?.maps)
+            XCTAssertEqual(maps.images.count, pictures.count)
+            for image in maps.images { XCTAssertNotNil(bare.images[image]) }
+        }
+    }
 }

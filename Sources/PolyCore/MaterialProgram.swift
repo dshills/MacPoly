@@ -223,6 +223,7 @@ public extension MaterialResource {
         }
         guard let graph = shaderGraph else { return }
         if case .failure(let issue) = graph.topologicalOrder() { throw PolyCoreError.invalidOperation(issue.message) }
+        if graph.needsMaterialNodes { try graph.validateNodes() }
         if let program = graph.program {
             guard graph.nodes.isEmpty && graph.links.isEmpty else {
                 throw PolyCoreError.invalidOperation("A typed shader cannot also contain legacy nodes.")

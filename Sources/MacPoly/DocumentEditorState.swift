@@ -273,6 +273,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
+    let materialNodes = MaterialNodeSession()
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -394,13 +395,14 @@ public final class DocumentEditorState {
             self.metalFailureMessage = PolyMetalError.noMetalDevice.localizedDescription
         }
 
+        materialNodes.editor = self
         reevaluateScene()
     }
 
     // MARK: - Computed Properties
 
     public var isDirty: Bool { history.isDirty }
-    public var canUndo: Bool { history.canUndo && !hasActivePreview }
+    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts) && !hasActivePreview }
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
@@ -576,6 +578,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        materialNodes.close()
         rig.close()
         paint.close()
         previews.close()
@@ -618,6 +621,7 @@ public final class DocumentEditorState {
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        materialNodes.show(in: &evalSnapshot)
         // Paint that is not in the document yet shows on the canvas only.
         let painted = shot ? nil : paint.shown(evalSnapshot)
         if let painted { evalSnapshot = painted }
@@ -1130,6 +1134,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
         }
+        if materialNodes.stepBack() { return }
         if let um = undoManager, um.canUndo {
             um.undo()
             return
@@ -1163,6 +1168,7 @@ public final class DocumentEditorState {
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
+        if materialNodes.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
         guard history.canUndo else {
             throw PolyCoreError.invalidOperation("Nothing to undo.")
         }
@@ -3898,47 +3904,14 @@ public final class DocumentEditorState {
         }
     }
 
-    public func applyShaderNodePreset(_ presetName: String, bakeToMaterial: Bool) {
+    /// Puts one of the older ready graphs on the active material, or on a new one, in one undo step.
+    public func applyShaderNodePreset(_ presetName: String) {
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
         }
-
-        let um = undoManager
-        let openedGroup = (um != nil && um?.groupingLevel == 0)
-        if openedGroup { um?.beginUndoGrouping() }
-        defer {
-            if openedGroup {
-                um?.setActionName("Apply Procedural Shader Preset")
-                um?.endUndoGrouping()
-            }
-        }
-
-        let targetMaterialID: MaterialID
-        if let existing = activeShaderMaterial {
-            targetMaterialID = existing.id
-        } else {
-            let created = MaterialResource(name: "Procedural \(presetName.capitalized)")
-            guard commit(.createMaterial(material: created)) else { return }
-            targetMaterialID = created.id
-            if let activeID = selection.activeObjectID,
-               snapshot.objects[activeID]?.kind.meshData != nil {
-                _ = commit(.assignMaterial(objectID: activeID, slotIndex: 0, materialID: targetMaterialID))
-            }
-        }
-
-        activeNodeShaderMaterialID = targetMaterialID
-        let presetGraph = ShaderNodeGraph.makePreset(presetName)
-
-        if bakeToMaterial {
-            guard commit(.setShaderGraph(materialID: targetMaterialID, graph: presetGraph)) else { return }
-            bakeShaderGraphToActiveMaterial(resolution: 256)
-        } else {
-            if commit(.setShaderGraph(materialID: targetMaterialID, graph: presetGraph)) {
-                let matName = snapshot.materials[targetMaterialID]?.name ?? "Material"
-                statusBannerMessage = "Applied '\(presetGraph.name)' shader graph to '\(matName)'."
-            }
-        }
+        let graph = ShaderNodeGraph.makePreset(presetName)
+        materialNodes.put(graph, on: activeShaderMaterial?.id, name: graph.name, label: "Apply \(graph.name)")
     }
 
     public func bakeShaderGraphToActiveMaterial(resolution: Int = 256) {
@@ -3959,8 +3932,9 @@ public final class DocumentEditorState {
             return
         }
 
+        guard graph.program != nil else { return materialNodes.refresh(material.id) }
         let clampedRes = max(32, min(2048, resolution))
-        if graph.program != nil {
+        do {
             let images = snapshot.images.filter { material.referencedImageIDs.contains($0.key) }
             statusBannerMessage = "Baking \(material.name)…"
             Task { [weak self] in
@@ -3990,68 +3964,6 @@ public final class DocumentEditorState {
                         self.statusBannerMessage = "Connected \(clampedRes)×\(clampedRes) surface maps to \(material.name)."
                     }
                 } catch { self?.reportTransientError(error.localizedDescription) }
-            }
-            return
-        }
-        switch ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: clampedRes, height: clampedRes) {
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-        case .success(let baked):
-            let sanitizedMatName = material.name
-                .replacingOccurrences(of: " ", with: "_")
-                .replacingOccurrences(of: "/", with: "_")
-
-            let baseColorImage = PolyCore.ImageResource(
-                name: "\(sanitizedMatName)_Procedural_BaseColor.png",
-                format: .png,
-                width: clampedRes,
-                height: clampedRes,
-                encodedBytes: baked.baseColorPNG
-            )
-            let hasMRMap = !baked.metallicRoughnessPNG.isEmpty
-            let mrImage = PolyCore.ImageResource(
-                name: "\(sanitizedMatName)_Procedural_ORM.png",
-                format: .png,
-                width: clampedRes,
-                height: clampedRes,
-                encodedBytes: baked.metallicRoughnessPNG
-            )
-
-            let um = undoManager
-            let openedGroup = (um != nil && um?.groupingLevel == 0)
-            if openedGroup { um?.beginUndoGrouping() }
-            defer {
-                if openedGroup {
-                    um?.setActionName("Bake Procedural Shader Maps")
-                    um?.endUndoGrouping()
-                }
-            }
-
-            guard commit(.addImage(image: baseColorImage)) else { return }
-            if hasMRMap {
-                guard commit(.addImage(image: mrImage)) else { return }
-            }
-
-            var updatedMaterial = snapshot.materials[material.id] ?? material
-            updatedMaterial.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
-            updatedMaterial.baseColorTexture = TextureBinding(imageID: baseColorImage.id)
-
-            if hasMRMap {
-                updatedMaterial.metallicRoughnessTexture = TextureBinding(imageID: mrImage.id)
-                let hasMetallicLink = graph.links.contains { $0.toSocket.lowercased() == "metallic" }
-                updatedMaterial.metallicFactor = (baked.defaultMetallic > 0.001 || hasMetallicLink) ? 1.0 : 0.0
-                updatedMaterial.roughnessFactor = 1.0
-            } else {
-                updatedMaterial.metallicFactor = max(0.0, min(1.0, baked.defaultMetallic))
-                updatedMaterial.roughnessFactor = max(0.0, min(1.0, baked.defaultRoughness))
-            }
-
-            if commit(.updateMaterial(material: updatedMaterial)) {
-                if shadingMode == .solid || shadingMode == .wireframe {
-                    shadingMode = .materialPreview
-                    reevaluateScene()
-                }
-                statusBannerMessage = "Baked \(clampedRes)×\(clampedRes) procedural maps onto '\(updatedMaterial.name)'."
             }
         }
     }

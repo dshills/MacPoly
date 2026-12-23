@@ -99,6 +99,15 @@ public enum OBJMaterials {
         return String(name.prefix(80)) + "_" + id.uuidString
     }
 
+    /// OBJ carries the render UV map of each mesh.
+    static func usesWrittenMap(_ material: MaterialResource, in snapshot: DocumentSnapshot) -> Bool {
+        guard let layer = material.baseColorTexture?.uvLayerID else { return true }
+        return snapshot.objects.values.allSatisfy { object in
+            guard let data = object.kind.meshData, data.materialSlots.contains(material.id) else { return true }
+            return snapshot.meshes[data.meshID]?.renderUVLayerID == layer
+        }
+    }
+
     static func assets(_ ids: Set<MaterialID>, snapshot: DocumentSnapshot) throws -> [String: Data] {
         var result = [String:Data]()
         var lines = ["# MacPoly material profile", "newmtl Default", "Kd 0.8 0.8 0.8", "d 1"]
@@ -107,7 +116,7 @@ public enum OBJMaterials {
             let v = m.baseColorFactor
             lines += ["", "newmtl " + name(id,in:snapshot), "Kd \(v.x) \(v.y) \(v.z)",
                       "d \(m.alphaMode.isOpaque ? 1 : v.w)", "Pr \(m.roughnessFactor)", "Pm \(m.metallicFactor)"]
-            if let binding = m.baseColorTexture, binding.udimTiles == nil, binding.uvLayerID == nil {
+            if let binding = m.baseColorTexture, binding.udimTiles == nil, usesWrittenMap(m, in: snapshot) {
                 guard let image = snapshot.images[binding.imageID], !image.isMissingOrCorrupt else {
                     throw ExchangeError.invalidInput("Repair the base-color texture for \(m.name).")
                 }
