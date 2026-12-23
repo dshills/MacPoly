@@ -92,11 +92,16 @@ extension DocumentEditorState {
     }
 
     func meshToolSummary(_ tool: MeshTool, _ values: MeshToolValues) -> String {
-        let shown = tool.parameters.map { parameter in
+        let shown = shownParameters(tool).filter { $0.kind != .flag }.map { parameter in
             let typing = parameter == meshToolField && !bevelInput.isEmpty
             return "\(parameter.title) \(typing ? bevelInput : parameter.text(values[parameter], unit: snapshot.displayUnit))"
         }
         return shown.isEmpty ? tool.summary : shown.joined(separator: " · ")
+    }
+
+    /// The values that change something for this selection. A line of edges can only open one way.
+    func shownParameters(_ tool: MeshTool) -> [MeshToolParameter] {
+        tool.parameters.filter { tool != .rip || $0.id != "direction" || history.currentSelection.domain == .vertex }
     }
 }
 
@@ -170,7 +175,7 @@ struct MeshToolControls: View {
 
     var body: some View {
         Text(tool.summary).font(.caption).foregroundStyle(.secondary)
-        ForEach(tool.parameters) { control($0).help($0.help) }
+        ForEach(editor.shownParameters(tool)) { control($0).help($0.help) }
         if tool.parameters.contains(where: \.isContinuous) {
             Text("Drag in the canvas or type a value. Tab moves to the next value.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -205,7 +210,7 @@ struct MeshToolControls: View {
 
     private func slider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
         HStack {
-            Text(title)
+            Text(title).lineLimit(1).fixedSize()
             Slider(value: value, in: range).accessibilityLabel(title)
             TextField(title, value: value, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)

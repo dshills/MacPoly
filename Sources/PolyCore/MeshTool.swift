@@ -92,7 +92,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .bevelVertices: return "Bevel Vertices"
+        case .bevelVertices: return "Bevel Points"
         case .rip: return "Rip"
         case .collapse: return "Collapse"
         case .dissolveFlat: return "Dissolve Flat Areas"
@@ -108,10 +108,10 @@ public enum MeshTool: String, CaseIterable, Sendable {
 
     public var summary: String {
         switch self {
-        case .bevelVertices: return "Cut the selected vertices off, or round them."
-        case .rip: return "Tear the surface open along selected edges, or at selected vertices."
-        case .collapse: return "Shrink each connected group of selected edges or faces to one vertex."
-        case .dissolveFlat: return "Remove edges and vertices where the surface is nearly flat."
+        case .bevelVertices: return "Cut the selected points off, or round them."
+        case .rip: return "Tear the surface open along the selected edges, or at the selected points."
+        case .collapse: return "Shrink each connected group of selected edges or faces to one point."
+        case .dissolveFlat: return "Remove edges and points where the surface is nearly flat."
         case .trianglesToQuads: return "Pair adjoining triangles into quads."
         case .reduceSubdivision: return "Undo even subdivision to get a coarser mesh."
         case .pushPull: return "Move the selection the same distance away from its center, or toward it."
@@ -137,13 +137,13 @@ public enum MeshTool: String, CaseIterable, Sendable {
 
     public var prompt: String {
         switch self {
-        case .bevelVertices: return "Select vertices in Vertex mode."
-        case .rip: return "Select vertices, or a line of edges, to rip."
-        case .offsetEdgeLoops: return "Select edges in Edge mode."
+        case .bevelVertices: return "Select the points to bevel."
+        case .rip: return "Select points, or a line of edges, to rip."
+        case .offsetEdgeLoops: return "Select the edges to offset."
         case .collapse: return "Select connected edges or faces to collapse."
-        case .solidifyFaces: return "Select faces in Face mode."
-        case .trianglesToQuads: return "Select triangles in Face mode."
-        case .intersect: return "Select the faces that cut through the others, in Face mode."
+        case .solidifyFaces: return "Select the faces to thicken."
+        case .trianglesToQuads: return "Select the triangles to join."
+        case .intersect: return "Select the faces that cut through the others."
         case .dissolveFlat, .reduceSubdivision, .pushPull, .shear: return "Select part of a mesh."
         }
     }
@@ -161,13 +161,13 @@ public enum MeshTool: String, CaseIterable, Sendable {
         let far = 1e-5...1e6, signed = -1e6...1e6
         switch self {
         case .bevelVertices:
-            return [.init("width", "Width", .length(far), 0.08, "Distance along each edge from the vertex."),
+            return [.init("width", "Width", .length(far), 0.08, "Distance along each edge from the point."),
                     .init("segments", "Segments", .count(1...32), 1, "Faces across the curve."),
                     .init("profile", "Profile", .fraction, 0.5, "0 is hollow, 0.25 straight, 0.5 round and 1 square."),
                     .init("corner", "Corner", .choice(["Smooth", "Flat"]), 0, "Fill the corner with a rounded patch or with one face.")]
         case .rip:
             return [.init("distance", "Distance", .length(signed), 0.05, "How far one side moves. A negative value moves the other side."),
-                    .init("direction", "Direction", .count(0...63), 0, "At a single vertex, choose another pair of edges to open."),
+                    .init("direction", "Direction", .count(0...63), 0, "Choose another pair of edges to open at the point."),
                     .init("fill", "Fill Gap", .flag, 0, "Close the gap with new faces.")]
         case .collapse: return []
         case .dissolveFlat:
@@ -185,7 +185,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .pushPull: return [.init("distance", "Distance", .length(signed), 0.1, "Away from the center, or toward it with a negative value.")]
         case .shear:
             return [.init("angle", "Angle", .degrees(-89...89), 15, "How far the selection leans."),
-                    .init("axis", "Slide Along", .choice(Self.axes), 0, "World axis along which vertices move."),
+                    .init("axis", "Slide Along", .choice(Self.axes), 0, "World axis along which the points move."),
                     .init("across", "Lean From", .choice(Self.axes), 1, "World axis along which the movement grows.")]
         case .offsetEdgeLoops: return [.init("width", "Offset", .length(far), 0.05, "Distance from the selected edges to the new loops.")]
         case .solidifyFaces: return [.init("thickness", "Thickness", .length(signed), 0.05, "Inward, or outward with a negative value.")]
