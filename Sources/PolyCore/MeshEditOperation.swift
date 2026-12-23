@@ -221,7 +221,7 @@ public enum MeshEditOperation: Sendable {
         var seen = Set<MeshID>()
         for id in selection.selectedObjectIDs {
             let components = selection.components(for: id)
-            let ids = components[input].sorted()
+            var ids = components[input].sorted()
             guard includeAll || !ids.isEmpty else { continue }
             if case .cutPath(let target, _) = self, target != id { continue }
             guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
@@ -237,6 +237,17 @@ public enum MeshEditOperation: Sendable {
             guard ids.allSatisfy({ mesh.containsComponent($0, in: input) }) else {
                 throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.")
             }
+            // Hidden parts take no part in an edit of the whole mesh.
+            let shown = snapshot.sculpts[data.meshID] == nil ? mesh.visibleComponents() : nil
+            if let shown {
+                guard shown[input].isSuperset(of: ids) else { throw PolyCoreError.invalidOperation("Reveal the hidden parts before editing them.") }
+                switch self {
+                case .triangulate, .recalculateNormals: throw PolyCoreError.invalidOperation("Reveal the hidden faces first. This changes the whole mesh.")
+                case .cutPath: break
+                default: if ids.isEmpty { ids = shown[input].sorted() }
+                }
+            }
+            let wholeMesh = includeAll && shown == nil
             let output: MeshEditResult
             switch self {
             case .transform(let request):
@@ -317,7 +328,7 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.mergeVertices(vertexIDs: ids, toActive: toActive,
                                                 activeVertexID: components.active ?? 0).get()
             case .weld(let distance):
-                output = try mesh.weldByDistance(vertexIDs: includeAll ? nil : ids, distance: distance).get()
+                output = try mesh.weldByDistance(vertexIDs: wholeMesh ? nil : ids, distance: distance).get()
                 if output.remap.mergedCount == 0 { continue }
             case .poke(let offset):
                 let refined = try mesh.pokeFaces(faceIDs: ids, offset: offset).get()
@@ -329,7 +340,7 @@ public enum MeshEditOperation: Sendable {
                 let spun = try mesh.spinFaces(faceIDs: ids, axis: axis, angleDegrees: degrees, steps: steps).get()
                 output = mesh.refinedResult(spun, selectedFaces: ids)
             case .smooth, .sphere, .shrinkFatten:
-                let vertices = includeAll ? nil : try mesh.componentVertices(input, ids: ids)
+                let vertices = wholeMesh ? nil : try mesh.componentVertices(input, ids: ids)
                 let edited: MeshHandle
                 switch self {
                 case .smooth(let factor, let iterations):
@@ -340,7 +351,7 @@ public enum MeshEditOperation: Sendable {
                     edited = try mesh.shrinkFatten(vertexIDs: vertices, distance: distance).get()
                 default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
                 }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .mergeFaces(let settings):
                 output = try mesh.mergeFaces(faceIDs: ids, settings: settings).get()
@@ -350,17 +361,17 @@ public enum MeshEditOperation: Sendable {
                 continue
             case .edgeFlags(let set, let clear):
                 let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()
-                outputs.append((data.meshID, edited.mesh))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited.mesh)))
                 continue
             case .edgeCrease(let weight):
                 let edited = try mesh.settingCreases(edgeIDs: ids, weights: Array(repeating: weight, count: ids.count))
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .flipNormals, .recalculateNormals:
                 let edited: MeshHandle
-                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: includeAll ? nil : ids).get().mesh }
+                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: wholeMesh ? nil : ids).get().mesh }
                 else { edited = try mesh.recalculateNormals(outward: true).get().mesh }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .triangulate:
                 output = try mesh.commitTriangulate().get()
@@ -375,7 +386,7 @@ public enum MeshEditOperation: Sendable {
             if !output.remap.createdVertices.isEmpty || !output.remap.deletedVertices.isEmpty {
                 try snapshot.requireUnboundVertices(data.meshID)
             }
-            outputs.append((data.meshID, output.mesh))
+            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh)))
             remaps[id] = output.remap
             if case .transform = self { continue }
             var after = MeshComponentSelection()

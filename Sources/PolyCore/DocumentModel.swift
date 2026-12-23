@@ -223,6 +223,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var unknownOptionalJSON: [String: Data]
     public var isReadOnly: Bool
     public var repairIssues: [DiagnosticItem]
+    /// Objects shown alone. Part of the session: it is undone like an edit and never written to a file.
+    public var isolatedObjectIDs: Set<ObjectID>?
 
     public init(
         documentID: DocumentID = DocumentID(),
@@ -426,8 +428,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     // MARK: - Hierarchy & Visibility Helpers (SCN-02)
 
     public func effectiveViewportVisible(objectID: ObjectID) -> Bool {
-        guard let obj = objects[objectID], obj.viewportVisible else { return false }
-        return collectionChainViewportVisible(obj.collectionID)
+        isolatedObjectIDs?.contains(objectID) != false && viewportVisibleIgnoringIsolation(objectID: objectID)
     }
 
     public func effectiveRenderVisible(objectID: ObjectID) -> Bool {

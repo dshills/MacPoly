@@ -261,6 +261,7 @@ private extension DocumentCommand {
         case .applyObjectTransform: return "Apply Transform"
         case .makeMeshUnique: return "Make Mesh Unique"
         case .setVisibility(_, let v): return v ? "Show Objects" : "Hide Objects"
+        case .setIsolation(let ids): return ids == nil ? "Show All Objects" : "Isolate Objects"
         case .setRenderIncluded(_, let r): return r ? "Include in Render" : "Exclude from Render"
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"

@@ -204,6 +204,7 @@ public final class TransactionHistory: @unchecked Sendable {
     public func updateSelection(_ selection: SelectionState) {
         requestSerial &+= 1
         currentSelection = selection
+        currentSelection.dropHiddenComponents(in: currentSnapshot)
     }
 
     /// Marks the given saved revision as persisted (`DOC-03`: only marks written revision saved).

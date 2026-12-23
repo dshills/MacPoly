@@ -105,6 +105,7 @@ public enum DocumentCommand: Sendable {
     case applyObjectTransform(objectID: ObjectID, rotation: Bool, scale: Bool, makeUniqueIfShared: Bool = true)
     case makeMeshUnique(objectID: ObjectID)
     case setVisibility(objectIDs: [ObjectID], viewportVisible: Bool)
+    case setIsolation(Set<ObjectID>?)
     case setRenderIncluded(objectIDs: [ObjectID], renderVisible: Bool)
     case setLocked(objectIDs: [ObjectID], locked: Bool)
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
@@ -246,6 +247,7 @@ public enum DocumentCommand: Sendable {
         case .applyObjectTransform: return "Apply Transform"
         case .makeMeshUnique: return "Make Mesh Unique"
         case .setVisibility(_, let v): return v ? "Show Objects" : "Hide Objects"
+        case .setIsolation(let ids): return ids == nil ? "Show All Objects" : "Isolate Objects"
         case .setRenderIncluded(_, let r): return r ? "Include in Render" : "Exclude from Render"
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
@@ -990,6 +992,14 @@ public enum DocumentReducer {
                         next.objects[oid] = obj
                     }
                     affectedObjectIDs = objectIDs
+
+                case .setIsolation(let ids):
+                    for id in ids ?? [] where next.objects[id] == nil { throw PolyCoreError.objectNotFound(id) }
+                    guard ids?.isEmpty != true else { throw PolyCoreError.invalidOperation("Select objects to isolate.") }
+                    next.isolatedObjectIDs = ids
+                    if ids != nil, nextSelection.mode == .object {
+                        nextSelection.prune(validObjectIDs: Set(nextSelection.selectedObjectIDs.filter { next.effectiveViewportVisible(objectID: $0) }))
+                    }
 
                 case .setRenderIncluded(let objectIDs, let renderVisible):
                     for oid in objectIDs {
@@ -1980,7 +1990,7 @@ public enum DocumentReducer {
             case .addGeometry, .reviseGeometry, .convertGeometry, .addObject, .addPrimitive, .renameObject,
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
-            case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
+            case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
                  .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
@@ -2134,6 +2144,8 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            next.keepIsolation(from: snapshot)
+            nextSelection.dropHiddenComponents(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {

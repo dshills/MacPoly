@@ -262,7 +262,7 @@ public enum GLBExporter {
         for oid in allOrderedIDs where scopeIDs.contains(oid) {
             guard let obj = snapshot.objects[oid] else { continue }
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
-            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+            let viewportVis = snapshot.viewportVisibleIgnoringIsolation(objectID: oid)
 
             if case .light(let light) = obj.kind,
                PunctualLight(light, intensity: light.intensity, calibrated: snapshot.calibratedLighting == true) == nil {

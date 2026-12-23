@@ -641,7 +641,7 @@ public final class SceneEvaluator: Sendable {
                              snapshot.collectionChainLocked(collection))
                     collections[collection] = flags
                 }
-                viewportVisible = obj.viewportVisible && flags.viewport
+                viewportVisible = obj.viewportVisible && flags.viewport && snapshot.isolatedObjectIDs?.contains(oid) != false
                 renderVisible = obj.renderVisible && flags.render
                 locked = obj.locked || flags.locked
             }
@@ -1857,7 +1857,8 @@ public final class SceneEvaluator: Sendable {
                 areaWidth: areaW,
                 areaHeight: areaH,
                 castsShadows: lightData.castsShadows,
-                viewportVisible: snapshot.effectiveViewportVisible(objectID: oid),
+                // The lights of the scene keep shining on isolated objects.
+                viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
                 renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
             ))
         }
