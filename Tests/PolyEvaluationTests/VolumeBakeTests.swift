@@ -290,6 +290,28 @@ final class VolumeBakeTests: XCTestCase {
         XCTAssertTrue(estimate.surelyFits)
     }
 
+    func testExtremeSettingsAndPlacesNeverTrap() throws {
+        for sign in [1.0, -1] {
+            var scene = Scene(cells: 12, frames: 6) {
+                ($0.buoyancy, $0.weight, $0.swirl, $0.turbulence) = (1_000 * sign, -1_000 * sign, 10, 1_000)
+                ($0.fade, $0.cooling, $0.burn, $0.openSides) = (0, 100, 100, sign > 0 ? [] : Set(GasSettings.Side.allCases))
+            }
+            scene.emit(scene.add("Coal", .cube(size: [0.5, 0.3, 0.5]), at: [0, 0.3, 0])) { ($0.smoke, $0.heat, $0.fuel, $0.speed) = (1_000, 1_000, 1_000, 100 * sign) }
+            scene.emit(scene.add("Speck", .cube(size: [1e-4, 1e-4, 1e-4]), at: [0.01, 2, 0.01]))
+            scene.emit(scene.add("Far", .cube(size: [1, 1, 1]), at: [1e9, -1e9, 0]))
+            let runner = scene.add("Runner", .cube(size: [0.2, 2, 2]))
+            scene.block(runner)
+            scene.block(scene.add("Everything", try sheet(1e6), at: [0, 1.5, 0]))
+            scene.play([track(.objectTranslation(runner), [(0, .vec3([-1e6, 1, 0])), (6, .vec3([1e6, 1, 0]))])])
+            // A result or a message with a remedy, both are fine.
+            do {
+                let bake = try scene.bake()
+                XCTAssertEqual(bake.frameCount, 7)
+                for frame in 0..<7 { XCTAssertTrue(try gas(bake, frame).smoke.isFinite) }
+            } catch { XCTAssertTrue(error.localizedDescription.contains("Lower the rise"), error.localizedDescription) }
+        }
+    }
+
     func testCancelStopsWithinHalfASecond() async throws {
         // As many cells as a project may have, without optimization.
         var scene = Scene(cells: 128, frames: 200, size: [2, 2, 2])

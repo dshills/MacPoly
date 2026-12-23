@@ -139,4 +139,20 @@ final class VolumeModelTests: XCTestCase {
         refuses("mask") { $0[128] ^= 0x02 }
         XCTAssertNoThrow(try VolumeBake(validating: good + Data()))
     }
+
+    /// Edits hold many objects on the stack, and background threads have little of it.
+    func testVolumesAddOnlyAPointerToObjects() throws {
+        XCTAssertEqual(MemoryLayout<Boxed<SceneVolume>>.size, MemoryLayout<Int>.size)
+        let doc = DocumentSnapshot.makeEmpty()
+        var object = SceneObject(name: "Plume", collectionID: doc.rootCollectionID, kind: .empty)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(object), as: UTF8.self).contains("volume"))
+        object.volume = SceneVolume(kind: .fire)
+        var copy = object
+        XCTAssertEqual(copy, object)
+        XCTAssertEqual(copy.hashValue, object.hashValue)
+        copy.volume!.size.x = 9
+        XCTAssertNotEqual(copy, object)
+        XCTAssertEqual(object.volume!.size.x, SceneVolume(kind: .fire).size.x)
+        XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: JSONEncoder().encode(copy)), copy)
+    }
 }
