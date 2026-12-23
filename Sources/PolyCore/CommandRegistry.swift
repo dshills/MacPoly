@@ -748,6 +748,8 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.registerPhysics()
+
         // Render
         reg.register(CommandDescriptor(
             id: "render.currentFrame",
