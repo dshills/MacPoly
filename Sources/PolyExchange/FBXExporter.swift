@@ -38,7 +38,8 @@ struct FBXExporter {
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
-        let original = source, source = source.withoutVisualNodes(averaging: true)
+        let original = source
+        let source = ParticleExport.source(source.withoutVisualNodes(averaging: true), clipID: source.renderSettings.activeClipID, frame: options.frame)
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
         do { try build(source) } catch {
@@ -46,6 +47,7 @@ struct FBXExporter {
         }
         report.informationalNotes += original.visualNodeNotes(materialIndex.keys,
             carried: "The color, bump and glow images made from them transfer. Metal and roughness become their average.")
+        ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
         report.requiredLossCodes = Set(report.losses.map(\.code))
         report.isBlocked = report.errors.contains { $0.severity == .error }
     }
@@ -132,7 +134,7 @@ struct FBXExporter {
                 input.objects[id]?.kind = .mesh(data)
             }
         }
-        packet = SceneEvaluator().evaluate(snapshot: input, clipID: clip, frame: options.frame ?? 0, quality: .full)
+        packet = SceneEvaluator().evaluate(snapshot: input, clipID: clip, frame: options.frame ?? 0, quality: .full).hangingParticlesOnEmitters(in: input)
         report.warnings += packet.diagnostics.filter { $0.severity == .warning }
         report.errors += packet.diagnostics.filter { $0.severity == .error }
     }

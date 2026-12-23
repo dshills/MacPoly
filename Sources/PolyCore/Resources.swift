@@ -518,7 +518,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public private(set) var id: MaterialID
 
-    func copy(id: MaterialID, name: String) -> Self {
+    public func copy(id: MaterialID, name: String) -> Self {
         var clone = self
         clone.id = id
         clone.name = name
