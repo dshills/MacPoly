@@ -267,7 +267,6 @@ private final class FieldScope {
             guard let lookups = ctx.lookups else {
                 throw PolyCoreError.invalidOperation("“\(node.op.title)” reads another object, which is not available here.")
             }
-            let target = try lookups.target(node.key, reader: node.op.title)
             let sampled = node.value?.stringValue.flatMap(FieldSurfaceAttribute.init(rawValue:))
             let reach = node.value?.floatValue ?? 1e6
             let type: GeometryFieldType = switch node.op {
@@ -281,9 +280,18 @@ private final class FieldScope {
             // The result and the parallel scratch values.
             try ctx.reserve(rows, stride: 96)
             let chunk = 1024
+            @Sendable func range(_ block: Int) -> Range<Int> { block * chunk..<min((block + 1) * chunk, rows) }
+            let blocks = (rows + chunk - 1) / chunk
+            // Each block is remembered by itself. A scatter with another count keeps its first points.
+            let base = uniform ? nil : try lookups.memoryBase(node)
+            let keys = base.map { base in ParallelWork.map(count: blocks) { [ports] in GeometrySurfaceLookups.memoryKey(base, ports: ports, rows: range($0)) } }
+            let known = keys?.map { $0.flatMap(GeometryLookupMemory.shared.column) } ?? Array(repeating: nil, count: blocks)
+            let missing = known.indices.filter { known[$0] == nil }
+            let target = missing.isEmpty ? nil : try lookups.target(node.key, reader: node.op.title)
             let op = node.op
-            let parts = ParallelWork.map(count: (rows + chunk - 1) / chunk) { [ports] block in
-                (block * chunk..<min((block + 1) * chunk, rows)).map { i -> NodeValue in
+            let found = ParallelWork.map(count: missing.count) { [ports] item in
+                let target = target!
+                return range(missing[item]).map { i -> NodeValue in
                     let point = ports[0][i].vec3Value!
                     if op.scenePorts.count == 1 {
                         guard let hit = target.index.nearest(to: point) else { return .bool(false) }
@@ -306,7 +314,15 @@ private final class FieldScope {
                 }
             }
             try Task.checkCancellation()
-            return try .make(type, count: count, uniform: uniform) { parts[$0 / chunk][$0 % chunk] }
+            var fresh = Array(repeating: 0, count: blocks)
+            for (item, block) in missing.enumerated() { fresh[block] = item }
+            let column = try FieldColumn.make(type, count: count, uniform: uniform) { i in
+                known[i / chunk]?[i % chunk] ?? found[fresh[i / chunk]][i % chunk]
+            }
+            for block in missing {
+                if let key = keys?[block] { GeometryLookupMemory.shared.store(column.rows(range(block)), for: key) }
+            }
+            return column
         case .capture:
             let source = node.domain ?? domain
             let values = try resolve(node.inputs["value"]!, on: source)
