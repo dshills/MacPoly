@@ -116,6 +116,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case sequence(SequenceOptions)
     case benchmark(BenchmarkOptions)
     case fluid(FluidOptions)
+    case physics(PhysicsOptions)
     case mcp(MCPOptions)
 }
 
@@ -186,6 +187,9 @@ internal enum CLIArgumentParser {
         case "fluid":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "fluid") }
             return try .fluid(FluidOptions(Array(args.dropFirst())))
+        case "physics":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "physics") }
+            return try .physics(PhysicsOptions(Array(args.dropFirst())))
         case "mcp":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "mcp") }
             return try .mcp(parseMCP(Array(args.dropFirst())))
@@ -1171,6 +1175,7 @@ internal enum CLIArgumentParser {
               -h, --help              Show this help message.
             """
         case "fluid": return FluidOptions.help
+        case "physics": return PhysicsOptions.help
         case "mcp":
             return """
             Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
@@ -1202,6 +1207,7 @@ internal enum CLIArgumentParser {
               macpoly sequence <edit.mpsequence> --output <directory> [options]
               macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
+              macpoly physics <package.macpoly> run|status|remove [--output <new.macpoly>] [options]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
               macpoly --version
               macpoly --help

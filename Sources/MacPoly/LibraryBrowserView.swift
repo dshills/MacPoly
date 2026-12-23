@@ -154,6 +154,7 @@ struct LibraryBrowserView: View {
                 if counts.reused > 0 {
                     Text("\(counts.reused) existing dependencies will be shared. Edits affect all their users.")
                 }
+                ForEach(plan.notes,id:\.self) { Text($0).font(.caption).textSelection(.enabled) }
                 ForEach(plan.conflicts) { conflict in
                     HStack {
                         VStack(alignment:.leading) {

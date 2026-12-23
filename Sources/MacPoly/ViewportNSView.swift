@@ -107,6 +107,7 @@ public final class ViewportMTKView: MTKView {
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
+        overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket
@@ -389,6 +390,13 @@ public final class ViewportMTKView: MTKView {
 
         // Interactive 3D Gizmo hit-testing FIRST in Object or Edit mode (V1.1)
         if tryBeginGizmoDrag(at: pt) {
+            return
+        }
+
+        // Joints are drawn over the model, so they are also picked before it.
+        if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
+                                                                size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
+            dragMode = .none
             return
         }
 
@@ -737,6 +745,10 @@ public final class ViewportMTKView: MTKView {
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {
             editorState.references.stopMarking(in: editorState)
+            return
+        }
+        if keyCode == 53 && editorState.physicsCanvas.selected(in: editorState) != nil {
+            editorState.selectedPhysicsJointID = nil
             return
         }
         if keyCode == 53 && editorState.groomTool.drawing {

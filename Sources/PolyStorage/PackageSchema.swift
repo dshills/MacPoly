@@ -406,7 +406,7 @@ public enum PackageCodec {
         let inventoryLossless = invArr.allSatisfy { $0.objectValue?.count == 3 } && entries.allSatisfy { entry in
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
-                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) ||
+                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || MotionMember.isMember(path) ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(
@@ -1383,7 +1383,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline",
+        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1398,7 +1398,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1501,6 +1501,7 @@ public enum PackageCodec {
             if let wear = o.surfaceWear {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
+            if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
 
             switch o.kind {
             case .empty:
@@ -1698,6 +1699,8 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+        if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1776,6 +1779,9 @@ public enum PackageCodec {
         let declaredMaterialIDs: [MaterialID]
         let declaredClipIDs: [ClipID]
         let imageDescriptors: [ImageResourceDescriptor]
+        let physics: ScenePhysics?
+        /// The digest of each stored mesh motion.
+        let motionDigests: [ObjectID: String]
         let losslessUnknowns: Bool
     }
 
@@ -2153,6 +2159,10 @@ public enum PackageCodec {
                 }
             }
 
+            let physics = try oObj["physics"].map {
+                try decodePhysics(ObjectPhysics.self, from: $0, name: oName, member: member, lossless: &lossless, limits: limits)
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -2166,7 +2176,8 @@ public enum PackageCodec {
                 kind: kind,
                 constraints: decodedConstraints,
                 gameAsset: gameAsset,
-                surfaceWear: surfaceWear
+                surfaceWear: surfaceWear,
+                physics: physics
             )
             objectOrder.append(oid)
 
@@ -2513,6 +2524,9 @@ public enum PackageCodec {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid sequence. \(error.localizedDescription)")
             }
         } else { sequenceTimeline = nil }
+        let physics = try dict["physics"].map {
+            try decodePhysics(ScenePhysics.self, from: $0, name: "the scene", member: member, lossless: &lossless, limits: limits)
+        }
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2541,6 +2555,8 @@ public enum PackageCodec {
             declaredMaterialIDs: declaredMaterialIDs,
             declaredClipIDs: declaredClipIDs,
             imageDescriptors: imageDescriptors,
+            physics: physics,
+            motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
             losslessUnknowns: lossless
         )
     }

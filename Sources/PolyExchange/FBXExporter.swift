@@ -528,6 +528,7 @@ struct FBXExporter {
             lose(.animation, source.clips.isEmpty ? "Without an animation range only the rest rig and default shape weights are exported."
                 : "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted.", controlled + driven)
         }
+        MeshMotionExport.appendLoss(source, ids: Set(order), format: "FBX", frame: options.frame, to: &report.losses)
         let extras = ExchangeRegistry.authoringResources(source, carriesGameAssets: true)
         lose(.hierarchy, "These editing resources cannot be represented in this file.", extras)
         report.informationalNotes += notes
