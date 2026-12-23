@@ -185,7 +185,7 @@ struct UVCanvasPainter: Sendable {
         stroke(chosen, CGColor(srgbRed: 1, green: 0.84, blue: 0.16, alpha: 1), 1.8)
         if showsMatching, mode != .island {
             // The partner of every selected outline edge, on the other piece
-            let partners = layout.matchingLines(marks, edges: edges).filter { !(marks[Int($0.a)] && marks[Int($0.b)]) }
+            let partners = layout.matchingLines(marks, edges: edges)
             context.setLineDash(phase: 0, lengths: [5, 3])
             stroke(partners.flatMap { [at[Int($0.a)], at[Int($0.b)]] }, CGColor(srgbRed: 1, green: 0.36, blue: 0.78, alpha: 1), 2.6)
             context.setLineDash(phase: 0, lengths: [])

@@ -115,6 +115,12 @@ public final class UVLayout: @unchecked Sendable {
         return ids
     }
 
+    public static func count(_ marks: [Bool]) -> Int {
+        var n = 0
+        for mark in marks where mark { n += 1 }
+        return n
+    }
+
     /// Middle of the box around the marked points.
     public static func center(of points: [SIMD2<Float>], marks: [Bool]) -> SIMD2<Float>? {
         bounds(of: points, marks: marks).map { ($0.min + $0.max) * 0.5 }
@@ -213,14 +219,16 @@ public final class UVLayout: @unchecked Sendable {
     }
 
     /// The other side of each selected outline edge, so that an artist sees what a stitch brings together.
-    /// With `edges`, only those count.
+    /// With `edges`, only those count, and a side that is selected too is still named. Without, it is left out, because
+    /// points and faces often take in both sides and everything would be a partner.
     public func matchingLines(_ marks: [Bool], edges: Set<UInt64>? = nil) -> [(a: UInt32, b: UInt32)] {
         let records = mesh.corners
         var result = [(a: UInt32, b: UInt32)]()
         for c in cornerPoints.indices where joined[c] == 0 && twins[c] != .max && marks[Int(cornerPoints[c])] && marks[Int(cornerPoints[Int(next[c])])] {
             if let edges, !edges.contains(records[c].edgeID) { continue }
-            let t = Int(twins[c])
-            result.append((cornerPoints[t], cornerPoints[Int(next[t])]))
+            let t = Int(twins[c]), a = cornerPoints[t], b = cornerPoints[Int(next[t])]
+            if edges == nil, marks[Int(a)], marks[Int(b)] { continue }
+            result.append((a, b))
         }
         return result
     }

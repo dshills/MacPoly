@@ -93,7 +93,7 @@ final class UVCanvasNSView: NSView {
     func refresh() {
         tool.sync(editor)
         if unit > 0, shownTile != tool.tile { showTile() }
-        setAccessibilityValue(tool.hasSelection ? "\(tool.marks.count { $0 }) points selected" : "Nothing selected")
+        setAccessibilityValue(tool.hasSelection ? "\(tool.markedCount) points selected" : "Nothing selected")
         needsDisplay = true
     }
 
@@ -330,7 +330,8 @@ final class UVCanvasNSView: NSView {
         }
         let extends = !event.modifierFlags.isDisjoint(with: [.shift, .command])
         guard let picked = pick(at: p) else { press = .region([p]); return }
-        let inside = !picked.corners.isEmpty && picked.corners.allSatisfy { id in chosenCorners.contains(id) }
+        let chosen = chosenCorners
+        let inside = !picked.corners.isEmpty && picked.corners.isSubset(of: chosen)
         if editor.activeGizmoTool != .select, !extends, !inside { select(picked, adding: false) }
         press = .pending(at: p, onSelection: inside)
     }
