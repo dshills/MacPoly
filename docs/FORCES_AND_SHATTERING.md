@@ -84,6 +84,10 @@ The work happens on a background queue. The calling thread only asks whether to 
 
 `Shatter.result` prepares everything `DocumentCommand.shatter` needs. Cuts are made in world space, so areas and volumes are in meters whatever the scale of the object.
 
-`ForceSampler` tells the air speed and the push at a point. `RigidWorld.feel` takes them for each body before a step, and `ClothBody.step` takes them as a closure. `RigidJoint.bond` marks a fixed joint as a bond. After each step the pieces that bonds connect get the motion of one solid. That keeps their momentum and stops hundreds of bonds in a row from springing like rubber.
+`ForceSampler` tells the air speed and the push at a point. `RigidWorld.feel` takes them for each body before a step, and `ClothBody.step` takes them as a closure.
+
+`RigidJoint.bond` marks a fixed joint as a bond. Pieces that unbroken bonds connect are solved as one rigid body, in `RigidLumps.swift`. Solving hundreds of bonds as joints instead made a lump spring back like rubber when it landed. After each step, the bonds between the pieces are solved once to find how the blow spread through the lump. Bonds that got more than they can take break, and the step is solved again without them, up to four times. A lump with a held piece, or one that hangs on another joint, still solves its bonds as joints. It gives way a little under a hard blow.
+
+Bodies are sorted by their identifiers, which are random, so two shattered copies of one object break slightly differently. The same project always gives the same result.
 
 A run without fields and bonds takes the same path as before, and gives the same digest and the same result bit for bit. Fields and bonds go into the digest only when something in the run feels them. Timeline markers are left out of it.

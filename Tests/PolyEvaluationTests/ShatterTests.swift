@@ -86,6 +86,13 @@ final class ShatterTests: XCTestCase {
         return sum
     }
 
+    /// Measured from its own middle. Far from the origin, `signedVolume` loses small meshes in rounding.
+    private func volume(_ mesh: MeshHandle) throws -> Double {
+        var move = matrix_identity_double4x4
+        move.columns.3 = SIMD4(-(mesh.bounds.min + mesh.bounds.max) / 2, 1)
+        return try mesh.applyTransform(move).get().mesh.signedVolume
+    }
+
     // MARK: Cutting
 
     func testPiecesOfHardShapesAreClosedAndKeepTheVolume() throws {
@@ -115,8 +122,8 @@ final class ShatterTests: XCTestCase {
             let mesh = try mesh(shape), (pieces, bonds) = try Shatter.pieces(of: mesh, seeds: seeds(count, in: mesh), insideSlot: 3)
             for (index, piece) in pieces.enumerated() { assertClosed(piece, "\(name) piece \(index)") }
             XCTAssertGreaterThanOrEqual(pieces.count, count * 9 / 10, name)
-            let sum = pieces.reduce(0) { $0 + $1.signedVolume }
-            XCTAssertEqual(sum, mesh.signedVolume, accuracy: mesh.signedVolume * 1e-3, name)
+            let sum = try pieces.reduce(0) { try $0 + volume($1) }, whole = try volume(mesh)
+            XCTAssertEqual(sum, whole, accuracy: whole * 1e-3, name)
             // Both sides of every break count once for the pair.
             let inside = pieces.reduce(0) { $0 + area($1, slot: 3) }, shared = bonds.reduce(0) { $0 + $1.2 }
             XCTAssertEqual(inside, 2 * shared, accuracy: inside * 1e-3, name)
@@ -139,8 +146,10 @@ final class ShatterTests: XCTestCase {
         let table = try mesh(cells(6, size: 6) { x, y, _ in y == 5 || x == 0 || x == 5 })
         let (pieces, bonds) = try Shatter.pieces(of: table, seeds: [[0, 3, 0], [0, -3, 0]], insideSlot: 0)
         XCTAssertEqual(pieces.count, 3)
-        XCTAssertEqual(bonds.map(\.2), [6, 6])
-        XCTAssertEqual(pieces.reduce(0) { $0 + $1.signedVolume }, table.signedVolume, accuracy: 1e-6)
+        for bond in bonds { XCTAssertEqual(bond.2, 6, accuracy: 1e-5) }
+        XCTAssertEqual(bonds.count, 2)
+        // The cut runs through existing points, so it moves aside by a hair.
+        XCTAssertEqual(pieces.reduce(0) { $0 + $1.signedVolume }, table.signedVolume, accuracy: 1e-4)
     }
 
     func testTheOutsideKeepsItsMapMaterialAndShading() throws {
@@ -244,10 +253,11 @@ final class ShatterTests: XCTestCase {
         let source = PhysicsShapeReader.evaluated([id], in: scene.doc, clipID: nil, tick: 0)[id]!
         func bounds(_ points: [SIMD3<Double>]) -> (SIMD3<Double>, SIMD3<Double>) { (points.reduce(points[0], simd_min), points.reduce(points[0], simd_max)) }
         func placed(_ mesh: MeshHandle, _ m: simd_double4x4) -> [SIMD3<Double>] { shape(of: mesh).points.map { $0.transformed(m) } }
-        let before = bounds(placed(source, place.matrix))
+        // Smoothed faces are not flat, and mirroring splits them along the other diagonal. So compare in the world.
+        let before = bounds(placed(source, place.matrix)), whole = try source.applyTransform(place.matrix).get().mesh.signedVolume
         let after = bounds(zip(result.pieces, result.meshes).flatMap { placed($1, world[$0.id]!) })
         XCTAssertLessThan(simd_distance(before.0, after.0) + simd_distance(before.1, after.1), 1e-9)
-        XCTAssertEqual(result.meshes.reduce(0) { $0 + $1.signedVolume }, source.signedVolume * 1.5, accuracy: 0.001)
+        XCTAssertEqual(result.meshes.reduce(0) { $0 + $1.signedVolume }, whole, accuracy: whole * 1e-6)
         for piece in result.meshes { XCTAssertLessThan(simd_length(piece.bounds.min + piece.bounds.max), simd_length(piece.bounds.max - piece.bounds.min)) }
     }
 
@@ -298,8 +308,23 @@ final class ShatterTests: XCTestCase {
             XCTAssertEqual(Set(mesh.faces.map(\.materialSlot)).isSubset(of: [0, 1]), true)
             XCTAssertGreaterThan(area(mesh, slot: 1), 0)
         }
-        let chosen = try scene.shatter(id, .init(pieces: 5, insideMaterial: scene.doc.materials.keys.first ?? new.id)).1
-        if scene.doc.materials.isEmpty { XCTFail("needs a material") } else { XCTAssertNil(chosen.insideMaterial) }
+        let stone = MaterialResource(name: "Stone")
+        scene.doc.materials[stone.id] = stone
+        let chosen = try scene.shatter(id, .init(pieces: 5, insideMaterial: stone.id)).1
+        XCTAssertNil(chosen.insideMaterial)
+        XCTAssertEqual(chosen.pieces[0].kind.meshData?.materialSlots, [nil, stone.id])
+    }
+
+    func testMassFollowsVolumeHoweverFarAway() throws {
+        func masses(_ place: SIMD3<Double>) throws -> [Double] {
+            var scene = Scene()
+            let id = scene.add(.uvSphere(radius: 0.05, segments: 20, rings: 12), at: Transform(translation: place, rotation: .identity, scale: .one), physics: .init(mass: 3))
+            return try scene.shatter(id, .init(pieces: 10)).1.pieces.map { $0.physics!.mass }
+        }
+        let near = try masses(.zero), far = try masses([4000, -2000, 3000])
+        XCTAssertEqual(near.count, far.count)
+        XCTAssertEqual(near.reduce(0, +), 3, accuracy: 1e-9)
+        for (a, b) in zip(near.sorted(), far.sorted()) { XCTAssertEqual(a, b, accuracy: a * 1e-3) }
     }
 
     func testRefusalsLeaveTheDocumentAlone() throws {

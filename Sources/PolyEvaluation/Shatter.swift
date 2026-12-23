@@ -69,14 +69,17 @@ public enum Shatter {
         }
         let slots = max(data.materialSlots.count, (mesh.faces.map(\.materialSlot).max().map(Int.init) ?? 0) + 1)
         let seeds: [SIMD3<Double>]
+        var hasInside = true
         do {
             seeds = try ShatterSeeds(mesh).seeds(settings)
         } catch is ShatterSeeds.NoInside {
             // The kernel knows the reason. Any two points inside the bounds make it tell.
             let bounds = mesh.bounds, middle = (bounds.min + bounds.max) / 2
             seeds = [middle, middle + (bounds.max - middle) * 0.5]
+            hasInside = false
         }
         let (cut, bonds) = try pieces(of: mesh, seeds: seeds, insideSlot: UInt32(slots))
+        guard hasInside else { throw fail("has almost no inside to break. Give it a thickness with the Solidify modifier.") }
         try Task.checkCancellation()
 
         let placement = snapshot.placementTransform(for: object.collectionID)?.matrix ?? matrix_identity_double4x4
@@ -84,7 +87,21 @@ public enum Shatter {
         guard inverse.isFinite else { throw fail("is in a collection without size. Reset the placement of the collection.") }
         var turn = inverse
         turn.columns.3 = SIMD4(0, 0, 0, 1)
-        let volumes = cut.map(\.signedVolume), total = volumes.reduce(0, +)
+        // Every piece turns about its own middle. Volumes are measured there too, or a small object far away gets them wrong.
+        var centers = [SIMD3<Double>](), moved = [MeshHandle](), volumes = [Double]()
+        let growth = abs(simd_determinant(turn))
+        for piece in cut {
+            try Task.checkCancellation()
+            let center = Self.middle(of: piece)
+            var move = matrix_identity_double4x4
+            move.columns.3 = SIMD4(-center, 1)
+            guard case .success(let own) = piece.applyTransform(turn * move) else { throw fail("broke into a piece too small to keep. Use fewer pieces.") }
+            centers.append(center)
+            moved.append(own.mesh)
+            volumes.append(abs(own.mesh.signedVolume) / growth)
+        }
+        let total = volumes.reduce(0, +)
+        guard total > 0, total.isFinite else { throw fail("is too small to shatter. Scale it up.") }
         let old = object.physics.flatMap { $0.isEnabled && $0.kind != .obstacle ? $0 : nil }
         let mass = old?.mass ?? 1000 * total, middle = Self.middle(of: mesh)
         var inside: MaterialResource?
@@ -97,14 +114,9 @@ public enum Shatter {
         let materials = data.materialSlots + Array(repeating: nil, count: slots - data.materialSlots.count) + [settings.insideMaterial ?? inside?.id]
 
         var objects = [SceneObject](), meshes = [MeshHandle]()
-        for (index, piece) in cut.enumerated() {
+        for (index, center) in centers.enumerated() {
             try Task.checkCancellation()
-            // Every piece turns about its own middle.
-            let center = Self.middle(of: piece)
-            var move = matrix_identity_double4x4
-            move.columns.3 = SIMD4(-center, 1)
-            guard case .success(let moved) = piece.applyTransform(turn * move) else { throw fail("broke into a piece too small to keep. Use fewer pieces.") }
-            let own = moved.mesh.clone(withNewID: MeshID())
+            let own = moved[index].clone(withNewID: MeshID())
             var physics = ObjectPhysics(kind: .rigid, mass: simd_clamp(mass * volumes[index] / total, ObjectPhysics.massRange.lowerBound, ObjectPhysics.massRange.upperBound))
             if let old = object.physics {
                 (physics.friction, physics.bounce, physics.collisionGroups) = (old.friction, old.bounce, old.collisionGroups)
@@ -202,7 +214,8 @@ struct ShatterSeeds {
         for (index, vertex) in mesh.vertices.enumerated() { indices[vertex.id] = index }
         let points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, corners = mesh.corners
         var all = [(Int, Int, Int)](), reach = SIMD3<Double>.zero
-        for face in mesh.faces where face.cornerCount > 2 {
+        for (index, face) in mesh.faces.enumerated() where face.cornerCount > 2 {
+            if index % 1024 == 0 { try Task.checkCancellation() }
             let ring = (0..<Int(face.cornerCount)).compactMap { indices[corners[Int(face.cornerStart) + $0].vertexID] }
             guard ring.count > 2 else { continue }
             for k in 1..<ring.count - 1 {
@@ -218,7 +231,8 @@ struct ShatterSeeds {
         side = min(256, max(1, Int(Double(all.count).squareRoot())))
         cells = Array(repeating: [], count: side * side)
         var sum = 0.0
-        for (a, b, c) in all {
+        for (index, (a, b, c)) in all.enumerated() {
+            if index % 1024 == 0 { try Task.checkCancellation() }
             let (a, b, c) = (places[a], places[b], places[c])
             let area = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
             sum += area
@@ -299,6 +313,7 @@ struct ShatterSeeds {
             try Task.checkCancellation()
             var sums = [SIMD4<Double>](repeating: .zero, count: chosen.count)
             for (index, point) in points.enumerated() {
+                if index % 256 == 0 { try Task.checkCancellation() }
                 var best = 0, least = Double.infinity
                 for (k, seed) in chosen.enumerated() {
                     let distance = simd_distance_squared(point, seed)

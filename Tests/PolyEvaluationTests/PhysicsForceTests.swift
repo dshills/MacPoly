@@ -55,7 +55,9 @@ final class PhysicsForceTests: XCTestCase {
     func testWindCarriesBodiesAndFabricAlong() throws {
         var scene = Scene(calm)
         let light = scene.add(.cube(size: .one), .init(mass: 1), at: at(0, 0, 0)), heavy = scene.add(.cube(size: .one), .init(mass: 100), at: at(0, 5, 0))
-        let sheet = scene.add(.plane(width: 1, depth: 1, segX: 4, segZ: 4), .init(kind: .cloth), at: at(0, 10, 0))
+        // It faces the wind.
+        let upright = Transform(translation: [0, 10, 0], rotation: .init(axis: [0, 0, 1], angleDegrees: 90), scale: .one)
+        let sheet = scene.add(.plane(width: 1, depth: 1, segX: 4, segZ: 4), .init(kind: .cloth), at: upright)
         let soft = scene.add(.uvSphere(radius: 0.5, segments: 12, rings: 8), .init(kind: .soft), at: at(0, 15, 0))
         // Turned so that −Z points along X.
         let along = Transform(translation: [0, 0, 0], rotation: .init(axis: [0, 1, 0], angleDegrees: -90), scale: .one)
@@ -68,7 +70,7 @@ final class PhysicsForceTests: XCTestCase {
         XCTAssertLessThan(b.x, 0.2 * a.x)
         XCTAssertGreaterThan(b.x, 0.01)
         XCTAssertLessThan(abs(a.y) + abs(a.z), 1e-6)
-        XCTAssertGreaterThan(try middle(bake, sheet, 24).x, 0.1)
+        XCTAssertGreaterThan(try middle(bake, sheet, 24).x, 0.5)
         XCTAssertGreaterThan(try middle(bake, soft, 24).x, 0.05)
     }
 
@@ -259,7 +261,7 @@ final class PhysicsForceTests: XCTestCase {
         var (scene, ids) = try block(height: 3, end: 36)
         let untouched = try PhysicsRun.bake(scene.doc)
         // Even in the air.
-        for id in ids { XCTAssertEqual(try place(untouched, id, 36), try place(untouched, id, 0)) }
+        for id in ids { XCTAssertLessThan(simd_distance(try place(untouched, id, 36), try place(untouched, id, 0)), 1e-12) }
         // The ball gets there after about ten frames.
         scene.add(.uvSphere(radius: 0.25, segments: 16, rings: 10), .init(mass: 60, linearDamping: 0, velocity: [12, 2, 0]), at: at(-5.2, 3, 0))
         let hit = try PhysicsRun.bake(scene.doc)
@@ -286,6 +288,16 @@ final class PhysicsForceTests: XCTestCase {
         XCTAssertLessThan(strong, 0.02)
     }
 
+    func testBreakingRepeatsExactly() throws {
+        var (scene, ids) = try block(height: 0.5, strength: 50_000, end: 24)
+        scene.add(.uvSphere(radius: 0.25, segments: 16, rings: 10), .init(mass: 60, linearDamping: 0, velocity: [12, 0, 0]), at: at(-1, 0.5, 0))
+        scene.add(nil, force: .init(kind: .turbulence, strength: 6))
+        let one = try PhysicsRun.bake(scene.doc), two = try PhysicsRun.bake(scene.doc)
+        XCTAssertGreaterThan(try distortion(one, ids, 24), 0.05)
+        XCTAssertEqual(one.clip.tracks.map(\.keyframes), two.clip.tracks.map(\.keyframes))
+        XCTAssertEqual(one.inputs, two.inputs)
+    }
+
     func testATallColumnStandsUnderItsOwnWeight() throws {
         // 40 kPa at its foot, four times the strength of the bonds, but it only presses.
         let (scene, ids) = try block([0.6, 4, 0.6], pieces: 30, height: 2, end: 36, isWaiting: false)
@@ -300,9 +312,9 @@ final class PhysicsForceTests: XCTestCase {
             let bake = try PhysicsRun.bake(scene.doc)
             for id in ids {
                 let start = try place(bake, id, 0)
-                for frame in stride(from: 2, through: 12, by: 2) {
+                for frame in stride(from: 2, through: 10, by: 2) {
                     let now = try place(bake, id, frame), t = Double(frame) / 24
-                    // In free fall they only fall.
+                    // They land after frame 10. Until then they only fall.
                     XCTAssertLessThan(simd_distance(now, start - [0, 9.81 / 2 * t * t, 0]), 0.12, "\(name) at \(frame)")
                 }
                 // Nothing leaves the heap faster than it fell.
