@@ -659,7 +659,7 @@ public extension ShaderNodeGraph {
             for (key, value) in node.parameters {
                 let good = switch value {
                 case .float(let x): x.isFinite && abs(x) <= 1e6
-                case .int(let n): abs(n) <= 1_000_000_000
+                case .int(let n): n.magnitude <= 1_000_000_000
                 case .vec3(let v): v.isFinite && simd_reduce_max(abs(v)) <= 1e6
                 case .color(let c): c.isFinite && simd_reduce_max(abs(c)) <= 1e6
                 case .string(let s): s.utf8.count <= 256

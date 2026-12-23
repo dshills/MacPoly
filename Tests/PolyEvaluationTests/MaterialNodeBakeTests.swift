@@ -162,6 +162,16 @@ final class MaterialNodeBakeTests: XCTestCase {
         XCTAssertEqual(result.material.alphaMode, .blend)
     }
 
+    func testGlowColorsAboveOneAreNotClipped() throws {
+        let ramp = node(.gradientTexture), power = node(.math, ["operation": .string("multiply"), "valueB": .float(8)])
+        let surface = node(.principledOutput, ["emissionStrength": .float(2)])
+        let graph = ShaderNodeGraph(name: "Bright", nodes: [ramp, power, surface], links: [
+            wire(ramp, "Fac", power, "ValueA"), wire(power, "Value", surface, "Emission")])
+        let (snapshot, id, _) = try scene(graph)
+        let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: 64)
+        XCTAssertEqual(result.material.emissiveFactor.x, 16 * 63.5 / 64, accuracy: 1e-3)
+    }
+
     func testGlowOpacityAndTakingThemBack() throws {
         let ramp = node(.gradientTexture), power = node(.math, ["operation": .string("multiply"), "valueB": .float(8)]), surface = node(.principledOutput)
         let graph = ShaderNodeGraph(name: "Glow", nodes: [ramp, power, surface], links: [

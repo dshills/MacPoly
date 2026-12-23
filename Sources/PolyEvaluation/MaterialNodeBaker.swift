@@ -298,20 +298,16 @@ private struct Look {
             if let c = emission.constant, let s = strength.constant {
                 made.glow = SIMD3(Double(max(0, c.x)), Double(max(0, c.y)), Double(max(0, c.z))) * Double(s.x)
             } else {
-                if let s = strength.constant {
-                    peak = s.x
-                } else {
-                    let highest = Mutex<Float>(0), emission = emission.register, strength = strength.register
-                    try canvas.run(program) { _, frame in
-                        var top: Float = 0
-                        for i in 0..<frame.count {
-                            let c = frame[emission][i], high = max(c.x, c.y, c.z) * frame[strength][i].x
-                            if high.isFinite { top = max(top, high) }
-                        }
-                        highest.withLock { $0 = max($0, top) }
+                let highest = Mutex<Float>(0), emission = emission.register, strength = strength.register
+                try canvas.run(program) { _, frame in
+                    var top: Float = 0
+                    for i in 0..<frame.count {
+                        let c = frame[emission][i], high = max(c.x, c.y, c.z) * frame[strength][i].x
+                        if high.isFinite { top = max(top, high) }
                     }
-                    peak = min(highest.withLock { $0 }, 10_000)
+                    highest.withLock { $0 = max($0, top) }
                 }
+                peak = min(highest.withLock { $0 }, 10_000)
                 made.glow = SIMD3(repeating: Double(peak))
             }
         }
