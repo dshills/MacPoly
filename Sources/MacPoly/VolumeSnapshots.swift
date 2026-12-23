@@ -14,6 +14,12 @@ extension InterfacePicture {
     /// Documents behind the columns of a board. They have to outlive the view that shows them.
     private static var volumeDocuments: [MacPolyDocument] = []
 
+    /// A picture of a running bake leaves it running, and it would slow down everything after it.
+    private static func endBakes() {
+        for document in volumeDocuments { document.editorState.volumes.close() }
+        volumeDocuments = []
+    }
+
     private struct VolumeColumn {
         let kind: SceneVolume.Kind
         var showsMore = false
@@ -30,7 +36,7 @@ extension InterfacePicture {
             InterfacePicture("volumes-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1500, height: height + 60),
                              appearance: light ? .light : .dark, settle: 2500) { _ in
                 UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.inspector.volume")
-                volumeDocuments = []
+                endBakes()
                 let palette = UserPreferences.shared.appearance.palette(scheme: light ? .light : .dark)
                 let parts = try columns.map { column in
                     let document = MacPolyDocument(template: .defaultScene), state = document.editorState
@@ -151,6 +157,7 @@ extension InterfacePicture {
     // MARK: - Checks
 
     private static func checkVolumes(_ controller: StudioWindowController) async throws {
+        endBakes()
         let state = controller.macPolyDocument.editorState
         let id = try setUp(.smoke, state)
         func pause(_ time: Int = 300) async throws {
@@ -243,9 +250,11 @@ extension InterfacePicture {
         try require(state.volumeCanvas.picking == nil, "Escape stops picking")
 
         // One bake, from the palette's command to the timeline.
+        state.editVolume(id) { $0.simulation?.endFrame = 23 }
         let clock = ContinuousClock(), start = clock.now
         state.runVolumeCommand("bake")
         for _ in 0..<2400 where state.volumes.isRunning { try await pause(50) }
+        try require(!state.volumes.isRunning, "the bake ends in time")
         print("VOLUME BAKE \(clock.now - start), \(state.snapshot.volumeBakes[id]?.byteCount ?? 0) bytes")
         try require(VolumeRun.status(of: id, in: state.committedSnapshot) == .current, "the bake is current")
         try require(state.snapshot.volumeBakes[id] != nil && state.isPlaying, "a bake is stored and plays")
