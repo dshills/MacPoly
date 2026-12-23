@@ -28,7 +28,7 @@ Item A of docs/BLENDER_BACKLOG.md. Davin: "I want it to go, wow, look at that...
 ## The moments
 
 - **M-01 New project.** A small still life of three editable shapes with fitting materials, not a cube. "Empty" stays available. `makeDefault` itself is untouched, because files, tests and MCP use it.
-- **M-02 Opening.** The window comes at once with the project's stored picture (`preview.png`, or the picture beside it), which turns into the live view. Without a picture: the empty stage and the file's name.
+- **M-02 Opening.** A project opens in its beautiful view with nothing selected. No waiting picture: the largest examples read in about 0.2 seconds. The time to the first drawn frame is still to be measured.
 - **M-03 New objects.** Stand on the ground, shown in a finish from the look's own small palette, a different one each time. The finish is only displayed: no material is stored, and exports gain none. Imported parts without a material get the same.
 - **M-04 Coming back.** The same view angle and look as when the project was closed. Needs stored data only if kept in the project; first version keeps it in the app's preferences.
 

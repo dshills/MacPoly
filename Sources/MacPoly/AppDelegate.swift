@@ -143,19 +143,19 @@ public final class MacPolyDocumentController: NSDocumentController {
     }
 
     @objc public func newTabAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: false)
     }
 
     @objc public func newWindowAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: true)
     }
 
     @objc public func newDefaultDocumentAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: false)
     }

@@ -65,6 +65,10 @@ public final class MacPolyDocument: NSDocument {
             let snap = DocumentSnapshot.makeDefault(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene()
+        case .starter(let look):
+            let snap = (try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")
+            replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
+            editorState.frameNewScene()
         case .emptyScene:
             let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
@@ -93,6 +97,11 @@ public final class MacPolyDocument: NSDocument {
     public enum TemplateKind: Sendable {
         case defaultScene
         case emptyScene
+        /// A few finished shapes on the stage.
+        case starter(StageLook)
+
+        /// What New Project makes: the starter shapes once a look is chosen, and the cube until then.
+        @MainActor static var newProject: Self { BeautifulView.shared.look.map(Self.starter) ?? .defaultScene }
     }
 
     public override class var autosavesInPlace: Bool { false }

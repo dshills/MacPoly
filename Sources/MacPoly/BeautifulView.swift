@@ -51,10 +51,10 @@ extension DocumentEditorState {
         reevaluateScene()
     }
 
-    /// A project opens in its best light once a look is chosen. Until then it opens as it always has.
+    /// A project opens in its best light, with nothing selected, once a look is chosen. Until then it opens as it always has.
     func startBeautiful() {
         guard BeautifulView.shared.look != nil else { return }
         view = ViewSwitch.first(staged: standsOnStage)
-        reevaluateScene()
+        setSelectionDirectly(SelectionState())
     }
 }
