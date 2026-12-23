@@ -259,9 +259,9 @@ public struct SculptSurface: Sendable {
             counts[set, default: (0, 0)].all += 1
             if value & MeshHandle.hiddenBit != 0 { counts[set]!.hidden += 1 }
         }
+        let names = sculpt?.faceSetNames ?? [:]
         return counts.keys.sorted().map { set in
-            let names = sculpt?.current?.faceSets ?? []
-            return FaceSetSummary(id: set, name: Int(set) <= names.count ? names[Int(set) - 1].name : "Set \(set)",
+            FaceSetSummary(id: set, name: names[set] ?? "Set \(set)",
                                   faceCount: counts[set]!.all, hidden: counts[set]!.hidden == counts[set]!.all)
         }
     }
@@ -273,11 +273,11 @@ public struct SculptSurface: Sendable {
         return .replaceMesh(meshID: meshID, newMesh: mesh, label: label)
     }
 
-    private func labeled(_ values: [UInt32], label: String) throws -> DocumentCommand {
+    private func labeled(_ values: [UInt32], _ action: FaceSetAction) throws -> DocumentCommand {
         guard values != self.values else { throw PolyCoreError.invalidOperation("Nothing changed.") }
         guard values.contains(where: { $0 & MeshHandle.hiddenBit == 0 }) else { throw PolyCoreError.invalidOperation("Keep some faces visible.") }
-        if let sculpt { return .setMultires(meshID: meshID, sculpt: try sculpt.settingFaceSetValues(values)) }
-        return .replaceMesh(meshID: meshID, newMesh: try base.settingFaceSetValues(values), label: label)
+        if let sculpt { return .setMultires(meshID: meshID, sculpt: try sculpt.settingFaceSetValues(values, for: action)) }
+        return .replaceMesh(meshID: meshID, newMesh: try base.settingFaceSetValues(values), label: action.label)
     }
 
     public func editing(_ action: FaceSetAction) throws -> DocumentCommand {
@@ -300,7 +300,7 @@ public struct SculptSurface: Sendable {
         }
         switch action {
         case .fromMask:
-            let next = (values.reduce(0) { max($0, $1 & bits) } >> shift) + 1
+            let next = sculpt?.nextFaceSet ?? base.nextFaceSet
             guard next <= limit else { throw PolyCoreError.invalidOperation("This sculpt already has \(limit) face sets. Remove some first.") }
             let mask = mesh.vertices.map(\.mask), corners = mesh.corners
             var any = false
@@ -335,7 +335,7 @@ public struct SculptSurface: Sendable {
         case .showAll: for i in values.indices { values[i] &= bits }
         case .clear: for i in values.indices { values[i] = 0 }
         }
-        return try labeled(values, label: action.label)
+        return try labeled(values, action)
     }
 
     public func trimming(_ outline: ScreenOutline, fill: Bool) throws -> DocumentCommand {
