@@ -57,6 +57,10 @@ final class VolumeRenderTests: XCTestCase {
         }
 
         func packet(tick: Int64 = 0) -> RenderPacket {
+            SceneEvaluator().evaluate(snapshot: document(), clipID: nil, tick: tick, quality: .full, aspectRatio: 1)
+        }
+
+        func document() -> DocumentSnapshot {
             var scene = scene
             let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(
                 eye: eye, target: target), kind: .camera(CameraData(projection: .orthographic(width: width))))
@@ -69,7 +73,7 @@ final class VolumeRenderTests: XCTestCase {
             scene.renderSettings.activeCameraID = camera.id
             scene.environment = EnvironmentSettings(preset: .studio, backgroundColor: .zero, ambientIntensity: 0)
             scene.volumeBakes = bakes
-            return SceneEvaluator().evaluate(snapshot: scene, clipID: nil, tick: tick, quality: .full, aspectRatio: 1)
+            return scene
         }
     }
 
@@ -208,7 +212,7 @@ final class VolumeRenderTests: XCTestCase {
                 XCTAssertNotEqual(size, 1)
                 continue
             }
-            for column in 0..<4 { XCTAssertTrue(simd_length(medium.toBox[column]).isFinite, "\(size)") }
+            for i in 0..<16 { XCTAssertTrue(medium.toBox[i / 4][i % 4].isFinite, "\(size)") }
         }
     }
 
@@ -571,6 +575,87 @@ final class VolumeRenderTests: XCTestCase {
             print("TIME cpu 64x64 16 samples: \(Date().timeIntervalSince(start)) s")
             try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: XCTUnwrap(tile).rgba8, width: 64, height: 64, transparentBackground: false)
                 .write(to: url.appendingPathComponent("cpu-\(name).png"))
+        }
+    }
+
+    /// A real bake over a hidden emitter, in a box 2 m wide and 3 m high that stands on the ground.
+    private func solved(_ kind: SceneVolume.Kind) throws -> (stage: Stage, bake: VolumeBake) {
+        var stage = Stage()
+        (stage.eye, stage.target, stage.width) = ([0, 1.5, 6], [0, 1.5, 0], 3)
+        let coal = MeshHandle.cube(size: [0.6, 0.4, 0.6])
+        stage.meshes.append(coal)
+        let source = SceneObject(name: "Coal", collectionID: stage.root, transform: Transform(translation: [0, 0.4, 0]), viewportVisible: false, renderVisible: false,
+                                 kind: .mesh(.init(meshID: coal.meshID)))
+        stage.objects.append(source)
+        var volume = SceneVolume(kind: kind, size: [2, 3, 2])
+        volume.simulation?.cells = 32
+        volume.simulation?.endFrame = 30
+        volume.simulation?.emitters = [GasEmitter(objectID: source.id, for: kind)]
+        let id = stage.volume(volume, at: [0, 1.5, 0])
+        let bake = try VolumeRun.bake(id, in: stage.document())
+        stage.bakes[id] = bake
+        return (stage, bake)
+    }
+
+    func testRealBakesLetThroughWhatTheirCellsSay() throws {
+        for kind in [SceneVolume.Kind.smoke, .fire] {
+            var (stage, bake) = try solved(kind)
+            let last = stage.objects.count - 1, frame = 24.5, strength = 0.4
+            stage.objects[last].volume?.look = VolumeLook(density: strength, color: .zero, anisotropy: 0)
+            try stage.panel([4, 4], at: [0, 1.5, -2], color: 0, glow: 1)
+            // Straight through the box along z, the middles of the cells add up to the exact integral.
+            let size = SIMD3(Int(bake.dimensions.x), Int(bake.dimensions.y), Int(bake.dimensions.z))
+            var column = [Double](repeating: 0, count: size.x * size.y)
+            for stored in [24, 25] {
+                let cells = try VolumeTextures.cells(of: bake, frame: stored)
+                for i in cells.indices { column[i % (size.x * size.y)] += 0.5 * Double(Float16(bitPattern: UInt16(truncatingIfNeeded: cells[i]))) * 2 / Double(size.z) }
+            }
+            let side = 32
+            let expected: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 3 - 1.5, y = 1.5 - (Double(i / side) + 0.5) / Double(side) * 3
+                guard abs(x) < 1 else { return 1 }
+                let u = (x + 1) / 2 * Double(size.x) - 0.5, v = (y + 1.5) / 3 * Double(size.y) - 0.5, a = u.rounded(.down), b = v.rounded(.down)
+                func at(_ x: Double, _ y: Double) -> Double { column[max(0, min(size.x - 1, Int(x))) + size.x * max(0, min(size.y - 1, Int(y)))] }
+                let low = at(a, b) * (1 - (u - a)) + at(a + 1, b) * (u - a), high = at(a, b + 1) * (1 - (u - a)) + at(a + 1, b + 1) * (u - a)
+                return exp(-strength * (low * (1 - (v - b)) + high * (v - b)))
+            }
+            XCTAssertLessThan(expected.min() ?? 1, 0.8, "\(kind) is too thin to tell")
+            let packet = stage.packet(tick: Int64(frame * Double(TimeClock.ticksPerSecond) / 24))
+            let raster = try picture(.raster, packet, side: side)
+            for i in expected.indices { XCTAssertEqual(Double(raster[i]), expected[i], accuracy: 0.02, "\(kind) pixel \(i)") }
+            for engine in [Engine.metal, .cpu] {
+                let found = mean(try picture(engine, packet, side: side, samples: 64)), wanted = expected.reduce(0, +) / Double(expected.count)
+                // The pixels differ, so their spread overstates the noise. A hundredth is the tighter limit.
+                XCTAssertEqual(found.value, wanted, accuracy: 0.01, "\(kind) \(engine)")
+            }
+            // The first frame of a bake is empty.
+            for value in try picture(.raster, stage.packet(), side: side) { XCTAssertEqual(value, 1, accuracy: 0.001) }
+        }
+    }
+
+    func testRealFireGlowsInEveryEngine() throws {
+        var (stage, _) = try solved(.fire)
+        let burning = stage.packet(tick: 24 * TimeClock.ticksPerSecond / 24)
+        var cold = stage
+        cold.objects[cold.objects.count - 1].volume?.look.glow = 0
+        for engine in Engine.allCases {
+            let bright = mean(try picture(engine, burning, side: 32, samples: 16)).value
+            XCTAssertGreaterThan(bright, 0.01, "\(engine)")
+            XCTAssertGreaterThan(bright, 3 * mean(try picture(engine, cold.packet(tick: burning.evaluatedTick), side: 32, samples: 16)).value, "\(engine)")
+        }
+        guard let folder = ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] else { return }
+        for kind in [SceneVolume.Kind.smoke, .fire] {
+            stage = try solved(kind).stage
+            try stage.panel([3, 4], at: [-1, 2, -1.5], color: 0.6)
+            try stage.panel([8, 3], at: .zero, floor: true, color: 0.5)
+            stage.light(LightData(kind: .directional, intensity: 4), from: [3, 5, 3], to: .zero)
+            let packet = stage.packet(tick: 28 * TimeClock.ticksPerSecond / 24), url = URL(fileURLWithPath: folder)
+            try OffscreenRenderer().renderFrame(packet: packet, settings: RenderSettings(width: 256, height: 256, samplesPerPixel: 4)).pngData
+                .write(to: url.appendingPathComponent("real-raster-\(kind).png"))
+            for denoise in [false, true] {
+                try Self.shared.get().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: denoise))
+                    .pngData.write(to: url.appendingPathComponent("real-metal-\(kind)\(denoise ? "-denoised" : "").png"))
+            }
         }
     }
 }
