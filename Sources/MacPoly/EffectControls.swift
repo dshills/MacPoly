@@ -90,6 +90,7 @@ struct EffectCard<Actions: View>: View {
     let title: String
     let detail: String
     var isAlert = false
+    var hasActions = true
     let identifier: String
     @ViewBuilder let actions: Actions
 
@@ -104,7 +105,7 @@ struct EffectCard<Actions: View>: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)
-            if Actions.self != EmptyView.self { HStack(spacing: 8) { actions } }
+            if hasActions, Actions.self != EmptyView.self { HStack(spacing: 8) { actions } }
         }
         .controlSize(.small)
         .padding(10)

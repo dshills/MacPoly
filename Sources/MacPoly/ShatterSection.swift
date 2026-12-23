@@ -78,7 +78,7 @@ private struct ShatterForm: View {
         }
         .disabled(isLocked || isBreaking)
         if let failure = editor.effects.failure(for: object.id) {
-            EffectCard(symbol: "xmark.octagon.fill", tint: .red, title: "It could not be shattered", detail: failure.message, isAlert: true,
+            EffectCard(symbol: "xmark.octagon.fill", tint: .red, title: "It could not be shattered", detail: failure.message, isAlert: true, hasActions: failure.isRepairable,
                        identifier: "macpoly.shatter.problem") {
                 if failure.isRepairable {
                     Button("Repair Mesh") { if editor.autoRepairActiveMesh() != nil { editor.shatterSelected() } }
