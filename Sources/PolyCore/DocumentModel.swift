@@ -130,7 +130,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics?
     /// Smoke, fire or fog around an empty object. Nil on ordinary objects.
-    public var volume: SceneVolume?
+    @Boxed public var volume: SceneVolume?
 
     public init(
         id: ObjectID = ObjectID(),
