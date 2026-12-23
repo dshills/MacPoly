@@ -721,6 +721,22 @@ final class MacPolyUITests: XCTestCase {
     // MARK: - 5. Keyboard Navigation & Accessibility Identifiers
 
     @MainActor
+    func testImportSheetsWaitForAFile() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        for (item, name) in [("Import FBX…", "FBX"), ("Import USD / USDZ…", "USD")] {
+            app.menuBars.menuBarItems["File"].click()
+            app.menuItems[item].click()
+            let confirm = app.buttons["macpoly.exchange.confirmImport" + name]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            XCTAssertFalse(confirm.isEnabled)
+            XCTAssertTrue(app.buttons["macpoly.exchange.chooseFile"].isEnabled)
+            app.buttons["Cancel"].click()
+            XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        }
+    }
+
     func testKeyboardNavigationAndAccessibilityIdentifiers() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }

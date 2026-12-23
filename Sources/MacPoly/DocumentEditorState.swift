@@ -346,6 +346,8 @@ public final class DocumentEditorState {
         case importGLB
         case exportOBJ
         case importOBJ
+        case importFBX
+        case importUSD
 
         public var id: String {
             switch self {
@@ -354,9 +356,14 @@ public final class DocumentEditorState {
             case .importGLB: return "importGLB"
             case .exportOBJ: return "exportOBJ"
             case .importOBJ: return "importOBJ"
+            case .importFBX: return "importFBX"
+            case .importUSD: return "importUSD"
             }
         }
     }
+
+    /// Set by the window that shows this document. Call the beginImport functions instead.
+    @ObservationIgnored var presentImport: ((ExchangeSheetKind, URL?) -> Void)?
 
     // MARK: - Initialization
 
@@ -880,13 +887,6 @@ public final class DocumentEditorState {
             reportTransientError("Auto-Repair failed: \(err.localizedDescription)")
             return nil
         }
-    }
-
-    /// V2.0 Replace active document snapshot from a USD/USDZ import.
-    public func replaceDocumentFromImport(snapshot newSnapshot: DocumentSnapshot) {
-        self.snapshot = newSnapshot
-        self.selection = newSnapshot.defaultInitialSelection
-        self.reevaluateScene()
     }
 
     /// V2.0 Run deterministic rigid-body drop simulation on visible mesh objects and bake into an undoable AnimationClip.

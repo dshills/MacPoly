@@ -11,7 +11,8 @@ struct ExchangeOptions: Sendable, Equatable {
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
                    [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot]
                    [--allow-loss code,code] [--overwrite] [--json]
-           macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves] [--json]
+           macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
+                   [--static] [--json]
 
            macpoly exchange collection-preflight <scene.macpoly> --recipe <jobs.json> [--json]
            macpoly exchange collection-export <scene.macpoly> --recipe <jobs.json>
@@ -23,6 +24,7 @@ struct ExchangeOptions: Sendable, Equatable {
 
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
     Use --draco-bits 8...20 for lossy sequential Draco position and UV0 compression in GLB or glTF.
+    Use --static to leave out the skeletons, shape keys and clips of an FBX file.
     Use --svg-curves for editable Bézier models at 90 px/in with the origin at bottom left.
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
@@ -48,6 +50,7 @@ struct ExchangeOptions: Sendable, Equatable {
     var engine: GameAssetConvention?
     var asset = GameAssetRequest()
     var svgCurves = false
+    var staticOnly = false
     var overwrite = false
     let json: Bool
 
@@ -68,6 +71,7 @@ struct ExchangeOptions: Sendable, Equatable {
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
+            if token == "--static", op == .import { staticOnly = true; continue }
             if token == "--overwrite", op == .export { overwrite = true; continue }
             guard let value = tokens.next(), !value.isEmpty, !value.hasPrefix("--") else { throw invalid }
             switch (op,token) {
@@ -111,7 +115,7 @@ struct ExchangeOptions: Sendable, Equatable {
         }
         guard let format, dracoBits == nil || format == .glb || format == .gltf,
               engine.map({ GameAssetConvention.supported(by: format).contains($0) }) ?? true,
-              !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil),
+              !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil), !staticOnly || format == .fbx,
               op != .export || output?.pathExtension.lowercased() == format.rawValue else { throw invalid }
     }
 }
@@ -196,7 +200,7 @@ enum ExchangeCommand {
                 if options.svgCurves { profiles = [SVGCurveImport.profile] }
                 let imported = try options.svgCurves
                     ? SVGCurveImport.read(input)
-                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root)
+                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, fbx: .init(staticOnly: options.staticOnly))
                 report = imported.report
                 guard !imported.report.isBlocked, !imported.isPartialPreview else { throw ExchangeError.blocked(imported.report) }
                 guard !FileManager.default.fileExists(atPath: dest.path) else { throw POSIXError(.EEXIST) }

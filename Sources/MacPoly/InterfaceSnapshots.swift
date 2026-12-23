@@ -164,6 +164,9 @@ struct InterfacePicture {
         }
     }
 
+    /// Small files made by other apps. Run from the project folder.
+    private static func sample(_ path: String) -> URL { URL(fileURLWithPath: "Fixtures/Parity").appendingPathComponent(path) }
+
     static let all: [InterfacePicture] = [
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
@@ -198,6 +201,10 @@ struct InterfacePicture {
         InterfacePicture("sculpt-light", size: NSSize(width: 1280, height: 800), appearance: .light, stage: .sculpt),
         InterfacePicture("model-large", example: "SciFiSpacecraft", size: NSSize(width: 2560, height: 1400)) { editor($0).shadingMode = .sceneLit },
         InterfacePicture("export-light", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500) { $0.exportGLBAction(nil) },
+        InterfacePicture("import-fbx", settle: 2500) { $0.macPolyDocument.editorState.beginImportFBX(from: sample("fbx/rig.fbx")) },
+        InterfacePicture("import-fbx-light", appearance: .light, settle: 2500) { $0.importFBXAction(nil) },
+        InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
+        InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
     ]
 }

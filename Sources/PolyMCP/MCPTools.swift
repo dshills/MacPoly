@@ -1166,17 +1166,7 @@ internal struct MCPToolRegistry: Sendable {
                 required: ["object"]
             )
         ),
-        MCPToolSchema(
-            name: "import_usdz",
-            description: "Import a native Pixar USD (.usda) or Apple Quick Look (.usdz) file into the active document, restoring hierarchy, meshes, V-flipped UVs, UsdPreviewSurface PBR materials, embedded textures, cameras, and lights.",
-            inputSchema: MCPSchemaBuilder.object(
-                properties: [
-                    "path": MCPSchemaBuilder.string("Path to a .usdz or .usda file on disk."),
-                    "replaceScene": MCPSchemaBuilder.boolean("If true, replaces the current document with the imported USD scene (default true).")
-                ],
-                required: ["path"]
-            )
-        ),
+        usdImportSchema, fbxImportSchema,
         MCPToolSchema(
             name: "deliver_asset_package",
             description: "One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.",
@@ -4543,7 +4533,8 @@ internal struct MCPToolRegistry: Sendable {
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
-            case "import_usdz": return try await handleImportUSDZ(arguments)
+            case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
+            case "import_fbx": return try await importFile(arguments, formats: [.fbx], replaces: false)
             case "deliver_asset_package": return try await handleDeliverAssetPackage(arguments)
 
             // V2.2 Parametric Hard-Surface Generators & Auto Studio Stage
@@ -9613,29 +9604,6 @@ internal struct MCPToolRegistry: Sendable {
             "obstacleCount": .int(Int64(obstacles.count)),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
-        ]))
-    }
-
-    private func handleImportUSDZ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let pathStr = try requireString("path", in: args)
-        let url = URL(fileURLWithPath: pathStr)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw MCPToolError(code: "FILE_NOT_FOUND", message: "USD/USDZ file not found at '\(pathStr)'.")
-        }
-        let data = try Data(contentsOf: url)
-        let stem = url.deletingPathExtension().lastPathComponent
-        let imported = try USDImporter.importUSD(data: data, name: stem.isEmpty ? "Imported USD" : stem)
-        let replaceScene = args["replaceScene"]?.boolValue ?? true
-        if replaceScene {
-            await host.replaceDocument(snapshot: imported.snapshot, selection: imported.snapshot.defaultInitialSelection, fileURL: nil)
-        }
-        return .json(.object([
-            "path": .string(url.path),
-            "importedObjectCount": .int(Int64(imported.importedObjectCount)),
-            "importedMeshCount": .int(Int64(imported.importedMeshCount)),
-            "importedMaterialCount": .int(Int64(imported.importedMaterialCount)),
-            "importedImageCount": .int(Int64(imported.importedImageCount)),
-            "warnings": .array(imported.warnings.map { .string($0) })
         ]))
     }
 

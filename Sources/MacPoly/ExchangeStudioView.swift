@@ -106,7 +106,7 @@ struct ExchangeStudioView: View {
                         Toggle("Editable Bézier curves", isOn: $svgCurves)
                             .accessibilityIdentifier("macpoly.exchange.svgCurves")
                     }
-                    if [.obj,.gltf,.usd,.usda,.usdc].contains(format) {
+                    if [.obj,.gltf,.fbx,.usd,.usda,.usdc].contains(format) {
                         Button("Authorize Folder…", action: chooseRoot)
                         if let root {
                             Text(root.path).lineLimit(1).truncationMode(.middle)

@@ -678,6 +678,27 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertEqual(json["documentHash"] as? String, scene.semanticHash())
     }
 
+    func testCLIImportsFBXAndBinaryUSD() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let folder = try makeTempDirectory(), fixtures = projectRootURL().appendingPathComponent("Fixtures/Parity")
+        func run(_ file: String, _ name: String, _ options: String...) throws -> (code: Int32, snapshot: DocumentSnapshot?) {
+            let output = folder.appendingPathComponent(name + ".macpoly")
+            let result = try runCLI(executable: cli, arguments: ["exchange", "import", fixtures.appendingPathComponent(file).path, "--output", output.path] + options + ["--json"])
+            return (result.exitCode, result.exitCode == 0 ? try PackageReader().read(at: output).snapshot : nil)
+        }
+        let rig = try XCTUnwrap(run("fbx/rig.fbx", "Rig").snapshot)
+        XCTAssertEqual(rig.skeletons.count, 1)
+        XCTAssertFalse(rig.clips.isEmpty)
+        let still = try XCTUnwrap(run("fbx/rig.fbx", "Still", "--static").snapshot)
+        XCTAssertTrue(still.skeletons.isEmpty && still.clips.isEmpty)
+        XCTAssertFalse(still.meshes.isEmpty)
+        XCTAssertEqual(try run("usd/layers.usdz", "Layers").snapshot?.objects.values.count { $0.kind.meshData != nil }, 8)
+        XCTAssertNotEqual(try run("usd/layers.usdz", "Wrong", "--static").code, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Wrong.macpoly").path))
+    }
+
     func testCLIAuthorsAndExportsGameAssets() throws {
         guard let cli = locateCLIExecutable() else {
             throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
