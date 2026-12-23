@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PolyGeometry
 import simd
 
 /// Solved positions of every base mesh vertex over a range of frames, in the object's local space.
@@ -55,14 +56,32 @@ public struct MeshMotion: Hashable, Sendable {
 
     /// `frames` holds the local positions in base mesh vertex order.
     public init(mesh: MeshHandle, fps: Double, startFrame: Int, frames: [[SIMD3<Double>]]) throws {
-        let count = mesh.vertices.count
-        guard frames.allSatisfy({ $0.count == count && $0.allSatisfy(\.isFinite) }),
-              frames.count <= PhysicsWorld.maximumFrames, frames.count * count * 6 <= Self.maximumBytes else {
-            throw PolyCoreError.invalidOperation("This motion is too large to keep. Use fewer frames or a lighter mesh.")
+        var recorder = try Recorder(mesh: mesh, frameCount: frames.count)
+        for frame in frames { try recorder.append(frame) }
+        self = try recorder.motion(fps: fps, startFrame: startFrame)
+    }
+
+    /// Packs one frame at a time, so that a long run never holds every position at full size.
+    public struct Recorder: Sendable {
+        private let vertexCount: Int
+        private let frameCount: Int
+        private let topology: String
+        private var lower = [SIMD3<Float>](), upper = [SIMD3<Float>](), samples = Data()
+
+        public init(mesh: MeshHandle, frameCount: Int) throws {
+            vertexCount = mesh.vertexCount
+            guard (1...PhysicsWorld.maximumFrames).contains(frameCount), vertexCount <= MeshMotion.maximumBytes / 6 / frameCount else {
+                throw PolyCoreError.invalidOperation("This motion is too large to keep. Use fewer frames or a lighter mesh.")
+            }
+            self.frameCount = frameCount
+            topology = MeshMotion.topology(of: mesh)
+            samples.reserveCapacity(frameCount * vertexCount * 6)
         }
-        var lower = [SIMD3<Float>](), upper = [SIMD3<Float>](), words = [UInt16]()
-        words.reserveCapacity(frames.count * count * 3)
-        for frame in frames {
+
+        public mutating func append(_ frame: [SIMD3<Double>]) throws {
+            guard lower.count < frameCount, frame.count == vertexCount, frame.allSatisfy(\.isFinite) else {
+                throw PolyCoreError.invalidOperation("Invalid mesh motion. Simulate the object again.")
+            }
             var low = SIMD3<Double>(repeating: .infinity), high = -low
             for point in frame { low = simd_min(low, point); high = simd_max(high, point) }
             // Rounding to Float must not leave a point outside its frame's bounds.
@@ -72,6 +91,8 @@ public struct MeshMotion: Hashable, Sendable {
                 h[axis] = Float(high[axis]); if Double(h[axis]) < high[axis] { h[axis] = h[axis].nextUp }
             }
             let base = SIMD3<Double>(l), size = SIMD3<Double>(h) - base
+            var words = [UInt16]()
+            words.reserveCapacity(vertexCount * 3)
             for point in frame {
                 for axis in 0..<3 {
                     let step = size[axis] > 0 ? (point[axis] - base[axis]) / size[axis] * 65535 : 0
@@ -80,9 +101,16 @@ public struct MeshMotion: Hashable, Sendable {
             }
             lower.append(l)
             upper.append(h)
+            words.withUnsafeBytes { samples.append(contentsOf: $0) }
         }
-        try self.init(fps: fps, startFrame: startFrame, vertexCount: count, topology: Self.topology(of: mesh),
-                      lower: lower, upper: upper, samples: words.withUnsafeBytes { Data($0) })
+
+        public func motion(fps: Double, startFrame: Int) throws -> MeshMotion {
+            guard lower.count == frameCount else {
+                throw PolyCoreError.invalidOperation("Invalid mesh motion. Simulate the object again.")
+            }
+            return try MeshMotion(fps: fps, startFrame: startFrame, vertexCount: vertexCount, topology: topology,
+                                  lower: lower, upper: upper, samples: samples)
+        }
     }
 
     /// Positions at a frame of the motion. Between two frames they blend, outside the range the nearest frame holds.
@@ -107,11 +135,13 @@ public struct MeshMotion: Hashable, Sendable {
     }
 
     public func matches(_ mesh: MeshHandle) -> Bool {
-        mesh.vertices.count == vertexCount && Self.topology(of: mesh) == topology
+        mesh.vertexCount == vertexCount && Self.topology(of: mesh) == topology
     }
 
     /// Moving points does not change it. Adding, removing or reconnecting them does.
     public static func topology(of mesh: MeshHandle) -> String {
+        // The records are the mesh's own memory.
+        defer { withExtendedLifetime(mesh) {} }
         var hash = SHA256()
         let corners = mesh.corners
         var words = [UInt64]()
@@ -124,6 +154,58 @@ public struct MeshMotion: Hashable, Sendable {
         }
         words.withUnsafeBytes { hash.update(bufferPointer: $0) }
         return hash.finalize().hexText
+    }
+}
+
+extension MeshHandle {
+    /// The same mesh with its points moved. Authored corner normals turn with the surface around them.
+    public func moving(to positions: [SIMD3<Double>]) -> Result<MeshHandle, PolyCoreError> {
+        defer { withExtendedLifetime(self) {} }
+        let authored = UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue)
+        guard positions.count == vertexCount, corners.contains(where: { $0.flags & authored != 0 }) else {
+            return rebuildingWithPositions(positions)
+        }
+        let corners = corners, rest = vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        var indices = [UInt64: Int](minimumCapacity: rest.count)
+        for (index, vertex) in vertices.enumerated() { indices[vertex.id] = index }
+        let place = corners.map { indices[$0.vertexID] ?? 0 }
+
+        // How the surface turned at each corner, then the mean of those turns at each vertex.
+        func frame(_ points: [SIMD3<Double>], _ before: Int, _ at: Int, _ after: Int) -> simd_double3x3? {
+            guard let along = (points[after] - points[at]).normalized(),
+                  let normal = simd_cross(along, points[before] - points[at]).normalized() else { return nil }
+            return simd_double3x3(columns: (along, simd_cross(normal, along), normal))
+        }
+        var turns = [simd_double3x3](repeating: .init(0), count: rest.count)
+        for face in faces {
+            let start = Int(face.cornerStart), count = Int(face.cornerCount)
+            for corner in 0..<count {
+                let before = place[start + (corner + count - 1) % count], at = place[start + corner], after = place[start + (corner + 1) % count]
+                guard let old = frame(rest, before, at, after), let new = frame(positions, before, at, after) else { continue }
+                turns[at] += new * old.transpose
+            }
+        }
+        for index in turns.indices { turns[index] = Self.nearestRotation(turns[index]) }
+        let normals = corners.enumerated().map { index, corner -> SIMD3<Float> in
+            guard corner.flags & authored != 0 else { return .zero }
+            let normal = SIMD3(Double(corner.splitNormal.x), Double(corner.splitNormal.y), Double(corner.splitNormal.z))
+            return SIMD3<Float>((turns[place[index]] * normal).normalized() ?? normal)
+        }
+        return replacing(positions: positions, cornerNormals: normals)
+    }
+
+    private static func nearestRotation(_ sum: simd_double3x3) -> simd_double3x3 {
+        var turn = sum
+        for _ in 0..<20 {
+            let size = simd_determinant(turn)
+            // Opposite turns cancel out. There is no sensible mean, so leave the normals alone.
+            guard size.isFinite, size > 1e-9 else { return matrix_identity_double3x3 }
+            let next = 0.5 * (turn + turn.inverse.transpose)
+            let change = next - turn
+            turn = next
+            if simd_length(change.columns.0) + simd_length(change.columns.1) + simd_length(change.columns.2) < 1e-12 { break }
+        }
+        return turn
     }
 }
 

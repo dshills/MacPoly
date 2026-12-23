@@ -104,8 +104,6 @@ final class PhysicsProjectTests: XCTestCase {
     func testRunSaveAndRemove() async throws {
         let (folder, source) = try project(physics: true)
         let output = folder.appendingPathComponent("Solved.macpoly"), plain = folder.appendingPathComponent("Plain.macpoly")
-        try XCTSkipIf(try PackageReader().read(at: source).snapshot.objects.values.allSatisfy { $0.physics == nil },
-                      "Projects do not store physics in this build yet.")
         let seen = OSAllocatedUnfairLock(initialState: [Double]())
         let ran = try await PhysicsProjectJob(operation: .run, source: source, output: output, frames: 5...20).perform(with: fake) { value in
             seen.withLock { $0.append(value) }

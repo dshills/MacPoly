@@ -379,9 +379,6 @@ final class PhysicsToolTests: XCTestCase {
         let stage = stage(.live), upper = try XCTUnwrap(stage.ids["Upper"])
         _ = await stage.call("object_physics", "apply", ["objects": names("Upper")])
         _ = await stage.call("physics_scene", "set", ["endFrame": .int(48)])
-        let ready = await stage.scene()
-        // The stand-in for the engine finds nothing to move in any scene.
-        try XCTSkipIf(PhysicsRun.status(of: ready) == .empty, "The physics engine is not part of this build yet.")
         let ran = await stage.call("physics_simulate", "run")
         XCTAssertFalse(ran.isError, ran.parsedText?.toPrettyJSONString() ?? "")
         XCTAssertEqual(ran.parsedText?.objectValue?["status"], .string("current"))

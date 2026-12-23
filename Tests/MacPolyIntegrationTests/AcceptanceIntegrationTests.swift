@@ -769,7 +769,6 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertTrue(try runCLI(executable: cli, arguments: ["physics", "--help"]).stdoutString.contains("remove"))
     }
 
-    /// Needs the real engine and the storage of physics.
     func testCLISimulatesAndSaves() throws {
         guard let cli = locateCLIExecutable() else {
             throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
@@ -778,9 +777,7 @@ final class AcceptanceIntegrationTests: XCTestCase {
         var scene = DocumentSnapshot.makeDefault()
         let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
         scene.objects[cube]?.physics = ObjectPhysics()
-        try XCTSkipIf(PhysicsRun.status(of: scene) == .empty, "The physics engine is not part of this build yet.")
         _ = try PackageWriter().write(snapshot: scene, to: source)
-        try XCTSkipIf(try PackageReader().read(at: source).snapshot.objects[cube]?.physics == nil, "Projects do not store physics in this build yet.")
         let ran = try runCLI(executable: cli, arguments: ["physics", source.path, "run", "--output", output.path, "--frames", "0:24", "--json"])
         XCTAssertEqual(ran.exitCode, 0, ran.stdoutString)
         XCTAssertTrue(ran.stderrString.contains("Simulating 100%"))

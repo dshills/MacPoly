@@ -233,7 +233,7 @@ public extension MeshHandle {
     }
 
     /// The same mesh with new vertex positions and, where a corner has an authored normal, new normals.
-    private func replacing(positions: [SIMD3<Double>], cornerNormals: [SIMD3<Float>]?) -> Result<MeshHandle, PolyCoreError> {
+    internal func replacing(positions: [SIMD3<Double>], cornerNormals: [SIMD3<Float>]?) -> Result<MeshHandle, PolyCoreError> {
         guard let cornerNormals else { return rebuildingWithPositions(positions) }
         var output: PGMeshRef?
         var list = PGDiagnosticList(items: nil, count: 0)
