@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + referencePictureSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4467,6 +4467,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "mesh_groom": return try await handleGroom(arguments)
+            case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
             case "mesh_inspect": return try await handleMeshInspect(arguments)
@@ -8858,7 +8859,7 @@ internal struct MCPToolRegistry: Sendable {
         return value
     }
 
-    private func resolvePathURL(_ path: String) -> URL {
+    func resolvePathURL(_ path: String) -> URL {
         let expanded = NSString(string: path).expandingTildeInPath
         return URL(fileURLWithPath: expanded)
     }

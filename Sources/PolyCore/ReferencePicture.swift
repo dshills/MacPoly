@@ -85,6 +85,34 @@ public struct ReferencePicture: Identifiable, Equatable, Sendable {
         isVisible && opacity > 0 && (!onlyStraightOn || isStraightOn(forward: forward))
     }
 
+    // MARK: - Placement
+
+    /// The side a viewer looking along `forward` would call the front of a new picture.
+    public static func facing(forward: SIMD3<Double>) -> Facing {
+        Facing.allCases.max { simd_dot($0.rotation.rotate(SIMD3(0, 0, 1)), -forward) < simd_dot($1.rotation.rotate(SIMD3(0, 0, 1)), -forward) }!
+    }
+
+    /// A picture as tall as the model it faces and centered on it, or 2 m tall and standing on the ground in an empty scene.
+    public static func placed(name: String, image: ImageResource, facing: Facing, around bounds: BoundingBox3d) -> Self {
+        let up = facing.rotation.rotate(SIMD3(0, 1, 0))
+        let extent = bounds.isValid ? abs(simd_dot(bounds.max - bounds.min, up)) : 0
+        let height = extent >= 0.001 ? min(extent, 1e4) : 2
+        let center = bounds.isValid ? bounds.center : facing == .top || facing == .bottom ? .zero : SIMD3(0, height / 2, 0)
+        var size = size(imageWidth: image.width, imageHeight: image.height, height: height)
+        // A long strip keeps its shape inside the allowed range.
+        size *= min(1, sizeRange.upperBound / size.x)
+        size *= max(1, sizeRange.lowerBound / min(size.x, size.y))
+        return Self(name: name, imageID: image.id, position: center, rotation: facing.rotation, size: size)
+    }
+
+    /// Turned square to a viewer and moved to the middle of the view, as far away as it was.
+    public mutating func face(eye: SIMD3<Double>, right: SIMD3<Double>, up: SIMD3<Double>, distance: Double) {
+        let back = simd_cross(right, up)
+        rotation = Quatd.fromRotationMatrix(simd_double3x3(columns: (right, up, back))).normalized() ?? rotation
+        let current = simd_dot(position - eye, -back)
+        position = eye - back * (current > 0.01 ? current : distance)
+    }
+
     // MARK: - Points
 
     /// World position of a point on the picture as it is seen: (0, 0) is its top left, (1, 1) its bottom right.

@@ -192,3 +192,40 @@ final class ReferencePictureTests: XCTestCase {
         XCTAssertLessThanOrEqual(ReferencePicture.uniqueName(String(repeating: "é", count: 200), among: []).utf8.count, 150)
     }
 }
+
+extension ReferencePictureTests {
+    func testNewPictureMatchesTheModelAndTheView() {
+        let file = PolyCore.ImageResource(name: "Side.png", format: .png, width: 400, height: 200, encodedBytes: Data([1]))
+        let bounds = BoundingBox3d(min: SIMD3(-1, 0, -3), max: SIMD3(1, 4, 3))
+        let side = ReferencePicture.placed(name: "Side", image: file, facing: .right, around: bounds)
+        XCTAssertEqual(side.size, SIMD2(8, 4))
+        XCTAssertEqual(side.position, SIMD3(0, 2, 0))
+        XCTAssertEqual(ReferencePicture.placed(name: "Plan", image: file, facing: .top, around: bounds).size.y, 6, accuracy: 1e-9)
+        let alone = ReferencePicture.placed(name: "Side", image: file, facing: .front, around: .empty)
+        XCTAssertEqual(alone.position, SIMD3(0, 1, 0), "Stands on the ground")
+        var strip = file
+        strip.width = 30_000
+        strip.height = 1
+        XCTAssertNoThrow(try ReferencePicture.placed(name: "Strip", image: strip, facing: .front, around: .empty).validate())
+        strip.width = 1
+        strip.height = 30_000
+        XCTAssertNoThrow(try ReferencePicture.placed(name: "Strip", image: strip, facing: .front, around: .empty).validate())
+
+        XCTAssertEqual(ReferencePicture.facing(forward: SIMD3(0.1, -0.2, -1)), .front)
+        XCTAssertEqual(ReferencePicture.facing(forward: SIMD3(-1, -0.2, -0.3)), .right)
+        XCTAssertEqual(ReferencePicture.facing(forward: SIMD3(0, -1, 0)), .top)
+
+        let eye = SIMD3(4.0, 3, 6), camera = CameraMath.cameraWorldTransform(eye: eye, target: .zero)
+        let right = camera.rotation.rotate(SIMD3(1, 0, 0)), up = camera.rotation.rotate(SIMD3(0, 1, 0))
+        var turned = alone
+        turned.face(eye: eye, right: right, up: up, distance: 5)
+        let forward = camera.rotation.rotate(SIMD3(0, 0, -1))
+        XCTAssertTrue(turned.isStraightOn(forward: forward))
+        XCTAssertNil(turned.facing)
+        XCTAssertEqual(simd_dot(turned.position - eye, forward), simd_dot(alone.position - eye, forward), accuracy: 1e-9)
+        XCTAssertLessThan(simd_length(simd_cross(turned.position - eye, forward)), 1e-9, "In the middle of the view")
+        turned.position = eye - forward
+        turned.face(eye: eye, right: right, up: up, distance: 5)
+        XCTAssertEqual(simd_distance(turned.position, eye), 5, accuracy: 1e-9, "Never behind the viewer")
+    }
+}
