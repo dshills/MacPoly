@@ -93,6 +93,7 @@ internal struct BenchmarkOptions: Sendable, Equatable {
     let seed: UInt32
     let quick: Bool
     let json: Bool
+    var scenePath: String? = nil
 }
 
 internal struct MCPOptions: Sendable, Equatable {
@@ -923,6 +924,7 @@ internal enum CLIArgumentParser {
     private static func parseBenchmark(_ args: [String]) throws -> BenchmarkOptions {
         let jsonHint = args.contains("--json")
         var outputPath: String?
+        var scenePath: String?
         var seed: UInt32 = 421
         var quick = false
         var json = false
@@ -941,6 +943,8 @@ internal enum CLIArgumentParser {
                 switch flag {
                 case "--output", "-o":
                     outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--scene":
+                    scenePath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                 case "--seed":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                     guard let parsed = UInt32(val) else {
@@ -962,7 +966,7 @@ internal enum CLIArgumentParser {
                         command: nil,
                         code: "cli.unknown_option",
                         message: "Unknown option '\(flag)' for 'benchmark'.",
-                        suggestedAction: "Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
+                        suggestedAction: "Usage: macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
                         jsonRequested: jsonHint
                     )
                 }
@@ -971,14 +975,14 @@ internal enum CLIArgumentParser {
                     command: nil,
                     code: "cli.unexpected_arguments",
                     message: "Unexpected positional argument '\(token)' for 'benchmark'.",
-                    suggestedAction: "Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
+                    suggestedAction: "Usage: macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
                     jsonRequested: jsonHint
                 )
             }
             i += 1
         }
 
-        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json)
+        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json, scenePath: scenePath)
     }
 
     // MARK: - mcp
@@ -1153,12 +1157,13 @@ internal enum CLIArgumentParser {
         case "sequence": return SequenceOptions.help
         case "benchmark":
             return """
-            Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+            Usage: macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]
 
             Runs deterministic seed-421 geometry, evaluation, Metal offscreen rendering,
             100 MiB package storage, and cancellation latency benchmarks (T20 / PERF-01).
 
             Options:
+              --scene <package>       Time opening, playback, orbiting and frame drawing of a real scene instead.
               --output <jsonPath>     Write benchmark JSON report to file path.
               --seed <N>              Deterministic RNG seed (default: 421).
               --quick                 Reduced sample counts for fast smoke verification.
@@ -1195,7 +1200,7 @@ internal enum CLIArgumentParser {
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export|game-asset [options]
               macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]
               macpoly sequence <edit.mpsequence> --output <directory> [options]
-              macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+              macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
               macpoly --version

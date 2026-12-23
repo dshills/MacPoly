@@ -1,0 +1,173 @@
+import Foundation
+import Metal
+import simd
+import PolyCore
+import PolyEvaluation
+
+/// One material on one mesh, converted to shader inputs once and shared by every
+/// object, pass and camera move that draws the same evaluated scene.
+final class SurfaceBinding: @unchecked Sendable {
+    let uniforms: MaterialUniforms
+    /// Shadow and picking passes sample only the base color, for alpha cutouts.
+    let baseColorUniforms: MaterialUniforms
+    let layout: SurfaceMapUniforms
+    let samplers: [any MTLSamplerState]
+    let doubleSided: Bool
+    let isBlend: Bool
+    let isCutout: Bool
+
+    static let defaultMaterial = MaterialResource(name: "Default")
+
+    init(material: MaterialResource, layout: SurfaceMapUniforms, cache: GPUResourceCache) {
+        self.layout = layout
+        samplers = MapRole.allCases.map { cache.sampler(for: $0.binding(material)) }
+        doubleSided = material.doubleSided
+        isBlend = material.alphaMode == .blend
+        if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
+        uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
+        baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
+    }
+
+    private static func uniforms(_ material: MaterialResource, layout: SurfaceMapUniforms, roles: [MapRole]) -> MaterialUniforms {
+        var flags: UInt32 = 0
+        for role in roles where role.binding(material) != nil { flags |= role.textureFlag }
+        if case .mask = material.alphaMode {
+            flags |= MaterialUniforms.flagAlphaModeMask
+        }
+        if material.doubleSided {
+            flags |= MaterialUniforms.flagDoubleSided
+        }
+        if case .blend = material.alphaMode { flags |= 1 << 16 }
+        if material.baseColorTexture != nil && layout.base.z == 0 && layout.base.w == .max {
+            flags |= MaterialUniforms.flagHasMissingTexture
+        }
+        flags |= ((material.surfacePattern.shaderCode & 0xFF) << 8)
+
+        return MaterialUniforms(
+            baseColorFactor: SIMD4<Float>(
+                Float(material.baseColorFactor.x),
+                Float(material.baseColorFactor.y),
+                Float(material.baseColorFactor.z),
+                Float(material.baseColorFactor.w)
+            ),
+            emissiveFactor: SIMD3<Float>(
+                Float(material.emissiveFactor.x),
+                Float(material.emissiveFactor.y),
+                Float(material.emissiveFactor.z)
+            ),
+            alphaCutoff: Float(material.alphaMode.alphaCutoff),
+            metallicFactor: Float(material.metallicFactor),
+            roughnessFactor: Float(material.roughnessFactor),
+            normalScale: Float(material.normalScale),
+            occlusionStrength: Float(material.occlusionStrength),
+            clearcoatFactor: Float(material.clearcoatFactor),
+            clearcoatRoughness: Float(material.clearcoatRoughness),
+            sheenColor: SIMD3<Float>(
+                Float(material.sheenColor.x),
+                Float(material.sheenColor.y),
+                Float(material.sheenColor.z)
+            ),
+            sheenRoughness: Float(material.sheenRoughness),
+            transmissionFactor: Float(material.transmissionFactor),
+            ior: Float(material.ior),
+            iridescenceFactor: Float(min(max(material.iridescenceFactor, 0.0), 1.0)),
+            iridescenceThicknessNM: Float(min(max(material.iridescenceThicknessNM, 100.0), 1200.0)),
+            patternScale: Float(max(0.05, min(100.0, material.patternScale))),
+            subsurfaceColor: SIMD3<Float>(
+                Float(material.subsurfaceColor.x),
+                Float(material.subsurfaceColor.y),
+                Float(material.subsurfaceColor.z)
+            ),
+            subsurfaceFactor: Float(min(max(material.subsurfaceFactor, 0.0), 1.0)),
+            flags: flags
+        )
+    }
+}
+
+extension MapRole {
+    var textureFlag: UInt32 {
+        switch self {
+        case .base: MaterialUniforms.flagHasBaseColorTex
+        case .normal: MaterialUniforms.flagHasNormalTex
+        case .combined: MaterialUniforms.flagHasMetallicRoughnessTex
+        case .emission: MaterialUniforms.flagHasEmissiveTex
+        case .occlusion: MaterialUniforms.flagHasOcclusionTex
+        }
+    }
+
+    var textureSlot: Int {
+        switch self {
+        case .base: ShaderTextureIndex.baseColor
+        case .normal: ShaderTextureIndex.normal
+        case .combined: ShaderTextureIndex.metallicRoughness
+        case .emission: ShaderTextureIndex.emissive
+        case .occlusion: ShaderTextureIndex.occlusion
+        }
+    }
+}
+
+/// Binds scene-wide textures when a pass begins, then only what differs between consecutive materials.
+final class MaterialBinder {
+    private let encoder: any MTLRenderCommandEncoder
+    private let maps: SurfaceMaps
+    private let cache: GPUResourceCache
+    private let roles: [MapRole]
+    private let baseColorOnly: Bool
+    private var current: SurfaceBinding?
+    private var bound: (any MTLRenderPipelineState)?
+    /// When set, the pipeline follows each material: `tested` for those that can discard pixels.
+    var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
+
+    /// A pass without a shadow texture draws depth or IDs and reads only base color.
+    init(encoder: any MTLRenderCommandEncoder, maps: SurfaceMaps, cache: GPUResourceCache,
+         shadow: (texture: any MTLTexture, sampler: any MTLSamplerState)? = nil) {
+        self.encoder = encoder
+        self.maps = maps
+        self.cache = cache
+        baseColorOnly = shadow == nil
+        roles = shadow == nil ? [.base] : MapRole.allCases
+        var empty = SIMD2<UInt32>.zero
+        if let coordinates = maps.coordinates {
+            encoder.setVertexBuffer(coordinates, offset: 0, index: 6)
+        } else {
+            encoder.setVertexBytes(&empty, length: 8, index: 6)
+        }
+        if let tiles = maps.tileTable {
+            encoder.setFragmentBuffer(tiles, offset: 0, index: 6)
+        } else {
+            encoder.setFragmentBytes(&empty, length: 8, index: 6)
+        }
+        for role in roles { encoder.setFragmentTexture(maps.texture(role), index: role.textureSlot) }
+        if let shadow {
+            encoder.setFragmentTexture(shadow.texture, index: ShaderTextureIndex.shadowMap)
+            encoder.setFragmentSamplerState(shadow.sampler, index: ShaderTextureIndex.shadowMap)
+        }
+    }
+
+    func surface(_ instance: RenderInstance, slot: UInt32, hash: String) -> SurfaceBinding {
+        let slot = Int(slot)
+        return maps.surface(slot < instance.materialSlots.count ? instance.materialSlots[slot] : nil, hash: hash, cache: cache)
+    }
+
+    func bind(_ surface: SurfaceBinding) {
+        guard surface !== current else { return }
+        if let pipelines {
+            // Shadows also drop fully transparent parts of blended surfaces.
+            let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
+            let wanted = tested ? pipelines.tested : pipelines.opaque
+            if wanted !== bound {
+                encoder.setRenderPipelineState(wanted)
+                bound = wanted
+            }
+        }
+        var layout = surface.layout
+        encoder.setVertexBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
+        encoder.setFragmentBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
+        for role in roles where current?.samplers[role.rawValue] !== surface.samplers[role.rawValue] {
+            encoder.setFragmentSamplerState(surface.samplers[role.rawValue], index: role.textureSlot)
+        }
+        var uniforms = baseColorOnly ? surface.baseColorUniforms : surface.uniforms
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+        current = surface
+    }
+}

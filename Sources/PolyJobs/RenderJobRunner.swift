@@ -570,7 +570,21 @@ public enum RenderJobRunner {
             }
         }
 
-        for frame in preflight.framesToRender {
+        let evaluate: @Sendable (Int) -> RenderPacket = { frame in
+            evaluator.evaluate(
+                snapshot: request.snapshot,
+                clipID: preflight.resolvedClipID,
+                frame: frame,
+                quality: .full,
+                cameraObjectID: preflight.resolvedCameraID,
+                aspectRatio: settings.aspectRatio
+            )
+        }
+        var ahead: FrameAhead?
+        // An early exit must not leave an evaluation running after its memory lease ends.
+        defer { _ = ahead?.packet() }
+
+        for (position, frame) in preflight.framesToRender.enumerated() {
             // 1. Check cancellation BEFORE starting frame
             if checkCancelled() {
                 try? persistSequenceManifest(status: "cancelled")
@@ -584,14 +598,8 @@ public enum RenderJobRunner {
             let frameStart = CFAbsoluteTimeGetCurrent()
 
             // 2. Evaluate frozen snapshot at frame
-            let packet = evaluator.evaluate(
-                snapshot: request.snapshot,
-                clipID: preflight.resolvedClipID,
-                frame: frame,
-                quality: .full,
-                cameraObjectID: preflight.resolvedCameraID,
-                aspectRatio: settings.aspectRatio
-            )
+            let packet = ahead?.packet() ?? evaluate(frame)
+            ahead = nil
 
             if packet.hasBlockingErrors {
                 let errDiags = packet.diagnostics.filter { $0.severity == .error }
@@ -623,7 +631,12 @@ public enum RenderJobRunner {
                 return cancelled
             }
 
-            // 4. Render frame to color-tagged sRGB PNG
+            // 4. Render frame to color-tagged sRGB PNG, preparing the next one meanwhile.
+            // Rendering and publishing still happen strictly in frame order.
+            if position + 1 < preflight.framesToRender.count {
+                let next = preflight.framesToRender[position + 1]
+                ahead = FrameAhead { evaluate(next) }
+            }
             let pngData: Data
             do {
                 pngData = try backend.renderFrame(
@@ -961,5 +974,25 @@ public enum RenderJobRunner {
         default:
             return .ioError(error.localizedDescription)
         }
+    }
+}
+
+/// One frame evaluated on another thread while the previous frame renders.
+private final class FrameAhead {
+    private let result = OSAllocatedUnfairLock<RenderPacket?>(initialState: nil)
+    private let work: DispatchWorkItem
+
+    init(_ evaluate: @escaping @Sendable () -> RenderPacket) {
+        work = DispatchWorkItem { [result] in
+            let packet = evaluate()
+            result.withLock { $0 = packet }
+        }
+        DispatchQueue.global(qos: .utility).async(execute: work)
+    }
+
+    /// Waits for the evaluation. Waiting on the work item also raises its priority to the caller's.
+    func packet() -> RenderPacket? {
+        work.wait()
+        return result.withLock { $0 }
     }
 }

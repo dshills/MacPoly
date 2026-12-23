@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import os
 import simd
 import PolyCore
 import PolyEvaluation
@@ -235,6 +236,19 @@ final class SurfaceMaps: @unchecked Sendable {
     }
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }
+
+    private let surfaces = OSAllocatedUnfairLock<[SurfaceKey: SurfaceBinding]>(initialState: [:])
+
+    /// Shader inputs for a material slot. Empty slots and missing materials use the default material.
+    func surface(_ id: MaterialID?, hash: String, cache: GPUResourceCache) -> SurfaceBinding {
+        let key = SurfaceKey(hash: hash, material: id ?? SurfaceBinding.defaultMaterial.id)
+        if let known = surfaces.withLock({ $0[key] }) { return known }
+        let material = materials[key.material] ?? SurfaceBinding.defaultMaterial
+        let layout = layouts[SurfaceKey(hash: hash, material: material.id)] ?? SurfaceMapUniforms()
+        let made = SurfaceBinding(material: material, layout: layout, cache: cache)
+        surfaces.withLock { $0[key] = made }
+        return made
+    }
 }
 
 private extension TilePaintStroke.PreviewRegion {

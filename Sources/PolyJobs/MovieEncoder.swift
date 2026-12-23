@@ -572,7 +572,7 @@ public final class MovieEncoder: Sendable {
         }
 
         let digest = hasher.finalize()
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        let hex = digest.hexText
         return (totalBytes, hex)
     }
 }

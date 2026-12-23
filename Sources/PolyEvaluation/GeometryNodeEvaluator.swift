@@ -53,7 +53,7 @@ public enum GeometryNodeEvaluator {
         encoder.outputFormatting = [.sortedKeys]
         if let jsonData = try? encoder.encode(graph) {
             let digest = SHA256.hash(data: jsonData)
-            return digest.map { String(format: "%02x", $0) }.joined()
+            return digest.hexText
         }
         // Deterministic fallback if JSONEncoder ever fails (e.g., non-finite parameter)
         var hasher = SHA256()
@@ -74,7 +74,7 @@ public enum GeometryNodeEvaluator {
             hasher.update(data: Data(link.toSocket.utf8))
         }
         let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 
     /// Evaluates a procedural `GeometryNodeGraph` DAG against `inputMesh`.
@@ -685,7 +685,7 @@ public enum GeometryNodeEvaluator {
             feedDouble(pt.scale)
         }
         let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 
     // MARK: - 3D fBM Noise Vertex Displacement

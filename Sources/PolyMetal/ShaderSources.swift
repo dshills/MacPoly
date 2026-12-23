@@ -2671,6 +2671,10 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
     return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
 }
 
+// Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
+// cut-out materials need it, so opaque surfaces use a version compiled without it.
+constant bool kAlphaCutout [[function_constant(0)]];
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -2706,7 +2710,7 @@ fragment float4 pbr_fragment_instanced(
         baseColor *= texSample;
     }
 
-    if ((mat.flags & kMatFlagAlphaMask) != 0u) {
+    if (kAlphaCutout && (mat.flags & kMatFlagAlphaMask) != 0u) {
         if (baseColor.a < mat.emissiveFactor.w) {
             discard_fragment();
         }

@@ -9665,7 +9665,7 @@ internal struct MCPToolRegistry: Sendable {
         let includeBase64 = args["includeBase64Preview"]?.boolValue ?? true
 
         func sha256Hex(_ data: Data) -> String {
-            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            SHA256.hash(data: data).hexText
         }
 
         let evaluator = SceneEvaluator()
@@ -11725,7 +11725,7 @@ internal struct MCPToolRegistry: Sendable {
         let bounces = max(2, min(12, args["bounces"]?.intValue ?? 6))
 
         func sha256Hex(_ data: Data) -> String {
-            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            SHA256.hash(data: data).hexText
         }
 
         let startTime = CFAbsoluteTimeGetCurrent()
@@ -12751,7 +12751,7 @@ internal struct MCPToolRegistry: Sendable {
         try usdzData.write(to: usdzURL, options: .atomic)
         let glbData = try Data(contentsOf: glbURL)
         func hexDigest(_ data: Data) -> String {
-            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            SHA256.hash(data: data).hexText
         }
         return .json(.object([
             "glbPath": .string(glbURL.path),

@@ -27,7 +27,7 @@ public struct SequenceProxy: Sendable {
             try Task.checkCancellation()
             digest.update(data: bytes)
         }
-        let key = digest.finalize().map { String(format: "%02x",$0) }.joined()
+        let key = digest.finalize().hexText
         return directory.appendingPathComponent(key + ".exr")
     }
 

@@ -115,7 +115,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var pipelines: PipelineCatalog?
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
-    public private(set) var pathTracer: MetalPathTracer?
+    /// Built when path tracing is first shown, so opening a window does not wait for it.
+    public var pathTracer: MetalPathTracer? {
+        if tracer == nil, !tracerUnavailable, let device, let resourceCache {
+            tracer = MetalPathTracer.isSupported(device: device)
+                ? try? MetalPathTracer(device: device, resourceCache: resourceCache) : nil
+            tracerUnavailable = tracer == nil
+        }
+        return tracer
+    }
+    private var tracer: MetalPathTracer?
+    private var tracerUnavailable = false
     private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
@@ -267,6 +277,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         origin: .bottomLeft
     )
 
+    /// What the current shadow map shows, or nil when it must be drawn again.
+    private var drawnShadow: ShadowScene?
+    private(set) var shadowPassCount = 0
+
     // Telemetry counters
     private var renderedFrameCount: UInt64 = 0
     private var skippedNilDrawableCount: UInt64 = 0
@@ -303,7 +317,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.pipelines = nil
             self.resourceCache = nil
             self.sceneEncoder = nil
-            self.pathTracer = nil
+            self.tracer = nil
             self.isDeviceAvailable = false
             self.deviceFailureMessage = PolyMetalError.noMetalDevice.localizedDescription
             onDeviceStateChanged?(false, deviceFailureMessage)
@@ -314,19 +328,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             guard let queue = dev.makeCommandQueue() else {
                 throw PolyMetalError.commandQueueCreationFailed
             }
-            let catalog = try PipelineCatalog(device: dev, bundle: bundle)
+            let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
             let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
-            let tracer: MetalPathTracer? = MetalPathTracer.isSupported(device: dev)
-                ? (try? MetalPathTracer(device: dev, resourceCache: cache))
-                : nil
 
             self.device = dev
             self.commandQueue = queue
             self.pipelines = catalog
             self.resourceCache = cache
             self.sceneEncoder = encoder
-            self.pathTracer = tracer
+            self.tracer = nil
+            self.tracerUnavailable = false
             self.isDeviceAvailable = true
             self.deviceFailureMessage = nil
             if let view = attachedView {
@@ -341,7 +353,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.pipelines = nil
             self.resourceCache = nil
             self.sceneEncoder = nil
-            self.pathTracer = nil
+            self.tracer = nil
             self.isDeviceAvailable = false
             self.deviceFailureMessage = error.localizedDescription
             onDeviceStateChanged?(false, deviceFailureMessage)
@@ -363,7 +375,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         pipelines = nil
         resourceCache = nil
         sceneEncoder = nil
-        pathTracer = nil
+        tracer = nil
+        SharedShaders.discard()
         isDeviceAvailable = false
         deviceFailureMessage = "\(reason) Menus, Save Copy, and recovery remain available."
         onDeviceStateChanged?(false, deviceFailureMessage)
@@ -527,9 +540,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         cmdBuf.label = "MacPoly.ViewportFrame"
 
         let sem = inFlightSemaphore
-        cmdBuf.addCompletedHandler { [weak self] _ in
+        cmdBuf.addCompletedHandler { [weak self] buffer in
+            let failed = buffer.status == .error
             sem.signal()
             Task { @MainActor [weak self] in
+                // A discarded frame may have taken its shadow map with it.
+                if failed { self?.drawnShadow = nil }
                 if let self, self.deferredDraw { self.requestRedraw() }
             }
         }
@@ -578,6 +594,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         var metrics = SceneRenderEncoder.PassMetrics()
         var resolvedLinearSource: any MTLTexture = hdrTex
+        var shadowUpdate: ShadowScene?
 
         if usePathTracing, let tracer = pathTracer,
            let ptResult = try? tracer.encodeProgressiveViewportStep(
@@ -599,8 +616,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
-            if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
-                encoder.encodeShadowPass(
+            // The map covers the whole scene from the light's side, so moving only the camera cannot change it.
+            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview)
+            if setup.hasShadowLight, let shadowTex = ensureShadowMap(),
+               drawnShadow != shadowScene || drawing?.paintMaps != nil {
+                drawnShadow = nil
+                shadowPassCount += 1
+                let complete = encoder.encodeShadowPass(
                     commandBuffer: cmdBuf,
                     packet: packet,
                     frameUniforms: setup.frame,
@@ -608,6 +630,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     forRender: isShotPreview,
                     viewportTable: drawing
                 )
+                shadowUpdate = complete && drawing?.paintMaps == nil ? shadowScene : nil
             }
 
             // 2. Main Linear HDR Scene Pass
@@ -728,6 +751,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let timestamp = presentedDrawable.presentedTime
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
+        if let shadowUpdate { drawnShadow = shadowUpdate }
         committed = true
         cmdBuf.present(drawable)
         cmdBuf.commit()
@@ -1100,6 +1124,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
+    private struct ShadowScene: Equatable {
+        let scene: UUID
+        let forRender: Bool
+    }
+
     private func ensureShadowMap() -> (any MTLTexture)? {
         if let existing = shadowMapTexture { return existing }
         let desc = MTLTextureDescriptor.texture2DDescriptor(
@@ -1112,6 +1141,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         desc.storageMode = .private
         guard let tex = resourceCache?.makeResidentTexture(desc) else { return nil }
         tex.label = "MacPoly.Viewport.ShadowMap"
+        drawnShadow = nil
         shadowMapTexture = tex
         return tex
     }

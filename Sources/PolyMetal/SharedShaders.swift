@@ -1,0 +1,67 @@
+import Foundation
+import Metal
+import os
+
+/// Compiled shaders shared by every window, thumbnail and render on a device.
+/// Metal compiles MacPoly's source text at run time. macOS caches the result per app, so
+/// the long wait comes after an update, when several windows would otherwise each pay it.
+///
+/// Requests for shaders that are still compiling wait for that one result.
+/// Failures are not kept, so a later request tries again.
+public enum SharedShaders {
+    private final class Slot<Value>: @unchecked Sendable {
+        private let lock = OSAllocatedUnfairLock<Value?>(uncheckedState: nil)
+
+        func value(_ make: () throws -> Value) rethrows -> Value {
+            try lock.withLockUnchecked { stored in
+                if let stored { return stored }
+                let made = try make()
+                stored = made
+                return made
+            }
+        }
+    }
+
+    private struct State {
+        var raster: [String: Slot<PipelineCatalog>] = [:]
+        var tracer: [UInt64: Slot<TracerPipelines>] = [:]
+    }
+    private static let state = OSAllocatedUnfairLock(uncheckedState: State())
+
+    static func raster(device: any MTLDevice, bundle: Bundle) throws -> PipelineCatalog {
+        let key = "\(device.registryID):\(bundle.bundlePath)"
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.raster[key] { return slot }
+            let slot = Slot<PipelineCatalog>()
+            state.raster[key] = slot
+            return slot
+        }
+        return try slot.value { try PipelineCatalog(device: device, bundle: bundle) }
+    }
+
+    static func tracer(device: any MTLDevice) throws -> TracerPipelines {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.tracer[device.registryID] { return slot }
+            let slot = Slot<TracerPipelines>()
+            state.tracer[device.registryID] = slot
+            return slot
+        }
+        return try slot.value { try TracerPipelines(device: device, library: nil) }
+    }
+
+    /// Drops everything after a GPU disappears, so recovery starts from clean state.
+    static func discard() {
+        state.withLockUnchecked { $0 = State() }
+    }
+
+    /// Starts compiling while the app is still building its first window. The path
+    /// tracer follows at low priority, because most sessions reach it later.
+    public static func prepare(bundle: Bundle = .main) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let device = MTLCreateSystemDefaultDevice() else { return }
+            _ = try? raster(device: device, bundle: bundle)
+            guard MetalPathTracer.isSupported(device: device) else { return }
+            DispatchQueue.global(qos: .utility).async { _ = try? tracer(device: device) }
+        }
+    }
+}

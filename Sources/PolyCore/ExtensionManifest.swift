@@ -138,7 +138,7 @@ public struct ExtensionReview: Sendable, Identifiable {
 
     public init(bytes: Data) throws {
         self.manifest = try ExtensionManifest.decode(bytes)
-        self.digest = SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        self.digest = SHA256.hash(data:bytes).hexText
         self.bytes = bytes
     }
 }

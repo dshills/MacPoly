@@ -1244,6 +1244,10 @@ bool pg_decode_zstd(uint8_t* output, size_t capacity, const uint8_t* input, size
 bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, size_t length,
                        size_t count, size_t stride, uint32_t mode, uint32_t filter);
 
+// Writes the same characters as printf("%.{precision}g") in the C locale, without
+// a terminator. Returns the length, or zero when the text does not fit.
+size_t pg_format_general(double value, int precision, char* output, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif

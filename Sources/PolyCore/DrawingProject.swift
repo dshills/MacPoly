@@ -218,7 +218,7 @@ public struct DrawingProject: Codable, Equatable, Sendable {
 
     public var digest: String {
         guard let data = try? encoded() else { return "invalid" }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return SHA256.hash(data: data).hexText
     }
 
     public static func load(_ url: URL) throws -> Self {

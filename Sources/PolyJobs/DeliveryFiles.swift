@@ -76,11 +76,11 @@ struct DeliveryFiles {
                 hash.update(bufferPointer: UnsafeRawBufferPointer(start: buffer.baseAddress, count: n))
             }
         }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hash.finalize().hexText
     }
 
     static func identity(_ strings: [String]) throws -> String {
-        SHA256.hash(data: try encode(strings)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: try encode(strings)).hexText
     }
 
     static func encode<T: Encodable>(_ value: T) throws -> Data {
@@ -174,7 +174,7 @@ public enum AssetDelivery {
             guard !bytes.isEmpty else { throw DeliveryError("Empty export for \(file).") }
             let url = stage.appendingPathComponent(file)
             try bytes.write(to: url, options: .withoutOverwriting)
-            let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            let digest = SHA256.hash(data: bytes).hexText
             expected[url] = digest
             manifest[key + "SHA256"] = digest
             manifest[key] = file

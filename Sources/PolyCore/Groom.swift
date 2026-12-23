@@ -64,7 +64,7 @@ public struct GroomResource: Sendable, Equatable {
         self.materialSlot = materialSlot
         self.segmentCount = count
         let bytes = Self.pack(guides, children, clump, materialSlot)
-        contentHash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        contentHash = SHA256.hash(data: bytes).hexText
     }
 }
 

@@ -115,7 +115,7 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(settings)
-        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let digest = SHA256.hash(data: bytes).hexText
         return "\(base)-metal-visibility-v3-\(digest)"
     }
 

@@ -253,7 +253,7 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
     /// Computes canonical SHA-256 hex digest of raw bytes.
     public static func sha256Hex(_ data: Data) -> String {
         let digest = SHA256.hash(data: data)
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 
     /// Computes canonical SHA-256 content hash over frozen `snapshot.semanticHash()`,
@@ -296,7 +296,7 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
         feedInt64(Int64(endFrame))
 
         let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 
     /// Formats a UTC RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ`) in a thread-safe manner.

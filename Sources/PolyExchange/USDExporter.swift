@@ -1,7 +1,10 @@
 import Foundation
+import Synchronization
 import simd
+import zlib
 import PolyCore
 import PolyEvaluation
+import PolyGeometry
 
 // MARK: - Native Pixar USD (.usda) & Apple Quick Look / RealityKit (.usdz) Exporter (V1.7 / Track G)
 
@@ -756,36 +759,32 @@ public enum USDExporter {
         lines.append("\(mi)uniform token subdivisionScheme = \"none\"")
         lines.append("\(mi)uniform bool doubleSided = \(doubleSided ? "1" : "0")")
 
-        // Points
-        var ptsStr: [String] = []
-        ptsStr.reserveCapacity(verts.count)
-        var nrmStr: [String] = []
-        nrmStr.reserveCapacity(verts.count)
-        var uvStr: [String] = []
-        uvStr.reserveCapacity(verts.count)
-
-        for i in 0..<verts.count {
-            let v = verts[i]
-            ptsStr.append("(\(fmtF(v.position.x)), \(fmtF(v.position.y)), \(fmtF(v.position.z)))")
-            nrmStr.append("(\(fmtF(v.normal.x)), \(fmtF(v.normal.y)), \(fmtF(v.normal.z)))")
+        // The buffers belong to the display mesh, which outlives these synchronous workers.
+        nonisolated(unsafe) let points = verts
+        nonisolated(unsafe) let corners = indices
+        let ptsStr = USDText.list(count: points.count) { i, text in
+            let p = points[i].position
+            text.tuple(p.x, p.y, p.z)
+        }
+        let nrmStr = USDText.list(count: points.count) { i, text in
+            let n = points[i].normal
+            text.tuple(n.x, n.y, n.z)
+        }
+        let uvStr = USDText.list(count: points.count) { i, text in
             // Flip V from MacPoly top-left (0,0) to USD bottom-left (0,0)
-            uvStr.append("(\(fmtF(v.uv.x)), \(fmtF(1.0 - v.uv.y)))")
+            let uv = points[i].uv
+            text.tuple(uv.x, 1.0 - uv.y)
         }
-
-        let countsStr = Array(repeating: "3", count: triCount).joined(separator: ", ")
-        var idxStr: [String] = []
-        idxStr.reserveCapacity(indices.count)
-        for i in 0..<indices.count {
-            idxStr.append(String(indices[i]))
-        }
+        let countsStr = USDText.list(count: triCount) { _, text in text.integer(3) }
+        let idxStr = USDText.list(count: corners.count) { i, text in text.integer(Int(corners[i])) }
 
         lines.append("\(mi)int[] faceVertexCounts = [\(countsStr)]")
-        lines.append("\(mi)int[] faceVertexIndices = [\(idxStr.joined(separator: ", "))]")
-        lines.append("\(mi)point3f[] points = [\(ptsStr.joined(separator: ", "))]")
-        lines.append("\(mi)normal3f[] normals = [\(nrmStr.joined(separator: ", "))] (")
+        lines.append("\(mi)int[] faceVertexIndices = [\(idxStr)]")
+        lines.append("\(mi)point3f[] points = [\(ptsStr)]")
+        lines.append("\(mi)normal3f[] normals = [\(nrmStr)] (")
         lines.append("\(mi)    interpolation = \"vertex\"")
         lines.append("\(mi))")
-        lines.append("\(mi)texCoord2f[] primvars:st = [\(uvStr.joined(separator: ", "))] (")
+        lines.append("\(mi)texCoord2f[] primvars:st = [\(uvStr)] (")
         lines.append("\(mi)    interpolation = \"vertex\"")
         lines.append("\(mi))")
 
@@ -803,7 +802,7 @@ public enum USDExporter {
                 let startTri = Int(sub.indexOffset) / 3
                 let subTriCount = Int(sub.indexCount) / 3
                 guard subTriCount > 0 else { continue }
-                let faceIndices = (startTri..<(startTri + subTriCount)).map(String.init).joined(separator: ", ")
+                let faceIndices = USDText.list(count: subTriCount) { i, text in text.integer(startTri + i) }
                 lines.append("\(mi)def GeomSubset \"Subset_\(sIdx)\" (")
                 lines.append("\(mi)    prepend apiSchemas = [\"MaterialBindingAPI\"]")
                 lines.append("\(mi))")
@@ -849,12 +848,56 @@ public enum USDExporter {
 
     private static func fmt(_ v: Double) -> String {
         if !v.isFinite || abs(v) < 1e-12 { return "0" }
-        return String(format: "%.15g", v)
+        var text = USDText()
+        text.general(v, precision: 15)
+        return text.string
+    }
+}
+
+/// Number text for USD arrays. Large scenes hold tens of millions of numbers, so
+/// digits go straight into byte buffers and long lists are written in parallel.
+struct USDText {
+    private(set) var bytes: [UInt8] = []
+
+    var string: String { String(decoding: bytes, as: UTF8.self) }
+
+    mutating func general(_ value: Double, precision: Int32) {
+        withUnsafeTemporaryAllocation(of: CChar.self, capacity: 64) { digits in
+            let count = pg_format_general(value, precision, digits.baseAddress!, digits.count)
+            bytes.append(contentsOf: UnsafeRawBufferPointer(rebasing: UnsafeRawBufferPointer(digits)[..<count]))
+        }
     }
 
-    private static func fmtF(_ v: Float) -> String {
-        if !v.isFinite || abs(v) < 1e-7 { return "0" }
-        return String(format: "%.6g", v)
+    mutating func integer(_ value: Int) {
+        if (0..<10).contains(value) { bytes.append(48 + UInt8(value)) } else { bytes.append(contentsOf: String(value).utf8) }
+    }
+
+    mutating func tuple(_ values: Float...) {
+        bytes.append(40)
+        for (i, value) in values.enumerated() {
+            if i > 0 { separator() }
+            if !value.isFinite || abs(value) < 1e-7 { bytes.append(48) } else { general(Double(value), precision: 6) }
+        }
+        bytes.append(41)
+    }
+
+    private mutating func separator() { bytes.append(44); bytes.append(32) }
+
+    /// Items joined by a comma and a space. Block limits are fixed, so the text never depends on scheduling.
+    static func list(count: Int, _ item: @Sendable (Int, inout USDText) -> Void) -> String {
+        let size = 8192
+        let blocks = (count + size - 1) / size
+        let parts = Mutex([[UInt8]](repeating: [], count: blocks))
+        DispatchQueue.concurrentPerform(iterations: blocks) { block in
+            var text = USDText()
+            text.bytes.reserveCapacity(size * 24)
+            for i in (block * size)..<min(count, (block + 1) * size) {
+                if i > 0 { text.separator() }
+                item(i, &text)
+            }
+            parts.withLock { [bytes = text.bytes] in $0[block] = bytes }
+        }
+        return parts.withLock { String(decoding: $0.joined(), as: UTF8.self) }
     }
 }
 
@@ -960,15 +1003,17 @@ public enum USDZArchiveWriter {
     }
 
     public static func computeCRC32(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                let mask = UInt32(bitPattern: -Int32(crc & 1))
-                crc = (crc >> 1) ^ (0xEDB88320 & mask)
+        var checksum = crc32(0, nil, 0)
+        for region in data.regions {
+            region.withUnsafeBytes { raw in
+                // zlib counts in 32 bits. Feed larger archives in pieces.
+                for start in stride(from: 0, to: raw.count, by: 1 << 30) {
+                    let count = min(1 << 30, raw.count - start)
+                    checksum = crc32(checksum, raw.baseAddress!.advanced(by: start).assumingMemoryBound(to: UInt8.self), UInt32(count))
+                }
             }
         }
-        return ~crc
+        return UInt32(checksum)
     }
 
     private static func appendLE16(_ data: inout Data, _ value: UInt16) {

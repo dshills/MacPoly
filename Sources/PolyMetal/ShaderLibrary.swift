@@ -88,12 +88,7 @@ public enum ShaderLibraryLoader {
             "post_bloom_composite_kernel",
             "post_fxaa_kernel"
         ]
-        for name in required {
-            if library.makeFunction(name: name) == nil {
-                return false
-            }
-        }
-        return true
+        return Set(required).isSubset(of: library.functionNames)
     }
 }
 
@@ -106,12 +101,16 @@ public final class PipelineCatalog: @unchecked Sendable {
 
     // Depth / shadow pass
     public let shadowPipeline: any MTLRenderPipelineState
+    /// Depth only, for surfaces without cut-outs or blending.
+    let shadowOpaquePipeline: any MTLRenderPipelineState
 
     // Main HDR linear scene pipelines (RGBA16Float + Depth32Float)
     public let skyboxHDRPipeline: any MTLRenderPipelineState
     let backdropPipeline: any MTLRenderPipelineState
     let studioPipeline: any MTLRenderPipelineState
     public let pbrOpaquePipeline: any MTLRenderPipelineState
+    /// For alpha-masked materials, which discard pixels.
+    let pbrCutoutPipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
@@ -162,7 +161,14 @@ public final class PipelineCatalog: @unchecked Sendable {
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
         let meshV = try requireFunction("mesh_vertex_instanced")
-        let pbrF = try requireFunction("pbr_fragment_instanced")
+        func surfaceFunction(cutout: Bool) throws -> any MTLFunction {
+            let constants = MTLFunctionConstantValues()
+            var cutout = cutout
+            constants.setConstantValue(&cutout, type: .bool, index: 0)
+            return try loaded.library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
+        }
+        let pbrF = try surfaceFunction(cutout: true)
+        let pbrOpaqueF = try surfaceFunction(cutout: false)
         let wireV = try requireFunction("wireframe_vertex_instanced")
         let wireF = try requireFunction("wireframe_fragment")
         let overlayV = try requireFunction("overlay_vertex")
@@ -193,6 +199,10 @@ public final class PipelineCatalog: @unchecked Sendable {
             desc.fragmentFunction = shadowF
             desc.depthAttachmentPixelFormat = .depth32Float
         }
+        self.shadowOpaquePipeline = try buildPipeline("MacPoly.Shadow.Opaque") { desc in
+            desc.vertexFunction = shadowV
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
 
         // 1b. HDRI skybox background pipeline (RGBA16Float + Depth32Float)
         self.skyboxHDRPipeline = try buildPipeline("MacPoly.Skybox.HDR") { desc in
@@ -221,6 +231,12 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         // 2. PBR opaque linear HDR pipeline
         self.pbrOpaquePipeline = try buildPipeline("MacPoly.PBR.Opaque") { desc in
+            desc.vertexFunction = meshV
+            desc.fragmentFunction = pbrOpaqueF
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+        self.pbrCutoutPipeline = try buildPipeline("MacPoly.PBR.Cutout") { desc in
             desc.vertexFunction = meshV
             desc.fragmentFunction = pbrF
             desc.colorAttachments[0].pixelFormat = .rgba16Float

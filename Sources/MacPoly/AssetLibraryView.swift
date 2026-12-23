@@ -330,7 +330,10 @@ struct AssetLibraryView: View {
         let previewURL: URL?
     }
 
-    private func discoverExamples() -> [ExampleGalleryEntry] {
+    /// The bundled scenes do not change while the app runs, so searching never rescans the folder.
+    private static let installedExamples = discoverExamples()
+
+    private static func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
             "GrandBlenderParityShowcaseAtelier": ("Procedural Studio Showcase", "Example scene (15 Live Modifiers · 14 C++20 Sculpt Brushes · 8 Constraints · 20 Geometry Nodes · Post-Render Node Compositor · Live AOV Passes · 278 MCP Tools!): Procedural Helix Spline, Spiked Torus & Grassy Grid Geometry Nodes, Live CSG Boolean, Sculpted Jade Mandala, Particle Embers & Teal-and-Orange Composited Beauty + Albedo/Normal/Depth AOVs!"),
             "SculptedMandalaPorcelainAtelier": ("Sculpted Mandala & Clay Atelier", "69th Showcase — BLENDER SCULPTING PARITY (14 C++20 Pro Brushes · N-Fold Radial Symmetry · 5 Global Mesh Filters · 274 MCP Tools!): 8-Fold Radial Mandala Sculpted Jade Vessel, Twist-Vortex Bronze Totem, Snake-Hook Crowned Porcelain Bust, Cloth-Fold Draped Marble & Surface-Noise Basalt Relic!"),
@@ -438,7 +441,7 @@ struct AssetLibraryView: View {
     }
 
     private var examplesGalleryGrid: some View {
-        let entries = discoverExamples().filter { matches($0.title, $0.subtitle, $0.id) }
+        let entries = Self.installedExamples.filter { matches($0.title, $0.subtitle, $0.id) }
         return Group {
             if entries.isEmpty {
                 Text(search.isEmpty ? "No example projects are installed." : "No example matches “\(search)”.")

@@ -166,7 +166,7 @@ internal struct ImageResourceDescriptor: Sendable, Hashable {
 public enum PackageCodec {
     public static func sha256Hex(_ data: Data) -> String {
         let digest = SHA256.hash(data: data)
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 
     public static func isValidSHA256Hex(_ s: String) -> Bool {

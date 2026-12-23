@@ -833,7 +833,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         var digest = [UInt8](repeating: 0, count: 32)
         pg_mesh_compute_hash(rawRef, &digest)
         let data = Data(digest)
-        let hex = data.map { String(format: "%02x", $0) }.joined()
+        let hex = data.hexText
         return cachedHashLock.withLock { state in
             if let existing = state { return existing }
             state = (data, hex)

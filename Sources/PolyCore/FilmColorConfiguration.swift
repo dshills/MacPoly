@@ -40,7 +40,7 @@ public struct FilmColorConfiguration: Codable, Hashable, Sendable {
               roles.count <= 256, dependencyDigests.count <= 256, digest(configDigest),
               dependencyDigests.values.allSatisfy(digest),
               ([display, view, look] + roles.keys + roles.values + dependencyDigests.keys).allSatisfy({ $0.utf8.count <= 1024 }),
-              SHA256.hash(data: cube).map({ String(format: "%02x", $0) }).joined() == cubeDigest else { throw Self.invalid }
+              SHA256.hash(data: cube).hexText == cubeDigest else { throw Self.invalid }
         try cube.withUnsafeBytes { data in
             for offset in stride(from: 0, to: data.count, by: 4) {
                 guard data.loadUnaligned(fromByteOffset: offset, as: Float.self).isFinite else { throw Self.invalid }

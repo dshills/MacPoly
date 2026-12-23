@@ -378,51 +378,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
         let cache = try resourceCache ?? GPUResourceCache(device: dev)
 
-        // Compile MSL 3.1 path tracer shader library at runtime
-        let library = try supplied ?? Self.compilePathTracerLibrary(device: dev)
-
-        guard let ptFn = library.makeFunction(name: "pathtrace_rows_kernel") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
-        }
-        guard let denoiseFn = library.makeFunction(name: "atrous_denoise_kernel") else {
-            throw PolyMetalError.shaderFunctionNotFound("atrous_denoise_kernel")
-        }
-        guard let resolveFn = library.makeFunction(name: "pathtrace_resolve_srgb_kernel") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_resolve_srgb_kernel")
-        }
-        guard let depthVFn = library.makeFunction(name: "pathtrace_depth_vertex") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_depth_vertex")
-        }
-        guard let depthFFn = library.makeFunction(name: "pathtrace_depth_fragment") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_depth_fragment")
-        }
-
-        do {
-            self.pathTracePipeline = try dev.makeComputePipelineState(function: ptFn)
-            self.denoisePipeline = try dev.makeComputePipelineState(function: denoiseFn)
-            self.resolvePipeline = try dev.makeComputePipelineState(function: resolveFn)
-        } catch {
-            throw PolyMetalError.pipelineCreationFailed("PathTracer compute pipeline: \(error.localizedDescription)")
-        }
-
-        let depthPipeDesc = MTLRenderPipelineDescriptor()
-        depthPipeDesc.label = "MacPoly.PathTracer.DepthProject"
-        depthPipeDesc.vertexFunction = depthVFn
-        depthPipeDesc.fragmentFunction = depthFFn
-        depthPipeDesc.depthAttachmentPixelFormat = .depth32Float
-        do {
-            self.depthProjectPipeline = try dev.makeRenderPipelineState(descriptor: depthPipeDesc)
-        } catch {
-            throw PolyMetalError.pipelineCreationFailed("PathTracer depth projection pipeline: \(error.localizedDescription)")
-        }
-
-        let dsDesc = MTLDepthStencilDescriptor()
-        dsDesc.depthCompareFunction = .always
-        dsDesc.isDepthWriteEnabled = true
-        guard let dsState = dev.makeDepthStencilState(descriptor: dsDesc) else {
-            throw PolyMetalError.pipelineCreationFailed("PathTracer DepthStencil")
-        }
-        self.depthAlwaysWriteState = dsState
+        let pipelines = try supplied.map { try TracerPipelines(device: dev, library: $0) } ?? SharedShaders.tracer(device: dev)
+        self.pathTracePipeline = pipelines.pathTrace
+        self.denoisePipeline = pipelines.denoise
+        self.resolvePipeline = pipelines.resolve
+        self.depthProjectPipeline = pipelines.depthProject
+        self.depthAlwaysWriteState = pipelines.depthAlwaysWrite
 
         self.device = dev
         self.commandQueue = queue
@@ -433,35 +394,6 @@ public final class MetalPathTracer: @unchecked Sendable {
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS
-    }
-
-    private static func compilePathTracerLibrary(device: any MTLDevice) throws -> any MTLLibrary {
-        let opts = MTLCompileOptions()
-        opts.languageVersion = .version3_1
-        opts.mathMode = .safe
-
-        // Try Bundle.main shader file first, falling back to canonical embedded MSL 3.1 source
-        let bundleCandidates: [URL?] = [
-            Bundle.main.url(forResource: "MacPolyPathTracer", withExtension: "metal", subdirectory: "Shaders"),
-            Bundle.main.url(forResource: "MacPolyPathTracer", withExtension: "metal")
-        ]
-        for candidate in bundleCandidates {
-            if let url = candidate,
-               let source = try? String(contentsOf: url, encoding: .utf8),
-               !source.isEmpty,
-               let lib = try? device.makeLibrary(source: source, options: opts),
-               lib.makeFunction(name: "pathtrace_rows_kernel") != nil,
-               lib.makeFunction(name: "atrous_denoise_kernel") != nil,
-               lib.makeFunction(name: "pathtrace_resolve_srgb_kernel") != nil {
-                return lib
-            }
-        }
-
-        do {
-            return try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL, options: opts)
-        } catch {
-            throw PolyMetalError.shaderLibraryCompilationFailed("MacPolyPathTracer: \(error.localizedDescription)")
-        }
     }
 
     // MARK: - Offscreen Hardware Ray-Traced Frame Render

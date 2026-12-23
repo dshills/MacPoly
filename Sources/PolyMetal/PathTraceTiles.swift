@@ -133,7 +133,7 @@ public extension PathTraceTilePlan {
             }
             withUnsafeBytes(of: packet.activeCamera.projMatrix) { hash.update(bufferPointer: $0) }
             withUnsafeBytes(of: packet.activeCamera.viewMatrix) { hash.update(bufferPointer: $0) }
-            let identity = hash.finalize().map { String(format: "%02x", $0) }.joined()
+            let identity = hash.finalize().hexText
             let folder = url.appendingPathComponent(identity, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder

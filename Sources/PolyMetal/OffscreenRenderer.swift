@@ -88,7 +88,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         guard let queue = dev.makeCommandQueue() else {
             throw PolyMetalError.commandQueueCreationFailed
         }
-        let catalog = try pipelines ?? PipelineCatalog(device: dev, bundle: bundle)
+        let catalog = try pipelines ?? SharedShaders.raster(device: dev, bundle: bundle)
         let resCache = try cache ?? GPUResourceCache(device: dev)
         let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: resCache)
 
@@ -239,10 +239,24 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let effectiveTransparent = baseSetup.frame.backgroundColor.w > 0.5
 
-        guard let cmdBuf = commandQueue.makeCommandBuffer() else {
-            throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
+        func makeCommands() throws -> any MTLCommandBuffer {
+            guard let commands = commandQueue.makeCommandBuffer() else {
+                throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
+            }
+            commands.label = "MacPoly.OffscreenRender"
+            return commands
         }
-        cmdBuf.label = "MacPoly.OffscreenRender"
+        var cmdBuf = try makeCommands()
+        var submitted: [any MTLCommandBuffer] = []
+        // Buffers on one queue run in order, so waiting for the last one covers them all.
+        func finish(_ fallback: String) throws {
+            cmdBuf.commit()
+            cmdBuf.waitUntilCompleted()
+            for commands in submitted + [cmdBuf] where commands.status != .completed {
+                throw TraceBatchFailure(cause: commands.error as NSError?,
+                                        message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+            }
+        }
 
         // 1. Directional Shadow Map (shared across all subpixel samples)
         if let shadowTex = shadowMap {
@@ -290,6 +304,11 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     clearAccum: idx == 0,
                     weight: 0.25
                 )
+                // Let the GPU start on this sample while the next one is encoded.
+                let next = try makeCommands()
+                cmdBuf.commit()
+                submitted.append(cmdBuf)
+                cmdBuf = next
             }
             resolveSource = accumTex
         } else {
@@ -345,12 +364,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                       sourceSize:MTLSize(width:width,height:height,depth:1),to:buffer,destinationOffset:0,
                       destinationBytesPerRow:rowBytes,destinationBytesPerImage:rowBytes*height)
             copy.endEncoding()
-            cmdBuf.commit()
-            cmdBuf.waitUntilCompleted()
-            guard cmdBuf.status == .completed else {
-                throw TraceBatchFailure(cause: cmdBuf.error as NSError?,
-                                        message: cmdBuf.error?.localizedDescription ?? "Film readback failed.")
-            }
+            try finish("Film readback failed")
             // Convert directly from the padded readback. Keep the MTLBuffer
             // alive through the synchronous workers without copying an HDR frame.
             return withExtendedLifetime(buffer) {
@@ -400,12 +414,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             )
         }
 
-        cmdBuf.commit()
-        cmdBuf.waitUntilCompleted()
-        if cmdBuf.status != .completed {
-            let msg = cmdBuf.error?.localizedDescription ?? "Unknown GPU execution error (status \(cmdBuf.status.rawValue))"
-            throw TraceBatchFailure(cause: cmdBuf.error as NSError?, message: msg)
-        }
+        try finish("Unknown GPU execution error")
 
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         pixels.withUnsafeMutableBytes { raw in

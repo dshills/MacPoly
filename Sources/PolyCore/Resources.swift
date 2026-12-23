@@ -763,6 +763,6 @@ public struct ImageResource: Sendable, Hashable, Codable, Identifiable {
 
     public static func computeSHA256Hex(_ data: Data) -> String {
         let digest = SHA256.hash(data: data)
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return digest.hexText
     }
 }

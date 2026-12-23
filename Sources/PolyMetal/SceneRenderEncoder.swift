@@ -159,6 +159,23 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             cache.meshBuffers(for: mesh, previousMeshHash: table?.previousHashes[object])
     }
 
+    /// One mesh as seen by one pass. Scenes repeat a few meshes across many
+    /// objects, so each pass looks a mesh up once instead of once per object.
+    private final class PassMesh {
+        let hash: String
+        let gpu: GPUMeshBuffers
+        init(hash: String, gpu: GPUMeshBuffers) { self.hash = hash; self.gpu = gpu }
+    }
+
+    private func passMesh(_ key: String, object: ObjectID, packet: RenderPacket, table: ViewportDrawTable?,
+                          known: inout [String: PassMesh]) -> PassMesh? {
+        if let mesh = known[key] { return mesh }
+        guard let mesh = packet.meshes[key], let gpu = buffers(for: mesh, object: object, table: table) else { return nil }
+        let found = PassMesh(hash: mesh.renderCacheKey, gpu: gpu)
+        known[key] = found
+        return found
+    }
+
     public struct PassMetrics: Sendable, Equatable {
         public var drawCalls: Int = 0
         public var triangleCount: Int = 0
@@ -530,10 +547,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private func drawBatches(
         _ pass: BatchPass, _ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, table: ViewportDrawTable?,
         forRender: Bool = false, includeSelectionTint: Bool = false, xRay: Bool = false,
-        shadow: (any MTLTexture)? = nil, skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
-        blendOnly: Bool = false
+        skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
+        blendOnly: Bool = false, binder: MaterialBinder? = nil
     ) -> PassMetrics {
-        guard !packet.instanceBatches.isEmpty, let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
+        guard !packet.instanceBatches.isEmpty else { return PassMetrics() }
         let wire = pass == .wire || pass == .overlay
         var metrics = PassMetrics()
         for batch in packet.instanceBatches {
@@ -579,15 +596,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if pass == .shaded {
                     encoder.setFragmentBuffer(page.buffer, offset: offset, index: ShaderBufferIndex.placements)
                 }
+                guard let binder else { continue }
                 encoder.setFrontFacing(host.hasNegativeScale != mirrored ? .clockwise : .counterClockwise)
                 for range in gpu.submeshes where range.indexCount > 0 {
-                    let material = resolveMaterial(for: host, slot: range.materialSlot, in: maps)
-                    if pass == .shaded && (material.alphaMode == .blend) != blendOnly { continue }
-                    var mu = bindMaterialTextures(encoder: encoder, material: material, maps: maps, hash: mesh.renderCacheKey,
-                                                  shadowTexture: shadow ?? fallbackShadowTexture,
-                                                  baseColorOnly: pass != .shaded)
-                    encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
-                    encoder.setCullMode(material.doubleSided || xRay ? .none : .back)
+                    let surface = binder.surface(host, slot: range.materialSlot, hash: mesh.renderCacheKey)
+                    if pass == .shaded && surface.isBlend != blendOnly { continue }
+                    binder.bind(surface)
+                    encoder.setCullMode(surface.doubleSided || xRay ? .none : .back)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
                                                   indexBuffer: indexBuffer,
                                                   indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride,
@@ -602,6 +617,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     // MARK: - Pass 1: Directional Shadow Map Pass
 
+    /// Returns false when something could not be drawn, such as a mesh still waiting for memory.
+    @discardableResult
     public func encodeShadowPass(
         commandBuffer: any MTLCommandBuffer,
         packet: RenderPacket,
@@ -609,17 +626,18 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         shadowMap: any MTLTexture,
         forRender: Bool,
         viewportTable: ViewportDrawTable? = nil
-    ) {
+    ) -> Bool {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
-        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return }
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
         let passDesc = MTLRenderPassDescriptor()
         passDesc.depthAttachment.texture = shadowMap
         passDesc.depthAttachment.loadAction = .clear
         passDesc.depthAttachment.storeAction = .store
         passDesc.depthAttachment.clearDepth = 1.0
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
         encoder.label = "MacPoly.ShadowPass"
+        var complete = true
         encoder.setRenderPipelineState(pipelines.shadowPipeline)
         Self.bindOrdinary(encoder)
         encoder.setDepthStencilState(pipelines.depthLessWrite)
@@ -627,15 +645,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         var frame = frameUniforms
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+        binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+        var meshes: [String: PassMesh] = [:]
 
         for instance in packet.instances {
             let visible = forRender ? instance.renderVisible : instance.viewportVisible
             guard visible else { continue }
-            guard let evalMesh = packet.meshes[instance.contentKey],
-                  let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
-                  let indexBuffer = gpuMesh.indexBuffer else {
+            guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
+                  let indexBuffer = mesh.gpu.indexBuffer else {
+                complete = false
                 continue
             }
+            let gpuMesh = mesh.gpu
 
             var inst = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
             encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
@@ -643,17 +665,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
 
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
-                let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: maps)
-                let matUniforms = bindMaterialTextures(
-                    encoder: encoder,
-                    material: material,
-                    maps: maps, hash: evalMesh.renderCacheKey,
-                    shadowTexture: fallbackShadowTexture,
-                    baseColorOnly: true
-                )
-                var mu = matUniforms
-                encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
-                encoder.setCullMode(material.doubleSided ? .none : .back)
+                let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
+                binder.bind(surface)
+                encoder.setCullMode(surface.doubleSided ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
@@ -665,8 +679,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
-        drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender)
+        drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender, binder: binder)
         encoder.endEncoding()
+        for batch in packet.instanceBatches where forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible {
+            if passMesh(batch.prototype.contentKey, object: batch.prototype.objectID, packet: packet, table: table,
+                        known: &meshes)?.gpu.indexBuffer == nil
+                || cache.placementPage(batch, documentID: packet.documentID) == nil { complete = false }
+        }
+        return complete
     }
 
     // MARK: - Pass 2: Main Linear HDR Scene Pass
@@ -808,17 +828,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
+                                    shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
+        if !xRay && !studio { binder.pipelines = (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline) }
+        var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
             while cursor < list.count {
                 let index = cursor
                 let instance = list[index]
                 cursor += 1
-                guard let evalMesh = packet.meshes[instance.contentKey],
-                      let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
-                      let indexBuffer = gpuMesh.indexBuffer else {
+                guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
+                      let indexBuffer = mesh.gpu.indexBuffer else {
                     continue
                 }
+                let gpuMesh = mesh.gpu
 
                 encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
                 let count = blendOnly ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
@@ -836,19 +860,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
 
                 for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
-                    let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: maps)
-                    if (material.alphaMode == .blend) != blendOnly { continue }
-                    if !studio {
-                        var mu = bindMaterialTextures(
-                            encoder: encoder,
-                            material: material,
-                            maps: maps, hash: evalMesh.renderCacheKey,
-                            shadowTexture: boundShadow,
-                            baseColorOnly: false
-                        )
-                        encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
-                    }
-                    encoder.setCullMode((material.doubleSided || xRay) ? .none : .back)
+                    let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
+                    if surface.isBlend != blendOnly { continue }
+                    if !studio { binder.bind(surface) }
+                    encoder.setCullMode((surface.doubleSided || xRay) ? .none : .back)
 
                     encoder.drawIndexedPrimitives(
                         type: .triangle,
@@ -864,7 +879,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
 
             let extra = drawBatches(.shaded, encoder, packet: packet, table: table, forRender: forRender,
-                                    includeSelectionTint: includeSelectionTint, xRay: xRay, shadow: boundShadow, blendOnly: blendOnly)
+                                    includeSelectionTint: includeSelectionTint, xRay: xRay, blendOnly: blendOnly, binder: binder)
             metrics.drawCalls += extra.drawCalls
             metrics.triangleCount += extra.triangleCount
         }
@@ -872,6 +887,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasBlend {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
+            binder.pipelines = nil
             encoder.setRenderPipelineState(pipelines.pbrXRayPipeline)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
@@ -1256,6 +1272,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let instances = table?.visible ?? packet.frustumCulledInstances(forRender: false)
         let prepared = activeObjectOnly == nil && pickMode == 0 ? table : nil
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+        var meshes: [String: PassMesh] = [:]
         var cursor = 0
         while cursor < instances.count {
             let index = cursor
@@ -1268,11 +1286,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             let meshKey = (activeObjectOnly != nil && pickMode != 0)
                 ? (instance.editCageContentKey ?? instance.contentKey)
                 : instance.contentKey
-            guard let evalMesh = packet.meshes[meshKey],
-                  let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
-                  let indexBuffer = gpuMesh.indexBuffer else {
+            guard let mesh = passMesh(meshKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
+                  let indexBuffer = mesh.gpu.indexBuffer else {
                 continue
             }
+            let gpuMesh = mesh.gpu
 
             let count = prepared?.runLength(from: index, mesh: gpuMesh, skipLocked: skipLocked) ?? 1
             cursor += count - 1
@@ -1285,16 +1303,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
 
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
-                let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: maps)
-                var mu = bindMaterialTextures(
-                    encoder: encoder,
-                    material: material,
-                    maps: maps, hash: evalMesh.renderCacheKey,
-                    shadowTexture: fallbackShadowTexture,
-                    baseColorOnly: true
-                )
-                encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
-                encoder.setCullMode(material.doubleSided ? .none : .back)
+                let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
+                binder.bind(surface)
+                encoder.setCullMode(surface.doubleSided ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
@@ -1308,7 +1319,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         if pickMode == 0 {
-            drawBatches(.pick, encoder, packet: packet, table: table, skipLocked: skipLocked, only: activeObjectOnly)
+            drawBatches(.pick, encoder, packet: packet, table: table, skipLocked: skipLocked, only: activeObjectOnly, binder: binder)
         }
         encoder.endEncoding()
         return true
@@ -1347,110 +1358,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             pickID: instance.pickID,
             flags: flags,
             pickMode: pickMode
-        )
-    }
-
-    private static let defaultMaterial = MaterialResource(name: "Default")
-
-    private func resolveMaterial(for instance: RenderInstance, slot: UInt32, in maps: SurfaceMaps) -> MaterialResource {
-        let idx = Int(slot)
-        if idx >= 0 && idx < instance.materialSlots.count,
-           let matID = instance.materialSlots[idx],
-           let mat = maps.materials[matID] {
-            return mat
-        }
-        return Self.defaultMaterial
-    }
-
-    private func bindMaterialTextures(
-        encoder: any MTLRenderCommandEncoder,
-        material: MaterialResource,
-        maps: SurfaceMaps, hash: String,
-        shadowTexture: any MTLTexture,
-        baseColorOnly: Bool
-    ) -> MaterialUniforms {
-        var flags: UInt32 = 0
-        var layout = maps.layouts[SurfaceKey(hash: hash, material: material.id)] ?? SurfaceMapUniforms()
-        encoder.setVertexBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
-        encoder.setFragmentBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
-        var empty = SIMD2<UInt32>.zero
-        if let coordinates = maps.coordinates {
-            encoder.setVertexBuffer(coordinates, offset: 0, index: 6)
-        } else {
-            encoder.setVertexBytes(&empty, length: 8, index: 6)
-        }
-        if let tiles = maps.tileTable {
-            encoder.setFragmentBuffer(tiles, offset: 0, index: 6)
-        } else {
-            encoder.setFragmentBytes(&empty, length: 8, index: 6)
-        }
-        func bind(_ role: MapRole, _ slot: Int, _ flag: UInt32) {
-            let binding = role.binding(material)
-            if binding != nil { flags |= flag }
-            encoder.setFragmentTexture(maps.texture(role), index: slot)
-            encoder.setFragmentSamplerState(cache.sampler(for: binding), index: slot)
-        }
-        bind(.base, ShaderTextureIndex.baseColor, MaterialUniforms.flagHasBaseColorTex)
-        if !baseColorOnly {
-            bind(.combined, ShaderTextureIndex.metallicRoughness, MaterialUniforms.flagHasMetallicRoughnessTex)
-            bind(.normal, ShaderTextureIndex.normal, MaterialUniforms.flagHasNormalTex)
-            bind(.occlusion, ShaderTextureIndex.occlusion, MaterialUniforms.flagHasOcclusionTex)
-            bind(.emission, ShaderTextureIndex.emissive, MaterialUniforms.flagHasEmissiveTex)
-
-            // Shadow map
-            encoder.setFragmentTexture(shadowTexture, index: ShaderTextureIndex.shadowMap)
-            encoder.setFragmentSamplerState(pipelines.shadowCompareSampler, index: ShaderTextureIndex.shadowMap)
-        }
-
-        if case .mask = material.alphaMode {
-            flags |= MaterialUniforms.flagAlphaModeMask
-        }
-        if material.doubleSided {
-            flags |= MaterialUniforms.flagDoubleSided
-        }
-        if case .blend = material.alphaMode { flags |= 1 << 16 }
-        if material.baseColorTexture != nil && layout.base.z == 0 && layout.base.w == .max {
-            flags |= MaterialUniforms.flagHasMissingTexture
-        }
-        flags |= ((material.surfacePattern.shaderCode & 0xFF) << 8)
-
-        return MaterialUniforms(
-            baseColorFactor: SIMD4<Float>(
-                Float(material.baseColorFactor.x),
-                Float(material.baseColorFactor.y),
-                Float(material.baseColorFactor.z),
-                Float(material.baseColorFactor.w)
-            ),
-            emissiveFactor: SIMD3<Float>(
-                Float(material.emissiveFactor.x),
-                Float(material.emissiveFactor.y),
-                Float(material.emissiveFactor.z)
-            ),
-            alphaCutoff: Float(material.alphaMode.alphaCutoff),
-            metallicFactor: Float(material.metallicFactor),
-            roughnessFactor: Float(material.roughnessFactor),
-            normalScale: Float(material.normalScale),
-            occlusionStrength: Float(material.occlusionStrength),
-            clearcoatFactor: Float(material.clearcoatFactor),
-            clearcoatRoughness: Float(material.clearcoatRoughness),
-            sheenColor: SIMD3<Float>(
-                Float(material.sheenColor.x),
-                Float(material.sheenColor.y),
-                Float(material.sheenColor.z)
-            ),
-            sheenRoughness: Float(material.sheenRoughness),
-            transmissionFactor: Float(material.transmissionFactor),
-            ior: Float(material.ior),
-            iridescenceFactor: Float(min(max(material.iridescenceFactor, 0.0), 1.0)),
-            iridescenceThicknessNM: Float(min(max(material.iridescenceThicknessNM, 100.0), 1200.0)),
-            patternScale: Float(max(0.05, min(100.0, material.patternScale))),
-            subsurfaceColor: SIMD3<Float>(
-                Float(material.subsurfaceColor.x),
-                Float(material.subsurfaceColor.y),
-                Float(material.subsurfaceColor.z)
-            ),
-            subsurfaceFactor: Float(min(max(material.subsurfaceFactor, 0.0), 1.0)),
-            flags: flags
         )
     }
 

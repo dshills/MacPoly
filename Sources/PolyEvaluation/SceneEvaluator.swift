@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import os
+import Synchronization
 import simd
 import PolyCore
 import PolyGeometry
@@ -123,15 +124,23 @@ private final class MeshBranchScheduler: Sendable {
         let start = DispatchTime.now().uptimeNanoseconds
         // Synchronous callers may themselves occupy every Swift cooperative worker.
         // Participate in the work directly instead of waiting for an enqueued operation.
-        let lane: @Sendable (Int) -> Void = { [self] offset in
+        // Each lane takes the next waiting run of objects, so one costly object cannot hold up
+        // others while lanes sit idle. Neighbors are often copies that share a cache entry, so
+        // large scenes keep them in one lane. Results are keyed by object, never by timing.
+        let run = max(1, ids.count / (jobs * 16))
+        let next = Atomic<Int>(0)
+        func lane(_: Int) {
             enter(interactive: quality != .full)
             defer { leave() }
             let delay = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
             var values: [ObjectID: Output] = [:]
-            for index in stride(from: offset, to: ids.count, by: jobs) {
-                if cancellation?.isCancelled == true { break }
-                let id = ids[index]
-                values[id] = evaluate(id)
+            while cancellation?.isCancelled != true {
+                let first = next.wrappingAdd(run, ordering: .relaxed).oldValue
+                guard first < ids.count else { break }
+                for id in ids[first..<min(first + run, ids.count)] {
+                    if cancellation?.isCancelled == true { break }
+                    values[id] = evaluate(id)
+                }
             }
             result.withLock { [values] in
                 $0.wait = max($0.wait, delay)
@@ -227,7 +236,7 @@ public final class SceneEvaluator: Sendable {
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
-                maxConcurrentBranches: Int = 4, resourceBroker: ResourceBroker = .shared,
+                maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
                 priority: ResourcePriority = .foreground) {
         self.mode = mode
         self.resourceBroker = resourceBroker
