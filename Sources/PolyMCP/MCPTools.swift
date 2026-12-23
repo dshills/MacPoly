@@ -13823,14 +13823,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleScenePurgeUnusedMaterials() async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        var used = Set<MaterialID>()
-        for obj in snapshot.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { used.insert(mid) }
-                }
-            }
-        }
+        let used = snapshot.referencedMaterials()
         var cmds: [DocumentCommand] = []
         var purgedNames: [JSONValue] = []
         for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {

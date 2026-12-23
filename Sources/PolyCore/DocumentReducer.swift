@@ -197,6 +197,8 @@ public enum DocumentCommand: Sendable {
     case removeConstraint(objectID: ObjectID, constraintID: UUID)
     /// Replace detail levels and collision. Nil removes them.
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
+    /// Put generated materials on an object and remember the originals, or restore them with nil.
+    case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -298,6 +300,7 @@ public enum DocumentCommand: Sendable {
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
         case .setGameAsset: return "Edit Game Asset"
+        case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -546,7 +549,8 @@ public enum DocumentReducer {
                         renderVisible: src.renderVisible,
                         locked: false,
                         kind: newKind, constraints: constraints,
-                        gameAsset: src.gameAsset?.remappingSources(oldToNewObject)
+                        gameAsset: src.gameAsset?.remappingSources(oldToNewObject),
+                        surfaceWear: src.surfaceWear
                     )
                     next.objects[newOID] = dupObj
                     next.objectOrder.append(newOID)
@@ -1466,8 +1470,8 @@ public enum DocumentReducer {
                     let users = next.objectsUsingMesh(meshID)
                     for oid in users {
                         try ensureUnlocked(oid, in: next)
-                        for id in next.objects[oid]?.kind.meshData?.materialSlots ?? [] {
-                            if let id, let mat = next.materials[id] { try newMesh.requireLayerReferences(mat) }
+                        for id in next.objects[oid]?.referencedMaterialIDs ?? [] {
+                            if let mat = next.materials[id] { try newMesh.requireLayerReferences(mat) }
                         }
                     }
                     guard !newMesh.isReadOnlyPreview else {
@@ -1983,6 +1987,12 @@ public enum DocumentReducer {
                 next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
                 affectedObjectIDs = [objectID]
 
+            case .setSurfaceWear(let objectID, let wear, let materials, let images):
+                try ensureUnlocked(objectID, in: next)
+                try next.replaceSurfaceWear(on: objectID, with: wear, materials: materials, images: images)
+                for material in materials { try validateMaterial(material, in: next) }
+                affectedObjectIDs = [objectID]
+
             case .setGeometryGraph(let objectID, let graph):
                 try ensureUnlocked(objectID, in: next)
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
@@ -2078,6 +2088,7 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int

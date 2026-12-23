@@ -1210,6 +1210,52 @@ PGStatus pg_bake_udim(
     PGDiagnosticList* outDiagnostics
 );
 
+// Wear and dirt masks from a mesh's own shape, one band of rows at a time so that a caller can
+// report progress and stop. Lengths are in object space. Equal input gives equal output.
+typedef struct PGWearSettings {
+    double edgeWidth;    // Distance from a convex edge at which wear ends. Zero skips the mask.
+    double edgeBreakup;  // 0 is an even band, 1 leaves scattered chips.
+    double dirtWidth;    // Reach of dirt from an enclosing surface. Zero skips the mask.
+    double dirtBreakup;
+    uint32_t seed;
+    uint32_t dirtSamples; // 4...256 rays per texel.
+} PGWearSettings;
+
+typedef struct PGWearTexel {
+    PGVec3f position;
+    PGVec3f normal;
+    uint32_t corner[3]; // Mesh corner indices, or UINT32_MAX where the texel is empty.
+    float weight[3];
+    float edge;         // 0...1
+    float dirt;         // 0...1
+} PGWearTexel;
+
+typedef struct PGWearLayout {
+    uint32_t triangles;
+    uint32_t collapsedTriangles; // Real area but no area in the map.
+    uint32_t outsideTriangles;   // Reach outside the 0...1 square.
+    double surfaceArea;
+    double collapsedArea;
+    double outsideArea;
+    double mapArea;              // Sum of triangle areas in the map.
+} PGWearLayout;
+
+typedef struct PGWearSessionOpaque* PGWearSessionRef;
+
+// The mesh may be released after this call. Masks use the render UV map.
+PGStatus pg_wear_begin(PGMeshRef mesh, const PGWearSettings* settings, PGWearSessionRef* outSession);
+void pg_wear_end(PGWearSessionRef session);
+// Only triangles with this material slot. UINT32_MAX accepts every slot.
+PGStatus pg_wear_layout(PGWearSessionRef session, uint32_t slot, PGWearLayout* outLayout);
+// Writes width * rowCount texels. `overlappingPixels` counts interiors that more than one triangle covers.
+// With `masks` false only the geometry is filled in.
+PGStatus pg_wear_rows(PGWearSessionRef session, uint32_t slot, uint32_t width, uint32_t height,
+                      uint32_t firstRow, uint32_t rowCount, bool masks, PGWearTexel* outTexels, PGBakeCoverage* coverage);
+// Identifies positions, render UVs and material slots of every triangle. Ignores selection, seams and masks.
+PGStatus pg_wear_fingerprint(PGMeshRef mesh, uint64_t outHash[2]);
+// Extend covered RGBA8 texels by `steps` rings, 64 at most. `covered` holds one byte per texel and is updated.
+void pg_dilate_islands(uint8_t* rgba8, uint8_t* covered, uint32_t width, uint32_t height, uint32_t steps);
+
 // V1.9 One-Click Mesh Auto-Repair (weld coincident vertices, remove degenerate/duplicate faces,
 // cap open boundary holes up to maxHoleEdges, and orient consistent outward normals).
 typedef struct PGMeshRepairReport {

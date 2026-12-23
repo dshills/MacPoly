@@ -57,10 +57,13 @@ public extension ShaderGraphCompiler {
     }
 }
 
-private struct MaterialMap {
+struct MaterialMap: Sendable {
     let width: Int
     let height: Int
     let pixels: [UInt8]
+    /// Color images filter in linear light, as Metal does.
+    var srgb = false
+    static let linear: [Double] = (0..<256).map { Double(ColorService.sRGBToLinear(Float($0) / 255)) }
 
     func sample(_ uv: SIMD2<Double>, _ binding: TextureBinding) -> SIMD4<Double> {
         func index(_ n: Int, _ size: Int, _ wrap: SamplerWrap) -> Int {
@@ -74,6 +77,10 @@ private struct MaterialMap {
         }
         func pixel(_ x: Int, _ y: Int) -> SIMD4<Double> {
             let i = (index(x, width, binding.wrapS) + index(y, height, binding.wrapT) * width) * 4
+            if srgb {
+                return SIMD4(Self.linear[Int(pixels[i])], Self.linear[Int(pixels[i + 1])], Self.linear[Int(pixels[i + 2])],
+                             Double(pixels[i + 3]) / 255)
+            }
             return SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3])) / 255
         }
         let x = uv.x * Double(width) - 0.5, y = uv.y * Double(height) - 0.5

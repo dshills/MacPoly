@@ -66,6 +66,7 @@ public extension DocumentSnapshot {
                 if let target, objects[target] == nil { throw LibraryError("Missing constraint target for \(object.name).") }
             }
             do { try object.gameAsset?.validate(owner: id, in: self) } catch { throw LibraryError(error.localizedDescription) }
+            do { try object.validateSurfaceWear(in: self) } catch { throw LibraryError(error.localizedDescription) }
             guard let data = object.kind.meshData else { continue }
             guard let mesh = meshes[data.meshID], mesh.meshID == data.meshID else {
                 throw LibraryError("Missing mesh for \(object.name).")
