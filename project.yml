@@ -376,6 +376,13 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/TimelineAxis.swift
+      - path: Sources/MacPoly/TimelineViewState.swift
+      - path: Sources/MacPoly/KeyEditSession.swift
+      - path: Sources/MacPoly/KeyPointer.swift
+      - path: Sources/MacPoly/DopeSheetPainter.swift
+      - path: Sources/MacPoly/CanvasRaster.swift
+      - path: Sources/MacPoly/CurveGraphPainter.swift
     dependencies:
       - target: PolyEvaluation
       - target: PolyCore
