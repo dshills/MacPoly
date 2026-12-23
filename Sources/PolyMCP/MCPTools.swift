@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + shapeKeySchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -974,12 +974,12 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "shape_key_set_weight",
-            description: "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.",
+            description: "Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "shapeKey": MCPSchemaBuilder.string("Shape key name or UUID."),
-                    "weight": MCPSchemaBuilder.number("Target blend weight in [0, 1].")
+                    "weight": MCPSchemaBuilder.number("Weight inside the range of the key.")
                 ],
                 required: ["object", "shapeKey", "weight"]
             )
@@ -4527,6 +4527,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails":
                 return try await handleRigging(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
+            case "shape_key_edit", "face_slider_edit": return try await handleShapeKeys(name, arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
@@ -5107,14 +5108,8 @@ internal struct MCPToolRegistry: Sendable {
                     ])
                 }
                 if !m.shapeKeys.isEmpty {
-                    dict["shapeKeys"] = .array(m.shapeKeys.map { sk in
-                        .object([
-                            "id": .string(sk.id.uuidString),
-                            "name": .string(sk.name),
-                            "weight": .double(sk.weight),
-                            "deltaCount": .int(Int64(sk.vertexDeltas.count))
-                        ])
-                    })
+                    dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
+                    if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -8208,7 +8203,7 @@ internal struct MCPToolRegistry: Sendable {
             )
         }
 
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = matched.limited(weight)
         _ = try await host.applyCommand(
             .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),
             label: "Adjust Shape Key \(matched.name)"

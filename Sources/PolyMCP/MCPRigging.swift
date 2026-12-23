@@ -98,7 +98,7 @@ extension MCPToolRegistry {
 
     /// The first value whose JSON type differs from the tool's schema, in words. A value of the wrong type
     /// would otherwise read as absent, and the tool would do something else than was asked.
-    private static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
+    static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
         let fits: Bool, wanted: String
         switch schema["type"]?.stringValue {
         case "string": fits = value.stringValue != nil; wanted = "text"
