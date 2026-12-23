@@ -421,13 +421,19 @@ struct SurfacePanelView: View {
                 .fixedSize()
             }
             step(3, "Arrange the pieces", "Fits every piece inside the square without overlaps.") {
-                Button("Pack Pieces") { editorState.packUVIslands() }.accessibilityIdentifier("macpoly.uv.packButton")
+                Button("Pack Pieces") { editorState.uv.packPieces(editorState) }
+                    .uvCommand(.pack(editorState.uv.pack), help: "Turns and scales the pieces to use as much of the image as possible", editor: editorState)
+                    .accessibilityIdentifier("macpoly.uv.packButton")
                 Button("Match Sizes") { editorState.equalizeUVTexelDensity() }
                     .help("Gives every piece the same amount of image detail")
             }
         }
         .disabled(editorState.activeMeshHandle == nil)
+        UVPiecePanel(editor: editorState)
         StudioSection("Show", systemImage: "eye", open: true) {
+            UVStretchPicker(tool: editorState.uv)
+            Toggle("Matching edges", isOn: Bindable(editorState.uv).showsMatching)
+                .help("Marks the partner of each selected outline edge, on the other piece")
             Toggle("Checked background", isOn: $editorState.uvOptions.showCheckerboard)
             Toggle("Pieces that overlap", isOn: $editorState.uvOptions.showOverlaps)
             Toggle("Pieces that are mirrored", isOn: $editorState.uvOptions.showFlipped)
