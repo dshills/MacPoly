@@ -547,6 +547,7 @@ public struct SceneTreeView: View {
                     }
                 }
             }
+            if col.parentID != nil { AssetMenuButton(editor: editorState, target: .collection(col.id)) }
             let isolated = editorState.snapshot.sceneLayout?.activeScene?.activeLayer?.isolatedCollectionID == col.id
             Button(isolated ? "Exit Local View" : "Isolate Collection") {
                 var layout = editorState.snapshot.editableSceneLayout()
@@ -679,6 +680,7 @@ public struct SceneTreeView: View {
                 editorState.beginCollectionMove(isSelected ? nil : [object.id])
             }
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
+            AssetMenuButton(editor: editorState, target: .object(object.id))
             Divider()
             Button("Delete", role: .destructive) {
                 editorState.requestObjectDeletion([object.id])

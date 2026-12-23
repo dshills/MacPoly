@@ -318,6 +318,8 @@ public final class DocumentEditorState {
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
+    /// The object, collection or material whose library entry is being edited.
+    var assetEditing: AssetEditing?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.

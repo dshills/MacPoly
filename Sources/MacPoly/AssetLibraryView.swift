@@ -15,6 +15,7 @@ struct AssetLibraryView: View {
 
     enum LibraryTab: String, CaseIterable, Identifiable {
         case examples = "Examples"
+        case assets = "Assets"
         case props = "Models"
         case materials = "Materials"
         case studios = "Studios"
@@ -24,6 +25,7 @@ struct AssetLibraryView: View {
         var symbol: String {
             switch self {
             case .examples: "photo.on.rectangle"
+            case .assets: "shippingbox"
             case .props: "cube"
             case .materials: "paintpalette"
             case .studios: "light.panel"
@@ -33,8 +35,9 @@ struct AssetLibraryView: View {
         var hint: String {
             switch self {
             case .examples: "Finished projects. Click one to open it in a new window."
-            case .props: "Click a model to add it to your scene."
-            case .materials: "Click a material to put it on the selected object."
+            case .assets: "Your own models and materials, from all your projects. Click or drag one to use it."
+            case .props: "Click a model to add it, or drag it to where it should stand."
+            case .materials: "Click a material for the selected object, or drag it onto any object."
             case .studios: "Click a set to light and stage your scene."
             case .linked: "Reuse objects and materials from other projects."
             }
@@ -85,17 +88,20 @@ struct AssetLibraryView: View {
                         StudioSearchField(prompt: "Search", text: $search).frame(width: 200)
                     }
                 }
-                ScrollView {
-                    Group {
-                        switch chrome.libraryPage {
-                        case .linked: LibraryBrowserView(editor: editorState)
-                        case .props: propsGrid
-                        case .materials: materialsGrid
-                        case .studios: studiosGrid
-                        case .examples: examplesGalleryGrid
+                if chrome.libraryPage == .assets { AssetsPage(editor: editorState, chrome: chrome, search: search) } else {
+                    ScrollView {
+                        Group {
+                            switch chrome.libraryPage {
+                            case .linked: LibraryBrowserView(editor: editorState)
+                            case .assets: EmptyView()
+                            case .props: propsGrid
+                            case .materials: materialsGrid
+                            case .studios: studiosGrid
+                            case .examples: examplesGalleryGrid
+                            }
                         }
+                        .padding(2)
                     }
-                    .padding(2)
                 }
             }
             .padding(16)
@@ -106,68 +112,56 @@ struct AssetLibraryView: View {
 
     private var propsGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 12)], spacing: 14) {
-            assetCard(title: "Beveled Crate", subtitle: "2m cube + live Bevel stack", icon: "shippingbox.fill", picture: { .cube() }) {
-                spawnBeveledCrate()
+            assetCard(title: "Beveled Crate", subtitle: "2m cube + live Bevel stack", icon: "shippingbox.fill", picture: { .cube() }) { editor in
+                spawnBeveledCrate(in: editor)
             }
-            assetCard(title: "Lathe Chalice", subtitle: "Revolved smooth vessel", icon: "wineglass.fill") {
-                editorState.addDefaultLatheVase()
-                close()
+            assetCard(title: "Lathe Chalice", subtitle: "Revolved smooth vessel", icon: "wineglass.fill") { editor in
+                editor.addDefaultLatheVase()
             }
-            assetCard(title: "Curved Pipe", subtitle: "Parallel-transport 3D sweep", icon: "scribble.variable") {
-                editorState.addDefaultCurveSweep()
-                close()
+            assetCard(title: "Curved Pipe", subtitle: "Parallel-transport 3D sweep", icon: "scribble.variable") { editor in
+                editor.addDefaultCurveSweep()
             }
-            assetCard(title: "Sculpt Stone", subtitle: "Triangulated sphere base", icon: "circle.hexagongrid.fill", picture: { .uvSphere(segments: 24, rings: 16) }) {
-                spawnSculptStone()
+            assetCard(title: "Sculpt Stone", subtitle: "Triangulated sphere base", icon: "circle.hexagongrid.fill", picture: { .uvSphere(segments: 24, rings: 16) }) { editor in
+                spawnSculptStone(in: editor)
             }
-            assetCard(title: "3D Logo Text", subtitle: "Extruded beveled CoreText", icon: "textformat.size") {
-                editorState.add3DText(text: "MACPOLY", fontName: "HelveticaNeue-Bold", heightMeters: 0.8, depth: 0.22, bevelSize: 0.02)
-                close()
+            assetCard(title: "3D Logo Text", subtitle: "Extruded beveled CoreText", icon: "textformat.size") { editor in
+                editor.add3DText(text: "MACPOLY", fontName: "HelveticaNeue-Bold", heightMeters: 0.8, depth: 0.22, bevelSize: 0.02)
             }
-            assetCard(title: "Scatter Terrain", subtitle: "Seeded forest with editable density and shared trees", icon: "sparkles") {
-                spawnScatterTerrain()
+            assetCard(title: "Scatter Terrain", subtitle: "Seeded forest with editable density and shared trees", icon: "sparkles") { editor in
+                spawnScatterTerrain(in: editor)
             }
-            assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open") {
-                spawnRiggedArm()
+            assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open") { editor in
+                spawnRiggedArm(in: editor)
             }
-            assetCard(title: "Rounded Box", subtitle: "Manifold filleted hardware enclosure", icon: "cube.fill", picture: { try ParametricMeshGenerators.roundedBox() }) {
-                editorState.addRoundedBox()
-                close()
+            assetCard(title: "Rounded Box", subtitle: "Manifold filleted hardware enclosure", icon: "cube.fill", picture: { try ParametricMeshGenerators.roundedBox() }) { editor in
+                editor.addRoundedBox()
             }
-            assetCard(title: "Mechanical Gear", subtitle: "Parametric 16-tooth spur gear + bore", icon: "gearshape.fill", picture: { try ParametricMeshGenerators.mechanicalGear() }) {
-                editorState.addMechanicalGear()
-                close()
+            assetCard(title: "Mechanical Gear", subtitle: "Parametric 16-tooth spur gear + bore", icon: "gearshape.fill", picture: { try ParametricMeshGenerators.mechanicalGear() }) { editor in
+                editor.addMechanicalGear()
             }
-            assetCard(title: "Helix Spring", subtitle: "Parallel-transport swept 3D coil", icon: "tornado", picture: { try ParametricMeshGenerators.helixSpring() }) {
-                editorState.addHelixSpring()
-                close()
+            assetCard(title: "Helix Spring", subtitle: "Parallel-transport swept 3D coil", icon: "tornado", picture: { try ParametricMeshGenerators.helixSpring() }) { editor in
+                editor.addHelixSpring()
             }
-            assetCard(title: "Fluted Column", subtitle: "Classical Doric plinth, flutes & capital", icon: "building.columns.fill", picture: { try ArchitecturalGenerators.flutedColumn() }) {
-                editorState.addFlutedColumn()
-                close()
+            assetCard(title: "Fluted Column", subtitle: "Classical Doric plinth, flutes & capital", icon: "building.columns.fill", picture: { try ArchitecturalGenerators.flutedColumn() }) { editor in
+                editor.addFlutedColumn()
             }
-            assetCard(title: "Spiral Staircase", subtitle: "Helical treads, column & handrail", icon: "stairs", picture: { try ArchitecturalGenerators.spiralStaircase() }) {
-                editorState.addSpiralStaircase()
-                close()
+            assetCard(title: "Spiral Staircase", subtitle: "Helical treads, column & handrail", icon: "stairs", picture: { try ArchitecturalGenerators.spiralStaircase() }) { editor in
+                editor.addSpiralStaircase()
             }
-            assetCard(title: "Procedural Tree", subtitle: "Branching bark trunk + foliage crown", icon: "tree.fill", picture: { try ArchitecturalGenerators.proceduralTree(seed: 421) }) {
-                editorState.addProceduralTree()
-                close()
+            assetCard(title: "Procedural Tree", subtitle: "Branching bark trunk + foliage crown", icon: "tree.fill", picture: { try ArchitecturalGenerators.proceduralTree(seed: 421) }) { editor in
+                editor.addProceduralTree()
             }
-            assetCard(title: "Alpine Terrain", subtitle: "3-biome eroded mountain landscape", icon: "mountain.2.fill", picture: { try TerrainGenerator.generate(style: .alpinePeaks, seed: 421) }) {
-                editorState.addProceduralTerrain(style: .alpinePeaks)
-                close()
+            assetCard(title: "Alpine Terrain", subtitle: "3-biome eroded mountain landscape", icon: "mountain.2.fill", picture: { try TerrainGenerator.generate(style: .alpinePeaks, seed: 421) }) { editor in
+                editor.addProceduralTerrain(style: .alpinePeaks)
             }
-            assetCard(title: "IK Studio Robot", subtitle: "15-joint DQ-skinned figure + 2-Bone IK", icon: "figure.wave") {
-                editorState.addArticulatedCharacter(pose: .heroWave)
-                close()
+            assetCard(title: "IK Studio Robot", subtitle: "15-joint DQ-skinned figure + 2-Bone IK", icon: "figure.wave") { editor in
+                editor.addArticulatedCharacter(pose: .heroWave)
             }
             generator("Concert Grand Piano", "Steinway rim, gold harp, open lid & keys", "pianokeys", name: "ConcertGrandPiano") { try AcousticInstrumentGenerators.concertGrandPiano() }
-            assetCard(title: "Luxury Chess Set", subtitle: "8×8 Marble/Obsidian board + 32 Staunton pieces", icon: "checkerboard.rectangle") {
-                if let (cmd, _) = try? ChessSetBuilder.makeAtomicCommand(for: editorState.snapshot, style: .luxuryGoldObsidian, midGamePose: true) {
-                    _ = editorState.commit(cmd)
+            assetCard(title: "Luxury Chess Set", subtitle: "8×8 Marble/Obsidian board + 32 Staunton pieces", icon: "checkerboard.rectangle") { editor in
+                if let (cmd, _) = try? ChessSetBuilder.makeAtomicCommand(for: editor.snapshot, style: .luxuryGoldObsidian, midGamePose: true) {
+                    _ = editor.commit(cmd)
                 }
-                close()
             }
             generator("Brilliant Diamond", "Watertight 57-facet crystal (IOR 2.42)", "diamond.fill", name: "BrilliantDiamond") { try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.45, restOnY0: true) }
             generator("Gothic Archway", "Watertight pointed stone architectural arch", "door.french.open", name: "GothicArch") { try PrecisionStructuralGenerators.archway(style: .gothic) }
@@ -264,20 +258,18 @@ struct AssetLibraryView: View {
     private var materialsGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 14) {
             ForEach(StudioMaterialPreset.allCases.filter { matches($0.rawValue) }) { preset in
-                StudioMaterialTile(preset: preset, height: 88) {
-                    editorState.applyMaterialPreset(preset)
-                    close()
-                }
+                let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyMaterialPreset(preset) }
+                StudioMaterialTile(preset: preset, height: 88) { use(apply) }
+                    .overlay { drag(preset.rawValue, "material.\(preset.rawValue)", .builtIn(apply), isMaterial: true, apply) }
             }
             let nodes = [("Marble Nodes", "marble"), ("Voronoi Nodes", "voronoi"), ("Wood Nodes", "wood"),
                          ("Brushed Metal Nodes", "brushedMetal"), ("Checker Nodes", "checker")].filter { matches($0.0) }
             ForEach(nodes.indices, id: \.self) { index in
                 let item = nodes[index]
+                let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyShaderNodePreset(item.1) }
                 StudioSymbolTile(title: item.0, symbol: "point.3.connected.trianglepath.dotted", height: 88,
-                                 help: "A material built from nodes that you can change in the node editor") {
-                    editorState.applyShaderNodePreset(item.1)
-                    close()
-                }
+                                 help: "A material built from nodes that you can change in the node editor") { use(apply) }
+                    .overlay { drag(item.0, "", .nodes(apply), isMaterial: true, apply) }
             }
         }
     }
@@ -465,27 +457,42 @@ struct AssetLibraryView: View {
     private func generator(_ title: String, _ subtitle: String, _ icon: String, name: String,
                            make: @escaping @Sendable () throws -> MeshHandle) -> some View {
         if matches(title, subtitle) {
-            StudioTile(title: title, key: "mesh.\(name)", symbol: icon, height: 92, help: subtitle) { .mesh(make) } action: {
-                spawnMeshAsset(name: name, build: make)
-            }
+            let add: @MainActor (DocumentEditorState) -> Void = { spawnMeshAsset(in: $0, name: name, build: make) }
+            StudioTile(title: title, key: "mesh.\(name)", symbol: icon, height: 92, help: subtitle) { .mesh(make) } action: { use(add) }
+                .overlay { drag(title, "mesh.\(name)", .builtIn(add), add) }
         }
     }
 
     @ViewBuilder
-    private func assetCard(title: String, subtitle: String, icon: String,
-                           picture: (@Sendable () throws -> MeshHandle)? = nil, action: @escaping () -> Void) -> some View {
+    private func assetCard(title: String, subtitle: String, icon: String, picture: (@Sendable () throws -> MeshHandle)? = nil,
+                           add: @escaping @MainActor (DocumentEditorState) -> Void) -> some View {
         if matches(title, subtitle) {
-            if let picture {
-                StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) { .mesh(picture) } action: { action() }
-            } else {
-                StudioSymbolTile(title: title, symbol: icon, height: 92, help: subtitle, action: action)
+            Group {
+                if let picture {
+                    StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) { .mesh(picture) } action: { use(add) }
+                } else {
+                    StudioSymbolTile(title: title, symbol: icon, height: 92, help: subtitle) { use(add) }
+                }
             }
+            .overlay { drag(title, "mesh.\(title)", .builtIn(add), add) }
         }
+    }
+
+    private func use(_ add: @MainActor (DocumentEditorState) -> Void) {
+        add(editorState)
+        close()
+    }
+
+    /// Lets a card be dragged onto the canvas. A click does what the card always did.
+    private func drag(_ title: String, _ key: String, _ origin: LibraryItem.Origin, isMaterial: Bool = false,
+                      _ add: @escaping @MainActor (DocumentEditorState) -> Void) -> some View {
+        AssetDragSource(item: LibraryItem(title: title, isMaterial: isMaterial, origin: origin),
+                        picture: { StudioThumbnails.shared.picture(key) }, editor: editorState, chrome: chrome) { use(add) }
     }
 
     // MARK: - Prop Spawners
 
-    private func spawnMeshAsset(name: String, build: () throws -> MeshHandle) {
+    private func spawnMeshAsset(in editorState: DocumentEditorState, name: String, build: () throws -> MeshHandle) {
         if let mesh = try? build() {
             let obj = SceneObject(
                 id: ObjectID(),
@@ -495,10 +502,9 @@ struct AssetLibraryView: View {
             )
             _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
         }
-        close()
     }
 
-    private func spawnBeveledCrate() {
+    private func spawnBeveledCrate(in editorState: DocumentEditorState) {
         let meshID = MeshID()
         let objID = ObjectID()
         let mesh = MeshHandle.cube(id: meshID, size: SIMD3<Double>(2, 2, 2))
@@ -511,10 +517,9 @@ struct AssetLibraryView: View {
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], modifiers: [bevelMod]))
         )
         _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "BeveledCrateMesh"))
-        close()
     }
 
-    private func spawnSculptStone() {
+    private func spawnSculptStone(in editorState: DocumentEditorState) {
         let meshID = MeshID()
         let objID = ObjectID()
         let rawSphere = MeshHandle.uvSphere(id: meshID, radius: 1.0, segments: 24, rings: 16)
@@ -532,10 +537,9 @@ struct AssetLibraryView: View {
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
         )
         _ = editorState.commit(.addObject(object: obj, mesh: triMesh, meshName: "SculptStoneMesh"))
-        close()
     }
 
-    private func spawnScatterTerrain() {
+    private func spawnScatterTerrain(in editorState: DocumentEditorState) {
         let meshID = MeshID()
         let objID = ObjectID()
         let mesh = MeshHandle.plane(id: meshID, width: 6.0, depth: 6.0, segX: 8, segZ: 8)
@@ -547,10 +551,9 @@ struct AssetLibraryView: View {
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], geometryGraph: scatterGraph))
         )
         _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "ScatterTerrainMesh"))
-        close()
     }
 
-    private func spawnRiggedArm() {
+    private func spawnRiggedArm(in editorState: DocumentEditorState) {
         let skel = SkeletonResource.makeTwoBoneRig(name: "ArmRig", origin: .zero, upperLength: 1.0, lowerLength: 1.0)
         _ = editorState.commit(.createSkeleton(skeleton: skel))
         let meshID = MeshID()
@@ -571,7 +574,6 @@ struct AssetLibraryView: View {
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], skinBinding: binding))
         )
         _ = editorState.commit(.addObject(object: obj, mesh: cyl, meshName: "RiggedArmMesh"))
-        close()
     }
 }
 

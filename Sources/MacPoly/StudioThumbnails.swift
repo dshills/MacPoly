@@ -76,6 +76,17 @@ final class StudioThumbnails {
         }
     }
 
+    /// The picture an asset is kept with.
+    func assetPicture(_ target: AssetTarget, in scene: DocumentSnapshot) async throws -> PolyCore.ImageResource {
+        let subject: Subject
+        if target.kind == .material {
+            guard let material = scene.materials[MaterialID(target.id)] else { throw LibraryError("This material is gone.") }
+            subject = .material(material, images: scene.images)
+        } else { subject = .scene { try AssetExtract(target, from: scene).snapshot } }
+        guard let image = try await artist.draw(subject) else { throw LibraryError("There is nothing to see.") }
+        return try .assetPicture(image)
+    }
+
     private actor Artist {
         private var renderer: OffscreenRenderer?
         private let evaluator = SceneEvaluator()

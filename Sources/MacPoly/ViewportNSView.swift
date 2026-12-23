@@ -62,7 +62,7 @@ public final class ViewportMTKView: MTKView {
         installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL, AssetDrag.type])
         self.setAccessibilityElement(true)
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")
@@ -1071,7 +1071,7 @@ public final class ViewportMTKView: MTKView {
         return .init(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
     }
 
-    private func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {
+    func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {
         guard let cam = editorState.currentPacket?.activeCamera,
               bounds.width > 1.0, bounds.height > 1.0 else {
             return nil
@@ -1089,6 +1089,13 @@ public final class ViewportMTKView: MTKView {
         } else {
             editorState.updateBrushCursor(worldPoint: nil, worldNormal: nil)
         }
+    }
+
+    /// The surface under a point, whatever it belongs to.
+    func surface(at pt: NSPoint) -> (point: SIMD3<Double>, normal: SIMD3<Double>)? {
+        guard let token = selectionContext(),
+              case .hit(let hit) = renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) else { return nil }
+        return (hit.worldPoint, hit.worldNormal)
     }
 
     /// The unlocked mesh at a point and the material slot there, for a picture dropped on it.
