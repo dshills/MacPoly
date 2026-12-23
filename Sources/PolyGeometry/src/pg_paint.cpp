@@ -69,12 +69,23 @@ struct PGPaintSessionOpaque {
         return t == s->second.end() ? nullptr : &t->second;
     }
 
+    /// The square that holds a coordinate of a triangle. A border between two squares belongs to the one the triangle lies in.
+    static double cell(double at, const double corners[3], int side) {
+        const double middle = (corners[0] + corners[1] + corners[2]) / 3;
+        return std::floor((at + std::clamp(middle - at, -0.01, 0.01)) / side);
+    }
+
     /// Splits a rectangle in map texels over tiles. A plain image repeats, so every cell lands on the same one.
     template <typename Visit>
     void place(uint32_t index, double x0, double y0, double x1, double y1, Visit&& visit) const {
         const double pad = triangles[index].atBorder() ? margin : 0;
-        const double cx0 = std::floor(x0 / width), cx1 = std::floor(x1 / width);
-        const double cy0 = std::floor(y0 / height), cy1 = std::floor(y1 / height);
+        // A piece that only touches the next tile has nothing to show there, and its margin could cover paint of another object.
+        auto last = [&](double low, double high, int side) {
+            const double cell = std::floor(high / side);
+            return tiled && cell > std::floor(low / side) && high - cell * side < 0.01 ? cell - 1 : cell;
+        };
+        const double cx0 = std::floor(x0 / width), cx1 = last(x0, x1, width);
+        const double cy0 = std::floor(y0 / height), cy1 = last(y0, y1, height);
         if (!(std::abs(cx0) < 1e6 && std::abs(cy0) < 1e6 && std::abs(cx1) < 1e6 && std::abs(cy1) < 1e6)) return;
         if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > kMaximumCells) return;
         for (int cy = static_cast<int>(cy0); cy <= static_cast<int>(cy1); ++cy) {
@@ -436,7 +447,7 @@ PGPaintHit pg_paint_raycast(PGPaintSessionRef session, PGVec3d origin, PGVec3d d
     if (!t.mapped) return out;
     const double x = t.x[0] + (t.x[1] - t.x[0]) * bu + (t.x[2] - t.x[0]) * bv;
     const double y = t.y[0] + (t.y[1] - t.y[0]) * bu + (t.y[2] - t.y[0]) * bv;
-    const double cx = std::floor(x / session->width), cy = std::floor(y / session->height);
+    const double cx = session->cell(x, t.x, session->width), cy = session->cell(y, t.y, session->height);
     if (!session->tiled || (cx >= 0 && cx <= 9 && cy >= 0 && cy <= 99)) {
         out.tile = session->tiled ? 1001 + static_cast<uint32_t>(cx) + 10 * static_cast<uint32_t>(cy) : 1001;
         out.x = static_cast<uint32_t>(std::clamp(x - cx * session->width, 0.0, session->width - 1.0));
@@ -549,8 +560,8 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
         }
         if (!order.count(tile)) return PG_ERR_INVALID_ARGUMENT;
         // The texel inside a piece that is nearest to a place on its border.
-        auto texelAt = [&](double px, double py) -> uint64_t {
-            const double cx = std::floor(px / w), cy = std::floor(py / h);
+        auto texelAt = [&](const PaintTriangle& t, double px, double py) -> uint64_t {
+            const double cx = session->cell(px, t.x, w), cy = session->cell(py, t.y, h);
             uint32_t number = 1001;
             if (session->tiled) {
                 if (cx < 0 || cx > 9 || cy < 0 || cy > 99) return UINT64_MAX;
@@ -597,8 +608,8 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
                 const int steps = static_cast<int>(std::min(65536.0, std::ceil(std::max(la, lb) * 2) + 1));
                 for (int n = 0; n <= steps; ++n) {
                     const double f = double(n) / steps;
-                    const uint64_t p = texelAt(s.x[a.from] + (s.x[a.to] - s.x[a.from]) * f, s.y[a.from] + (s.y[a.to] - s.y[a.from]) * f);
-                    const uint64_t q = texelAt(t.x[b.from] + (t.x[b.to] - t.x[b.from]) * f, t.y[b.from] + (t.y[b.to] - t.y[b.from]) * f);
+                    const uint64_t p = texelAt(s, s.x[a.from] + (s.x[a.to] - s.x[a.from]) * f, s.y[a.from] + (s.y[a.to] - s.y[a.from]) * f);
+                    const uint64_t q = texelAt(t, t.x[b.from] + (t.x[b.to] - t.x[b.from]) * f, t.y[b.from] + (t.y[b.to] - t.y[b.from]) * f);
                     if (p == UINT64_MAX || q == UINT64_MAX || p == q) continue;
                     if (!links.empty() && links.back().first == q && links.back().second == p) continue;
                     links.push_back({p, q});

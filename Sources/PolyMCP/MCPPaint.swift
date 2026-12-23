@@ -24,9 +24,9 @@ extension MCPToolRegistry {
                     "position": S.integer("Place for move_layer, counted from 0 at the bottom."),
                     "mask": S.string("Mask change for the mask action", enumValues: PaintMaskEdit.allCases.map(\.rawValue)),
                     "bump": S.number("How strongly painted height shows, 0 to 0.2."),
-                    "size": S.integer("Side of new maps: 256, 512, 1024, 2048 or 4096. Materials with images keep their size."),
+                    "size": S.integer("Side of new maps: 256, 512, 1024, 2048 or 4096. Materials with images keep their size. Fixed once there are paint layers."),
                     "unwrap": S.boolean("For setup: give the object a new UV layout first."),
-                    "separateTiles": S.boolean("For setup: one image for each UV square (UDIM)."),
+                    "separateTiles": S.boolean("For setup: one image for each UV square (UDIM). Fixed once there are paint layers."),
                     "color": S.vec3("sRGB color, each 0 to 1."),
                     "roughness": S.number("0 to 1."),
                     "metalness": S.number("0 to 1."),
@@ -41,6 +41,10 @@ extension MCPToolRegistry {
                     "spacing": S.number("Distance between dabs as a share of the brush width."),
                     "scatter": S.number("How far dabs stray as a share of the brush width."),
                     "angle": S.number("Tip angle in degrees."),
+                    "randomAngle": S.boolean("Turn every dab at random."),
+                    "buildUp": S.boolean("Passing a place again in the same stroke adds paint. Default false."),
+                    "pressureSize": S.boolean("Light pressure paints narrower. Default true."),
+                    "pressureStrength": S.boolean("Light pressure paints fainter. Default false."),
                     "followStroke": S.boolean("Turn the tip along the stroke."),
                     "mirror": S.boolean("Also paint the other side across the object's X axis."),
                     "seed": S.integer("Variation of scatter and random turns."),
@@ -62,11 +66,35 @@ extension MCPToolRegistry {
 
     private func paintError(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_PAINT", message: message) }
 
+    /// Refuses values of another type than the schema has, which reading them would pass over.
+    private func checkPaintTypes(_ args: [String: JSONValue]) throws {
+        let fields = Self.paintSchemas[0].inputSchema.objectValue?["properties"]?.objectValue ?? [:]
+        for (key, value) in args.sorted(by: { $0.key < $1.key }) {
+            guard let field = fields[key]?.objectValue else { continue }
+            switch field["type"]?.stringValue {
+            case "string": guard value.stringValue != nil else { throw paintError("Provide text for \(key).") }
+            case "boolean": guard value.boolValue != nil else { throw paintError("Provide true or false for \(key).") }
+            case "number": guard value.doubleValue != nil else { throw paintError("Provide a number for \(key).") }
+            case "integer": guard value.intValue != nil else { throw paintError("Provide a whole number for \(key).") }
+            case "array" where field["minItems"] != nil: guard value.vec3Value != nil else { throw paintError("Provide three numbers for \(key).") }
+            case "array": guard value.arrayValue != nil else { throw paintError("Provide a list for \(key).") }
+            default: break
+            }
+        }
+    }
+
+    /// What a finished stroke left out.
+    static func paintWarnings(isFull: Bool, missedUVs: Bool) -> [String] {
+        (isFull ? ["The stroke reached its memory limit and stopped early. Paint the rest with another stroke."] : [])
+            + (missedUVs ? ["Some faces have no place in the UV map and stayed unpainted."] : [])
+    }
+
     func handlePaint(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let (object, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let action = try requireString("action", in: args), id = object.id
         guard Self.paintActions.contains(action) else { throw paintError("Actions are \(Self.paintActions.joined(separator: ", ")).") }
+        try checkPaintTypes(args)
         func number(_ key: String) throws -> Double? {
             guard let raw = args[key] else { return nil }
             guard let value = raw.doubleValue, value.isFinite else { throw paintError("Provide a number for \(key).") }
@@ -101,6 +129,7 @@ extension MCPToolRegistry {
         if action == "inspect" { return try paintReport(id, slot, in: snapshot) }
 
         let command: DocumentCommand
+        var warnings: [String] = []
         if action == "flatten" || action == "remove" {
             guard let material = snapshot.unwornMaterialID(objectID: id, slot: slot), let stack = snapshot.paintStacks[material] else {
                 throw paintError("‘\(object.name)’ has no paint layers in slot \(slot).")
@@ -113,6 +142,13 @@ extension MCPToolRegistry {
                                          separateTiles: args["separateTiles"]?.boolValue == true ? true : nil, evaluator: evaluator)
             let compositor = PaintCompositor(images: target.images)
             var stack = target.stack
+            if let size = try whole("size"), stack.width != size || stack.height != size {
+                throw paintError("The paint layers in slot \(slot) have maps of \(stack.width) × \(stack.height). Flatten or remove them to choose another size.")
+            }
+            if let separate = args["separateTiles"]?.boolValue, separate != stack.isTiled {
+                throw paintError(stack.isTiled ? "This material has an image for each UV square and keeps them."
+                                 : "The paint layers in slot \(slot) use one image. Flatten or remove them to separate the UV squares.")
+            }
             func layer() throws -> UUID {
                 guard let raw = args["layer"] else {
                     guard let top = stack.layers.last else { throw paintError("There is no paint layer yet.") }
@@ -134,6 +170,9 @@ extension MCPToolRegistry {
             switch action {
             case "setup":
                 if stack.layers.isEmpty { _ = try changed(.add(newLayer())) }
+                else if let key = ["name", "opacity", "blend"].first(where: { args[$0] != nil }) {
+                    throw paintError("There are paint layers already, so setup cannot use \(key). Use add_layer or change_layer.")
+                }
                 label = "Set Up Paint"
             case "add_layer": label = try changed(.add(newLayer(), above: args["layer"] == nil ? nil : layer()))
             case "change_layer":
@@ -161,7 +200,8 @@ extension MCPToolRegistry {
                     guard let list = raw?.arrayValue?.map(\.doubleValue), (2...3).contains(list.count), let x = list[0], let y = list[1], x.isFinite, y.isFinite, abs(x) <= 10, abs(y) <= 10 else {
                         throw paintError("Provide x and y from 0 to 1 for \(key).")
                     }
-                    return (SIMD2(x, y) * view.size, list.count == 3 ? list[2] ?? 1 : 1)
+                    guard list.count == 2 || list[2] != nil else { throw paintError("Provide a number for the pressure in \(key).") }
+                    return (SIMD2(x, y) * view.size, list.count == 3 ? list[2]! : 1)
                 }
                 func hit(_ place: SIMD2<Double>) throws -> PaintSurface.Hit {
                     guard let ray = view.ray(at: place), let hit = surface.hit(origin: ray.origin, direction: ray.direction), hit.slot == slot else {
@@ -183,6 +223,10 @@ extension MCPToolRegistry {
                     brush.scatter = try number("scatter") ?? 0
                     brush.angle = try number("angle") ?? 0
                     brush.mirrors = args["mirror"]?.boolValue ?? false
+                    brush.randomAngle = args["randomAngle"]?.boolValue ?? brush.randomAngle
+                    brush.buildsUp = args["buildUp"]?.boolValue ?? brush.buildsUp
+                    brush.pressureSizes = args["pressureSize"]?.boolValue ?? brush.pressureSizes
+                    brush.pressureStrengthens = args["pressureStrength"]?.boolValue ?? brush.pressureStrengthens
                     if let seed = try whole("seed") {
                         guard let seed = UInt32(exactly: seed) else { throw paintError("Use a seed from 0 to 4294967295.") }
                         brush.seed = seed
@@ -209,6 +253,8 @@ extension MCPToolRegistry {
                         try stroke.move(to: point.place, pressure: point.pressure)
                     }
                     try stroke.end()
+                    warnings = Self.paintWarnings(isFull: stroke.isFull, missedUVs: stroke.missedUVs)
+                    guard stroke.hasChanges || !stroke.missedUVs else { throw paintError("The faces under the stroke have no place in the UV map. Unwrap the object first.") }
                     guard stroke.hasChanges else { throw paintError("The stroke does not touch slot \(slot) of ‘\(object.name)’ from this view.") }
                     stack = try stroke.result()
                     label = "Paint"
@@ -247,7 +293,7 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
         let output = try await host.applyCommand(command, label: command.undoLabel).snapshot
-        return try paintReport(id, slot, in: output)
+        return try paintReport(id, slot, in: output, warnings: warnings)
     }
 
     /// A canvas that holds the whole object, or the picture of the active camera.
@@ -272,7 +318,7 @@ extension MCPToolRegistry {
         return (view, extent)
     }
 
-    private func paintReport(_ id: ObjectID, _ slot: Int, in snapshot: DocumentSnapshot) throws -> MCPToolCallResult {
+    private func paintReport(_ id: ObjectID, _ slot: Int, in snapshot: DocumentSnapshot, warnings: [String] = []) throws -> MCPToolCallResult {
         let look = try PaintTarget.inspect(objectID: id, slot: slot, in: snapshot, evaluator: renderEngine.evaluator)
         let material = snapshot.unwornMaterialID(objectID: id, slot: slot), stack = material.flatMap { snapshot.paintStacks[$0] }
         var result: [String: JSONValue] = ["objectID": .string(id.uuidString), "slot": .int(Int64(slot)), "material": material.map { .string($0.uuidString) } ?? .null,
@@ -283,6 +329,7 @@ extension MCPToolRegistry {
         case .needsUnwrap(let reason): result["layout"] = .string("needsUnwrap"); result["reason"] = .string(reason)
         case .blocked(let reason): result["layout"] = .string("blocked"); result["reason"] = .string(reason)
         }
+        if !warnings.isEmpty { result["warnings"] = .array(warnings.map { .string($0) }) }
         if let reason = look.needsImages { result["needsImages"] = .string(reason) }
         if let reason = look.obstacle { result["obstacle"] = .string(reason) }
         if snapshot.objects[id]?.surfaceWear?.isShown == true { result["note"] = .string("Wear covers this paint. Apply object_wear again to bring it up to date.") }
