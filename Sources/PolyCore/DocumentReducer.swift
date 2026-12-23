@@ -201,6 +201,12 @@ public enum DocumentCommand: Sendable {
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
+    /// Replace physics settings. Nil takes the object out of physics.
+    case setObjectPhysics(settings: [ObjectID: ObjectPhysics?])
+    /// Replace world settings and joints. The stored result stays with the document.
+    case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
+    /// Store a finished run and play its clip, or remove the last one with nil.
+    case setPhysicsResult(PhysicsBake?)
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -307,6 +313,9 @@ public enum DocumentCommand: Sendable {
         case .removeConstraint: return "Remove Constraint"
         case .setGameAsset: return "Edit Game Asset"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
+        case .setObjectPhysics: return "Edit Physics"
+        case .setScenePhysics: return "Edit Physics Scene"
+        case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -562,12 +571,26 @@ public enum DocumentReducer {
                         locked: false,
                         kind: newKind, constraints: constraints,
                         gameAsset: src.gameAsset?.remappingSources(oldToNewObject),
-                        surfaceWear: src.surfaceWear
+                        surfaceWear: src.surfaceWear,
+                        physics: src.physics.map { physics in
+                            var copy = physics
+                            copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
+                            return copy
+                        }
                     )
                     next.objects[newOID] = dupObj
                     next.objectOrder.append(newOID)
                     next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
                     createdObjectIDs.append(newOID)
+                }
+
+                // A joint is copied when everything it holds is copied.
+                for var joint in next.physics?.joints ?? [] {
+                    guard let first = oldToNewObject[joint.first], joint.second.map({ oldToNewObject[$0] != nil }) ?? true else { continue }
+                    joint.id = UUID()
+                    joint.first = first
+                    joint.second = joint.second.flatMap { oldToNewObject[$0] }
+                    next.physics?.joints.append(joint)
                 }
 
                 nextSelection.selectedObjectIDs = createdObjectIDs
@@ -2007,6 +2030,22 @@ public enum DocumentReducer {
                 next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
                 affectedObjectIDs = [objectID]
 
+            case .setObjectPhysics(let settings):
+                for (id, physics) in settings {
+                    guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
+                    try ensureUnlocked(id, in: next)
+                    next.objects[id]?.physics = physics
+                }
+                try next.validatePhysics()
+                affectedObjectIDs = settings.keys.sorted()
+            case .setScenePhysics(let world, let joints):
+                next.physics = ScenePhysics(world: world, joints: joints, result: next.physics?.result)
+                // Later pruning is for objects that go away. A new reference to nothing is a mistake.
+                try next.validatePhysics()
+            case .setPhysicsResult(let bake):
+                try next.setPhysicsResult(bake)
+                affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
+
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
                 try next.replaceSurfaceWear(on: objectID, with: wear, materials: materials, images: images)
@@ -2113,6 +2152,10 @@ public enum DocumentReducer {
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             next.pruneAssets()
+            if next.usesPhysics {
+                next.prunePhysics()
+                try next.validatePhysics()
+            }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
@@ -2506,6 +2549,12 @@ public enum DocumentReducer {
                 bytes += groom.guides.count * MemoryLayout<GroomGuide>.stride
                 bytes += groom.segmentCount / (groom.children + 1) * MemoryLayout<SIMD3<Float>>.stride
             }
+        }
+        for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
+            bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        if before.physics != after.physics {
+            bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256
         }
         if before.libraryLinks != after.libraryLinks {
             bytes += (try? LibraryCoding.data(before.libraryLinks).count) ?? 0

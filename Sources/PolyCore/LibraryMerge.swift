@@ -4,13 +4,22 @@ import Foundation
 /// graphs are indivisible so concurrent topology edits always need a decision.
 private struct Field<Row> {
     let name: String
-    let hash: (Row) throws -> String
+    let hash: (Row) throws -> String?
     let retain: (inout Row,Row) -> Void
+    /// Left out of the baseline when a row has no value, so links from before the field existed still resync.
+    var isOptional = false
 
     init<Value: Encodable>(_ name: String, _ path: WritableKeyPath<Row,Value>) {
         self.name = name
         self.hash = { try LibraryCoding.digest(LibraryCoding.data($0[keyPath:path])) }
         self.retain = { $0[keyPath:path] = $1[keyPath:path] }
+    }
+
+    init<Value: Encodable>(optional name: String, _ path: WritableKeyPath<Row,Value?>) {
+        self.name = name
+        self.hash = { try $0[keyPath:path].map { LibraryCoding.digest(try LibraryCoding.data($0)) } }
+        self.retain = { $0[keyPath:path] = $1[keyPath:path] }
+        isOptional = true
     }
 
     init(_ name: String, hash: @escaping (Row) throws -> String, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
@@ -93,7 +102,7 @@ private struct LibraryMerge {
             guard let item = next ?? here else { continue }
             let label = name(item)
             func digest(_ value: Value) throws -> [String:String] {
-                try Dictionary(uniqueKeysWithValues:fields.map { ($0.name,try $0.hash(value)) })
+                try Dictionary(uniqueKeysWithValues:fields.compactMap { field in try field.hash(value).map { (field.name,$0) } })
             }
             let incoming = try next.map(digest)
             let current = try here.map(digest)
@@ -138,7 +147,8 @@ private struct LibraryMerge {
             let tied = together(here,value)
             for field in fields where field.name == "shaderGraph" || !tied.contains(field.name) {
                 let member = field.name
-                guard var previous = base[member], var a = current[member], var b = incoming[member] else {
+                let none = field.isOptional ? "absent" : nil
+                guard var previous = base[member] ?? none, var a = current[member] ?? none, var b = incoming[member] ?? none else {
                     throw LibraryError("Unsupported baseline for \(kind.rawValue) \(member).")
                 }
                 let group = member == "shaderGraph" ? fields.filter { tied.contains($0.name) } : []
@@ -238,7 +248,7 @@ public enum LibraryService {
             .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
             .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
             .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
+            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
@@ -290,9 +300,12 @@ public enum LibraryService {
                           height:image.height,encodedBytes:image.encodedBytes)
         }
         target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
-        try merge.properties(source:source,destination:&target,link:link)
+        var fresh = append
+        if case .link = mode { fresh = true }
+        var notes = try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
+        notes += target.pruneLibraryPhysics()
         if !append {
             link.generation = source.generation
             link.path = path
@@ -310,7 +323,7 @@ public enum LibraryService {
             try target.validateLibraryClosure()
         }
         let changes = LibraryChange(added:merge.added,updated:merge.updated,removed:merge.removed,retainedOverrides:merge.kept,reused:merge.reused)
-        return LibraryPlan(conflicts:merge.conflicts,changes:changes,sourceID:source.documentID,
+        return LibraryPlan(conflicts:merge.conflicts,changes:changes,notes:notes,sourceID:source.documentID,
                            sourceGeneration:source.generation,sourceHash:hash,linkID:append ? nil : link.id,
                            transition:.init(before:destination,after:target,label:label))
     }
@@ -336,7 +349,7 @@ public enum LibraryService {
                 choice = .upstream
                 if let here = destination.materials[id] {
                     let names = nodeResults(here,next).union(["shaderGraph"])
-                    func look(_ value: MaterialResource) throws -> [String] {
+                    func look(_ value: MaterialResource) throws -> [String?] {
                         try materialFields.filter { names.contains($0.name) }.map { try $0.hash(value) }
                     }
                     let ours = try look(here)
@@ -389,20 +402,26 @@ public enum LibraryService {
 }
 
 private extension LibraryMerge {
-    mutating func properties(source: DocumentSnapshot, destination: inout DocumentSnapshot, link: LibraryLink) throws {
+    /// Returns notes about physics that stays behind. `fresh` marks a first link or append.
+    mutating func properties(source: DocumentSnapshot, destination: inout DocumentSnapshot, link: LibraryLink, fresh: Bool) throws -> [String] {
         var owners = Set<UUID>()
         for item in old where [.object,.rig,.material].contains(item.kind) { owners.insert(item.localID) }
-        let all = destination.propertyAnimation ?? PropertyAnimation()
-        let incoming = ns.remap(source.propertyAnimation ?? .init())
-        let ours = PropertyAnimation(curves:all.curves.filter { owners.contains($0.target.owner) },
-                                     drivers:all.drivers.filter { owners.contains($0.target.owner) },
-                                     custom:all.custom.filter { owners.contains($0.path.owner) })
+        let all = destination.propertyAnimation ?? PropertyAnimation(), joints = destination.physics?.joints ?? []
+        let physics = try LibraryPhysics(source:source,ns:ns,clips:Set(old.filter { $0.kind == .action }.map(\.localID)),
+                                         destination:destination)
+        let incoming = LibraryProperties(animation:ns.remap(source.propertyAnimation ?? .init()),
+                                         joints:physics.joints.isEmpty ? nil : physics.joints,result:physics.result)
+        let joined = joints.filter { owners.contains($0.first.rawValue) }
+        let ours = LibraryProperties(animation:PropertyAnimation(
+            curves:all.curves.filter { owners.contains($0.target.owner) },
+            drivers:all.drivers.filter { owners.contains($0.target.owner) },
+            custom:all.custom.filter { owners.contains($0.path.owner) }),joints:joined.isEmpty ? nil : joined,result:physics.local)
         let root = DocumentID(link.id)
         var local = ours.isEmpty ? [:] : [root:ours]
         try merge(.properties,remote:incoming.isEmpty ? [:] : [root:incoming],local:&local,fields:[
-            .init("curves",\.curves),.init("drivers",\.drivers),.init("custom",\.custom)
-        ],name:{ _ in "Property animation" }) { value,_ in value }
-
+            .init("curves",\.animation.curves),.init("drivers",\.animation.drivers),.init("custom",\.animation.custom),
+            .init(optional:"joints",\.joints),.init(optional:"solved physics",\.result)
+        ],name:{ $0.animation.isEmpty ? "Physics" : "Property animation" }) { value,_ in value }
         // Preserve the original slots among other libraries and local properties.
         // Moving a linked block to the end changes even a no-op resync's hash.
         func replace<Row>(_ values: [Row], with updated: [Row], owner: (Row) -> UUID) -> [Row] {
@@ -411,13 +430,15 @@ private extension LibraryMerge {
             result.append(contentsOf:next)
             return result
         }
-        let item = local[root] ?? PropertyAnimation()
+        let item = local[root] ?? LibraryProperties()
         let result = PropertyAnimation(
-            curves:replace(all.curves,with:item.curves) { $0.target.owner },
-            drivers:replace(all.drivers,with:item.drivers) { $0.target.owner },
-            custom:replace(all.custom,with:item.custom) { $0.path.owner }
+            curves:replace(all.curves,with:item.animation.curves) { $0.target.owner },
+            drivers:replace(all.drivers,with:item.animation.drivers) { $0.target.owner },
+            custom:replace(all.custom,with:item.animation.custom) { $0.path.owner }
         )
         destination.propertyAnimation = result.isEmpty ? nil : result
+        return try physics.place(joints:replace(joints,with:item.joints ?? []) { $0.first.rawValue },result:item.result,
+                                 fresh:fresh,in:&destination)
     }
 
     mutating func scenes(source: DocumentSnapshot,destination: inout DocumentSnapshot) throws {

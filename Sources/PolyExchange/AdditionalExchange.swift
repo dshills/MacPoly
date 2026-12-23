@@ -205,6 +205,7 @@ public enum AdditionalExchange {
                 return object.name
             }.sorted()
             loss(.animation, "Skin and morph channels baked into geometry.", morphs)
+            MeshMotionExport.appendLoss(snapshot, ids: Set(included), format: format.rawValue.uppercased(), frame: frame ?? 0, to: &result.report.losses)
             loss(.hierarchy, "These editing resources cannot be represented in this file.", extras)
             loss(.animation, "Animation sampled at frame \(frame ?? 0).", snapshot.clips.values.map(\.name).sorted())
             let detail = format == .svg ? " Depth is removed by front projection." :
