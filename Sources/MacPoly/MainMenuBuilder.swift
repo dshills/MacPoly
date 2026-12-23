@@ -173,6 +173,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Delete", action: #selector(StudioWindowController.deleteSelectionAction(_:)), keyEquivalent: "\u{08}")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Select All", action: #selector(StudioWindowController.selectAllAction(_:)), keyEquivalent: "a")
+        addSelectShapeItems(to: menu)
         let topology = NSMenu(title: "Mesh Selection")
         let topologyItem = NSMenuItem(title: topology.title, action: nil, keyEquivalent: "")
         topologyItem.submenu = topology

@@ -4,8 +4,8 @@ import PolyCore
 extension MCPToolRegistry {
     static let everydaySchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
-        return [MCPToolSchema(name: "view_visibility",
-            description: "Hide, reveal or isolate, as one undo step. Works on whole objects, or on parts of one mesh when 'domain' and 'ids' are given. Hidden objects still render. Hidden mesh parts leave Edit and Sculpt mode only: they cannot be picked or edited there, and renders and exports show the full mesh. Isolation is part of the session and is not saved.",
+        return [MCPToolSchema(name: "visibility_change",
+            description: "Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.",
             inputSchema: S.object(properties: [
                 "action": S.string("What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.",
                                    enumValues: ["hide", "hideOthers", "reveal", "isolate", "endIsolation"]),
@@ -17,6 +17,9 @@ extension MCPToolRegistry {
 
     func handleViewVisibility(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENTS", message: message) }
+        let known: Set = ["action", "objects", "domain", "ids"]
+        let unknown = args.keys.filter { !known.contains($0) }.sorted()
+        guard unknown.isEmpty else { throw invalid("Unknown setting \(unknown.joined(separator: ", ")). Use action, objects, domain and ids.") }
         let snapshot = await host.readSnapshot(), current = await host.readSelection()
         let name = try requireString("action", in: args)
         let action: VisibilityAction
@@ -85,9 +88,12 @@ extension MCPToolRegistry {
             selection.prune(validObjectIDs: visible)
             await host.setSelection(selection)
         }
+        let changed = after.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) != after.effectiveViewportVisible(objectID: $0) }
         return .json(.object([
-            "visibleObjects": .array(after.objectOrder.filter { after.effectiveViewportVisible(objectID: $0) }.compactMap { after.objects[$0].map { .string($0.name) } }),
-            "hiddenObjects": .array(after.objectOrder.filter { !after.effectiveViewportVisible(objectID: $0) }.compactMap { after.objects[$0].map { .string($0.name) } }),
+            "changed": .array(changed.compactMap { id in
+                after.objects[id].map { .object(["objectID": .string(id.uuidString), "name": .string($0.name),
+                                                 "visible": .bool(after.effectiveViewportVisible(objectID: id))]) }
+            }),
             "isolated": .bool(after.isolatedObjectIDs != nil)
         ]))
     }

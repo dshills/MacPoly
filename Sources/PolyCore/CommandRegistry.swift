@@ -326,6 +326,18 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, key, tip) in [
+            ("select.tool.box", "Box Select", "v", "Drag a box around what you want to select."),
+            ("select.tool.lasso", "Lasso Select", "l", "Draw around what you want to select."),
+            ("select.tool.brush", "Brush Select", "b", "Paint over what you want to select.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Selection", tooltip: tip + " Shift adds and Command takes away.",
+                                           scope: .viewport, defaultShortcut: KeyShortcut(key: key), menuPath: "Edit > " + title)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                return ctx.mode == .sculpt ? .disabled(reason: "Leave Sculpt mode to select.") : .enabled
+            }
+        }
+
         for (id, title, tip) in [
             ("view.splitRight", "Split Area Right", "Open an editor beside the viewport."),
             ("view.splitBelow", "Split Area Below", "Open an editor below the workspace."),

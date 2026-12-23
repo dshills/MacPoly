@@ -262,6 +262,7 @@ public final class DocumentEditorState {
     let knife = KnifeTool()
     let uv = UVTool()
     let sculptTool = SculptTool()
+    let select = SelectTool()
     let rig = RigTool()
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
@@ -4108,6 +4109,7 @@ public final class DocumentEditorState {
             return
         }
         if let action = VisibilityAction(rawValue: id) { changeVisibility(action); return }
+        if let shape = SelectionShape(commandID: id) { select.choose(shape, editor: self); return }
         if let shading = MeshShadingAction(rawValue: id) {
             applyMeshOperation(.shading(shading), label: shading.title)
             return

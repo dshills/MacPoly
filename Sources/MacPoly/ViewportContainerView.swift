@@ -98,6 +98,7 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
                 if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
@@ -105,6 +106,7 @@ struct ViewportContainerView: View {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
+                    if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
                     if editorState.rig.owns(editorState) || editorState.rig.job != nil {

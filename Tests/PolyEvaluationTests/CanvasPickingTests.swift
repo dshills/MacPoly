@@ -27,9 +27,9 @@ final class CanvasPickingTests: XCTestCase {
     func testBoxTakesBonesByTheirMiddle() {
         let a = bone("A", [0, 0, 0], [0, 2, 0]), b = bone("B", [0, 2, 0], [0, 4, 0])
         let picker = BonePicker(bones: [a, b], viewProjection: view, viewport: size)
-        XCTAssertEqual(picker.bones(from: [480, 420], to: [520, 480]), [a.jointID])
-        XCTAssertEqual(picker.bones(from: [0, 0], to: [1000, 1000]), [a.jointID, b.jointID])
-        XCTAssertTrue(picker.bones(from: [0, 0], to: [100, 100]).isEmpty)
+        XCTAssertEqual(picker.bones(in: ScreenRegion(rect: CGRect(x: 480, y: 420, width: 40, height: 60))), [a.jointID])
+        XCTAssertEqual(picker.bones(in: ScreenRegion(rect: CGRect(x: 0, y: 0, width: 1000, height: 1000))), [a.jointID, b.jointID])
+        XCTAssertTrue(picker.bones(in: ScreenRegion(rect: CGRect(x: 0, y: 0, width: 100, height: 100))).isEmpty)
     }
 
     func testMarkerLandsInTheMiddleOfTheFirstPart() throws {
