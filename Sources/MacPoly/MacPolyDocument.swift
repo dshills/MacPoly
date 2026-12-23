@@ -54,6 +54,7 @@ public final class MacPolyDocument: NSDocument {
         self.editorState = DocumentEditorState(initialSnapshot: initial)
         self.saveState = DocumentSaveState(currentRevision: initial.revision, lastSavedRevision: initial.revision, lastSavedGeneration: 0)
         super.init()
+        editorState.startBeautiful()
         configureEditorStateCallbacks()
     }
 
@@ -509,6 +510,7 @@ public final class MacPolyDocument: NSDocument {
         editorState.closeEvaluation()
         let freshState = DocumentEditorState(initialSnapshot: snapshot)
         freshState.wasMigratedFromVersion = wasMigratedFrom
+        freshState.startBeautiful()
         self.editorState = freshState
         self.saveState = DocumentSaveState(
             currentRevision: snapshot.revision,

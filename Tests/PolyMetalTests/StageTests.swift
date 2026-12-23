@@ -22,6 +22,21 @@ final class StageTests: XCTestCase {
         }
     }
 
+    func testSwitchComesBackToTheSameView() {
+        typealias View = ViewSwitch.View
+        var turn = ViewSwitch()
+        XCTAssertEqual(turn.turn(View(shading: .solid), staged: true), View(shading: .materialPreview))
+        var lit = ViewSwitch()
+        XCTAssertEqual(lit.turn(View(shading: .solid), staged: false), View(shading: .sceneLit), "Its own light wins")
+
+        let lines = View(shading: .wireframe), traced = View(shading: .pathTraced), xRay = View(shading: .materialPreview, xRay: true)
+        XCTAssertEqual(turn.turn(traced, staged: true), View(shading: .solid))
+        XCTAssertEqual(turn.turn(lines, staged: true), traced)
+        XCTAssertEqual(turn.turn(traced, staged: true), lines)
+        XCTAssertEqual(turn.turn(xRay, staged: true), traced, "X-ray is a working view and goes away")
+        XCTAssertEqual(turn.turn(traced, staged: true), xRay)
+    }
+
     func testStageLeavesTheArtistsLightAlone() {
         XCTAssertTrue(ViewStage.suits(packet()))
         XCTAssertFalse(ViewStage.suits(packet { $0.environment.preset = .sunset }))

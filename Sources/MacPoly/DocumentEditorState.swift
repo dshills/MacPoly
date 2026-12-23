@@ -176,6 +176,7 @@ public final class DocumentEditorState {
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
+    @ObservationIgnored var viewSwitch = ViewSwitch()
     // Render Studio has its own lighting choice. The modeling view remains intact.
     /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
     var usesDraftRenderPreview = false
