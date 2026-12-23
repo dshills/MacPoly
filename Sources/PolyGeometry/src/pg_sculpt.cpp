@@ -167,7 +167,7 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             // If dot(viewDir, brushN) < 0, viewDir points camera->surface, so front faces have dot(vN, viewDir) <= 0.
             // If dot(viewDir, brushN) > 0, viewDir points surface->camera, so front faces have dot(vN, viewDir) >= 0.
             double refSign = (dot(viewDir, brushN) >= 0.0) ? 1.0 : -1.0;
-            if (dot(sess.vertNormals[vi], brushOnSymPlane && outMirrorSide ? mirrorX(viewDir) : viewDir) * refSign < -0.05) {
+            if (dot(sess.vertNormals[vi], outMirrorSide ? mirrorX(viewDir) : viewDir) * refSign < -0.05) {
                 return 0.0;
             }
         }

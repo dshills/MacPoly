@@ -265,14 +265,15 @@ final class SculptStrokeFixTests: XCTestCase {
             }
         }
         // The side that faces away stays as it is, on both halves.
-        let edge = simd_normalize(V(0.3, 0, 1)), view = V(-1, 0, 0.35)
+        let edge = simd_normalize(V(0.3, 0, 1)), view = V(-1, 0, 0.26)
+        XCTAssertLessThan(simd_dot(edge, view), 0, "The pointer is on the facing side")
         let stroke = try SculptStroke(.mesh(mesh), brush: MultiresBrush(kind: .draw, radius: 0.5, strength: 0.6, symmetryX: true, frontFaceOnly: true))
         try stroke.dab(.init(position: edge, normal: edge, pressure: 1), view: simd_normalize(view))
         let result = try stroke.finish().mesh
         check(mesh, result, partner, "edge")
         let before = positions(mesh), after = positions(result)
         let away = before.indices.filter { simd_distance(before[$0], V(edge.x * (before[$0].x < 0 ? -1 : 1), edge.y, edge.z)) < 0.4 &&
-            simd_dot(simd_normalize(V(abs(before[$0].x), before[$0].y, before[$0].z)), simd_normalize(view)) > 0.15 }
+            simd_dot(simd_normalize(V(abs(before[$0].x), before[$0].y, before[$0].z)), simd_normalize(view)) > 0.1 }
         XCTAssertGreaterThan(away.filter { before[$0].x < 0 }.count, 0)
         XCTAssertTrue(away.allSatisfy { before[$0] == after[$0] })
     }
