@@ -230,6 +230,22 @@ public extension DocumentSnapshot {
     }
 }
 
+extension DocumentSnapshot {
+    /// What undo has to keep for an edit of curves: the rows that changed. Encoding them instead would take longer than the edit.
+    func curveEditBytes(from old: DocumentSnapshot, clipID: ClipID) -> Int {
+        var after = Dictionary(animationCurves(clipID: clipID).map { ($0.id, $0) }) { a, _ in a }
+        var rows = 0, keys = 0
+        for curve in old.animationCurves(clipID: clipID) {
+            let next = after.removeValue(forKey: curve.id)
+            if let next, next.keys == curve.keys, next.channel == curve.channel, next.extrapolation == curve.extrapolation { continue }
+            rows += 1
+            keys += max(curve.keys.count, next?.keys.count ?? 0)
+        }
+        for curve in after.values { rows += 1; keys += curve.keys.count }
+        return 1024 + rows * 256 + keys * (MemoryLayout<Keyframe>.stride + MemoryLayout<ActionHandle>.stride)
+    }
+}
+
 private func keysByCurve(_ refs: Set<KeyRef>) -> [CurveID: Set<KeyID>] {
     var result = [CurveID: Set<KeyID>]()
     for ref in refs { result[ref.curve, default: []].insert(ref.key) }
@@ -284,11 +300,11 @@ private struct CurveWorkspace {
         }
         let owner = ObjectID(rawValue: curve.target.owner)
         if scene.effectiveLocked(objectID: owner) { throw PolyCoreError.objectLocked(owner) }
-        let before = curve
+        let before = curve.target.isScale ? curve : nil
         try body(&curve)
         try curve.settle()
         // A curve that already crossed zero can still be repaired one key at a time.
-        if curve.crossesZero, !before.crossesZero { throw PolyCoreError.scaleCrossesZero(trackID: id.trackID) }
+        if curve.crossesZero, before?.crossesZero == false { throw PolyCoreError.scaleCrossesZero(trackID: id.trackID) }
         let channel = curve.channel
         switch id {
         case .track(let track):
@@ -311,18 +327,26 @@ private struct CurveWorkspace {
         }
     }
 
-    private mutating func each(_ refs: Set<KeyRef>, _ body: (inout EditedCurve, Set<KeyID>) throws -> Void) throws {
+    /// Hands each curve with chosen keys to `body`, with a mark for every chosen key.
+    private mutating func each(_ refs: Set<KeyRef>, _ body: (inout EditedCurve, [Bool]) throws -> Void) throws {
         guard !refs.isEmpty else { throw fail("Select at least one key.") }
-        for (id, keys) in keysByCurve(refs) {
-            try change(id) { curve in
-                let found = curve.keys.reduce(0) { $0 + (keys.contains($1.id) ? 1 : 0) }
-                guard found == keys.count else {
-                    let present = Set(curve.keys.map(\.id))
-                    throw PolyCoreError.keyframeNotFound(keys.first { !present.contains($0) } ?? keys.first!)
-                }
-                try body(&curve, keys)
+        var rows = [(id: CurveID, chosen: [Bool])](), found = 0
+        func look(_ id: CurveID, _ keys: [Keyframe]) {
+            var chosen = [Bool](repeating: false, count: keys.count), any = false
+            for i in keys.indices where refs.contains(.init(curve: id, key: keys[i].id)) {
+                chosen[i] = true
+                any = true
+                found += 1
             }
+            if any { rows.append((id, chosen)) }
         }
+        for track in clip.tracks { look(.track(track.id), track.keyframes) }
+        for curve in properties?.curves ?? [] where curve.clipID == clip.id { look(.property(curve.id), curve.keys) }
+        guard found == refs.count else {
+            let present = Set(clip.tracks.flatMap { $0.keyframes.map(\.id) } + (properties?.curves ?? []).flatMap { $0.keys.map(\.id) })
+            throw PolyCoreError.keyframeNotFound(refs.first { !present.contains($0.key) }?.key ?? refs.first!.key)
+        }
+        for row in rows { try change(row.id) { try body(&$0, row.chosen) } }
     }
 
     // MARK: The edits
@@ -345,15 +369,15 @@ private struct CurveWorkspace {
         case .scaleTime(let refs, let pivot, let factor):
             guard factor.isFinite, factor > 0 else { throw fail("Stretch keys by a factor above zero.") }
             try each(refs) { curve, keys in
+                for i in curve.keys.indices where keys[i] {
+                    curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 / factor }
+                    curve.keys[i].outTangent = curve.keys[i].outTangent?.map { $0 / factor }
+                }
                 try curve.retime(keys) { tick in
                     let offset = tick.subtractingReportingOverflow(pivot)
                     guard !offset.overflow, let scaled = Int64(exactly: (Double(offset.partialValue) * factor).rounded(.toNearestOrEven)) else { return nil }
                     let moved = pivot.addingReportingOverflow(scaled)
                     return moved.overflow ? nil : moved.partialValue
-                }
-                for i in curve.keys.indices where keys.contains(curve.keys[i].id) {
-                    curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 / factor }
-                    curve.keys[i].outTangent = curve.keys[i].outTangent?.map { $0 / factor }
                 }
             }
         case .tangent(let ref, let axis, let incoming, let slope, let weight, let aligned):
@@ -368,9 +392,9 @@ private struct CurveWorkspace {
             if mode == .cubicHermite, !chosen.isEmpty, chosen.keys.allSatisfy(isRotation) {
                 throw fail("Rotation takes the shortest turn and has no handles. Choose Linear or Step, or ease the segment.")
             }
-            try each(refs) { curve, keys in curve.interpolate(keys, mode) }
+            try each(refs) { curve, keys in curve.interpolate(curve.ids(keys), mode) }
         case .ease(let refs, let ease):
-            try each(refs) { curve, keys in curve.ease(keys, ease) }
+            try each(refs) { curve, keys in curve.ease(curve.ids(keys), ease) }
         case .modifiers(let id, let modifiers):
             try change(id) { curve in
                 if curve.target.isRotation, modifiers.contains(where: { if case .stepped = $0 { false } else { true } }) {
@@ -386,7 +410,7 @@ private struct CurveWorkspace {
                 curve.extrapolation = extrapolation
             }
         case .delete(let refs):
-            try each(refs) { curve, keys in curve.keys.removeAll { keys.contains($0.id) } }
+            try each(refs) { curve, keys in curve.keys = zip(curve.keys, keys).filter { !$1 }.map(\.0) }
             removeEmptyCurves()
         case .paste(let clipboard, let tick, let object):
             try paste(clipboard, at: tick, onto: object)
@@ -486,10 +510,12 @@ private struct EditedCurve {
     var extrapolation: TrackExtrapolation
     var channel: ActionChannel
 
-    mutating func offset(_ ids: Set<KeyID>, by delta: Double, axes: Set<Int>) {
+    func ids(_ chosen: [Bool]) -> Set<KeyID> { Set(zip(keys, chosen).filter(\.1).map(\.0.id)) }
+
+    mutating func offset(_ chosen: [Bool], by delta: Double, axes: Set<Int>) {
         let step = SIMD3(axes.contains(0) ? delta : 0, axes.contains(1) ? delta : 0, axes.contains(2) ? delta : 0)
         guard step != .zero else { return }
-        for i in keys.indices where ids.contains(keys[i].id) {
+        for i in keys.indices where chosen[i] {
             switch keys[i].value {
             case .scalar(let value): if axes.contains(0) { keys[i].value = .scalar(target.clamped(value + delta)) }
             case .vec3(let value): keys[i].value = .vec3(value + step)
@@ -498,11 +524,11 @@ private struct EditedCurve {
         }
     }
 
-    mutating func retime(_ ids: Set<KeyID>, to newTick: (Int64) -> Int64?) throws {
+    mutating func retime(_ chosen: [Bool], to newTick: (Int64) -> Int64?) throws {
         var moved = [Keyframe](), kept = [Keyframe]()
-        moved.reserveCapacity(ids.count)
-        for var key in keys {
-            guard ids.contains(key.id) else { kept.append(key); continue }
+        moved.reserveCapacity(keys.count)
+        for (i, var key) in keys.enumerated() {
+            guard chosen[i] else { kept.append(key); continue }
             guard let tick = newTick(key.tick), tick.magnitude <= 1 << 60 else {
                 throw fail("The keys would fall outside the time range. Move them less.")
             }
@@ -510,7 +536,7 @@ private struct EditedCurve {
             key.tick = tick
             moved.append(key)
         }
-        keys = merged(kept: kept, over: moved)
+        keys = kept.isEmpty ? moved : merged(kept: kept, over: moved)
     }
 
     mutating func turnHandle(_ id: KeyID, axis: Int, incoming: Bool, slope: Double, weight: Double, aligned: Bool) throws {

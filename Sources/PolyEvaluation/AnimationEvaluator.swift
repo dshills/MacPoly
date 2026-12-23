@@ -558,6 +558,15 @@ public struct AnimationEvaluator: Sendable {
             case .objectScale, .jointScale:
                 diagnostics.append(contentsOf: validateScaleTrack(track, channel: clip.action?.channels.first { $0.trackID == track.id }))
             case .objectRotation, .jointRotation:
+                if !track.extrapolation.worksOnRotation {
+                    diagnostics.append(DiagnosticItem(
+                        code: "ANIM_UNSUPPORTED_QUAT_EXTRAPOLATION",
+                        severity: .error,
+                        message: "A rotation track does not support \(track.extrapolation.displayName).",
+                        targetEntity: track.id.uuidString,
+                        suggestedAction: "Choose Constant, Cycle or Ping-Pong."
+                    ))
+                }
                 for key in track.keyframes where key.interpolation == .cubicHermite {
                     diagnostics.append(DiagnosticItem(
                         code: "ANIM_UNSUPPORTED_QUAT_CUBIC",

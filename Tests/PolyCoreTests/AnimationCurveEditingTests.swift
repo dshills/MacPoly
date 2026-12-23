@@ -329,6 +329,17 @@ final class AnimationCurveEditingTests: XCTestCase {
         XCTAssertNil(next.propertyAnimation)
     }
 
+    func testUndoSizeCountsChangedAndRemovedRows() throws {
+        let scene = try CurveScene()
+        let position = try scene.curve(.objectTranslation(scene.box))
+        func bytes(_ edit: KeyCurveEdit) throws -> Int { try scene.reduce(.editCurves(clipID: scene.clip, edit: edit)).estimatedDeltaBytes }
+        let one = try bytes(.move(scene.refs(position, 0), ticks: 1, value: 0, axes: []))
+        XCTAssertGreaterThan(one, 3 * MemoryLayout<Keyframe>.stride)
+        XCTAssertGreaterThan(try bytes(.move(scene.allRefs, ticks: 1, value: 0, axes: [])), one)
+        XCTAssertEqual(try bytes(.delete(scene.refs(position, 0, 1, 2))), one)
+        XCTAssertEqual(try bytes(.extrapolation(position.id, .cycle)), one)
+    }
+
     // MARK: ANIM-03, camera markers
 
     func testShotCameraFollowsMarkers() throws {
