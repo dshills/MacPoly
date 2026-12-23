@@ -87,8 +87,7 @@ public enum GeometryNodeEvaluator {
         frame: Int = 0, inspectionNodeID: NodeID? = nil, scene: GeometryNodeScene? = nil
     ) -> Result<GeometryGraphEvaluationResult, PolyCoreError> {
         do {
-            try graph.validateForEvaluation()
-            return try run(graph: graph.applyingInputs(), inputMesh: inputMesh, maxTriangles: maxTriangles, frame: frame,
+            return try run(graph: graph.resolvedForEvaluation(), inputMesh: inputMesh, maxTriangles: maxTriangles, frame: frame,
                            inspectionNodeID: inspectionNodeID, scene: scene)
         } catch let issue as PolyCoreError { return .failure(issue) }
         catch { return .failure(.invalidOperation(error.localizedDescription)) }
@@ -551,7 +550,7 @@ public enum GeometryNodeEvaluator {
                 if faceIDs.isEmpty {
                     meshOutputs[nodeID] = source
                 } else {
-                    switch source.setFaceAttributes(faceIDs: faceIDs, smooth: nil, materialSlot: UInt32(slot)) {
+                    switch source.setFaceAttributes(faceIDs: faceIDs, smooth: nil, materialSlot: UInt32(clamping: slot)) {
                     case .success(let out):
                         diagnostics.append(contentsOf: out.diagnostics)
                         meshOutputs[nodeID] = out.mesh
@@ -570,6 +569,9 @@ public enum GeometryNodeEvaluator {
             case .primitiveTorus:
                 let majorR = max(0.05, node.parameters["majorRadius"]?.floatValue ?? 1.0)
                 let minorR = max(0.01, node.parameters["minorRadius"]?.floatValue ?? 0.25)
+                guard majorR.isFinite, minorR.isFinite, majorR > minorR + 1e-9 else {
+                    throw PolyCoreError.invalidOperation("The major radius of “\(node.name)” must be larger than its minor radius.")
+                }
                 let majS = UInt32(max(6, min(64, node.parameters["majorSegments"]?.intValue ?? 24)))
                 let minS = UInt32(max(4, min(32, node.parameters["minorSegments"]?.intValue ?? 12)))
                 meshOutputs[nodeID] = MeshHandle.torus(id: generatedID, majorRadius: majorR, minorRadius: minorR, majorSegments: majS, minorSegments: minS)
@@ -717,21 +719,24 @@ public enum GeometryNodeEvaluator {
         var countLE = UInt64(points.count).littleEndian
         withUnsafeBytes(of: &countLE) { hasher.update(bufferPointer: $0) }
 
-        func feedDouble(_ d: Double) {
-            let norm = (d == 0.0) ? 0.0 : d
-            var bits = norm.bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { hasher.update(bufferPointer: $0) }
-        }
-
-        for pt in points {
-            feedDouble(pt.position.x)
-            feedDouble(pt.position.y)
-            feedDouble(pt.position.z)
-            feedDouble(pt.normal.x)
-            feedDouble(pt.normal.y)
-            feedDouble(pt.normal.z)
-            feedDouble(pt.rotationY)
-            feedDouble(pt.scale)
+        func bits(_ d: Double) -> UInt64 { (d == 0.0 ? 0.0 : d).bitPattern.littleEndian }
+        // Eight words per point, in blocks: the same bytes as one update per number, with far fewer calls.
+        withUnsafeTemporaryAllocation(of: UInt64.self, capacity: 512 * 8) { words in
+            for start in stride(from: 0, to: points.count, by: 512) {
+                let count = min(512, points.count - start)
+                for i in 0..<count {
+                    let pt = points[start + i], at = i * 8
+                    words[at] = bits(pt.position.x)
+                    words[at + 1] = bits(pt.position.y)
+                    words[at + 2] = bits(pt.position.z)
+                    words[at + 3] = bits(pt.normal.x)
+                    words[at + 4] = bits(pt.normal.y)
+                    words[at + 5] = bits(pt.normal.z)
+                    words[at + 6] = bits(pt.rotationY)
+                    words[at + 7] = bits(pt.scale)
+                }
+                hasher.update(bufferPointer: UnsafeRawBufferPointer(start: words.baseAddress, count: count * 64))
+            }
         }
         let digest = hasher.finalize()
         return digest.hexText

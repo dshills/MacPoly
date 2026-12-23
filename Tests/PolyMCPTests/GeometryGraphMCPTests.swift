@@ -15,7 +15,7 @@ final class GeometryGraphMCPTests: XCTestCase {
         let mesh = MeshHandle.cube(size: .one)
         let rock = SceneObject(name: "Rock", collectionID: start.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
         let scene = try DocumentReducer.apply(command: .batch(commands: [
-            .addGeometry(object: path, source: .curve(.init(points: [CurvePoint([0, 0, 0]), CurvePoint([5, 0, 0])]))), .addObject(object: rock, mesh: mesh)],
+            .addGeometry(object: path, source: .curve(.init(points: [CurvePoint([0, 0, 0]), CurvePoint([5, 0, 0])]))), .addObject(object: rock, mesh: mesh)] + extra,
             label: "Set up"), to: start, selection: .init()).get().snapshot
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         return (host, MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), name)
@@ -91,5 +91,92 @@ final class GeometryGraphMCPTests: XCTestCase {
         await refused("geo_nodes_set_inputs", ["object": .string(rock.name), "values": .object(["a": .int(1)])])
         await refused("geo_nodes_share", ["object": .string(rock.name)])
         await refused("geo_nodes_apply_starter", ["object": .string(name), "starter": "vine", "source": "Rock"])
+    }
+
+    /// A tube along a line on the first object, with its sides and a field value on the object.
+    private func tube(_ tools: MCPToolRegistry, _ name: String) async throws {
+        let built = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": .string(name), "steps": .array([
+            step(["do": "add", "kind": "curveLine", "name": "Line"]), step(["do": "add", "kind": "curveToMesh", "name": "Tube"]),
+            step(["do": "connect", "from": "Line", "to": "Tube", "toSocket": "Curve"]), step(["do": "connect", "from": "Tube", "to": "Group Output"]),
+            step(["do": "showOnObject", "node": "Tube", "setting": "sides", "name": "Sides"])])])
+        XCTAssertFalse(built.isError, "\(built)")
+    }
+
+    private func graph(_ host: InMemoryMCPDocumentHost, _ name: String) async throws -> GeometryNodeGraph {
+        let scene = await host.readSnapshot()
+        return try XCTUnwrap(scene.objects.values.first { $0.name == name }?.kind.meshData?.geometryGraph)
+    }
+
+    func testSettingAnOfferedValueChangesTheResult() async throws {
+        let (host, tools, name) = try setUp()
+        try await tube(tools, name)
+        let set = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": .string(name), "steps": .array([
+            step(["do": "set", "node": "Tube", "settings": .object(["sides": .int(5)])])])])
+        XCTAssertFalse(set.isError, "\(set)")
+        var now = try await graph(host, name)
+        XCTAssertEqual(now.applyingInputs().nodes.first { $0.name == "Tube" }?.parameters["sides"], .int(5))
+
+        // The same for a socket of a field program.
+        let starter = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": .string(name), "starter": "scatterAvoiding", "source": "Rock"])
+        XCTAssertFalse(starter.isError, "\(starter)")
+        now = try await graph(host, name)
+        let offered = try XCTUnwrap(now.inputs.first { $0.targets.contains { $0.place == .field } }), target = offered.targets.first { $0.place == .field }!
+        let edited = await tools.callTool(name: "geo_nodes_edit_fields", arguments: ["object": .string(name), "node": .string(target.nodeID.uuidString),
+                                                                                     "socket": .string(target.key), "value": .double(0.75)])
+        XCTAssertFalse(edited.isError, "\(edited)")
+        now = try await graph(host, name)
+        XCTAssertEqual(now.applyingInputs().nodes.first { $0.id == target.nodeID }?.fields?.sockets.first { $0.id == target.key }?.value, .float(0.75))
+    }
+
+    func testSharingALoopIsRefused() async throws {
+        let (host, tools, name) = try setUp()
+        let made = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": .string(name), "starter": "scatterAvoiding", "source": "Rock"])
+        XCTAssertFalse(made.isError, "\(made)")
+        let shared = await tools.callTool(name: "geo_nodes_share", arguments: ["object": .string(name), "targets": .array(["Rock"])])
+        XCTAssertTrue(shared.isError, "\(shared)")
+        let after = await host.readSnapshot()
+        XCTAssertNil(after.objects.values.first { $0.name == "Rock" }?.kind.meshData?.geometryGraph)
+    }
+
+    func testInputsAreKeyedRenamedAndTakenAway() async throws {
+        let (host, tools, name) = try setUp([.createClip(clip: AnimationClip(name: "Turn", endFrame: 20))])
+        try await tube(tools, name)
+        func call(_ tool: String, _ arguments: [String: JSONValue]) async -> MCPToolCallResult {
+            await tools.callTool(name: tool, arguments: arguments.merging(["object": .string(name)]) { a, _ in a })
+        }
+        for (frame, sides) in [(0, 4), (10, 9), (10, 12)] {
+            let keyed = await call("geo_nodes_key_input", ["input": "Sides", "clip": "Turn", "frame": .int(Int64(frame)), "value": .int(Int64(sides))])
+            XCTAssertFalse(keyed.isError, "\(keyed)")
+        }
+        var scene = await host.readSnapshot()
+        XCTAssertEqual(scene.propertyAnimation?.curves.map(\.keys.count), [2])
+        XCTAssertEqual(scene.propertyAnimation?.curves.first?.keys.last?.value, .scalar(12))
+        for bad in [["input": "Sides", "clip": "Turn", "frame": .int(0), "value": .int(-5)], ["input": "Nobody", "clip": "Turn", "frame": .int(0)],
+                    ["input": "Sides", "clip": "Turn", "frame": .double(0.5)]] as [[String: JSONValue]] {
+            let refused = await call("geo_nodes_key_input", bad)
+            XCTAssertTrue(refused.isError, "\(refused)")
+        }
+        let renamed = await call("geo_nodes_edit_graph", ["steps": .array([step(["do": "editInput", "input": "Sides", "name": "Corners", "minimum": .int(-10), "maximum": .int(6)])])])
+        XCTAssertFalse(renamed.isError, "\(renamed)")
+        var now = try await graph(host, name)
+        XCTAssertEqual(now.inputs.map(\.name), ["Corners"])
+        XCTAssertEqual(now.value(of: now.inputs[0]), .int(6))
+        // The input asks for less than the node can take, and the node still decides.
+        let wide = await call("geo_nodes_set_inputs", ["values": .object(["Corners": .int(-5)])])
+        XCTAssertTrue(wide.isError)
+        XCTAssertTrue("\(wide)".contains("3 to 6"), "\(wide)")
+        let past = await call("geo_nodes_edit_graph", ["steps": .array([step(["do": "set", "node": "Tube", "settings": .object(["sides": .int(7)])])])])
+        XCTAssertTrue(past.isError, "\(past)")
+
+        let hide = JSONValue.array([step(["do": "hideFromObject", "input": "Corners"])])
+        let refused = await call("geo_nodes_edit_graph", ["steps": hide])
+        XCTAssertTrue(refused.isError)
+        XCTAssertTrue("\(refused)".contains("Corners on"), "\(refused)")
+        let hidden = await call("geo_nodes_edit_graph", ["steps": hide, "removeKeys": .bool(true)])
+        XCTAssertFalse(hidden.isError, "\(hidden)")
+        scene = await host.readSnapshot()
+        XCTAssertNil(scene.propertyAnimation)
+        now = try await graph(host, name)
+        XCTAssertEqual(now.inputs, [])
     }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import simd
 import PolyCore
@@ -382,6 +383,104 @@ final class GeometrySceneNodeTests: XCTestCase {
         let table = try GeometrySpreadsheet.inspect(graph: points, input: base, nodeID: along.id, domain: .point)
         XCTAssertEqual(table.total, 5)
         XCTAssertEqual(table.rows.compactMap { $0.values["position"]?.vec3Value?.x }.max() ?? 0, 4, accuracy: 1e-9)
+    }
+
+    func testASimulationBakeReadsOtherObjectsAndCurves() throws {
+        let wall = try add("Wall", .cube(size: .one), at: [0, 3, 0]), host = try add("Host", .cube(size: .one))
+        let grow = GeometryFieldGroup(id: "grow", name: "Grow", sockets: [.init(id: "state", name: "State", value: .float(0)), .init(id: "step", name: "Step", value: .int(0)),
+                                                                          .init(id: "gap", name: "Gap", value: .float(0))],
+                                      nodes: [.init("s", .input, key: "state"), .init("g", .input, key: "gap"), .init("sum", .add, inputs: ["a": "s", "b": "g"])], output: "sum")
+        func program(_ reader: GeometryFieldNode) -> GeometryFieldProgram {
+            .init(nodes: [.init("p", .position), reader, .init("start", .constant, value: .float(0.5)),
+                          .init("zone", .simulationZone, inputs: ["initial": "start", "gap": "gap"], key: "grow")], groups: [grow], outputs: ["scale": "zone"])
+        }
+        func check(_ graph: GeometryNodeGraph, _ node: GeometryNodeKind, line: UInt = #line) throws {
+            try apply(.setGeometryGraph(objectID: host, graph: graph))
+            let base = try XCTUnwrap(scene.objects[host]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+            let surroundings = try SceneEvaluator().geometryScene(for: host, graph: graph, snapshot: scene)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let id = try XCTUnwrap(graph.nodes.first { $0.kind == node }?.id)
+            func page(_ cache: SimulationCache?) throws -> GeometrySpreadsheet {
+                try .inspect(graph: graph, input: base, nodeID: id, domain: .point, frame: 4, simulationCache: cache, scene: surroundings)
+            }
+            let baked = try page(SimulationCache(directory: folder)), live = try page(nil)
+            XCTAssertEqual(baked.rows, live.rows, line: line)
+            XCTAssertTrue(live.rows.contains { ($0.values["field.scale"]?.floatValue ?? 0) > 0.5 }, line: line)
+        }
+        let near = program(.init("gap", .nearestDistance, inputs: ["vector": "p"], key: wall.uuidString))
+        try check(GraphSketch(nodes: [("In", .groupInput, [:], nil), ("Points", .distributePointsOnFaces, ["count": .int(9)], nil), ("Cube", .primitiveCube, [:], nil),
+                                      ("Copies", .instanceOnPoints, [:], near), ("Out", .groupOutput, [:], nil)],
+                              links: ["In.Geometry > Points.Geometry", "Points.Points > Copies.Points", "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph(), .instanceOnPoints)
+        try check(GraphSketch(nodes: [("Line", .curveLine, [:], nil), ("Points", .curveToPoints, ["count": .int(5)], nil), ("Cube", .primitiveCube, [:], nil),
+                                      ("Copies", .instanceOnPoints, [:], program(.init("gap", .curveParameter))), ("Out", .groupOutput, [:], nil)],
+                              links: ["Line.Curve > Points.Curve", "Points.Points > Copies.Points", "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph(), .instanceOnPoints)
+    }
+
+    /// Remembered lookups must match a search of the surface as it is now.
+    func testRememberedLookupsFollowTheirSource() throws {
+        let wall = try add("Wall", .cube(size: .one), at: [0, 3, 0]), host = try add("Host", .cube(size: .one))
+        let reads = GeometryFieldProgram(nodes: [.init("p", .position), .init("d", .nearestDistance, inputs: ["vector": "p"], key: wall.uuidString),
+                                                 .init("n", .nearestNormal, inputs: ["vector": "p"], key: wall.uuidString)], outputs: ["scale": "d", "normal": "n"])
+        let graph = GraphSketch(nodes: [("In", .groupInput, [:], nil), ("Points", .distributePointsOnFaces, ["count": .int(300)], nil), ("Cube", .primitiveCube, [:], nil),
+                                        ("Copies", .instanceOnPoints, [:], reads), ("Out", .groupOutput, [:], nil)],
+                                links: ["In.Geometry > Points.Geometry", "Points.Points > Copies.Points", "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph()
+        try apply(.setGeometryGraph(objectID: host, graph: graph))
+        let node = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints }?.id)
+        let base = try XCTUnwrap(scene.objects[host]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        func check(line: UInt = #line) throws {
+            let object = try XCTUnwrap(scene.objects[wall]), mesh = try XCTUnwrap(object.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+            let index = try mesh.makeSurfaceIndex(targetToSource: object.transform.matrix).get()
+            let surroundings = try SceneEvaluator().geometryScene(for: host, graph: graph, snapshot: scene)
+            for _ in 0..<2 {
+                let page = try GeometrySpreadsheet.inspect(graph: graph, input: base, nodeID: node, domain: .point, limit: 256, scene: surroundings)
+                XCTAssertEqual(page.rows.count, 256, line: line)
+                for row in page.rows {
+                    let hit = try XCTUnwrap(index.nearest(to: XCTUnwrap(row.values["position"]?.vec3Value)))
+                    XCTAssertEqual(row.values["field.scale"], .float(hit.distance), line: line)
+                    XCTAssertEqual(row.values["field.normal"], .vec3(hit.normal), line: line)
+                }
+            }
+        }
+        try check()
+        try apply(.setTransform(objectID: wall, transform: Transform(translation: [2, 3, 0])))
+        try check()
+        try apply(.setTransform(objectID: wall, transform: Transform(translation: [0, 3, 0])))
+        try check()
+        let mesh = try XCTUnwrap(scene.objects[wall]?.kind.meshData?.meshID)
+        try apply(.replaceMesh(meshID: mesh, newMesh: .uvSphere(id: mesh, radius: 0.7), label: "Reshape"))
+        try check()
+    }
+
+    func testTheLookupMemoryStaysWithinItsLimit() {
+        let memory = GeometryLookupMemory(maxBytes: 4096)
+        func key(_ i: Int) -> Data { Data([UInt8(i)]) }
+        for i in 0..<20 {
+            memory.store(.floats(Array(repeating: Double(i), count: 100)), for: key(i))
+            XCTAssertLessThanOrEqual(memory.bytes, 4096)
+            XCTAssertNotNil(memory.column(key(0)))
+        }
+        XCTAssertEqual(memory.column(key(0)), .floats(Array(repeating: 0, count: 100)), "Used all along, so it stays")
+        XCTAssertNil(memory.column(key(5)))
+        XCTAssertEqual(memory.column(key(19)), .floats(Array(repeating: 19, count: 100)))
+        let bytes = memory.bytes
+        memory.store(.floats(Array(repeating: 1, count: 100)), for: key(19))
+        XCTAssertEqual(memory.bytes, bytes)
+        memory.store(.vectors(Array(repeating: .zero, count: 1000)), for: key(30))
+        XCTAssertNil(memory.column(key(30)), "Too large to keep")
+    }
+
+    func testThePlacementHashReadsTheSameBytes() {
+        let points = (0..<1300).map { i in EvaluatedPointInstance(position: [Double(i), -0.0, 0.1 * Double(i)], normal: [0, 1, 0], rotationY: Double(i) / 7, scale: 1 + Double(i)) }
+        for count in [0, 1, 511, 512, 513, 1300] {
+            var bytes = Data("macpoly.geo.points.v1".utf8)
+            func add(_ bits: UInt64) { withUnsafeBytes(of: bits.littleEndian) { bytes.append(contentsOf: $0) } }
+            add(UInt64(count))
+            for p in points.prefix(count) {
+                for x in [p.position.x, p.position.y, p.position.z, p.normal.x, p.normal.y, p.normal.z, p.rotationY, p.scale] { add((x == 0 ? 0 : x).bitPattern) }
+            }
+            XCTAssertEqual(GeometryNodeEvaluator.computePlacementHashHex(points: Array(points.prefix(count))), SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        }
     }
 }
 
