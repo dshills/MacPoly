@@ -253,6 +253,8 @@ extension InterfacePicture {
         }
         graph.tidy(pictures: true)
         _ = state.store(graph)
+        // Stored films stand for the render, and the graphics chip composites them as it does for an artist.
+        session.replaceFilms(FixtureFilms(), usesMetal: true)
         session.rest = .seconds(30)
         let check = CompositeMouseCheck(state)
         defer { check.window.orderOut(nil) }
