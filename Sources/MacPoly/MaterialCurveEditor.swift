@@ -3,7 +3,6 @@ import SwiftUI
 
 /// The curves of a Color Curves node. Click the grid to add a point, drag one to move it.
 struct MaterialCurveEditor: View {
-    static let height: CGFloat = 214
     static let grid: CGFloat = 138
 
     let curves: ShaderColorCurves
@@ -166,10 +165,10 @@ struct MaterialCurveEditor: View {
     }
 
     private func add(_ point: SIMD2<Double>) {
-        guard points.count < ShaderColorCurves.limit, !points.contains(where: { abs($0.x - point.x) < 0.015 }) else { return }
-        chosen = points.filter { $0.x < point.x }.count
+        guard let (added, at) = points.adding(point) else { return }
+        chosen = at
         var next = curves
-        next[channel] = points + [point]
+        next[channel] = added
         change(next, .done)
     }
 
@@ -192,16 +191,6 @@ struct MaterialCurveEditor: View {
 
 private extension DragGesture.Value {
     var moved: Bool { hypot(translation.width, translation.height) >= 1 }
-}
-
-extension [SIMD2<Double>] {
-    /// Points keep their order, so one stops just short of its neighbors.
-    func moving(_ i: Int, to point: SIMD2<Double>) -> [SIMD2<Double>] {
-        var copy = self
-        let low = i > 0 ? self[i - 1].x + 0.01 : 0, high = i + 1 < count ? self[i + 1].x - 0.01 : 1
-        copy[i] = SIMD2(low <= high ? Swift.min(high, Swift.max(low, point.x)) : self[i].x, Swift.min(1, Swift.max(0, point.y)))
-        return copy
-    }
 }
 
 extension ShaderColorCurves.Channel {

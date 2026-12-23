@@ -359,7 +359,7 @@ public extension ShaderNodeKind {
                     .number("max", "Max", 1, -10_000...10_000, socket: "Max")]
         case .bump:
             return [.number("strength", "Strength", 0.5, 0...1, socket: "Strength"),
-                    .number("distance", "Height", 0.02, 0...10, help: "How far the lightest areas rise, in meters. A flat UV map counts as one meter wide."),
+                    .number("distance", "Depth", 0.02, 0...10, help: "How far the lightest areas rise, in meters. A flat UV map counts as one meter wide."),
                     .toggle("invert", "Push In", false)]
         case .normalMap:
             return [.number("strength", "Strength", 1, 0...10, socket: "Strength"),

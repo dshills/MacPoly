@@ -30,6 +30,8 @@ final class MaterialNodeSession {
         /// Makes the images even when the nodes are the same as before.
         var again = false
         var moving = false
+        /// Said once the change is in the document.
+        var notes: [String] = []
         var problem: String?
         var needsUnwrap = false
         /// When the artist last changed it, to undo things in the order they were done.
@@ -56,6 +58,9 @@ final class MaterialNodeSession {
     private(set) var working: Set<MaterialID> = []
     private(set) var notes: [MaterialID: [String]] = [:]
     private(set) var pictures: [MaterialID: [NodeID: CGImage]] = [:]
+    private var drawing: Set<MaterialID> = []
+    /// A ready material was picked and its shape is being looked at.
+    var isChoosing = false
     private(set) var surfaces: [MaterialID: MaterialNodeBaker.SurfaceState] = [:]
 
     @ObservationIgnored private var jobs: [MaterialID: Job] = [:]
@@ -79,6 +84,11 @@ final class MaterialNodeSession {
     var isMaking: Bool { drafts.contains { $0.value.makes($0.key) } }
     /// True while an edit is on its way into the document.
     var isBusy: Bool { !working.isEmpty || drafts.values.contains { $0.problem == nil } }
+
+    /// Materials with a change that is not in the document.
+    var unfinishedNames: [String] {
+        drafts.keys.map { editor?.committedSnapshot.materials[$0]?.name ?? "New Material" }.sorted()
+    }
 
     /// The nodes as the artist last left them.
     func graph(for id: MaterialID) -> ShaderNodeGraph? {
@@ -105,7 +115,7 @@ final class MaterialNodeSession {
     ///   - unwrap: Allows a new UV map on the object that the pattern follows.
     ///   - again: Makes the images again although the nodes are the same.
     func apply(_ graph: ShaderNodeGraph, to id: MaterialID, label: String = "Edit Material Nodes", phase: Phase = .done,
-               setup: [DocumentCommand] = [], unwrap: Bool = false, again: Bool = false) {
+               setup: [DocumentCommand] = [], unwrap: Bool = false, again: Bool = false, notes: [String] = []) {
         guard let editor, !isClosed else { return }
         guard !editor.committedSnapshot.isReadOnly else { return editor.reportTransientError("This project is read-only.") }
         let stored = editor.committedSnapshot.materials[id]?.shaderGraph
@@ -122,6 +132,7 @@ final class MaterialNodeSession {
         draft.setup += setup
         draft.unwrap = draft.unwrap || unwrap
         draft.again = draft.again || again
+        draft.notes += notes
         draft.moving = phase != .done
         orders += 1
         (draft.order, draft.revision) = (orders, editor.committedSnapshot.revision)
@@ -326,7 +337,8 @@ final class MaterialNodeSession {
                 if look != nil { editor.reevaluateScene() }
                 return
             }
-            notes[id] = made.notes
+            notes[id] = draft.notes + made.notes
+            if !draft.notes.isEmpty { editor.statusBannerMessage = draft.notes.joined(separator: " ") }
             if becameLive, editor.shadingMode == .solid || editor.shadingMode == .wireframe {
                 editor.shadingMode = .materialPreview
                 editor.reevaluateScene()
@@ -364,6 +376,7 @@ final class MaterialNodeSession {
     func drawPictures(of graph: ShaderNodeGraph, for id: MaterialID) {
         guard graph.program == nil, !isClosed else { return }
         wanted[id] = graph
+        drawing.insert(id)
         guard painter == nil else { return }
         painter = Task { [weak self] in
             while let self, !Task.isCancelled, let (id, graph) = self.wanted.popFirst() {
@@ -372,10 +385,13 @@ final class MaterialNodeSession {
                 let made = await Task.detached(priority: .utility) { MaterialNodeBaker.pictures(of: graph, images: images, side: Self.pictureSide) }.value
                 guard !Task.isCancelled else { return }
                 self.pictures[id] = made.compactMapValues { Self.image($0, side: Self.pictureSide) }
+                if self.wanted[id] == nil { self.drawing.remove(id) }
             }
             self?.painter = nil
         }
     }
+
+    func isDrawing(_ id: MaterialID) -> Bool { drawing.contains(id) }
 
     nonisolated static let pictureSide = 128
 

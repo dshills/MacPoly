@@ -88,11 +88,13 @@ struct MaterialNodeSettingControl: View {
         }
     }
 
-    private var title: some View { Text(setting.label).lineLimit(1).frame(width: Self.label, alignment: .leading) }
+    private var title: some View { Text(setting.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: Self.label, alignment: .leading) }
 
     private func fit(_ x: Double) -> Double {
         guard x.isFinite else { return 0 }
-        return setting.range.map { min($0.upperBound, max($0.lowerBound, x)) } ?? x
+        // Without a range of its own a number still has to fit an Int.
+        let range = setting.range ?? -1e6...1e6
+        return min(range.upperBound, max(range.lowerBound, x))
     }
 
     /// A setting may allow a thousand, but a slider that long cannot be aimed. It grows with the value.
@@ -142,13 +144,6 @@ struct MaterialNodeSettingControl: View {
     }
 }
 
-/// The end of a wire on a card.
-struct MaterialSocketID: Hashable {
-    let node: NodeID
-    let socket: String
-    let output: Bool
-}
-
 /// A dot that a wire starts or ends at. It can be clicked or dragged, and pressed from the keyboard in the node list.
 struct MaterialNodeDot: View {
     enum State { case idle, linked, source, target }
@@ -175,6 +170,7 @@ struct MaterialNodeCard: View {
     let linkedInputs: Set<String>
     let linkedOutputs: Set<String>
     let picture: CGImage?
+    var isDrawingPicture = false
     let showsPicture: Bool
     let image: PolyCore.ImageResource?
     let projectImages: [PolyCore.ImageResource]
@@ -265,6 +261,7 @@ struct MaterialNodeCard: View {
                     colors.field
                     if let picture { Image(decorative: picture, scale: 2).resizable().interpolation(.medium) } else {
                         Image(systemName: node.kind.symbol).font(.system(size: 18, weight: .light)).foregroundStyle(.tertiary)
+                            .symbolEffect(.pulse, isActive: isDrawingPicture)
                     }
                 }
                 .frame(width: MaterialNodeLayout.picture, height: MaterialNodeLayout.picture)
@@ -332,6 +329,7 @@ struct MaterialNodeCard: View {
             }
             .font(.system(size: 10.5)).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Sockets

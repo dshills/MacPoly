@@ -376,6 +376,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/MaterialNodeEdits.swift
+      - path: Sources/MacPoly/MaterialNodeLayout.swift
+      - path: Sources/MacPoly/MaterialNodeSession.swift
     dependencies:
       - target: PolyEvaluation
       - target: PolyCore

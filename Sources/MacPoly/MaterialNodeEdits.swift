@@ -1,5 +1,32 @@
 import CoreGraphics
+import Foundation
 import PolyCore
+
+/// The end of a wire on a card.
+struct MaterialSocketID: Hashable {
+    let node: NodeID
+    let socket: String
+    let output: Bool
+}
+
+extension [SIMD2<Double>] {
+    /// Points keep their order, so one stops just short of its neighbors.
+    func moving(_ i: Int, to point: SIMD2<Double>) -> [SIMD2<Double>] {
+        var copy = self
+        let low = i > 0 ? self[i - 1].x + 0.01 : 0, high = i + 1 < count ? self[i + 1].x - 0.01 : 1
+        copy[i] = SIMD2(low <= high ? Swift.min(high, Swift.max(low, point.x)) : self[i].x, Swift.min(1, Swift.max(0, point.y)))
+        return copy
+    }
+
+    /// The points with one more, and its place among them. Nil where there is no room for it.
+    func adding(_ point: SIMD2<Double>) -> (points: [SIMD2<Double>], index: Int)? {
+        guard count < ShaderColorCurves.limit, !contains(where: { abs($0.x - point.x) < 0.015 }) else { return nil }
+        let at = filter { $0.x < point.x }.count
+        var copy = self
+        copy.insert(point, at: at)
+        return (copy, at)
+    }
+}
 
 extension ShaderNodeGraph {
     func node(_ id: NodeID) -> ShaderNode? { nodes.first { $0.id == id } }
@@ -136,43 +163,77 @@ extension ShaderNodeGraph {
         }
     }
 
-    /// Nodes that give what the material shows today, including its ordinary images.
-    static func beginning(with material: MaterialResource) -> ShaderNodeGraph {
-        var surface = ShaderNodeKind.principledOutput.fresh(at: [620, 40])
-        surface.parameters["baseColor"] = .color(material.baseColorFactor)
+    /// Nodes that give what the material shows today, including its ordinary images, tints and transparency.
+    static func beginning(with material: MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:]) -> ShaderNodeGraph {
+        let tint = material.baseColorFactor, fades = !material.alphaMode.isOpaque
+        var surface = ShaderNodeKind.principledOutput.fresh()
+        surface.parameters["baseColor"] = .color(tint)
         surface.parameters["metallic"] = .float(material.metallicFactor)
         surface.parameters["roughness"] = .float(material.roughnessFactor)
+        if fades { surface.parameters["alpha"] = .float(tint.w) }
         var graph = ShaderNodeGraph(name: "\(material.name) Nodes", nodes: [surface])
-        var y = 40.0
+        func add(_ kind: ShaderNodeKind, _ name: String? = nil, _ values: [String: NodeValue] = [:]) -> ShaderNode {
+            var node = kind.fresh(at: [0, Double(graph.nodes.count)])
+            if let name { node.name = name }
+            node.parameters.merge(values) { $1 }
+            graph.nodes.append(node)
+            return node
+        }
         func image(_ binding: TextureBinding?, _ name: String, data: Bool) -> ShaderNode? {
             guard var binding, binding.udimTiles?.isEmpty != false else { return nil }
             binding.uvLayerID = nil
-            var node = ShaderNodeKind.imageTexture.fresh(at: [data ? 0 : 310, y])
-            node.name = name
-            node.texture = binding
-            if data { node.parameters["colorSpace"] = .string("data") }
-            graph.nodes.append(node)
-            y += 270
+            let node = add(.imageTexture, name, data ? ["colorSpace": .string("data")] : [:])
+            graph.nodes[graph.nodes.count - 1].texture = binding
             return node
         }
         func link(_ a: ShaderNode, _ output: String, _ b: ShaderNode, _ input: String) {
             graph.links.append(NodeLink(fromNodeID: a.id, fromSocket: output, toNodeID: b.id, toSocket: input))
         }
-        if let color = image(material.baseColorTexture, "Color Image", data: false) { link(color, "Color", surface, "BaseColor") }
+        /// Connects a value and keeps the factor that scales it.
+        func scaled(_ from: ShaderNode, _ output: String, by factor: Double, _ name: String, to input: String) {
+            guard factor != 1 else { return link(from, output, surface, input) }
+            let times = add(.math, name, ["operation": .string("multiply"), "valueB": .float(factor)])
+            link(from, output, times, "ValueA")
+            link(times, "Value", surface, input)
+        }
+        if let color = image(material.baseColorTexture, "Color Image", data: false) {
+            if tint.x == 1, tint.y == 1, tint.z == 1 { link(color, "Color", surface, "BaseColor") } else {
+                let mix = add(.mixColor, "Tint", ["mode": .string("multiply"), "fac": .float(1), "colorB": .color([tint.x, tint.y, tint.z, 1])])
+                link(color, "Color", mix, "ColorA")
+                link(mix, "Color", surface, "BaseColor")
+            }
+            if fades { scaled(color, "Alpha", by: tint.w, "Opacity", to: "Alpha") }
+        }
         if let finish = image(material.metallicRoughnessTexture, "Finish Image", data: true) {
-            let split = ShaderNodeKind.separateColor.fresh(at: [310, finish.canvasPosition.y])
-            graph.nodes.append(split)
+            let split = add(.separateColor)
             link(finish, "Color", split, "Color")
-            link(split, "Green", surface, "Roughness")
-            link(split, "Blue", surface, "Metallic")
+            scaled(split, "Green", by: material.roughnessFactor, "Roughness", to: "Roughness")
+            scaled(split, "Blue", by: material.metallicFactor, "Metallic", to: "Metallic")
         }
         if let bumps = image(material.normalTexture, "Bumps Image", data: true) {
-            var map = ShaderNodeKind.normalMap.fresh(at: [310, bumps.canvasPosition.y])
-            map.parameters["strength"] = .float(material.normalScale)
-            graph.nodes.append(map)
+            let map = add(.normalMap, nil, ["strength": .float(material.normalScale)])
             link(bumps, "Color", map, "Color")
             link(map, "Normal", surface, "Normal")
         }
+        // Large pictures keep their detail, up to a size that is still quick to make.
+        let widest = graph.nodes.compactMap { $0.texture.flatMap { images[$0.imageID] } }.map { max($0.width, $0.height) }.max() ?? 0
+        if widest > 1024 { graph.maps = ShaderNodeMaps(resolution: 2048) }
+        graph.tidy(pictures: true)
         return graph
+    }
+
+    /// What `beginning` cannot take over, in words for the artist.
+    static func leftOut(of material: MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:]) -> [String] {
+        let used = [("color", material.baseColorTexture), ("finish", material.metallicRoughnessTexture), ("bumps", material.normalTexture)]
+            .compactMap { name, binding in binding.map { (name, $0) } }
+        func list(_ names: [String]) -> String { names.formatted(.list(type: .and)) }
+        let tiled = used.filter { $0.1.udimTiles?.isEmpty == false }.map(\.0)
+        let moved = used.filter { $0.1.udimTiles?.isEmpty != false && $0.1.uvLayerID != nil }.map(\.0)
+        let large = used.contains { max(images[$0.1.imageID]?.width ?? 0, images[$0.1.imageID]?.height ?? 0) > 2048 }
+        var notes: [String] = []
+        if !tiled.isEmpty { notes.append("The \(list(tiled)) of this material came from UDIM tiles, which nodes cannot read, so the look changed. Undo brings it back.") }
+        if !moved.isEmpty { notes.append("The \(list(moved)) used a UV map of its own. Nodes read the main UV map, so the picture may lie differently. Undo brings it back.") }
+        if large { notes.append("A picture was made smaller, to 2048 pixels. Choose a larger image size to keep all its detail.") }
+        return notes
     }
 }

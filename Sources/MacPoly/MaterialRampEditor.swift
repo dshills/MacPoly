@@ -3,7 +3,6 @@ import SwiftUI
 
 /// The stops of a Color Ramp node. Click the bar to add a stop, drag one to move it.
 struct MaterialRampEditor: View {
-    static let height: CGFloat = 104
     static let bar: CGFloat = 24
 
     let ramp: ShaderColorRamp

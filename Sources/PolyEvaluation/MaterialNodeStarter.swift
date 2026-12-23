@@ -47,8 +47,8 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
         var g = Sketch(title)
         switch self {
         case .marble:
-            let veins = g.add(.waveTexture, 0, 0, ["scale": .float(1.5), "distortion": .float(5), "detail": .int(6)])
-            let color = g.ramp(1, 0, [(0, [0.16, 0.17, 0.19]), (0.1, [0.46, 0.46, 0.47]), (0.32, [0.8, 0.79, 0.77]), (1, [0.9, 0.89, 0.87])])
+            let veins = g.add(.waveTexture, 0, 0, ["scale": .float(2.4), "distortion": .float(6), "detail": .int(6)])
+            let color = g.ramp(1, 0, [(0, [0.13, 0.14, 0.16]), (0.13, [0.42, 0.42, 0.43]), (0.4, [0.8, 0.79, 0.77]), (1, [0.9, 0.89, 0.87])])
             let surface = g.surface(2, ["roughness": .float(0.12)])
             g.wire(veins, "Fac", color, "Fac"); g.wire(color, "Color", surface, "BaseColor")
         case .oak:

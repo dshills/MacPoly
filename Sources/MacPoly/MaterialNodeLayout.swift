@@ -19,6 +19,8 @@ struct MaterialNodeLayout {
     }
 
     static let width: CGFloat = 244
+    static let ramp: CGFloat = 104
+    static let curves: CGFloat = 214
     static let header: CGFloat = 32
     static let outputRow: CGFloat = 22
     static let picture: CGFloat = 60
@@ -58,8 +60,8 @@ struct MaterialNodeLayout {
             let (id, height): (String, CGFloat) = switch item {
             case .setting(let setting): (setting.key, Self.height(setting))
             case .input(let socket, let setting): ("in." + socket.name, linked.contains(socket.name) ? 24 : setting.map(Self.height) ?? 24)
-            case .ramp: ("ramp", MaterialRampEditor.height)
-            case .curves: ("curves", MaterialCurveEditor.height)
+            case .ramp: ("ramp", Self.ramp)
+            case .curves: ("curves", Self.curves)
             case .image: ("image", 50)
             }
             rows.append(Row(id: id, content: item, y: y, height: height))

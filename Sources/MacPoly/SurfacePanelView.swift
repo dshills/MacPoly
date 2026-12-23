@@ -334,7 +334,7 @@ struct SurfacePanelView: View {
                 StudioHint("Build a surface from connected cards, such as noise, bricks and color ramps. Start from a ready material, or open the editor.")
             }
             HStack(spacing: 8) {
-                Button("Open Node Editor") { editorState.openNodeEditor(mode: .shader, materialID: mat.id) }
+                Button("Edit Nodes") { editorState.openNodeEditor(mode: .shader, materialID: mat.id) }
                     .buttonStyle(.studioPrimary)
                     .accessibilityIdentifier("macpoly.materials.shaderNodes.openEditor")
                 if graph != nil {

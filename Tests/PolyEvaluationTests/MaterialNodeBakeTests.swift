@@ -305,6 +305,17 @@ final class MaterialNodeBakeTests: XCTestCase {
         }
     }
 
+    func testReadyMaterialsFollowOnlyAShapeThatIsReady() throws {
+        let graph = MaterialNodeStarter.marble.graph(), ready = MeshHandle.uvSphere(radius: 1, segments: 16, rings: 8)
+        var (snapshot, id, object) = try scene(graph, mesh: ready)
+        XCTAssertEqual(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot)?.objectID, object)
+        let other = SceneObject(name: "Other", collectionID: snapshot.rootCollectionID, kind: .mesh(.init(meshID: ready.meshID, materialSlots: [id])))
+        snapshot = try apply(.addObject(object: other, mesh: nil), snapshot)
+        XCTAssertNil(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot), "Two objects share the material.")
+        (snapshot, id, object) = try scene(graph)
+        XCTAssertNil(MaterialNodeBaker.startingSurface(object, material: id, in: snapshot), "A new cube would first need a UV map.")
+    }
+
     func testStartersBakeAndDiffer() throws {
         var seen = Set<Data>()
         for starter in MaterialNodeStarter.allCases {
@@ -320,13 +331,39 @@ final class MaterialNodeBakeTests: XCTestCase {
         XCTAssertEqual(seen.count, MaterialNodeStarter.allCases.count)
     }
 
+    /// The half of a ball that faces the viewer, seen straight on by its UV map, and a speck at the back so that it measures as a whole ball.
+    private func frontOfABall() throws -> MeshHandle {
+        let n = 48, side = n + 1
+        var points = [SIMD3<Double>](), places = [SIMD2<Float>](), faces = [UInt32]()
+        for y in 0..<side {
+            for x in 0..<side {
+                let square = SIMD2(Float(x), Float(y)) / Float(n) * 2 - 1
+                let p = SIMD2(square.x * (1 - square.y * square.y / 2).squareRoot(), square.y * (1 - square.x * square.x / 2).squareRoot())
+                points.append(SIMD3(Double(p.x), Double(p.y), Double(max(0, 1 - simd_length_squared(p)).squareRoot())))
+                places.append(SIMD2(0.5 + 0.49 * p.x, 0.5 - 0.49 * p.y))
+            }
+        }
+        for y in 0..<n {
+            for x in 0..<n { faces += [y * side + x, y * side + x + 1, (y + 1) * side + x + 1, (y + 1) * side + x].map(UInt32.init) }
+        }
+        let back = UInt32(points.count)
+        points += [SIMD3(0, 0, -1), SIMD3(0.01, 0, -1), SIMD3(0, 0.01, -1)]
+        places += [SIMD2(0.001, 0.001), SIMD2(0.01, 0.001), SIMD2(0.001, 0.01)]
+        faces += [back, back + 1, back + 2]
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: n * n) + [3], faceVertexIndices: faces,
+                                           cornerUVs: faces.map { places[Int($0)] }).get().mesh
+    }
+
     /// Prints speeds and draws the ready materials in one picture, lit from the upper left, when NODE_SHEET names a file.
     func testSheetOfReadyMaterials() throws {
         guard let file = ProcessInfo.processInfo.environment["NODE_SHEET"] else { throw XCTSkip("Only for looking.") }
         let size = 256, columns = 4, rows = 3, light = simd_normalize(SIMD3<Double>(-0.5, -0.6, 0.65))
         var sheet = [UInt8](repeating: 255, count: columns * rows * size * size * 4)
+        let round = ProcessInfo.processInfo.environment["NODE_BALL"] != nil, ball = try frontOfABall()
         for (k, starter) in MaterialNodeStarter.allCases.enumerated() {
-            let graph = starter.graph(), (snapshot, id, _) = try scene(graph), start = Date()
+            var graph = starter.graph()
+            let (snapshot, id, object) = try scene(graph, mesh: round ? ball : nil), start = Date()
+            if round { graph.maps = ShaderNodeMaps(surface: .init(objectID: object)) }
             let result = try MaterialNodeBaker.bake(graph, for: id, in: snapshot, resolution: size)
             print("PRINT \(starter.rawValue) \(Int(Date().timeIntervalSince(start) * 1000)) ms")
             func part(_ binding: TextureBinding?, srgb: Bool) throws -> [UInt8]? {

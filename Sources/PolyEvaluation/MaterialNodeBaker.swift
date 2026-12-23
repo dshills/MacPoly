@@ -35,6 +35,16 @@ public enum MaterialNodeBaker {
         public let errorDescription: String?
     }
 
+    /// The shape a new look should follow without asking anything: that of `object` when nothing else uses the material
+    /// and its UV map already gives every face its own place.
+    public static func startingSurface(_ object: ObjectID, material id: MaterialID?, in snapshot: DocumentSnapshot,
+                                       evaluator: SceneEvaluator = SceneEvaluator()) -> ShaderNodeMaps.Surface? {
+        if let id, snapshot.objectsUsingMaterial(id).contains(where: { $0 != object }) { return nil }
+        guard let target = try? SurfaceWearBaker.target(for: object, in: snapshot, evaluator: evaluator),
+              target.problem == nil, target.layer != nil else { return nil }
+        return .init(objectID: object)
+    }
+
     /// Makes the images of `graph` for a material. `graph.maps` chooses the size and the shape to follow; a graph
     /// without it becomes live at the standard size.
     /// - Parameters:

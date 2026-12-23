@@ -77,14 +77,17 @@ private struct MaterialNodeMenuRow: View {
 /// Finished materials made of nodes. Each picture is the material itself on a ball.
 struct MaterialStarterGrid: View {
     var minimum: CGFloat = 92
+    /// Set where the rows should come out even.
+    var columns: Int?
     var height: CGFloat = 76
     let choose: (MaterialNodeStarter) -> Void
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 10)], spacing: 12) {
+        LazyVGrid(columns: columns.map { Array(repeating: GridItem(.flexible(), spacing: 10), count: $0) }
+            ?? [GridItem(.adaptive(minimum: minimum), spacing: 10)], spacing: 12) {
             ForEach(MaterialNodeStarter.allCases) { starter in
                 StudioTile(title: starter.title, key: "nodes.\(starter.rawValue)", symbol: "circle.hexagongrid", height: height, help: starter.summary) {
-                    .scene { try Self.scene(starter) }
+                    .ball { try Self.scene(starter) }
                 } action: { choose(starter) }
                 .accessibilityHint(starter.summary)
                 .accessibilityIdentifier("macpoly.nodeEditor.ready.\(starter.rawValue)")
@@ -101,7 +104,10 @@ struct MaterialStarterGrid: View {
         scene.objects[ball.id] = ball
         scene.objectOrder = [ball.id]
         scene.collections[scene.rootCollectionID]?.objectIDs = [ball.id]
-        let made = try MaterialNodeBaker.bake(starter.graph(), for: material.id, in: scene, resolution: 512)
+        var graph = starter.graph()
+        // On the shape of the ball, so no seam of its UV map shows.
+        graph.maps = ShaderNodeMaps(resolution: 512, surface: .init(objectID: ball.id))
+        let made = try MaterialNodeBaker.bake(graph, for: material.id, in: scene, unwrap: true)
         return try DocumentReducer.apply(command: made.command(), to: scene, selection: SelectionState()).get().snapshot
     }
 }
@@ -117,7 +123,7 @@ struct MaterialStarterMenu: View {
             }
             ScrollView { MaterialStarterGrid(choose: choose).padding(.bottom, 4) }
         }
-        .padding(14).frame(width: 460, height: 420)
+        .padding(14).frame(width: 500, height: 420)
     }
 }
 
@@ -127,24 +133,46 @@ struct MaterialNodesEmptyState: View {
     let choose: (MaterialNodeStarter) -> Void
     let begin: () -> Void
 
+    /// As many as fit, in even rows.
+    static func columns(in width: CGFloat) -> Int {
+        [12, 6, 4, 3, 2].first { CGFloat($0) * 108 - 10 <= min(1330, width - 40) } ?? 1
+    }
+
+    /// Tiles shrink until all of them fit in a low drawer. Below a readable size the rest scrolls.
+    static func tileHeight(in room: CGSize) -> CGFloat {
+        let rows = ceil(CGFloat(MaterialNodeStarter.allCases.count) / CGFloat(columns(in: room.width)))
+        return min(96, max(46, (room.height - 98 - (rows - 1) * 12) / rows - 22))
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                VStack(spacing: 5) {
-                    Text(material.map { "Build ‘\($0.name)’ from Nodes" } ?? "Build a Material from Nodes").font(.system(size: 17, weight: .semibold))
-                    Text("Pick a material to start with and change anything you like, or begin with a blank surface.")
-                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                MaterialStarterGrid(minimum: 100, height: 84, choose: choose).frame(maxWidth: 780)
-                Button("Start with a Blank Surface", systemImage: "plus", action: begin)
-                    .controlSize(.large)
-                    .help("Adds the Surface node with the present color and finish of the material")
-                    .accessibilityIdentifier("macpoly.nodeEditor.startBlank")
-            }
-            .padding(20).frame(maxWidth: .infinity)
+        GeometryReader { room in
+            content(Self.columns(in: room.size.width), Self.tileHeight(in: room.size))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.nodeEditor.shaderEmpty")
+    }
+
+    private func content(_ columns: Int, _ height: CGFloat) -> some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(material.map { "Build ‘\($0.name)’ from Nodes" } ?? "Build a Material from Nodes").font(.system(size: 17, weight: .semibold))
+                        Text("Pick a material to start with and change anything you like, or begin with a blank surface.")
+                            .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    // Beside the title, because the drawer is often too low to show anything under the pictures.
+                    Button("Start with a Blank Surface", systemImage: "plus", action: begin)
+                        .controlSize(.large)
+                        .help("Adds the Surface node with the present color and finish of the material")
+                        .accessibilityIdentifier("macpoly.nodeEditor.startBlank")
+                }
+                MaterialStarterGrid(columns: columns, height: height, choose: choose)
+            }
+            .frame(maxWidth: 1330)
+            .padding(20).frame(maxWidth: .infinity)
+        }
+        .scrollIndicatorsFlash(onAppear: true)
     }
 }

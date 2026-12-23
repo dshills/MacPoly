@@ -166,10 +166,24 @@ struct MaterialNodeNotices: View {
 extension MaterialNodeSession {
     /// Puts a ready material on `id`, or on a new material when the project has none.
     func use(_ starter: MaterialNodeStarter, on id: MaterialID?) {
-        put(starter.graph(), on: id, name: starter.title, label: "Apply \(starter.title)")
+        guard let editor, !isChoosing else { return }
+        let scene = editor.snapshot, object = id.map { scene.objectsUsingMaterial($0).first } ?? editor.selection.activeObjectID
+        var graph = starter.graph()
+        guard let object, id.map({ (self.graph(for: $0)?.maps ?? scene.materials[$0]?.shaderGraph?.maps) == nil }) ?? true else {
+            return put(graph, on: id, name: starter.title, label: "Apply \(starter.title)")
+        }
+        isChoosing = true
+        Task {
+            // Measuring a detailed shape can take a moment.
+            let surface = await Task.detached(priority: .userInitiated) { MaterialNodeBaker.startingSurface(object, material: id, in: scene) }.value
+            isChoosing = false
+            // A new material goes to the selected object, which may be another one by now.
+            graph.maps = ShaderNodeMaps(surface: id != nil || editor.selection.activeObjectID == object ? surface : nil)
+            put(graph, on: id, name: starter.title, label: "Apply \(starter.title)")
+        }
     }
 
-    func put(_ graph: ShaderNodeGraph, on id: MaterialID?, name: String, label: String) {
+    func put(_ graph: ShaderNodeGraph, on id: MaterialID?, name: String, label: String, notes: [String] = []) {
         guard let editor else { return }
         var graph = graph
         // Older ready graphs were laid out for smaller cards.
@@ -178,7 +192,7 @@ extension MaterialNodeSession {
             // The size and the shape belong to the object, not to the look.
             if let maps = self.graph(for: id)?.maps ?? old.shaderGraph?.maps { graph.maps = maps }
             editor.activeNodeShaderMaterialID = id
-            return apply(graph, to: id, label: label, again: true)
+            return apply(graph, to: id, label: label, again: true, notes: notes)
         }
         guard !isMaking else { return }
         let made = MaterialResource(name: name)
@@ -190,5 +204,8 @@ extension MaterialNodeSession {
         apply(graph, to: made.id, label: label, setup: setup)
     }
 
-    func begin(on material: MaterialResource) { put(.beginning(with: material), on: material.id, name: material.name, label: "Add Material Nodes") }
+    func begin(on material: MaterialResource) { 
+        let images = images(for: material.id)
+        put(.beginning(with: material, images: images), on: material.id, name: material.name, label: "Add Material Nodes", notes: ShaderNodeGraph.leftOut(of: material, images: images))
+    }
 }

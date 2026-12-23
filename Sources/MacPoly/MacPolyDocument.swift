@@ -280,6 +280,12 @@ public final class MacPolyDocument: NSDocument {
 
     private var hasWaitedForNodes = false
 
+    private func refuseToClose(_ delegate: Any, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+        guard let obj = delegate as? NSObject, let sel = selector else { return }
+        typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(obj.method(for: sel), to: CloseCallback.self)(obj, sel, self, false, contextInfo)
+    }
+
     public override func canClose(
         withDelegate delegate: Any,
         shouldClose shouldCloseSelector: Selector?,
@@ -302,12 +308,7 @@ public final class MacPolyDocument: NSDocument {
                 editorState.cancelModalSession()
             default:
                 // User cancelled close — do not invoke delegate with true
-                if let obj = delegate as? NSObject, let sel = shouldCloseSelector {
-                    let imp = obj.method(for: sel)
-                    typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
-                    let fn = unsafeBitCast(imp, to: CloseCallback.self)
-                    fn(obj, sel, self, false, contextInfo)
-                }
+                refuseToClose(delegate, shouldCloseSelector, contextInfo)
                 return
             }
         }
@@ -320,6 +321,16 @@ public final class MacPolyDocument: NSDocument {
                 hasWaitedForNodes = false
             }
             return
+        }
+        let lost = editorState.materialNodes.unfinishedNames
+        if !lost.isEmpty {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "A material change is not in the project yet"
+            alert.informativeText = "The last change to the nodes of \(lost.map { "‘\($0)’" }.formatted(.list(type: .and))) could not be applied. Closing now loses it."
+            alert.addButton(withTitle: "Keep Open")
+            alert.addButton(withTitle: "Close Without It")
+            guard alert.runModal() == .alertSecondButtonReturn else { return refuseToClose(delegate, shouldCloseSelector, contextInfo) }
         }
         super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
     }

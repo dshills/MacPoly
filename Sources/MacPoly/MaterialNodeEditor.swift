@@ -131,9 +131,9 @@ struct MaterialNodeEditor: View {
                     .accessibilityIdentifier("macpoly.nodeEditor.bakeAndApplyButton")
             }
             Spacer(minLength: 12)
-            Toggle("Pictures", systemImage: "photo", isOn: $pictures).toggleStyle(.button).disabled(!hasNodes)
+            Toggle("Pictures", systemImage: "photo", isOn: $pictures).toggleStyle(.button).foregroundStyle(pictures && hasNodes ? colors.accent : .primary).disabled(!hasNodes)
                 .help("Show on every card what it makes").accessibilityIdentifier("macpoly.nodeEditor.pictures")
-            Toggle("List", systemImage: "list.bullet", isOn: $isList).toggleStyle(.button).disabled(!hasNodes)
+            Toggle("List", systemImage: "list.bullet", isOn: $isList).toggleStyle(.button).foregroundStyle(isList && hasNodes ? colors.accent : .primary).disabled(!hasNodes)
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .help("Browse all nodes and their connections from the keyboard")
                 .accessibilityLabel("Node List").accessibilityIdentifier("macpoly.nodeEditor.listToggle")
@@ -212,31 +212,34 @@ struct MaterialNodeEditor: View {
     private func board(_ graph: ShaderNodeGraph, _ material: MaterialResource) -> some View {
         let cards = graph.nodes.map { Card(node: $0, graph: graph, pictures: pictures) }
         let seen = CGRect(origin: .zero, size: canvas).insetBy(dx: -260, dy: -260)
-        return ZStack(alignment: .topLeading) {
-            grid
-                .contentShape(Rectangle())
-                .onTapGesture { (wire, chosen) = (nil, nil) }
-                .gesture(DragGesture(minimumDistance: 2).onChanged { panDrag = $0.translation }.onEnded {
-                    pan.width += $0.translation.width
-                    pan.height += $0.translation.height
-                    panDrag = .zero
-                })
-            wires(graph, cards)
-            ForEach(cards, id: \.node.id) { card in
-                let origin = place(card)
-                if canvas == .zero || dragged?.id == card.node.id || seen.intersects(CGRect(origin: origin, size: CGSize(width: card.layout.size.width * zoom, height: card.layout.size.height * zoom))) {
-                    view(card, graph, material, listed: false)
-                        .scaleEffect(zoom, anchor: .topLeading)
-                        .offset(x: origin.x, y: origin.y)
-                        .zIndex(card.node.id == dragged?.id ? 2 : card.node.id == chosen ? 1 : 0)
+        // An overlay, because cards taller than the canvas would otherwise push it out of its place.
+        return Color.clear.overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                grid
+                    .contentShape(Rectangle())
+                    .onTapGesture { (wire, chosen) = (nil, nil) }
+                    .gesture(DragGesture(minimumDistance: 2).onChanged { panDrag = $0.translation }.onEnded {
+                        pan.width += $0.translation.width
+                        pan.height += $0.translation.height
+                        panDrag = .zero
+                    })
+                wires(graph, cards)
+                ForEach(cards, id: \.node.id) { card in
+                    let origin = place(card)
+                    if canvas == .zero || dragged?.id == card.node.id || seen.intersects(CGRect(origin: origin, size: CGSize(width: card.layout.size.width * zoom, height: card.layout.size.height * zoom))) {
+                        view(card, graph, material, listed: false)
+                            .scaleEffect(zoom, anchor: .topLeading)
+                            .offset(x: origin.x, y: origin.y)
+                            .zIndex(card.node.id == dragged?.id ? 2 : card.node.id == chosen ? 1 : 0)
+                    }
                 }
+                // Always there, because a popover opens from a view that is already on screen.
+                Color.clear.frame(width: 1, height: 1)
+                    .popover(item: Binding(get: { drop }, set: { drop = $0; if $0 == nil { wire = nil } }), arrowEdge: .trailing) { target in
+                        MaterialNodeMenu(accepts: { target.source.output ? !$0.inputs.isEmpty : !$0.outputs.isEmpty }) { add($0, at: target) }
+                    }
+                    .offset(x: drop?.point.x ?? 0, y: drop?.point.y ?? 0)
             }
-            // Always there, because a popover opens from a view that is already on screen.
-            Color.clear.frame(width: 1, height: 1)
-                .popover(item: Binding(get: { drop }, set: { drop = $0; if $0 == nil { wire = nil } }), arrowEdge: .trailing) { target in
-                    MaterialNodeMenu(accepts: { target.source.output ? !$0.inputs.isEmpty : !$0.outputs.isEmpty }) { add($0, at: target) }
-                }
-                .offset(x: drop?.point.x ?? 0, y: drop?.point.y ?? 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .coordinateSpace(name: Self.space)
@@ -386,17 +389,20 @@ struct MaterialNodeEditor: View {
     private func fitOnce(_ graph: ShaderNodeGraph) {
         guard fitted != graph.id, canvas.width > 0 else { return }
         fitted = graph.id
-        fit(graph)
+        fit(graph, smallest: 0.6)
     }
 
-    /// Shows every card, clear of the controls along the bottom.
-    private func fit(_ graph: ShaderNodeGraph) {
+    /// Shows every card, clear of the controls along the bottom. Cards stay readable when the editor opens by itself,
+    /// even if some of a large graph is then out of sight.
+    private func fit(_ graph: ShaderNodeGraph, smallest: CGFloat = zooms.lowerBound) {
         guard let all = graph.nodes.map({ graph.frame(of: $0, pictures: pictures) }).reduce(nil, { (sum: CGRect?, next) in sum?.union(next) ?? next }) else { return }
         let room = CGSize(width: max(80, canvas.width - 56), height: max(80, canvas.height - 82))
-        zoom = min(1, max(Self.zooms.lowerBound, min(room.width / all.width, room.height / all.height)))
+        zoom = min(1, max(smallest, min(room.width / all.width, room.height / all.height)))
         // Too many cards to show at once: keep the surface in sight, on the right.
         let left = all.width * zoom > room.width ? canvas.width - 28 - all.maxX * zoom : (canvas.width - all.width * zoom) / 2 - all.minX * zoom
-        let top = all.height * zoom > room.height ? 16 - all.minY * zoom : 16 + (room.height - all.height * zoom) / 2 - all.minY * zoom
+        let surface = graph.nodes.first { $0.kind == .principledOutput }.map { graph.frame(of: $0, pictures: pictures) } ?? all
+        let centered = 16 + room.height / 2 - surface.midY * zoom
+        let top = all.height * zoom > room.height ? min(16 - all.minY * zoom, max(16 + room.height - all.maxY * zoom, centered)) : 16 + (room.height - all.height * zoom) / 2 - all.minY * zoom
         (pan, panDrag) = (CGSize(width: left, height: top), .zero)
     }
 
@@ -406,7 +412,7 @@ struct MaterialNodeEditor: View {
         let id = material.id, node = card.node
         let image = node.texture.flatMap { session.images(for: id)[$0.imageID] }
         return MaterialNodeCard(
-            node: node, layout: card.layout, linkedInputs: card.inputs, linkedOutputs: card.outputs, picture: session.pictures[id]?[node.id],
+            node: node, layout: card.layout, linkedInputs: card.inputs, linkedOutputs: card.outputs, picture: session.pictures[id]?[node.id], isDrawingPicture: session.isDrawing(id),
             showsPicture: pictures, image: image,
             projectImages: node.kind == .imageTexture ? pickable(graph) : [],
             isChosen: chosen == node.id && !listed, isInLoop: loop?.cycleNodeIDs.contains(node.id) == true, source: wire?.source, isListed: listed,

@@ -46,18 +46,27 @@ extension InterfacePicture {
 
     private static func editor(_ name: String, light: Bool, size: NSSize = NSSize(width: 1728, height: 1080), stage: WorkspaceKind? = nil,
                                _ prepare: @escaping @MainActor (DocumentEditorState, MaterialID) async throws -> Void) -> InterfacePicture {
-        InterfacePicture("matnodes-\(name)" + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 9000, stage: stage) { controller in
+        InterfacePicture("matnodes-\(name)" + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 1500, stage: stage) { controller in
             let state = controller.macPolyDocument.editorState, id = ball(state)
             try await prepare(state, id)
             await state.materialNodes.settled()
+            InterfaceSnapshots.isReady = ready(state, id, starters: name == "empty" ? 12 : 0)
+        }
+    }
+
+    /// Card pictures of a graph and the first ready materials have been drawn.
+    private static func ready(_ state: DocumentEditorState, _ id: MaterialID?, starters: Int) -> @MainActor () -> Bool {
+        { [weak state] in
+            let hasCards = id.flatMap { id in state?.materialNodes.graph(for: id).map { _ in state?.materialNodes.pictures[id] != nil } } ?? true
+            return (hasCards || starters > 0) && MaterialNodeStarter.allCases.prefix(starters).allSatisfy { StudioThumbnails.shared.picture("nodes.\($0.rawValue)") != nil }
         }
     }
 
     /// One view in a window of its own. A real popover needs a visible anchor, which nothing off screen has.
-    private static func alone(_ name: String, _ size: NSSize, light: Bool, settle: Int = 9000,
+    private static func alone(_ name: String, _ size: NSSize, light: Bool, starters: Int = 0,
                               _ view: @escaping @MainActor (DocumentEditorState, MaterialID) async -> AnyView) -> InterfacePicture {
         InterfacePicture("matnodes-\(name)" + (light ? "-light" : ""), size: NSSize(width: max(1024, size.width + 60), height: max(760, size.height + 40)),
-                         appearance: light ? .light : .dark, settle: settle) { controller in
+                         appearance: light ? .light : .dark, settle: 1500) { controller in
             let state = controller.macPolyDocument.editorState, id = ball(state)
             let content = await view(state, id), palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: content.frame(width: size.width, height: size.height, alignment: .top)
@@ -68,6 +77,8 @@ extension InterfacePicture {
             window.setFrame(NSRect(origin: NSPoint(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20), size: size), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
+            InterfaceSnapshots.cutout = NSRect(origin: NSPoint(x: 30, y: 20), size: size)
+            InterfaceSnapshots.isReady = ready(state, id, starters: starters)
         }
     }
 
@@ -111,23 +122,25 @@ extension InterfacePicture {
                 state.materialNodes.apply(richGraph(), to: id)
                 await state.materialNodes.settled()
                 state.activeNodeShaderMaterialID = id
+                state.nodeEditorMode = .shader
                 return AnyView(MaterialNodeEditor(editor: state, isList: true))
             },
             alone("menu", NSSize(width: 340, height: 460), light: light) { _, _ in AnyView(MaterialNodeMenu { _ in }) },
-            alone("ready", NSSize(width: 460, height: 420), light: light, settle: 30000) { _, _ in AnyView(MaterialStarterMenu { _ in }) },
-            alone("start", NSSize(width: 1200, height: 560), light: light, settle: 30000) { state, id in
+            alone("ready", NSSize(width: 500, height: 420), light: light, starters: 12) { _, _ in AnyView(MaterialStarterMenu { _ in }) },
+            alone("start", NSSize(width: 1100, height: 340), light: light, starters: 12) { state, id in
                 AnyView(MaterialNodesEmptyState(material: state.snapshot.materials[id], choose: { _ in }, begin: {}))
             },
             alone("notices", NSSize(width: 420, height: 420), light: light) { state, id in
                 AnyView(VStack(spacing: 14) { MaterialNodeNotices.samples(state, id) }.padding(16))
             },
-            InterfacePicture("matnodes-panel" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 30000, stage: .uvMaterials) { controller in
+            InterfacePicture("matnodes-panel" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 2500, stage: .uvMaterials) { controller in
                 let state = controller.macPolyDocument.editorState, id = ball(state), defaults = UserPreferences.shared.defaults
                 for closed in ["Color and Finish", "Ready-Made Looks"] { defaults.set(false, forKey: "macpoly.section.open.\(closed)") }
                 defaults.set(true, forKey: "macpoly.section.open.Material Nodes")
                 state.materialNodes.apply(richGraph(), to: id)
                 await state.materialNodes.settled()
                 state.shadingMode = .materialPreview
+                InterfaceSnapshots.isReady = ready(state, nil, starters: 6)
             }
         ]
     }
