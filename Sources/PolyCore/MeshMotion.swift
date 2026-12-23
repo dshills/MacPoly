@@ -69,7 +69,7 @@ public struct MeshMotion: Hashable, Sendable {
         private var lower = [SIMD3<Float>](), upper = [SIMD3<Float>](), samples = Data()
 
         public init(mesh: MeshHandle, frameCount: Int) throws {
-            vertexCount = mesh.vertices.count
+            vertexCount = mesh.vertexCount
             guard (1...PhysicsWorld.maximumFrames).contains(frameCount), vertexCount <= MeshMotion.maximumBytes / 6 / frameCount else {
                 throw PolyCoreError.invalidOperation("This motion is too large to keep. Use fewer frames or a lighter mesh.")
             }
@@ -135,11 +135,13 @@ public struct MeshMotion: Hashable, Sendable {
     }
 
     public func matches(_ mesh: MeshHandle) -> Bool {
-        mesh.vertices.count == vertexCount && Self.topology(of: mesh) == topology
+        mesh.vertexCount == vertexCount && Self.topology(of: mesh) == topology
     }
 
     /// Moving points does not change it. Adding, removing or reconnecting them does.
     public static func topology(of mesh: MeshHandle) -> String {
+        // The records are the mesh's own memory.
+        defer { withExtendedLifetime(mesh) {} }
         var hash = SHA256()
         let corners = mesh.corners
         var words = [UInt64]()
@@ -158,6 +160,7 @@ public struct MeshMotion: Hashable, Sendable {
 extension MeshHandle {
     /// The same mesh with its points moved. Authored corner normals turn with the surface around them.
     public func moving(to positions: [SIMD3<Double>]) -> Result<MeshHandle, PolyCoreError> {
+        defer { withExtendedLifetime(self) {} }
         let authored = UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue)
         guard positions.count == vertexCount, corners.contains(where: { $0.flags & authored != 0 }) else {
             return rebuildingWithPositions(positions)

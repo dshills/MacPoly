@@ -5,7 +5,9 @@ import XCTest
 import simd
 
 final class PhysicsPlaybackTests: XCTestCase {
-    private func points(_ mesh: MeshHandle) -> [SIMD3<Double>] { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+    private func points(_ mesh: MeshHandle) -> [SIMD3<Double>] {
+        withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+    }
 
     private func run(_ doc: DocumentSnapshot, _ command: DocumentCommand) throws -> DocumentSnapshot {
         try DocumentReducer.apply(command: command, to: doc, selection: SelectionState()).get().snapshot
@@ -46,6 +48,7 @@ final class PhysicsPlaybackTests: XCTestCase {
             let packet = evaluator.evaluate(snapshot: doc, clipID: clip, frame: frame)
             XCTAssertTrue(packet.stats.replayDifferences.isEmpty)
             let mesh = try shown(packet, id)
+            defer { withExtendedLifetime(mesh) {} }
             assertClose(points(mesh.meshHandle), wanted)
             // Bounds, triangles and normals belong to the moved mesh.
             XCTAssertEqual(mesh.localBounds.max.y, wanted.map(\.y).max()!, accuracy: 1e-4)
@@ -106,7 +109,7 @@ final class PhysicsPlaybackTests: XCTestCase {
     func testShapeKeysAddToTheMotion() throws {
         var (doc, id, clip, frames) = try scene()
         var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
-        let first = doc.meshes[data.meshID]!.vertices[0].id
+        let sheet = try XCTUnwrap(doc.meshes[data.meshID]), first = withExtendedLifetime(sheet) { sheet.vertices[0].id }
         data.shapeKeys = [ShapeKey(name: "Pull", weight: 1, vertexDeltas: [first: [0, 0, 3]])]
         doc.objects[id]?.kind = .mesh(data)
         let packet = SceneEvaluator(mode: .differential).evaluate(snapshot: doc, clipID: clip, frame: 12)
@@ -137,12 +140,14 @@ final class PhysicsPlaybackTests: XCTestCase {
 
     func testAuthoredNormalsTurnWithTheSurface() throws {
         let cube = MeshHandle.cube()
+        defer { withExtendedLifetime(cube) {} }
         let tilted = simd_normalize(SIMD3<Float>(0.3, 0.8, 0.52))
         let index = Dictionary(uniqueKeysWithValues: cube.vertices.enumerated().map { ($1.id, UInt32($0)) })
         let mesh = try MeshHandle.buildFromRaw(positions: points(cube), faceCornerCounts: cube.faces.map(\.cornerCount),
             faceVertexIndices: cube.corners.map { index[$0.vertexID]! }, cornerNormals: cube.corners.map { _ in tilted }).get().mesh
         let turn = simd_quatd(angle: 2, axis: simd_normalize([1, 2, 3]))
         let moved = try mesh.moving(to: points(mesh).map { turn.act($0) * 1.5 + [4, 5, 6] }).get()
+        defer { withExtendedLifetime(moved) {} }
         for corner in moved.corners {
             let normal = SIMD3(Double(corner.splitNormal.x), Double(corner.splitNormal.y), Double(corner.splitNormal.z))
             XCTAssertLessThan(simd_distance(normal, turn.act(SIMD3<Double>(tilted))), 1e-6)

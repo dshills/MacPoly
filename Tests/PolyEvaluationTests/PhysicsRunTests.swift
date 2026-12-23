@@ -246,6 +246,7 @@ final class PhysicsRunTests: XCTestCase {
         let door = scene.add("Door", .cube(size: .one), .init(), at: Transform(translation: [1, 2, 3], rotation: turn, scale: [2, 4, 1]))
         // Its mesh is off centre, so its origin and its centre of mass differ.
         let shifted = MeshHandle.cube(size: .one)
+        defer { withExtendedLifetime(shifted) {} }
         let mesh = try shifted.rebuildingWithPositions(shifted.vertices.map { SIMD3<Double>(pgVec3d: $0.position) + [0, 1, 0] }).get()
         let post = scene.add("Post", mesh, .init(kind: .obstacle), at: Transform(translation: [-5, 0, 0], rotation: .identity, scale: [1, 3, 1]))
         scene.doc.physics?.joints = [
@@ -298,7 +299,9 @@ final class PhysicsRunTests: XCTestCase {
     }
 
     func testPinnedPointsHoldFollowTheClothOrAnotherObject() throws {
-        let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2), corner = mesh.vertices[0].id, rest = SIMD3<Double>(pgVec3d: mesh.vertices[0].position)
+        let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2)
+        defer { withExtendedLifetime(mesh) {} }
+        let corner = mesh.vertices[0].id, rest = SIMD3<Double>(pgVec3d: mesh.vertices[0].position)
         enum Hold: CaseIterable { case still, own, other }
         for hold in Hold.allCases {
             var scene = Scene(.init(groundHeight: nil, endFrame: 12))
@@ -328,10 +331,39 @@ final class PhysicsRunTests: XCTestCase {
         }
     }
 
+    func testClothFollowsItsKeysUntilItsReleaseAndKeepsTheirSpeed() throws {
+        let mesh = MeshHandle.plane(width: 1, depth: 1, segX: 2, segZ: 2)
+        defer { withExtendedLifetime(mesh) {} }
+        for release in [12, 0] {
+            var scene = Scene(.init(groundHeight: nil, endFrame: 24)), fabric = PhysicsFabric()
+            (fabric.airDrag, fabric.damping) = (0, 0)
+            let cloth = scene.add("Cloth", mesh, .init(kind: .cloth, linearDamping: 0, velocity: [0, 3, 0], releaseFrame: release, fabric: fabric))
+            scene.use(AnimationClip(name: "Throw", startFrame: -24, endFrame: 24, tracks: [moves(cloth, [(-24, [-2, 0, 0]), (24, [2, 0, 0])])]))
+            let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+            for frame in stride(from: 0, through: release, by: 4) {
+                let now = try points(doc, bake, cloth, frame)
+                for (point, vertex) in zip(now, mesh.vertices) { assertClose(point, SIMD3<Double>(pgVec3d: vertex.position) + [Double(frame) / 12, 0, 0], 1e-4, "held at \(frame)") }
+            }
+            let t = Double(24 - release) / 24, now = try points(doc, bake, cloth, 24)
+            assertClose(now.reduce(.zero, +) / Double(now.count), [2, 3 * t - 9.81 / 2 * t * t, 0], 0.1, "released at \(release)")
+        }
+    }
+
+    func testLongStepsAreSplitForCloth() throws {
+        var scene = Scene(.init(gravity: .zero, groundHeight: nil, endFrame: 4, substeps: 1, timeScale: 100))
+        let mesh = MeshHandle.plane(width: 1, depth: 1, segX: 2, segZ: 2)
+        defer { withExtendedLifetime(mesh) {} }
+        let cloth = scene.add("Cloth", mesh, .init(kind: .cloth, fabric: .init(pinnedVertexIDs: mesh.vertices.map(\.id).sorted())))
+        scene.use(AnimationClip(name: "Move", endFrame: 4, tracks: [moves(cloth, [(0, .zero), (4, [4, 0, 0])])]))
+        let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+        assertClose(try points(doc, bake, cloth, 3)[0], SIMD3<Double>(pgVec3d: mesh.vertices[0].position) + [3, 0, 0], 1e-3)
+    }
+
     func testClothPinnedToAFallingBodyFallsWithIt() throws {
         var scene = Scene(.init(groundHeight: nil, endFrame: 12))
         let box = scene.add("Box", .cube(size: .one), .init(linearDamping: 0))
         let mesh = MeshHandle.plane(width: 1, depth: 1, segX: 1, segZ: 1)
+        defer { withExtendedLifetime(mesh) {} }
         let cloth = scene.add("Cape", mesh, .init(kind: .cloth, fabric: .init(pinnedVertexIDs: mesh.vertices.map(\.id).sorted(), pinTarget: box)), at: at(4, 0, 0))
         let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
         for frame in [0, 6, 12] {
@@ -363,6 +395,7 @@ final class PhysicsRunTests: XCTestCase {
         XCTAssertEqual(PhysicsRun.status(of: scene.doc), .empty)
         let rig = scene.add("Rig", nil), box = scene.add("Box", .cube(size: .one), .init(), at: at(0, 3, 0), parent: rig)
         let wall = scene.add("Wall", .cube(size: .one), .init(kind: .obstacle)), extra = scene.add("Extra")
+        let cape = scene.add("Cape", .plane(width: 1, depth: 1, segX: 2, segZ: 2), .init(kind: .cloth), at: at(5, 3, 0))
         let source = AnimationClip(name: "Source", tracks: [moves(wall, [(0, .zero), (30, [9, 0, 0])])])
         scene.use(source)
         XCTAssertEqual(PhysicsRun.status(of: scene.doc), .neverRun)
@@ -394,12 +427,15 @@ final class PhysicsRunTests: XCTestCase {
         let harmful: [(String, (inout DocumentSnapshot) -> Void)] = [
             ("parent", { $0.objects[rig]?.transform.translation = [0, 1, 0] }),
             ("settings", { $0.objects[box]?.physics?.friction = 0.9 }),
+            ("starting speed of a cloth", { $0.objects[cape]?.physics?.velocity = [0, 1, 0] }),
+            ("release of a cloth", { $0.objects[cape]?.physics?.releaseFrame = 9 }),
             ("gravity", { $0.physics?.world.gravity = [0, -1, 0] }),
             ("joint", { $0.physics?.joints = [PhysicsJoint(name: "Nail", kind: .ball, first: box)] }),
             ("another body", { $0.objects[extra]?.physics = ObjectPhysics() }),
             ("keys", { $0.clips[source.id]?.tracks[0].keyframes[1].value = .vec3([8, 0, 0]) }),
             ("mesh", { doc in
                 let id = doc.objects[wall]!.kind.meshData!.meshID, mesh = doc.meshes[id]!
+                defer { withExtendedLifetime(mesh) {} }
                 doc.meshes[id] = try! mesh.rebuildingWithPositions(mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * 2 }).get()
             }),
             ("modifier", { doc in

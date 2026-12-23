@@ -309,7 +309,7 @@ public enum SkinningEvaluator {
         if case .success(let mesh) = replace(positions) { return (mesh, true) }
         if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
            case .success(let split) = baseMesh.commitTriangulate(),
-           split.mesh.vertices.elementsEqual(baseMesh.vertices, by: { $0.id == $1.id }),
+           withExtendedLifetime((split.mesh, baseMesh), { split.mesh.vertices.elementsEqual(baseMesh.vertices, by: { $0.id == $1.id }) }),
            case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
 
         return (rebuildMesh(from: baseMesh, deformedPositions: positions), false)

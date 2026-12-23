@@ -10,6 +10,7 @@ final class MeshMotionRenderTests: XCTestCase {
     private func scene() throws -> (moved: DocumentSnapshot, placed: DocumentSnapshot, clip: ClipID) {
         var doc = DocumentSnapshot.makeEmpty(name: "Motion")
         let mesh = MeshHandle.uvSphere(radius: 0.8, segments: 24, rings: 12)
+        defer { withExtendedLifetime(mesh) {} }
         let material = MaterialResource(name: "Paint", baseColorFactor: [0.6, 0.13, 0.03, 1], roughnessFactor: 0.45)
         let ball = SceneObject(name: "Ball", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
         let key = SceneObject(name: "Key", collectionID: doc.rootCollectionID,

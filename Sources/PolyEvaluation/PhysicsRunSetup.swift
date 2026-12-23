@@ -284,8 +284,7 @@ struct PhysicsSetup {
                 (physics.linearDamping, physics.angularDamping, physics.startsAsleep, physics.releaseFrame) = (0, 0, false, nil)
             }
             if physics.isDeformable {
-                (physics.shape, physics.velocity, physics.angularVelocity, physics.startsAsleep) = (.automatic, .zero, .zero, false)
-                (physics.angularDamping, physics.releaseFrame) = (0, nil)
+                (physics.shape, physics.angularDamping, physics.startsAsleep) = (.automatic, 0, false)
             } else {
                 physics.fabric = .init()
             }
@@ -362,6 +361,7 @@ struct PhysicsSetup {
 
     /// Points and faces. Painting, unwrapping and materials leave it alone.
     static func geometryDigest(_ mesh: MeshHandle) -> String {
+        defer { withExtendedLifetime(mesh) {} }
         let content = mesh.contentHashData
         if let known = digests.withLock({ $0[content] }) { return known }
         var hash = SHA256()
@@ -469,6 +469,8 @@ struct PhysicsShapeReader {
     private func triangles(of id: ObjectID, name: String, place: (SIMD3<Double>) -> SIMD3<Double>) throws -> Shape {
         guard var mesh = meshes[id] else { throw SimulationCacheError("‘\(name)’ has no mesh to collide with. Add geometry, or turn its physics off.") }
         if mesh.faces.contains(where: { $0.cornerCount != 3 }), case .success(let split) = mesh.commitTriangulate() { mesh = split.mesh }
+        // Only this variable owns the triangulated copy, and its records are its own memory.
+        defer { withExtendedLifetime(mesh) {} }
         let points = mesh.vertices.map { place(SIMD3<Double>(pgVec3d: $0.position)) }
         var indices = [UInt64: Int32](minimumCapacity: points.count)
         for (index, vertex) in mesh.vertices.enumerated() { indices[vertex.id] = Int32(index) }

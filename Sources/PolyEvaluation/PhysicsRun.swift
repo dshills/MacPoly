@@ -104,10 +104,14 @@ struct PhysicsSolid {
 private struct PhysicsDeformable {
     let id: ObjectID
     let mesh: MeshHandle
+    /// The authored points, which its keys carry until it is released.
+    let rest: [SIMD3<Double>]
+    let pinned: [Int]
+    let holder: ObjectID
+    let heldUntil: Int
     var body: ClothBody
     /// Places of the pinned points relative to `holder`.
-    let pins: [SIMD3<Double>]
-    let holder: ObjectID
+    var pins: [SIMD3<Double>]
     var recorder: MeshMotion.Recorder
 }
 
@@ -206,9 +210,7 @@ struct PhysicsRunner {
             guard let world = before.worlds[solid.id] else { continue }
             let old = solid.pose(world), new = states[index].pose
             states[index].velocity += (new.position - old.position) / dt
-            var turn = new.rotation * old.rotation.inverse
-            if turn.real < 0 { turn = simd_quatd(vector: -turn.vector) }
-            if turn.angle > 1e-12 { states[index].angularVelocity += turn.axis * turn.angle / dt }
+            states[index].angularVelocity += Self.spin(from: old.rotation, to: new.rotation, in: dt)
         }
     }
 
@@ -234,32 +236,97 @@ struct PhysicsRunner {
                           frameB: second.map { relative(other, to: $0) } ?? other)
     }
 
-    private func deformable(_ id: ObjectID, frameCount: Int) throws -> PhysicsDeformable {
+    private mutating func deformable(_ id: ObjectID, frameCount: Int) throws -> PhysicsDeformable {
         try Task.checkCancellation()
-        let object = setup.object(id), settings = setup.physics(id)
-        guard let place = start.worlds[id], let mesh = object.kind.meshData.flatMap({ setup.snapshot.meshes[$0.meshID] }) else {
+        let object = setup.object(id), settings = setup.physics(id), first = setup.world.startFrame
+        guard let mesh = object.kind.meshData.flatMap({ setup.snapshot.meshes[$0.meshID] }) else {
             throw SimulationCacheError("‘\(object.name)’ has no mesh. Give it a mesh, or turn its physics off.")
         }
-        let points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position).transformed(place) }
-        let corners = mesh.corners
-        var indices = [UInt64: Int](minimumCapacity: points.count)
+        defer { withExtendedLifetime(mesh) {} }
+        var before: (PhysicsSampler.Sample, Double)?
+        if isAnimated, settings.releaseFrame == first {
+            // Like a rigid body, it keeps the speed that its keys gave it on the way to the first frame.
+            let now = setup.tick(first), step = max(1, (now - setup.tick(first - 1)) / Int64(setup.world.substeps))
+            before = (try sampler.sample(now - step), TimeClock.ticksToSeconds(step) * setup.world.timeScale)
+        }
+        var indices = [UInt64: Int](minimumCapacity: mesh.vertexCount)
+        for (index, vertex) in mesh.vertices.enumerated() { indices[vertex.id] = index }
+        let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let pinned = settings.fabric.pinnedVertexIDs.compactMap { indices[$0] }.sorted(), holder = settings.fabric.pinTarget ?? id
+        // Building it now reports a mesh that cannot be solved before the run starts.
+        let (body, pins) = try cloth(id, mesh, rest, pinned: pinned, holder: holder, at: start, before: before)
+        return PhysicsDeformable(id: id, mesh: mesh, rest: rest, pinned: pinned, holder: holder, heldUntil: settings.releaseFrame ?? first, body: body, pins: pins,
+                                 recorder: try MeshMotion.Recorder(mesh: mesh, frameCount: frameCount))
+    }
+
+    /// A cloth as it is let go, with the speed that its keys gave it since the sample `before`, some seconds earlier.
+    private func cloth(_ id: ObjectID, _ mesh: MeshHandle, _ rest: [SIMD3<Double>], pinned: [Int], holder: ObjectID, at sample: PhysicsSampler.Sample,
+                       before: (sample: PhysicsSampler.Sample, seconds: Double)?) throws -> (ClothBody, [SIMD3<Double>]) {
+        defer { withExtendedLifetime(mesh) {} }
+        let object = setup.object(id)
+        var settings = setup.physics(id)
+        guard let place = sample.worlds[id], let turn = PhysicsSolid.rotation(of: place) else {
+            throw SimulationCacheError("‘\(object.name)’ has no valid place when it starts to move. Reset its transform.")
+        }
+        guard let hold = sample.worlds[holder], hold.inverse.isFinite else {
+            throw SimulationCacheError("‘\(object.name)’ is pinned to an object that is missing or has no size. Choose another.")
+        }
+        let points = rest.map { $0.transformed(place) }, corners = mesh.corners
+        var indices = [UInt64: Int](minimumCapacity: rest.count)
         for (index, vertex) in mesh.vertices.enumerated() { indices[vertex.id] = index }
         let isMirrored = simd_determinant(place.upperLeft3x3) < 0
         let faces = mesh.faces.map { face -> [Int] in
             let ring = (0..<Int(face.cornerCount)).compactMap { indices[corners[Int(face.cornerStart) + $0].vertexID] }
-            return isMirrored ? ring.reversed() : ring
+            return isMirrored ? Array(ring.reversed()) : ring
         }
-        let pinned = settings.fabric.pinnedVertexIDs.compactMap { indices[$0] }.sorted()
-        let holder = settings.fabric.pinTarget ?? id
-        guard let hold = start.worlds[holder] else { throw SimulationCacheError("‘\(object.name)’ is pinned to an object that is missing. Choose another.") }
+        if let before, before.seconds > 0, let old = before.sample.worlds[id], let oldTurn = PhysicsSolid.rotation(of: old) {
+            // The middle of the surface, which the solver turns it about.
+            var area = 0.0, middle = SIMD3<Double>.zero
+            for face in faces where face.count > 2 {
+                for k in 1..<face.count - 1 {
+                    let a = points[face[0]], b = points[face[k]], c = points[face[k + 1]], size = simd_length(simd_cross(b - a, c - a))
+                    area += size
+                    middle += (a + b + c) / 3 * size
+                }
+            }
+            middle = area > 0 ? middle / area : place.columns.3.xyz
+            settings.velocity += (middle - middle.transformed(place.inverse).transformed(old)) / before.seconds
+            settings.angularVelocity += Self.spin(from: simd_quatd(oldTurn), to: simd_quatd(turn), in: before.seconds)
+        }
         let inverse = hold.inverse
         do {
             let body = try ClothBody(name: object.name, positions: points, faces: faces, isSoft: settings.kind == .soft, settings: settings,
                                      pinned: pinned, iterations: setup.world.iterations)
-            return PhysicsDeformable(id: id, mesh: mesh, body: body, pins: pinned.map { points[$0].transformed(inverse) }, holder: holder,
-                                     recorder: try MeshMotion.Recorder(mesh: mesh, frameCount: frameCount))
+            return (body, pinned.map { points[$0].transformed(inverse) })
         } catch let error as SimulationCacheError {
             throw Self.naming(object.name, error)
+        }
+    }
+
+    private static func spin(from old: simd_quatd, to new: simd_quatd, in seconds: Double) -> SIMD3<Double> {
+        var turn = new * old.inverse
+        if turn.real < 0 { turn = simd_quatd(vector: -turn.vector) }
+        return turn.angle > 1e-12 ? turn.axis * turn.angle / seconds : .zero
+    }
+
+    /// Moves one cloth by a substep. The solver takes at most about two thirds of a second at once.
+    private mutating func drape(_ index: Int, _ dt: Double, from start: PhysicsSampler.Sample, to end: PhysicsSampler.Sample, _ old: [PhysicsPose], _ new: [PhysicsPose]) throws {
+        let holder = deformables[index].holder, world = setup.world
+        guard let a = start.worlds[holder], let b = end.worlds[holder] else { return }
+        let pieces = max(1, Int((dt / 0.5).rounded(.up)))
+        func between(_ i: Int, _ t: Double) -> PhysicsPose {
+            t <= 0 ? old[i] : t >= 1 ? new[i] : PhysicsPose(position: simd_mix(old[i].position, new[i].position, .init(repeating: t)),
+                                                            rotation: simd_slerp(old[i].rotation, new[i].rotation, t))
+        }
+        let pins = deformables[index].pins.map { ($0.transformed(a), $0.transformed(b)) }
+        for piece in 0..<pieces {
+            let from = Double(piece) / Double(pieces), to = Double(piece + 1) / Double(pieces)
+            let obstacles = bodies.indices.map {
+                ClothObstacle(collider: bodies[$0].collider, start: between($0, from), end: between($0, to), friction: bodies[$0].friction, groups: bodies[$0].groups)
+            }
+            try deformables[index].body.step(dt / Double(pieces), obstacles: obstacles,
+                                             pinTargets: pins.map { piece == pieces - 1 ? $0.1 : simd_mix($0.0, $0.1, .init(repeating: to)) },
+                                             gravity: world.gravity, wind: world.wind)
         }
     }
 
@@ -273,16 +340,16 @@ struct PhysicsRunner {
         }
         try addEarlierKeys(&motions)
         for i in motions.indices { append(start.locals[solids[motions[i].index].id]!, at: world.startFrame, to: &motions[i].motion) }
-        for i in deformables.indices { try record(i, start) }
+        for i in deformables.indices { try record(i, start, isHeld: true) }
 
         // Without a body that falls there is nothing to solve: obstacles are simply where their keys put them.
         var engine = motions.isEmpty ? nil : try RigidWorld(bodies: bodies, states: states, joints: joints, gravity: world.gravity, wind: world.wind, iterations: world.iterations)
-        var poses = states.map(\.pose), wasMoving = [Bool](repeating: false, count: solids.count), solved = [ObjectID: Transform]()
+        var last = start, poses = states.map(\.pose), wasMoving = [Bool](repeating: false, count: solids.count), solved = [ObjectID: Transform]()
         let isTimed = isAnimated || !carried.isEmpty
         for frame in world.startFrame + 1...world.endFrame {
             let from = setup.tick(frame - 1), length = setup.tick(frame) - from
             let dt = TimeClock.ticksToSeconds(length) * world.timeScale / Double(world.substeps)
-            var path = [poses], places = [PhysicsSampler.Sample](), now = start
+            var path = [poses], places = [last], now = start
             for (index, solid) in solids.enumerated() where solid.isRigid && solid.heldUntil == frame - 1 && bodies[index].inverseMass == 0 {
                 engine?.release(index, inverseMass: 1 / solid.settings.mass)
             }
@@ -325,16 +392,16 @@ struct PhysicsRunner {
                 append(solid.isHeld(at: frame) ? own : solid.local(poses[index], placed: placed, by: own), at: frame, to: &motions[i].motion)
             }
             for i in deformables.indices {
-                for step in 0..<world.substeps {
-                    let obstacles = bodies.indices.map {
-                        ClothObstacle(collider: bodies[$0].collider, start: path[step][$0], end: path[step + 1][$0], friction: bodies[$0].friction, groups: bodies[$0].groups)
-                    }
-                    let hold = places[step].worlds[deformables[i].holder]!
-                    try deformables[i].body.step(dt, obstacles: obstacles, pinTargets: deformables[i].pins.map { $0.transformed(hold) },
-                                                 gravity: world.gravity, wind: world.wind)
+                if frame > deformables[i].heldUntil {
+                    for step in 0..<world.substeps { try drape(i, dt, from: places[step], to: places[step + 1], path[step], path[step + 1]) }
+                } else if frame == deformables[i].heldUntil {
+                    let item = deformables[i]
+                    (deformables[i].body, deformables[i].pins) = try cloth(item.id, item.mesh, item.rest, pinned: item.pinned, holder: item.holder,
+                                                                           at: now, before: (places[world.substeps - 1], dt))
                 }
-                try record(i, now)
+                try record(i, now, isHeld: frame <= deformables[i].heldUntil)
             }
+            last = now
             progress(Double(frame - world.startFrame) / Double(world.endFrame - world.startFrame))
         }
         let writer = PhysicsClipWriter(snapshot: setup.snapshot, source: setup.source, world: world, inputs: inputs)
@@ -366,7 +433,8 @@ struct PhysicsRunner {
         motion.rotations.append(motion.rotations.last.map { transform.rotation.ensuredSignContinuity(relativeTo: $0) } ?? transform.rotation)
     }
 
-    private mutating func record(_ index: Int, _ sample: PhysicsSampler.Sample) throws {
+    private mutating func record(_ index: Int, _ sample: PhysicsSampler.Sample, isHeld: Bool) throws {
+        guard !isHeld else { return try deformables[index].recorder.append(deformables[index].rest) }
         guard let place = sample.worlds[deformables[index].id] else { return }
         let inverse = place.inverse
         try deformables[index].recorder.append(deformables[index].body.positions.map { $0.transformed(inverse) })

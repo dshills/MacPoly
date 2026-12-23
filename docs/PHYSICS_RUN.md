@@ -7,7 +7,7 @@ A physics run works out how the rigid objects, cloth and soft bodies of the open
 - It starts from the active clip, or from the clip that the last run started from. That clip gives the frame rate. Without a clip the rate is 24 frames per second.
 - Objects with physics start where they are at the first physics frame. Parents, constraints and keys all count.
 - Obstacles follow their keys, parents and constraints during the run, and push what they meet.
-- A rigid object with a release frame follows its keys until that frame. It then keeps the speed that its keys gave it, plus the velocity in its physics settings.
+- A rigid object, cloth or soft body with a release frame follows its keys until that frame. It then keeps the speed that its keys gave it, plus the velocity in its physics settings.
 - Rigid objects are solved first, then cloth and soft bodies. Cloth meets the rigid objects but does not push them.
 - Time scale slows or speeds up the physics. The keys of obstacles keep their own timing.
 
