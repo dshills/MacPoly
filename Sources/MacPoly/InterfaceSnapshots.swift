@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyEvaluation
 import PolyMetal
 
 /// Takes pictures of the interface without using the screen, pointer or keyboard.
@@ -164,7 +165,65 @@ struct InterfacePicture {
         }
     }
 
+    /// The Wear and Dirt section in a window of its own, tall enough for all of it.
+    private static func wear(_ name: String, light: Bool = false,
+                             _ prepare: @escaping @MainActor (DocumentEditorState) async throws -> Void = { _ in }) -> InterfacePicture {
+        InterfacePicture("wear-\(name)", size: NSSize(width: 1024, height: 900), appearance: light ? .light : .dark, settle: 9000) { controller in
+            let state = editor(controller)
+            selectShape(state)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.wear")
+            try await prepare(state)
+            let host = NSHostingController(rootView: ScrollView { WearSection(editor: state) { _ in }.font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 860)
+                .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 860), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    private static func addWear(_ state: DocumentEditorState) async throws {
+        guard let id = state.selection.activeObjectID else { return }
+        state.wear.bake([id], recipe: SurfaceWearPreset.paintedMetal.recipe(size: 2, resolution: 512), unwrap: true, in: state)
+        while state.wear.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    private static func outdateWear(_ state: DocumentEditorState) async throws {
+        try await addWear(state)
+        guard let id = state.activeMeshObjectData?.meshID, let mesh = state.snapshot.meshes[id] else { return }
+        let wider = mesh.vertices.map { SIMD3($0.position.x * 1.2, $0.position.y, $0.position.z) }
+        _ = state.commit(.replaceMesh(meshID: id, newMesh: try mesh.rebuildingWithPositions(wider).get(), label: "Stretch"))
+    }
+
+    /// Starts late enough to be caught in the act.
+    private static func startWear(_ state: DocumentEditorState) async throws {
+        guard let id = state.selection.activeObjectID else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            state.wear.bake([id], recipe: SurfaceWearPreset.wood.recipe(size: 2, resolution: 4096), unwrap: true, in: state)
+        }
+    }
+
+    private static func openWear(_ controller: StudioWindowController) async throws {
+        let state = editor(controller), defaults = UserPreferences.shared.defaults
+        defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.wear")
+        for closed in ["Color and Finish", "Ready-Made Looks"] { defaults.set(false, forKey: "macpoly.section.open.\(closed)") }
+        selectShape(state)
+        try await addWear(state)
+    }
+
+    private static func selectShape(_ state: DocumentEditorState) {
+        guard let shape = state.snapshot.objectOrder.first(where: { state.snapshot.objects[$0]?.kind.meshData != nil }) else { return }
+        state.updateSelection { $0.selectedObjectIDs = [shape]; $0.activeObjectID = shape }
+    }
+
     static let all: [InterfacePicture] = [
+        wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
+        wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
+        InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),

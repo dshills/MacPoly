@@ -119,8 +119,10 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
-        if let mat { editor(for: mat) }
+        if let mat { editor(for: mat) } else { wearSection }
     }
+
+    private var wearSection: some View { WearSection(editor: editorState) { selectedMaterialID = $0 } }
 
     private func picture(_ mat: MaterialResource) -> StudioThumbnails.Subject {
         let used = mat.referencedImageIDs
@@ -191,6 +193,8 @@ struct SurfacePanelView: View {
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
+
+        wearSection
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
 

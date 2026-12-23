@@ -379,7 +379,7 @@ public enum SurfaceWearBaker {
             }
             try Task.checkCancellation()
             canvas.finish(padding: max(4, size / 64))
-            let name = "\(source.material.name.isEmpty ? "Material" : String(source.material.name.prefix(80))), worn on \(String(object.name.prefix(80)))"
+            let name = "Worn \(source.material.name.isEmpty ? "Material" : String(source.material.name.prefix(80))) (\(String(object.name.prefix(80))))"
             func image(_ pixels: [UInt8], _ suffix: String, srgb: Bool, alpha: Bool) throws -> ImageResource {
                 let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: srgb, preserveAlpha: alpha).get()
                 return ImageResource(name: "\(name) \(suffix).png", format: .png, width: size, height: size, encodedBytes: png)

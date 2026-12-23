@@ -54,10 +54,29 @@ public enum USDExporter {
         let materials: [MaterialID: MaterialResource]
     }
 
+    /// The file holds one UV map for each mesh. When every image on a mesh uses the same other map, that one is written.
+    private static func usingOnlyBoundMap(_ source: DocumentSnapshot) -> DocumentSnapshot {
+        var layers = [MeshID: Set<UInt32?>]()
+        for object in source.objects.values {
+            guard let data = object.kind.meshData else { continue }
+            for case let id? in data.materialSlots {
+                layers[data.meshID, default: []].formUnion(source.materials[id]?.allTextureBindings.map(\.uvLayerID) ?? [])
+            }
+        }
+        var snapshot = source
+        for (id, used) in layers where used.count == 1 {
+            guard case let layer?? = used.first, let mesh = source.meshes[id], mesh.renderUVLayerID != layer,
+                  let changed = try? mesh.settingRenderUVLayer(layer) else { continue }
+            snapshot.meshes[id] = changed
+        }
+        return snapshot
+    }
+
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
     private static func prepare(
-        snapshot: DocumentSnapshot, options: USDExportOptions
+        snapshot source: DocumentSnapshot, options: USDExportOptions
     ) -> (report: ExchangeConversionReport, plan: ExportPlan?) {
+        let snapshot = usingOnlyBoundMap(source)
         var losses: [ExchangeLossItem] = []
         var notes: [String] = []
         var warnings: [DiagnosticItem] = []
