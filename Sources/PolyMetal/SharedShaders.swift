@@ -25,6 +25,8 @@ public enum SharedShaders {
     private struct State {
         var raster: [String: Slot<PipelineCatalog>] = [:]
         var tracer: [UInt64: Slot<TracerPipelines>] = [:]
+        var volumes: [UInt64: Slot<VolumePipelines>] = [:]
+        var volumeTracer: [UInt64: Slot<any MTLComputePipelineState>] = [:]
     }
     private static let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -48,6 +50,30 @@ public enum SharedShaders {
         }
         return try slot.value { try TracerPipelines(device: device, library: nil) }
     }
+
+    /// Only pictures with smoke, fire or fog ask for these two.
+    static func volumes(device: any MTLDevice) throws -> VolumePipelines {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.volumes[device.registryID] { return slot }
+            let slot = Slot<VolumePipelines>()
+            state.volumes[device.registryID] = slot
+            return slot
+        }
+        return try slot.value { try VolumePipelines(device: device) }
+    }
+
+    static func volumeTracer(device: any MTLDevice) throws -> any MTLComputePipelineState {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.volumeTracer[device.registryID] { return slot }
+            let slot = Slot<any MTLComputePipelineState>()
+            state.volumeTracer[device.registryID] = slot
+            return slot
+        }
+        return try slot.value { try TracerPipelines.volumes(device: device) }
+    }
+
+    /// Whether any picture with volumes was drawn since the start.
+    static var compiledVolumes: Bool { state.withLockUnchecked { !$0.volumes.isEmpty || !$0.volumeTracer.isEmpty } }
 
     /// Drops everything after a GPU disappears, so recovery starts from clean state.
     static func discard() {

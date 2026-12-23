@@ -1,0 +1,451 @@
+import Metal
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+import simd
+import XCTest
+
+/// Physical checks of smoke, fire and fog in raster and both path tracers, with small pictures.
+final class VolumeRenderTests: XCTestCase {
+    private enum Engine: String, CaseIterable { case raster, metal, cpu }
+
+    private struct Stage {
+        var objects: [SceneObject] = []
+        var meshes: [MeshHandle] = []
+        var materials: [MaterialResource] = []
+        var bakes: [ObjectID: VolumeBake] = [:]
+        var eye = SIMD3<Double>(0, 0, 5), target = SIMD3<Double>.zero, width = 0.5
+        let root: CollectionID
+        private var scene: DocumentSnapshot
+
+        init() {
+            scene = .makeEmpty()
+            root = scene.rootCollectionID
+        }
+
+        /// A square of the given size that faces +z, or up when it is a floor.
+        @discardableResult
+        mutating func panel(_ size: SIMD2<Double>, at place: SIMD3<Double>, floor: Bool = false, color: Double = 0.5, glow: Double = 0) throws -> ObjectID {
+            let h = size / 2
+            let corners: [SIMD3<Double>] = floor ? [[-h.x, 0, h.y], [h.x, 0, h.y], [h.x, 0, -h.y], [-h.x, 0, -h.y]]
+                : [[-h.x, -h.y, 0], [h.x, -h.y, 0], [h.x, h.y, 0], [-h.x, h.y, 0]]
+            let mesh = try MeshHandle.buildFromRaw(positions: corners, faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3]).get().mesh
+            let material = MaterialResource(baseColorFactor: [color, color, color, 1], metallicFactor: 0, roughnessFactor: 1, emissiveFactor: [glow, glow, glow])
+            let object = SceneObject(name: "Panel \(objects.count)", collectionID: root, transform: Transform(translation: place),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            meshes.append(mesh)
+            materials.append(material)
+            objects.append(object)
+            return object.id
+        }
+
+        @discardableResult
+        mutating func volume(_ volume: SceneVolume, at place: SIMD3<Double> = .zero, bake: VolumeBake? = nil) -> ObjectID {
+            var object = SceneObject(name: "Volume \(objects.count)", collectionID: root, transform: Transform(translation: place), kind: .empty)
+            object.volume = volume
+            objects.append(object)
+            bakes[object.id] = bake
+            return object.id
+        }
+
+        @discardableResult
+        mutating func light(_ data: LightData, from place: SIMD3<Double>, to target: SIMD3<Double>) -> ObjectID {
+            let object = SceneObject(name: "Light \(objects.count)", collectionID: root,
+                transform: CameraMath.cameraWorldTransform(eye: place, target: target), kind: .light(data))
+            objects.append(object)
+            return object.id
+        }
+
+        func packet(tick: Int64 = 0) -> RenderPacket {
+            var scene = scene
+            let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(
+                eye: eye, target: target), kind: .camera(CameraData(projection: .orthographic(width: width))))
+            for mesh in meshes { scene.meshes[mesh.meshID] = mesh }
+            for material in materials { scene.materials[material.id] = material }
+            let all = objects + [camera]
+            scene.objects = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+            scene.objectOrder = all.map(\.id)
+            scene.collections[root]?.objectIDs = all.map(\.id)
+            scene.renderSettings.activeCameraID = camera.id
+            scene.environment = EnvironmentSettings(preset: .studio, backgroundColor: .zero, ambientIntensity: 0)
+            scene.volumeBakes = bakes
+            return SceneEvaluator().evaluate(snapshot: scene, clipID: nil, tick: tick, quality: .full, aspectRatio: 1)
+        }
+    }
+
+    private static let shared = Result { try MetalPathTracer(device: XCTUnwrap(MTLCreateSystemDefaultDevice())) }
+
+    private func fog(_ density: Double, color: Double = 0, size: SIMD3<Double> = [2, 2, 1], shape: FogShape = FogShape(edge: 0), anisotropy: Double = 0) -> SceneVolume {
+        SceneVolume(kind: .fog, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: anisotropy), fog: shape)
+    }
+
+    private func smoke(_ density: Double, color: Double = 0, glow: Double = 0, size: SIMD3<Double> = [2, 2, 1]) -> SceneVolume {
+        SceneVolume(kind: .smoke, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: 0, glow: glow))
+    }
+
+    private func tile(_ engine: Engine, _ packet: RenderPacket, side: Int, samples: Int, bounces: Int) throws -> PathTraceTile {
+        let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: side, height: side, tileSize: 64)
+        var made: PathTraceTile?
+        if engine == .cpu {
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { made = $0 }
+        } else {
+            guard MTLCreateSystemDefaultDevice()?.supportsRaytracing == true else { throw XCTSkip("Hardware path tracing is unavailable.") }
+            _ = try Self.shared.get().renderTiles(packet: packet, settings: settings, plan: plan) { made = $0 }
+        }
+        return try XCTUnwrap(made)
+    }
+
+    private func picture(_ engine: Engine, _ packet: RenderPacket, side: Int = 24, samples: Int = 64, bounces: Int = 1) throws -> [Float] {
+        if engine == .raster {
+            return try OffscreenRenderer().renderDiagnosticLinear(packet: packet, width: side, height: side, mode: .none).map(\.x)
+        }
+        return try tile(engine, packet, side: side, samples: samples, bounces: bounces).beauty.map(\.x)
+    }
+
+    private func mean(_ values: [Float]) -> (value: Double, error: Double) {
+        let count = Double(values.count), middle = values.reduce(0) { $0 + Double($1) } / count
+        let spread = values.reduce(0) { $0 + pow(Double($1) - middle, 2) } / max(1, count - 1)
+        return (middle, (spread / count).squareRoot())
+    }
+
+    /// Raster within 1 percent and tracers within 3 standard errors, as VOL-02 asks.
+    private func check(_ engine: Engine, _ values: [Float], _ expected: Double, _ note: String = "", line: UInt = #line) {
+        let found = mean(values)
+        let slack = engine == .raster ? expected * 0.01 : 3 * found.error + expected * 1e-4
+        XCTAssertEqual(found.value, expected, accuracy: slack, "\(engine) \(note)", line: line)
+        if engine != .raster { XCTAssertLessThan(found.error, max(expected * 0.05, 0.005), "\(engine) \(note) is too noisy to tell", line: line) }
+    }
+
+    func testLayoutsMatchTheShaders() {
+        XCTAssertEqual(MemoryLayout<VolumeMedium>.stride, 192)
+        XCTAssertEqual(MemoryLayout<VolumeSet>.stride, 16 + 8 * 192)
+        XCTAssertEqual(MemoryLayout<VolumeLightMap>.stride, 96)
+    }
+
+    func testLiveViewSharesAFixedNumberOfSteps() throws {
+        var stage = Stage()
+        for _ in 0..<8 { stage.volume(fog(0.1)) }
+        let cache = try OffscreenRenderer().cache
+        let binding = try XCTUnwrap(VolumeBinding(packet: stage.packet(), forRender: true, cache: cache))
+        for lights in [0, 1, 4, 16] {
+            let info = binding.set(interactive: true, lights: lights).info
+            XCTAssertLessThanOrEqual(Int(info.x) * (Int(info.y) + Int(info.z) * lights), 360)
+            XCTAssertGreaterThan(info.z, 0)
+        }
+        XCTAssertGreaterThan(binding.work(lights: 16), 60)
+    }
+
+    func testUniformBoxesLetExponentiallyLittleLightThrough() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0.5, 0, 0) }
+        for density in [0.3, 1.0, 2.5] {
+            for baked in [false, true] {
+                var stage = Stage()
+                try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+                stage.volume(baked ? smoke(density * 2) : fog(density), bake: baked ? bake : nil)
+                for engine in Engine.allCases {
+                    check(engine, try picture(engine, stage.packet()), exp(-density), "density \(density) baked \(baked)")
+                }
+            }
+        }
+        // Two boxes that overlap by half add up.
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        stage.volume(fog(0.6))
+        stage.volume(fog(0.4), at: [0, 0, 0.5])
+        for engine in Engine.allCases { check(engine, try picture(engine, stage.packet()), exp(-1), "overlap") }
+    }
+
+    func testOpaqueSurfacesHideVolumesAndPassesIgnoreThem() throws {
+        var clear = Stage()
+        try clear.panel([4, 4], at: [0, 0, 1], glow: 0.7)
+        var behind = clear
+        behind.volume(fog(3, color: 0.9))
+        behind.light(LightData(kind: .directional, intensity: 3), from: [0, 0, -5], to: .zero)
+        for engine in Engine.allCases {
+            for value in try picture(engine, behind.packet(), side: 16, samples: 8) { XCTAssertEqual(value, 0.7, accuracy: 0.002, "\(engine)") }
+        }
+        // A box that a wall cuts in half counts only up to the wall.
+        var cut = Stage()
+        try cut.panel([4, 4], at: .zero, color: 0, glow: 1)
+        cut.volume(fog(1.5))
+        for engine in Engine.allCases { check(engine, try picture(engine, cut.packet()), exp(-0.75), "cut") }
+
+        var front = clear
+        front.volume(fog(1, color: 0.9), at: [0, 0, 2.5])
+        for engine in [Engine.metal, .cpu] {
+            let a = try tile(engine, clear.packet(), side: 16, samples: 4, bounces: 2), b = try tile(engine, front.packet(), side: 16, samples: 4, bounces: 2)
+            XCTAssertEqual(a.normal, b.normal, "\(engine)")
+            // The fourth value is the noise of the beauty, which smoke does change.
+            XCTAssertEqual(a.albedo.map { SIMD3($0.x, $0.y, $0.z) }, b.albedo.map { SIMD3($0.x, $0.y, $0.z) }, "\(engine)")
+            XCTAssertEqual(a.depth, b.depth, "\(engine)")
+            for name in ["ObjectID", "MaterialID", "Position"] {
+                XCTAssertEqual(a.passes[name]?.map { $0.x.bitPattern }, b.passes[name]?.map { $0.x.bitPattern }, "\(engine) \(name)")
+            }
+            XCTAssertNotEqual(a.beauty, b.beauty)
+        }
+    }
+
+    func testVolumesShadeSurfacesForEveryKindOfLight() throws {
+        let kinds: [LightData] = [LightData(kind: .directional, intensity: 2), LightData(kind: .point, intensity: 40), LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 40), intensity: 40),
+                                  LightData(kind: .area(width: 0.6, height: 0.6), intensity: 40)]
+        for (index, data) in kinds.enumerated() {
+            for engine in Engine.allCases where engine != .raster || index == 0 {
+                var stage = Stage()
+                (stage.eye, stage.width) = ([0, 0.8, 3], 0.2)
+                try stage.panel([4, 4], at: .zero, floor: true)
+                stage.light(data, from: [0, 5, 0], to: .zero)
+                let open = mean(try picture(engine, stage.packet(), side: 16, samples: 64))
+                stage.volume(fog(0.9, size: [3, 1, 3]), at: [0, 2.5, 0])
+                let shaded = mean(try picture(engine, stage.packet(), side: 16, samples: 64))
+                XCTAssertGreaterThan(open.value, 0.01, "\(engine) light \(index)")
+                XCTAssertEqual(shaded.value / open.value, exp(-0.9), accuracy: 0.015, "\(engine) light \(index)")
+            }
+        }
+    }
+
+    /// Thin mist lit from above. One scattering dominates, so its brightness is known.
+    func testScatteringShadowsItselfAndObjectsCutShafts() throws {
+        for engine in Engine.allCases {
+            var stage = Stage()
+            stage.light(LightData(kind: .directional, intensity: 10), from: [0, 5, 0], to: [0, 0, 0.0001])
+            stage.volume(fog(0.05, color: 0.5, size: [2, 2, 1]))
+            let lit = mean(try picture(engine, stage.packet(), samples: 256))
+            let expected = 10 * 0.5 / (4 * Double.pi) * (1 - exp(-0.05)) * exp(-0.05)
+            XCTAssertEqual(lit.value, expected, accuracy: expected * 0.03 + 3 * lit.error, "\(engine)")
+
+            // Thick smoke is darker far from the light than near it.
+            var thick = stage
+            thick.objects.removeLast()
+            thick.volume(fog(2, color: 0.5, size: [2, 2, 1]))
+            thick.width = 1.8
+            let rows = try picture(engine, thick.packet(), samples: 64)
+            let top = mean(Array(rows[(24 * 2)..<(24 * 5)])).value, bottom = mean(Array(rows[(24 * 19)..<(24 * 22)])).value
+            XCTAssertEqual(bottom / top, exp(-2 * 1.8 * 17 / 24), accuracy: 0.03, "\(engine)")
+
+            // A plate over the right half leaves its shaft dark.
+            try stage.panel([1, 3], at: [0.5, 1.5, 0], floor: true)
+            stage.width = 1
+            let shaft = try picture(engine, stage.packet(), samples: 256)
+            func half(_ right: Bool) -> Double { mean(shaft.enumerated().filter { ($0.offset % 24 >= 14) == right && ($0.offset % 24 < 10 || right) }.map(\.element)).value }
+            XCTAssertGreaterThan(half(false), expected * 0.8, "\(engine)")
+            XCTAssertLessThan(half(true), expected * 0.02, "\(engine)")
+        }
+    }
+
+    func testShaftsOfEveryKindOfLightInBothTracers() throws {
+        for (index, data) in [LightData(kind: .point, intensity: 200), LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 40), intensity: 200), LightData(kind: .area(width: 0.6, height: 0.6), intensity: 200)].enumerated() {
+            for engine in [Engine.metal, .cpu] {
+                var stage = Stage()
+                stage.light(data, from: [0, 5, 0], to: .zero)
+                stage.volume(fog(0.2, color: 0.8))
+                let open = mean(try picture(engine, stage.packet(), side: 16, samples: 128)).value
+                try stage.panel([3, 3], at: [0, 2, 0], floor: true)
+                XCTAssertGreaterThan(open, 0.001, "\(engine) \(index)")
+                XCTAssertLessThan(mean(try picture(engine, stage.packet(), side: 16, samples: 128)).value, open * 0.01, "\(engine) \(index)")
+            }
+        }
+    }
+
+    func testFireGlowsWithItsTemperature() throws {
+        let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0, 1, 1) }
+        var stage = Stage()
+        var look = smoke(0, glow: 3)
+        look.look.temperature = 1_900
+        stage.volume(look, bake: flame)
+        let color = EvaluatedVolume.fireColor(kelvin: 1_900)
+        XCTAssertGreaterThan(color.x, color.y)
+        XCTAssertGreaterThan(color.y, color.z)
+        XCTAssertEqual(simd_dot(color, [0.2126, 0.7152, 0.0722]), 1, accuracy: 0.02)
+        let blue = EvaluatedVolume.fireColor(kelvin: 12_000)
+        XCTAssertGreaterThan(blue.z, blue.x)
+        for engine in Engine.allCases {
+            let found = mean(try picture(engine, stage.packet(), side: 16, samples: 8))
+            XCTAssertEqual(found.value, 3 * Double(color.x), accuracy: 0.03 * Double(color.x), "\(engine)")
+        }
+    }
+
+    func testBakesFollowTheTimelineAndHoldTheirEnds() throws {
+        // Frames 10 and 11 hold densities of 1 and 2.
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8], frameCount: 2, startFrame: 10) { frame, _ in (Double(frame) + 1, 0, 0) }
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        stage.volume(smoke(0.8), bake: bake)
+        for (frame, amount) in [(0.0, 1.0), (10, 1), (10.25, 1.25), (10.5, 1.5), (11, 2), (40, 2)] {
+            let packet = stage.packet(tick: Int64(frame * Double(TimeClock.ticksPerSecond) / 24))
+            for engine in Engine.allCases { check(engine, try picture(engine, packet), exp(-0.8 * amount), "frame \(frame)") }
+        }
+    }
+
+    func testLookChangesUploadNothingNew() throws {
+        let renderer = try OffscreenRenderer()
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 0.5, 0.2) }
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        let id = stage.volume(smoke(0.5), bake: bake)
+        let first = try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none)
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+        let index = try XCTUnwrap(stage.objects.firstIndex { $0.id == id })
+        stage.objects[index].volume?.look = VolumeLook(density: 1, color: [0.2, 0.4, 0.6], glow: 5, temperature: 3_000)
+        XCTAssertNotEqual(try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none), first)
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+    }
+
+    func testFogShapesMatchBetweenEngines() throws {
+        let shapes = [FogShape(falloff: .height, height: 0.5, edge: 0), FogShape(edge: 0.6), FogShape(edge: 0, noise: 1, noiseSize: 0.4),
+                      FogShape(falloff: .height, height: 1, edge: 0.3, noise: 0.7, noiseSize: 0.3, drift: [0.4, 0.1, 0], seed: 9)]
+        for (index, shape) in shapes.enumerated() {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(1.5, shape: shape))
+            let packet = stage.packet(tick: 5 * TimeClock.ticksPerSecond)
+            let medium = try XCTUnwrap(EvaluatedVolume.drawn(in: packet, forRender: true).first?.medium)
+            // The exact answer, summed finely in Swift.
+            let side = 16
+            let expected: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 1.6 - 0.8, y = 0.8 - (Double(i / side) + 0.5) / Double(side) * 1.6
+                let sum = (0..<400).reduce(0.0) { $0 + Double(CPUVolumeTracer.fog(medium, SIMD3(Float(x / 2 + 0.5), Float(y / 2 + 0.5), (Float($1) + 0.5) / 400))) }
+                return exp(-1.5 * sum / 400)
+            }
+            let raster = try picture(.raster, packet, side: side)
+            for i in expected.indices { XCTAssertEqual(Double(raster[i]), expected[i], accuracy: 0.02, "shape \(index) pixel \(i)") }
+            for engine in [Engine.metal, .cpu] { check(engine, try picture(engine, packet, side: side), expected.reduce(0, +) / Double(expected.count), "shape \(index)") }
+        }
+        // Drift moves the noise. Still fog stays the same.
+        for (drift, moves) in [(SIMD3<Double>(1, 0, 0), true), (.zero, false)] {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(1.5, shape: FogShape(edge: 0, noise: 1, noiseSize: 0.4, drift: drift)))
+            let a = try picture(.raster, stage.packet()), b = try picture(.raster, stage.packet(tick: TimeClock.ticksPerSecond))
+            XCTAssertEqual(a != b, moves)
+        }
+    }
+
+    func testOnlyEightVolumesAreDrawnAndUnbakedSmokeIsNot() throws {
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        stage.volume(smoke(5))
+        for _ in 0..<9 { stage.volume(fog(0.1)) }
+        XCTAssertEqual(EvaluatedVolume.drawn(in: stage.packet(), forRender: true).count, 8)
+        for engine in Engine.allCases { check(engine, try picture(engine, stage.packet()), exp(-0.8)) }
+    }
+
+    func testScenesWithoutVisibleVolumesKeepTheUsualPipelines() throws {
+        var stage = Stage()
+        try stage.panel([4, 4], at: [0, 0, -1], glow: 0.4)
+        stage.light(LightData(kind: .directional, intensity: 2), from: [1, 3, 5], to: .zero)
+        let renderer = try OffscreenRenderer(), queue = try XCTUnwrap(renderer.device.makeCommandQueue())
+        func prepared(_ packet: RenderPacket) throws -> Bool {
+            let setup = renderer.sceneEncoder.buildLightingAndFrame(packet: packet, width: 8, height: 8, shadingMode: .sceneLit, diagnosticMode: .none,
+                                                                    transparentBackground: false, xRay: false, jitterPixels: .zero, forRender: true)
+            let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+            defer { buffer.commit() }
+            return renderer.sceneEncoder.volumes.prepare(commandBuffer: buffer, packet: packet, frame: setup.frame, forRender: true, shadingMode: .sceneLit) != nil
+        }
+        XCTAssertFalse(try prepared(stage.packet()))
+        let before = try renderer.renderRGBA8SRGB(packet: stage.packet(), width: 32, height: 32, samplesPerPixel: 4)
+        stage.volume(smoke(3))
+        XCTAssertFalse(try prepared(stage.packet()), "Smoke without a bake shows nothing")
+        XCTAssertEqual(try renderer.renderRGBA8SRGB(packet: stage.packet(), width: 32, height: 32, samplesPerPixel: 4), before)
+        stage.volume(fog(1))
+        XCTAssertTrue(try prepared(stage.packet()))
+        XCTAssertNotEqual(try renderer.renderRGBA8SRGB(packet: stage.packet(), width: 32, height: 32, samplesPerPixel: 4), before)
+    }
+
+    func testFogCoversATransparentBackground() throws {
+        var stage = Stage()
+        stage.volume(fog(1, color: 0.5))
+        let pixels = try OffscreenRenderer().renderRGBA8SRGB(packet: stage.packet(), width: 16, height: 16, samplesPerPixel: 4, transparentBackground: true)
+        let covered = Double(pixels[(8 * 16 + 8) * 4 + 3]) / 255, expected: Double = 1 - exp(-1)
+        XCTAssertEqual(covered, expected, accuracy: 0.02)
+        for engine in [Engine.cpu, .metal] {
+            var alpha: [Float] = []
+            let settings = PathTracerSettings(samplesPerPixel: 64, maxBounces: 1, enableDenoiser: false)
+            let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, transparentBackground: true)
+            if engine == .cpu { try CPUPathTracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { alpha = $0.beauty.map(\.w) } }
+            else { _ = try Self.shared.get().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { alpha = $0.beauty.map(\.w) } }
+            check(engine, alpha, 1 - exp(-1), "alpha")
+        }
+    }
+
+    func testLinkedLightsLeaveSmokeDark() throws {
+        var stage = Stage()
+        let light = stage.light(LightData(kind: .directional, intensity: 10), from: [0, 5, 0], to: [0, 0, 0.0001])
+        let volume = stage.volume(fog(1, color: 0.8))
+        for reaches in [true, false] {
+            let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, transport: .init(links: [LightLink(light: light, receivers: reaches ? [volume] : [])]))
+            let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false)
+            var tiles: [PathTraceTile] = []
+            try CPUPathTracer().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { tiles.append($0) }
+            _ = try Self.shared.get().renderTiles(packet: stage.packet(), settings: settings, plan: plan) { tiles.append($0) }
+            XCTAssertEqual(tiles.count, 2)
+            for tile in tiles { XCTAssertEqual(tile.beauty.contains { $0.x > 0 }, reaches) }
+        }
+    }
+
+    /// A plume in front of a wall on the left and of nothing on the right.
+    private func plume(fire: Bool = false) throws -> Stage {
+        let bake = try VolumeBake.synthetic(dimensions: [32, 48, 32]) { _, q in
+            let wave = 0.08 * sin(q.y * 14), x = q.x - 0.5 - wave, z = q.z - 0.5 - 0.06 * cos(q.y * 11), wide = 0.12 + 0.22 * q.y
+            let core = max(0, 1 - (x * x + z * z) / (wide * wide)) * min(1, (1 - q.y) * 5) * min(1, q.y * 20)
+            let lumps = 0.6 + 0.4 * sin(q.x * 31 + q.y * 17) * cos(q.z * 27 - q.y * 23)
+            return (core * lumps, max(0, 1 - q.y * 1.4) * core, q.y < 0.6 ? core * core * (1 - q.y / 0.6) : 0)
+        }
+        var stage = Stage()
+        (stage.eye, stage.target, stage.width) = ([0, 1.6, 6], [0, 1.2, 0], 3.4)
+        try stage.panel([2, 4], at: [-1, 2, -1.5], color: 0.6)
+        try stage.panel([8, 3], at: .zero, floor: true, color: 0.5)
+        stage.light(LightData(kind: .directional, intensity: 4), from: [3, 5, 3], to: .zero)
+        var volume = smoke(6, color: 0.85, glow: fire ? 12 : 0, size: [1.6, 2.4, 1.6])
+        volume.look.anisotropy = 0.2
+        stage.volume(volume, at: [0, 1.2, 0], bake: bake)
+        return stage
+    }
+
+    func testDenoiserOnAndOffInSmoke() throws {
+        let packet = try plume(fire: true).packet(), side = 128
+        func render(_ samples: Int, denoise: Bool, seedFrom: Int = 0) throws -> PathTraceOutput {
+            try Self.shared.get().renderFrame(packet: packet, width: side, height: side,
+                settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: denoise))
+        }
+        let truth = try render(1_024, denoise: false).rgba8SRGBBytes, off = try render(16, denoise: false), on = try render(16, denoise: true)
+        // The wall is behind the left half of the plume, the background behind the right half.
+        func error(_ bytes: [UInt8], _ columns: Range<Int>) -> Double {
+            var sum = 0.0, count = 0.0
+            for y in 20..<70 { for x in columns { for c in 0..<3 {
+                let i = (y * side + x) * 4 + c
+                sum += pow(Double(bytes[i]) - Double(truth[i]), 2)
+                count += 1
+            } } }
+            return (sum / count).squareRoot()
+        }
+        for (name, columns) in [("wall", 44..<62), ("background", 66..<84)] {
+            let before = error(off.rgba8SRGBBytes, columns), after = error(on.rgba8SRGBBytes, columns)
+            print("DENOISE \(name): rms error \(before) off, \(after) on, of 255")
+            XCTAssertLessThanOrEqual(after, before * 1.05, name)
+        }
+        print("TIME metal 128x128 16 samples: \(off.renderTimeMilliseconds) ms")
+        guard let folder = ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] else { return }
+        let url = URL(fileURLWithPath: folder)
+        try on.pngData.write(to: url.appendingPathComponent("metal-denoised.png"))
+        try off.pngData.write(to: url.appendingPathComponent("metal-16.png"))
+        for (name, fire) in [("smoke", false), ("fire", true)] {
+            let packet = try plume(fire: fire).packet()
+            let settings = RenderSettings(width: 256, height: 256, samplesPerPixel: 4)
+            let raster = try OffscreenRenderer().renderFrame(packet: packet, settings: settings)
+            print("TIME raster 256x256 4 samples: \(raster.renderTimeMilliseconds) ms")
+            try raster.pngData.write(to: url.appendingPathComponent("raster-\(name).png"))
+            try Self.shared.get().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 128, maxBounces: 4, enableDenoiser: false))
+                .pngData.write(to: url.appendingPathComponent("metal-\(name).png"))
+            var tile: PathTraceTile?
+            let start = Date()
+            try CPUPathTracer().renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 4, enableDenoiser: false),
+                                            plan: PathTraceTilePlan(width: 128, height: 128, tileSize: 128)) { tile = $0 }
+            print("TIME cpu 128x128 64 samples: \(Date().timeIntervalSince(start)) s")
+            try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: XCTUnwrap(tile).rgba8, width: 128, height: 128, transparentBackground: false)
+                .write(to: url.appendingPathComponent("cpu-\(name).png"))
+        }
+    }
+}

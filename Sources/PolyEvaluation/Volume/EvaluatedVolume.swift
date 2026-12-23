@@ -3,7 +3,7 @@ import PolyCore
 import simd
 
 /// One volume of a scene at one moment, ready to draw.
-public struct EvaluatedVolume: Sendable {
+public struct EvaluatedVolume: Sendable, Equatable {
     public let objectID: ObjectID
     /// Takes the box, which runs from -size/2 to size/2, to the world.
     public let world: simd_double4x4
@@ -28,6 +28,17 @@ public struct EvaluatedVolume: Sendable {
         self.viewportVisible = viewportVisible
         self.renderVisible = renderVisible
     }
+
+    /// The corners of the box in the world.
+    public var corners: [SIMD3<Double>] {
+        (0..<8).map { index in
+            let half = volume.size / 2
+            let p = world * SIMD4(index & 1 == 0 ? -half.x : half.x, index & 2 == 0 ? -half.y : half.y, index & 4 == 0 ? -half.z : half.z, 1)
+            return SIMD3(p.x, p.y, p.z)
+        }
+    }
+
+    public var worldBounds: BoundingBox3d { corners.reduce(.empty) { $0.union(BoundingBox3d(min: $1, max: $1)) } }
 
     static func all(in snapshot: DocumentSnapshot, worlds: [ObjectID: simd_double4x4], clipID: ClipID?, tick: Int64) -> [EvaluatedVolume] {
         guard snapshot.objects.values.contains(where: { $0.volume != nil }) else { return [] }

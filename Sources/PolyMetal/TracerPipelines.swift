@@ -58,6 +58,22 @@ final class TracerPipelines: @unchecked Sendable {
         depthAlwaysWrite = dsState
     }
 
+    /// The tracing kernel with smoke, fire and fog.
+    static func volumes(device: any MTLDevice) throws -> any MTLComputePipelineState {
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        do {
+            let library = try device.makeLibrary(source: VolumeShaderSource.tracer(), options: options)
+            guard let function = library.makeFunction(name: "pathtrace_rows_kernel") else {
+                throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
+            }
+            return try device.makeComputePipelineState(function: function)
+        } catch let error as PolyMetalError { throw error } catch {
+            throw PolyMetalError.shaderLibraryCompilationFailed("Path traced smoke and fog: \(error.localizedDescription)")
+        }
+    }
+
     private static func compileLibrary(device: any MTLDevice) throws -> any MTLLibrary {
         let opts = MTLCompileOptions()
         opts.languageVersion = .version3_1
