@@ -148,7 +148,8 @@ final class AssetTests: XCTestCase {
         XCTAssertEqual(extract.snapshot.clips[both.id]?.tracks.count, 1)
 
         // Keys on the chair itself would pull it back from where it was dropped, so an empty carries it.
-        shop.scene.clips[other.id]?.tracks = [track(shop.chair)]
+        let own = track(shop.chair)
+        shop.scene.clips[other.id]?.tracks = [own]
         let moving = try AssetExtract(.object(shop.chair), from: shop.scene)
         XCTAssertNotEqual(moving.root, shop.chair)
         XCTAssertEqual(moving.snapshot.objects[shop.chair]?.parentID, moving.root)
