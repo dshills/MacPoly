@@ -600,6 +600,16 @@ extension InterfacePicture {
             try expect(!state.hasActivePreview, "the drag is stored: \(state.statusBannerMessage ?? "")")
             if state.proportionalEditingEnabled { state.toggleProportionalEditing() }
         }
+        // Points far enough apart that moving one does not fold the tube.
+        var slender = wave(200, width: 10)
+        slender.bevelRadius = 0.005
+        slender.profileSides = 12
+        slender.resolution = 12
+        let thin = try c.place(slender)
+        try await dragPoint("200 points x12, 12 sides, thin, one point", 100, thin)
+        try await dragPoint("200 points x12, 12 sides, thin, soft select", 100, thin, soft: true)
+        try c.tab()
+        // The same tube as wide as the points are apart, which folds as soon as one point moves.
         for count in [200, 400, 800] {
             var curve = wave(count, width: 10)
             curve.profileSides = 12
