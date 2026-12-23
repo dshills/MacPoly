@@ -125,7 +125,7 @@ final class PhysicsJoinedCollider: PhysicsCollider, @unchecked Sendable {
             let size = high - low
             guard size.min() > 0 else { continue }
             let axis = size.x <= size.y ? (size.x <= size.z ? 0 : 2) : (size.y <= size.z ? 1 : 2)
-            let u = (axis + 1) % 3, v = (axis + 2) % 3, steps = 128
+            let u = (axis + 1) % 3, v = (axis + 2) % 3, steps = parts.count > 12 ? 48 : 128
             let area = size[u] * size[v] / Double(steps * steps)
             var d = SIMD3<Double>.zero
             d[axis] = 1
