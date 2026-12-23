@@ -503,7 +503,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         return (frame, gpuLights, enableShadows)
     }
 
-    private static func computeDirectionalShadowMatrix(
+    static func computeDirectionalShadowMatrix(
         lightDirection: SIMD3<Double>,
         sceneBounds: BoundingBox3d,
         cameraPositionWorld: SIMD3<Double>
@@ -705,6 +705,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         forRender: Bool,
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
+        stage: StageFrame? = nil,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -741,10 +742,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
-        let hdriTex = cache.hdriTexture(for: packet.environment, images: packet.images)
+        let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
 
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
-        if !transparentBg &&
+        if let stage {
+            stage.drawBackground(encoder, pipelines: pipelines, shadow: boundShadow)
+        } else if !transparentBg &&
             frame.hdriVisibleInBackground > 0.5 &&
             frame.diagnosticMode == 0 &&
             (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced) {
@@ -830,6 +833,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
+        binder.finish = stage.map { ($0.finish, packet.instances.count) }
         if !xRay && !studio { binder.pipelines = (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline) }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
@@ -845,7 +849,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let gpuMesh = mesh.gpu
 
                 encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-                let count = blendOnly ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
+                let count = blendOnly || binder.isFinished(instance) ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
                 cursor += count - 1
                 if blendOnly || prepared?.bind(index, encoder: encoder, fragment: true) != true {
                     var inst = Self.makeInstanceUniforms(

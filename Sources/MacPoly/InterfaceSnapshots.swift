@@ -59,7 +59,7 @@ enum InterfaceSnapshots {
     private static func take(_ picture: InterfacePicture, in folder: URL) async throws {
         UserPreferences.shared.appearance = picture.appearance
         UserPreferences.shared.resetLayoutToDefaults()
-        let document = MacPolyDocument(template: .defaultScene)
+        let document = try picture.scene.map { MacPolyDocument(imported: try $0()) } ?? MacPolyDocument(template: .defaultScene)
         if let example = picture.example {
             let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
             try document.read(from: URL(fileURLWithPath: root).appendingPathComponent(example + ".macpoly"),
@@ -135,6 +135,8 @@ private extension NSWindow {
 struct InterfacePicture {
     let name: String
     var example: String?
+    /// Shown instead of an example or the default scene.
+    var scene: (@MainActor () throws -> DocumentSnapshot)?
     var size = NSSize(width: 1728, height: 1080)
     var appearance: StudioAppearance = .dark
     var settle = 900
@@ -343,6 +345,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas
+    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas + beautiful
 }
 #endif
