@@ -281,6 +281,45 @@ final class ShapeWeightTests: XCTestCase {
         XCTAssertLessThan(level.weight(node: spike, joint: 0), 0.3)
     }
 
+    /// The button beside "Some vertices were skipped" edits exactly those vertices.
+    func testSkippedVerticesBecomeTheSelection() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        // Legs with one loose point far away, which no surface joins to a bone.
+        let legs = try VoxelFigure.legs(cell: 0.05), corners = legs.corners
+        var lookup = [UInt64: UInt32](), counts = [UInt32](), indices = [UInt32]()
+        for (i, vertex) in legs.vertices.enumerated() { lookup[vertex.id] = UInt32(i) }
+        for face in legs.faces {
+            counts.append(face.cornerCount)
+            for corner in 0..<face.cornerCount { indices.append(lookup[corners[Int(face.cornerStart + corner)].vertexID]!) }
+        }
+        let positions = legs.vertices.map { SIMD3(pgVec3d: $0.position) } + [[3, 3, 3]]
+        let mesh = try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices, allowReadOnlyFallback: true).get().mesh
+        let skipped = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: identity, skeleton: VoxelFigure.legRig()).unsolvedVertexIDs
+        XCTAssertEqual(skipped, [try XCTUnwrap(mesh.vertices.last?.id)])
+        data.meshID = mesh.meshID
+        scene.meshes[mesh.meshID] = mesh
+        scene.objects[id]?.kind = .mesh(data)
+
+        var selection = SelectionState()
+        selection.selectSingleObject(id)
+        XCTAssertFalse(selection.selectVertices(skipped, of: id, in: scene), "Only edit mode has vertices to select.")
+        try selection.beginMeshEditing(in: scene)
+        selection.domain = .face
+        selection.selectedFaceIDs = [mesh.faces[0].id]
+        let before = selection
+        XCTAssertFalse(selection.selectVertices([.max], of: id, in: scene))
+        XCTAssertFalse(selection.selectVertices(skipped, of: ObjectID(), in: scene))
+        XCTAssertEqual(selection, before, "Nothing to select changes nothing.")
+        XCTAssertTrue(selection.selectVertices(skipped + [.max], of: id, in: scene))
+        XCTAssertEqual(selection.domain, .vertex)
+        XCTAssertEqual(selection.selectedVertexIDs, Set(skipped))
+        XCTAssertEqual(selection.totalComponentCount, 1)
+        XCTAssertTrue(selection.selectedFaceIDs.isEmpty)
+        XCTAssertEqual(selection.activeElementID, skipped.min())
+    }
+
     func testBrushFollowsThePosedSurface() throws {
         let (mesh, rig, binding) = try bound()
         let posed = mesh.vertices.map { SIMD3(pgVec3d: $0.position) + [5, 0, 0] }

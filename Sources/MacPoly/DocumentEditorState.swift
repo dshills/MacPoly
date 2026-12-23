@@ -555,6 +555,14 @@ public final class DocumentEditorState {
         } ?? false
     }
 
+    /// Only the interface checks change this, to follow a small body the way a dense one is followed.
+    @ObservationIgnored var followedTriangles = 40_000
+
+    /// The size counts as well as the last time, because the still view before a change comes from the cache.
+    private var isSlowToEvaluate: Bool {
+        lastEvaluationStats.visibleTriangleCount >= followedTriangles || lastEvaluationStats.lastEvaluationMilliseconds > 8
+    }
+
     public func closeEvaluation() {
         detailRecovery?.cancel()
         detailRecovery = nil
@@ -577,7 +585,8 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        previews.cancel()
+        let follows = !shot && !deferred && !navigating && rig.isChangingPose && isSlowToEvaluate
+        if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
         // The history request changes on selection, edits and undo, including
@@ -667,6 +676,11 @@ public final class DocumentEditorState {
                 return
             }
         }
+        // A dense body takes longer than one step of the pointer. The canvas follows with the newest pose, and the
+        // end of the change comes back here without `follows`, so what stays is always the exact pose.
+        if follows, previews.follow(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame, selection: visibleSelection,
+                                    cameraOverride: camOverride, cameraObjectID: camObjectID, aspectRatio: aspect, quality: quality,
+                                    publish: { [weak self] in self?.publishScene($0, repairIssues: evalSnapshot.repairIssues) }) { return }
         let request = history.request
         let packet = evaluator.evaluate(
             snapshot: evalSnapshot,

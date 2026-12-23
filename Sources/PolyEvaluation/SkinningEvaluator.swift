@@ -285,25 +285,9 @@ public enum SkinningEvaluator {
 
                 if binding.useDualQuaternion {
                     let dualQuats = skinMatrices.map { DualQuatd(matrix: $0) }
-                    for i in 0..<vCount {
-                        let vid = baseVerts[i].id
-                        guard let influence = binding.vertexWeights[vid] else { continue }
-                        positions[i] = applyDQS(
-                            point: positions[i],
-                            influence: influence,
-                            dualQuats: dualQuats
-                        )
-                    }
+                    bend(&positions, baseVerts, binding) { applyDQS(point: $0, influence: $1, dualQuats: dualQuats) }
                 } else {
-                    for i in 0..<vCount {
-                        let vid = baseVerts[i].id
-                        guard let influence = binding.vertexWeights[vid] else { continue }
-                        positions[i] = applyLBS(
-                            point: positions[i],
-                            influence: influence,
-                            skinMatrices: skinMatrices
-                        )
-                    }
+                    bend(&positions, baseVerts, binding) { [skinMatrices] in applyLBS(point: $0, influence: $1, skinMatrices: skinMatrices) }
                 }
             }
         }
@@ -317,6 +301,21 @@ public enum SkinningEvaluator {
     }
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
+
+    /// Moves every weighted vertex. Each one depends on itself only, so slices give the same bits as one loop.
+    static func bend(_ positions: inout [SIMD3<Double>], _ vertices: UnsafeBufferPointer<PGVertexRecord>, _ binding: MeshSkinBinding,
+                     slices wanted: Int = 16, _ move: @Sendable (SIMD3<Double>, VertexSkinInfluence) -> SIMD3<Double>) {
+        let count = positions.count, slices = count < 4096 ? 1 : wanted
+        positions.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let points = buffer, source = vertices
+            @Sendable func slice(_ k: Int) {
+                for i in (count * k / slices)..<(count * (k + 1) / slices) {
+                    if let influence = binding.vertexWeights[source[i].id] { points[i] = move(points[i], influence) }
+                }
+            }
+            if slices == 1 { slice(0) } else { DispatchQueue.concurrentPerform(iterations: slices, execute: slice) }
+        }
+    }
 
     private static func applyLBS(
         point: SIMD3<Double>,

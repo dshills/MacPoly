@@ -115,6 +115,89 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertNil(MeshHandle.cube(size: [1, 1, 1]).deformed(to: []))
     }
 
+    /// Large meshes are checked and bent in slices. The answers must be those of full validation, and the positions those of one loop.
+    func testLargeMeshesBendInSlicesWithTheSameBits() throws {
+        let mesh = MeshHandle.uvSphere(radius: 1, segments: 160, rings: 80)
+        XCTAssertGreaterThan(mesh.vertexCount, 8192)
+        let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, last = rest.count - 1
+        var gentle = rest.map { $0 + SIMD3(0.1 * $0.y * $0.y, 0, 0) }
+        for broken in [nil, 0, last / 2, last] as [Int?] {
+            if let broken {
+                for value in [SIMD3(Double.nan, 0, 0), gentle[broken == 0 ? 1 : broken - 1]] {
+                    var moved = gentle
+                    moved[broken] = value
+                    let full = try? mesh.clone().rebuildingWithPositions(moved).get()
+                    XCTAssertEqual(mesh.deformed(to: moved)?.contentHashHex, full?.contentHashHex, "\(broken)")
+                }
+            } else {
+                let full = try? mesh.clone().rebuildingWithPositions(gentle).get()
+                XCTAssertEqual(mesh.deformed(to: gentle)?.contentHashHex, full?.contentHashHex)
+            }
+        }
+        gentle = rest.map { $0 * 1.25 }
+        XCTAssertEqual(try XCTUnwrap(mesh.deformed(to: gentle)).contentHashHex, try mesh.clone().rebuildingWithPositions(gentle).get().contentHashHex)
+
+        for dual in [false, true] {
+            var (scene, rig, id) = try skinned(mesh, dual: dual)
+            let binding = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+            @Sendable func move(_ point: SIMD3<Double>, _ influence: VertexSkinInfluence) -> SIMD3<Double> {
+                point * Double(influence.weights.x) + SIMD3(0.1, 1 / 3, 0.7) * Double(influence.weights.y)
+            }
+            var one = rest, many = rest
+            SkinningEvaluator.bend(&one, mesh.vertices, binding, slices: 1) { move($0, $1) }
+            SkinningEvaluator.bend(&many, mesh.vertices, binding) { move($0, $1) }
+            XCTAssertEqual(one, many)
+            XCTAssertNotEqual(one, rest)
+
+            var bent = rig.joints[1].restLocalTransform
+            bent.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 25)
+            rig.poseOverrides[rig.joints[1].id] = bent
+            scene.skeletons[rig.id] = rig
+            let shown = try hash(SceneEvaluator(mode: .differential).evaluate(snapshot: scene, frame: 0), id)
+            scene.meshes[mesh.meshID]!.prepareForBending()
+            XCTAssertEqual(try hash(SceneEvaluator().evaluate(snapshot: scene, frame: 0), id), shown)
+            XCTAssertNotEqual(shown, mesh.contentHashHex)
+        }
+    }
+
+    /// Preparing in the background changes no result and leaves nothing for the first step to make.
+    func testPreparedBendingMakesTheSplitOnceAcrossThreads() async throws {
+        let mesh = MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), digest = mesh.contentHashHex
+        let (scene, rig, id) = try skinned(mesh, dual: false)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 { group.addTask { SceneEvaluator.prepareBending(scene, skeletonID: rig.id) } }
+        }
+        let splits = await withTaskGroup(of: ObjectIdentifier?.self) { group in
+            for _ in 0..<8 { group.addTask { mesh.splitForBending().map { ObjectIdentifier($0) } } }
+            return await group.reduce(into: Set<ObjectIdentifier?>()) { $0.insert($1) }
+        }
+        XCTAssertEqual(splits.count, 1)
+        XCTAssertNotNil(splits.first!)
+        XCTAssertEqual(mesh.contentHashHex, digest)
+        XCTAssertNotNil(scene.objects[id])
+        let other = MeshHandle.uvSphere(radius: 1, segments: 8, rings: 6)
+        SceneEvaluator.prepareBending(try skinned(other, dual: false).0, skeletonID: SkeletonID())
+    }
+
+    private func hash(_ packet: RenderPacket, _ id: ObjectID) throws -> String {
+        XCTAssertFalse(packet.hasBlockingErrors)
+        XCTAssertEqual(packet.stats.replayDifferences, [])
+        return try XCTUnwrap(packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey] }).meshHandle.contentHashHex
+    }
+
+    private func skinned(_ mesh: MeshHandle, dual: Bool) throws -> (DocumentSnapshot, SkeletonResource, ObjectID) {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let rig = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0])
+        data.meshID = mesh.meshID
+        data.skinBinding = MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: scene.worldMatrix(objectID: id), skeleton: rig, useDualQuaternion: dual)
+        scene.meshes[mesh.meshID] = mesh
+        scene.skeletons[rig.id] = rig
+        scene.objects[id]?.kind = .mesh(data)
+        return (scene, rig, id)
+    }
+
     func testReplicaStackDefersOnlyTheOutputDigestAndInvalidatesAtConstantRevision() throws {
         var scene = DocumentSnapshot.makeDefault()
         let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)

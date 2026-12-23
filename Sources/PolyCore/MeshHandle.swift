@@ -564,6 +564,7 @@ public final class SculptSessionHandle: @unchecked Sendable {
 public final class MeshHandle: @unchecked Sendable, Equatable {
     public let rawRef: PGMeshRef
     private let cachedHashLock = OSAllocatedUnfairLock<(data: Data, hex: String)?>(initialState: nil)
+    private let splitWork = NSLock()
     private let cachedSplitLock = OSAllocatedUnfairLock<MeshHandle??>(initialState: nil)
 
     public init(retaining ref: PGMeshRef) {
@@ -830,6 +831,10 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
     /// This mesh in triangles with the same vertices, or nil where that needs other ones. Bending turns flat faces
     /// into faces that are not flat, so every frame of a moving character asks for this again.
     public func splitForBending() -> MeshHandle? {
+        if let known = cachedSplitLock.withLock({ $0 }) { return known }
+        // A frame that comes while another thread prepares the split waits for it instead of making a second one.
+        splitWork.lock()
+        defer { splitWork.unlock() }
         if let known = cachedSplitLock.withLock({ $0 }) { return known }
         var split: MeshHandle?
         if faces.contains(where: { $0.cornerCount > 3 }), case .success(let result) = commitTriangulate(),
@@ -2566,6 +2571,14 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
                                               fallback: "Invalid vertex positions"))
         }
         return .success(MeshHandle(takingOwnership: result))
+    }
+
+    /// Does now what the first frame of a moving mesh would otherwise wait for. Changes nothing one can see.
+    public func prepareForBending() {
+        for mesh in [self, splitForBending()].compactMap({ $0 }) {
+            _ = mesh.contentHashHex
+            _ = mesh.validateForModifierApplication()
+        }
     }
 
     /// `rebuildingWithPositions` for one frame of a moving mesh: the same answer, quickly and without reasons.

@@ -1698,26 +1698,41 @@ bool validDeformation(const PGMeshOpaque& mesh) {
     if (mesh.cornerVert.size() != mesh.corners.size() || mesh.edgeCorners.size() != mesh.edges.size()) return false;
     const double tol = mesh.tolerance, areaTol = tol * tol;
     if (!std::isfinite(areaTol)) return false;
-    for (const auto& v : mesh.vertices) if (!isFinite(v.position) || !isFinite(v.mask)) return false;
-    for (const auto& e : mesh.edges) {
+    // Slices only read the mesh. The answer is whether every element passes, so their order does not matter.
+    std::atomic<bool> valid{true};
+    auto each = [&](size_t count, auto&& passes) {
+        auto range = [&](uint32_t first, uint32_t last) {
+            auto check = passes();
+            for (uint32_t i = first; i < last; ++i) {
+                if ((i & 255) == 0 && !valid.load(std::memory_order_relaxed)) return;
+                if (!check(i)) { valid.store(false, std::memory_order_relaxed); return; }
+            }
+        };
+        runGeometryRanges(uint32_t(count), 8192, range);
+        return valid.load();
+    };
+    if (!each(mesh.vertices.size(), [&] { return [&](uint32_t i) {
+        return isFinite(mesh.vertices[i].position) && isFinite(mesh.vertices[i].mask);
+    }; })) return false;
+    if (!each(mesh.edges.size(), [&] { return [&](uint32_t i) {
+        const auto& e = mesh.edges[i];
         const auto a = mesh.vertIndex.find(e.v0), b = mesh.vertIndex.find(e.v1);
-        if (a == mesh.vertIndex.end() || b == mesh.vertIndex.end() ||
-            dist(mesh.vertices[a->second].position, mesh.vertices[b->second].position) < tol) return false;
-    }
-    std::vector<PGVec3d> pts;
-    std::vector<std::array<uint32_t, 3>> cut;
-    for (const auto& f : mesh.faces) {
+        return a != mesh.vertIndex.end() && b != mesh.vertIndex.end() &&
+            !(dist(mesh.vertices[a->second].position, mesh.vertices[b->second].position) < tol);
+    }; })) return false;
+    return each(mesh.faces.size(), [&] { return [&, pts = std::vector<PGVec3d>(), cut = std::vector<std::array<uint32_t, 3>>()](uint32_t at) mutable {
+        const auto& f = mesh.faces[at];
         pts.resize(f.cornerCount);
         for (size_t i = 0; i < f.cornerCount; ++i) pts[i] = mesh.vertices[mesh.cornerVert[f.cornerStart + i]].position;
         const auto normal = computeNewellNormal(pts);
         if (!(lengthSq(normal) >= 0.5) || !(computePolygonArea(pts, normal) >= areaTol)) return false;
-        if (f.cornerCount == 4 && clearlyConvex(pts, normal, tol)) continue;
+        if (f.cornerCount == 4 && clearlyConvex(pts, normal, tol)) return true;
         if (isPolygonSelfCrossing2D(pts, normal, tol)) return false;
         triangulateFaceLocal(pts, normal, cut);
         for (const auto& t : cut)
             if (0.5 * length(cross(sub(pts[t[1]], pts[t[0]]), sub(pts[t[2]], pts[t[0]]))) < areaTol) return false;
-    }
-    return true;
+        return true;
+    }; });
 }
 
 } // namespace
