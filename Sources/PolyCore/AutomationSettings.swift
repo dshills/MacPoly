@@ -114,6 +114,17 @@ struct AutomationSettings {
         return SIMD4(v[0], v[1], v[2], v[3])
     }
 
+    /// Points as one flat list: x, y, z, x, y, z and so on.
+    mutating func points(_ key: String, count: ClosedRange<Int>, in range: ClosedRange<Double> = -1e9...1e9) throws -> [SIMD3<Double>] {
+        known.insert(key)
+        guard let value = values[key] else { throw AutomationError("\(context): '\(key)' is required.") }
+        guard case .numbers(let list) = value, list.count.isMultiple(of: 3), count.contains(list.count / 3),
+              list.allSatisfy({ $0.isFinite && range.contains($0) }) else {
+            throw invalid(key, "x, y and z for \(count.lowerBound) to \(count.upperBound) points, as one list of numbers")
+        }
+        return stride(from: 0, to: list.count, by: 3).map { SIMD3(list[$0], list[$0 + 1], list[$0 + 2]) }
+    }
+
     private mutating func vector(_ key: String, count: Int, in range: ClosedRange<Double>) throws -> [Double]? {
         known.insert(key)
         guard let value = values[key] else { return nil }

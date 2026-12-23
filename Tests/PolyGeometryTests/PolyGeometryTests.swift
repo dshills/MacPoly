@@ -599,7 +599,7 @@ final class PolyGeometryTests: XCTestCase {
         assertValid(sphereCut)
         pg_mesh_release(sphereCut)
 
-        // 2. Bevel: 2-edge corner, 3-edge corner, collision maxFeasibleWidth, unsupported >3-edge junction
+        // 2. Bevel: 2-edge corner, 3-edge corner, collision maxFeasibleWidth, 4-edge junction, unsupported border edge
         let v0 = pg_mesh_vertices(cube)![0].id
         let v0Edges = (0..<pg_mesh_edge_count(cube)).compactMap { i -> UInt64? in
             let e = pg_mesh_edges(cube)![i]
@@ -625,7 +625,7 @@ final class PolyGeometryTests: XCTestCase {
         XCTAssertLessThan(colRemap.maxFeasibleWidth, 1.0)
         pg_remap_table_free(&colRemap)
 
-        // Unsupported >3-edge junction at subdivided cube center vertex
+        // 4-edge junction at subdivided cube center vertex
         var subCube: PGMeshRef?
         XCTAssertEqual(pg_modifier_subdivide(cube, 1, true, 0, &subCube, nil), PG_OK)
         // Find a valence-4 vertex and bevel all 4 of its incident edges
@@ -641,12 +641,20 @@ final class PolyGeometryTests: XCTestCase {
         XCTAssertEqual(v4Edges.count, 4)
         var juncFail: PGMeshRef?
         var juncDiag = PGDiagnosticList()
-        XCTAssertEqual(pg_mesh_bevel_edges(subCube, v4Edges, 4, 0.05, 1, &juncFail, nil, &juncDiag), PG_ERR_UNSUPPORTED_JUNCTION)
+        XCTAssertEqual(pg_mesh_bevel_edges(subCube, v4Edges, 4, 0.05, 1, &juncFail, nil, &juncDiag), PG_OK)
+        assertValid(juncFail)
+        pg_mesh_release(juncFail)
+        juncFail = nil
+        pg_mesh_release(subCube)
+        // A border edge has one face and cannot be beveled.
+        guard let sheet = pg_mesh_create_plane(&uuid, 2.0, 2.0, 1, 1) else { return XCTFail("Plane failed") }
+        var borderEdge = pg_mesh_edges(sheet)![0].id
+        XCTAssertEqual(pg_mesh_bevel_edges(sheet, &borderEdge, 1, 0.05, 1, &juncFail, nil, &juncDiag), PG_ERR_UNSUPPORTED_JUNCTION)
         XCTAssertNil(juncFail)
         XCTAssertGreaterThan(juncDiag.count, 0)
         XCTAssertNotEqual(juncDiag.items![0].elementID, 0)
         pg_diagnostic_list_free(&juncDiag)
-        pg_mesh_release(subCube)
+        pg_mesh_release(sheet)
 
         // 3. Delete, Fill, Bridge (valid + unequal loop rejection)
         var topF = faceIDWithNormal(cube, nx: 0, ny: 1, nz: 0)

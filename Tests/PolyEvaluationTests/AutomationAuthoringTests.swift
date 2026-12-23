@@ -106,8 +106,35 @@ final class AutomationAuthoringTests: XCTestCase {
         ] { assertRefused([command], message) }
     }
 
+    /// Points on the top of the cube, given as x and z.
+    private func top(_ list: [Double]) -> [Double] {
+        let y = scene.meshes.values.first!.bounds.max.y
+        return stride(from: 0, to: list.count, by: 2).flatMap { [list[$0], y, list[$0 + 1]] }
+    }
+
+    func testCutFollowsPointsAndSelectsTheNewEdges() throws {
+        func cut(_ settings: Command) -> Command {
+            ["op": "mesh.edit", "id": cube.uuidString, "operation": "cut", "target": "all", "settings": settings]
+        }
+        let mesh = try XCTUnwrap(scene.meshes.values.first), low = mesh.bounds.min, high = mesh.bounds.max
+        let across = top([low.x, 0, high.x, 0])
+        let marked = try commit([cut(["points": across]),
+                                 ["op": "mesh.edit", "id": cube.uuidString, "operation": "markSharp", "target": "result"]])
+        let result = try XCTUnwrap(marked.meshes.values.first)
+        XCTAssertEqual(result.faceCount, 7)
+        XCTAssertEqual(result.edges.filter { $0.flags & 1 != 0 }.count, 1, "Only the cut is the result")
+        XCTAssertEqual(try commit([cut(["points": top([-0.1, -0.1, 0.1, -0.1, 0, 0.1]), "closed": true])]).meshes.values.first?.faceCount, 8)
+        XCTAssertEqual(try commit([cut(["points": across, "through": true, "direction": [0, -1, 0]])]).meshes.values.first?.faceCount, 10)
+        for (settings, message) in [([:], "'points' is required"), (["points": [0, 1]], "one list of numbers"),
+                                    (["points": top([0, 0])], "one list of numbers"), (["points": top([0, 0]) + [50, 50, 50]], "point 2"),
+                                    (["points": across, "closed": true], "three points"), (["points": across, "depth": 1], "unknown setting 'depth'")] as [(Command, String)] {
+            assertRefused([cut(settings)], message)
+        }
+    }
+
     func testEveryMeshOperationRunsOrExplainsItself() throws {
         let settings: [String: Command] = ["extrude": ["distance": 0.1], "inset": ["thickness": 0.1], "bevel": ["width": 0.1],
+            "cut": ["points": top([-0.2, 0, 0.2, 0])],
             "shrinkFatten": ["distance": 0.1], "translate": ["offset": [0, 1, 0]], "rotate": ["degrees": 45], "scale": ["factors": [1, 2, 1]]]
         // A closed cube has no perimeter or loose parts for these with "all".
         var refused = Set<String>()

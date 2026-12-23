@@ -130,6 +130,8 @@ public enum MeshEditOperation: Sendable {
     case edgeRoute(MeshEdgeRoute, paths: [ObjectID: [UInt64]] = [:])
     case connect
     case knife(firstFraction: Double, secondFraction: Double)
+    /// Cuts one selected mesh along traced segments. Needs no selected components.
+    case cutPath(ObjectID, [KnifeSegment])
     case slide(factor: Double)
     case fill
     case gridFill(span: UInt32 = 0, offset: Int32 = 0, simple: Bool = true)
@@ -197,6 +199,7 @@ public enum MeshEditOperation: Sendable {
             input = route.domain
             result = .edge
         case .connect: input = .vertex; result = .edge
+        case .cutPath: input = selection.domain; result = .edge
         case .loopCut, .split, .knife, .slide: input = .edge; result = .edge
         case .dissolveVertices:
             guard selection.domain == .vertex else { throw PolyCoreError.invalidOperation("Select vertices in Vertex mode.") }
@@ -206,7 +209,7 @@ public enum MeshEditOperation: Sendable {
         }
         let includeAll: Bool
         switch self {
-        case .triangulate, .recalculateNormals:
+        case .triangulate, .recalculateNormals, .cutPath:
             includeAll = true
         case .weld, .poke, .subdivide, .spin, .flipNormals, .smooth, .sphere, .shrinkFatten:
             includeAll = selection.totalComponentCount == 0 && selection.componentCount(in: input) == 0
@@ -220,6 +223,7 @@ public enum MeshEditOperation: Sendable {
             let components = selection.components(for: id)
             let ids = components[input].sorted()
             guard includeAll || !ids.isEmpty else { continue }
+            if case .cutPath(let target, _) = self, target != id { continue }
             guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
                   !snapshot.effectiveLocked(objectID: id), snapshot.effectiveViewportVisible(objectID: id) else {
                 throw PolyCoreError.invalidOperation("The edited mesh is missing, hidden or locked.")
@@ -288,6 +292,8 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.cutFace(domain: MeshDomain(componentDomain: input),
                     firstID: reversed ? ids[1] : ids[0], secondID: reversed ? ids[0] : ids[1],
                     firstFraction: first, secondFraction: second).get()
+            case .cutPath(_, let segments):
+                output = try mesh.cut(along: segments).get()
             case .slide(let factor):
                 output = try mesh.slideEdgeStrips(edgeIDs: ids, factor: factor)
             case .fill:

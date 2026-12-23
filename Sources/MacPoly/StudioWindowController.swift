@@ -129,6 +129,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.quadDraw.isActive ||
                 state.preferences.commandRegistry.evaluateAvailability(commandID: "model.quadDraw", context: state.currentCommandContext).isEnabled
         }
+        if menuItem.action == #selector(meshKnifePath(_:)) { menuItem.state = state.knife.owns(state) ? .on : .off }
         if menuItem.action == #selector(meshQuadRemesh(_:)) {
             return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.quadRemesh", context: state.currentCommandContext).isEnabled
         }
@@ -161,6 +162,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshSpinFaces(_:)),
             #selector(meshConnect(_:)),
             #selector(meshKnife(_:)),
+            #selector(meshKnifePath(_:)),
             #selector(meshSlide(_:)),
             #selector(meshFillLoop(_:)),
             #selector(meshGridFill(_:)),
@@ -719,6 +721,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func meshKnife(_ sender: Any?) { state.beginKnifePreview() }
+    @objc public func meshKnifePath(_ sender: Any?) { state.executeCommand(id: "model.knifePath") }
     @objc public func meshVertexSlide(_ sender: Any?) { state.beginVertexSlidePreview() }
     @objc public func meshSlide(_ sender: Any?) { state.beginEdgeSlidePreview() }
 

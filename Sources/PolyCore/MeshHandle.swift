@@ -323,7 +323,7 @@ func extractDiagnostics(_ list: PGDiagnosticList) -> [DiagnosticItem] {
     }
 }
 
-private func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
+func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
     var vMap: [UInt64: UInt64] = [:]
     if let p = table.vertexRemaps, table.vertexRemapCount > 0 {
         for e in UnsafeBufferPointer(start: p, count: table.vertexRemapCount) {
@@ -359,7 +359,7 @@ private func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
     )
 }
 
-private func makeEmptyRemapTable() -> PGRemapTable {
+func makeEmptyRemapTable() -> PGRemapTable {
     PGRemapTable(
         vertexRemaps: nil,
         vertexRemapCount: 0,

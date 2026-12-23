@@ -599,6 +599,14 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.register(CommandDescriptor(id: "model.knifePath", title: "Knife", category: "Modeling",
+            tooltip: "Click a line across the edited mesh to cut it. Return applies and Escape cancels.",
+            scope: .editMode, menuPath: "Mesh > Knife")) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
+            return .enabled
+        }
+
         for (id, title, tooltip) in [
             ("model.quadRemesh", "Quad Remesh", "Rebuild the active mesh with quads that follow its shape."),
             ("model.quadDraw", "Quad Draw", "Draw a quad cage by hand on the surface of the selected mesh. Run again to stop."),

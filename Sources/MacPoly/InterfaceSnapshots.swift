@@ -249,6 +249,28 @@ struct InterfacePicture {
     /// Small files made by other apps. Run from the project folder.
     private static func sample(_ path: String) -> URL { URL(fileURLWithPath: "Fixtures/Parity").appendingPathComponent(path) }
 
+    /// A cut in progress: three clicks across the default cube and a line to the pointer.
+    private static func knife(_ name: String, appearance: StudioAppearance = .dark) -> InterfacePicture {
+        InterfacePicture(name, size: NSSize(width: 1280, height: 800), appearance: appearance) { controller in
+            let state = editor(controller)
+            if let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil })?.id {
+                state.updateSelection { $0.selectedObjectIDs = [cube]; $0.activeObjectID = cube }
+            }
+            state.frameSelection()
+            state.setInteractionMode(.edit)
+            state.executeCommand(id: "model.knifePath")
+            try await Task.sleep(for: .milliseconds(700))
+            guard let camera = state.currentPacket?.activeCamera else { return }
+            let size = state.viewportSizePoints
+            let lens = QuadDrawTool.Lens(viewProjection: camera.viewProjMatrix, size: SIMD2(Double(size.width), Double(size.height)))
+            let middle = NSPoint(x: size.width / 2, y: size.height / 2)
+            for (x, y) in [(-70.0, 30.0), (-20, 10), (40, 50)] {
+                _ = state.knife.press(NSPoint(x: middle.x + x, y: middle.y + y), view: lens, editor: state)
+            }
+            _ = state.knife.hover(NSPoint(x: middle.x + 60, y: middle.y - 30), view: lens, editor: state)
+        }
+    }
+
     static let all: [InterfacePicture] = [
         InterfacePicture("curve-chain") { try chain(editor($0)) },
         InterfacePicture("curve-chain-light", appearance: .light) { try chain(editor($0)) },
@@ -280,6 +302,7 @@ struct InterfacePicture {
             editor(controller).setInteractionMode(.edit)
             editor(controller).setComponentDomain(.face)
         },
+        knife("knife"), knife("knife-light", appearance: .light),
         InterfacePicture("model-scene", example: "SciFiSpacecraft") { controller in
             editor(controller).shadingMode = .materialPreview
             editor(controller).frameVisibleScene()

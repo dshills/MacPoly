@@ -180,6 +180,57 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(original.semanticHash(), source.semanticHash())
     }
 
+    func testMeshCutTakesExplicitPoints() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let source = await host.readSnapshot(), selected = await host.readSelection()
+        let id = try XCTUnwrap(source.defaultInitialSelection.activeObjectID)
+        let mesh = try XCTUnwrap(source.objects[id]?.kind.meshData.flatMap { source.meshes[$0.meshID] })
+        let high = mesh.bounds.max, low = mesh.bounds.min
+        func point(_ x: Double, _ y: Double, _ z: Double) -> JSONValue {
+            .object(["position": .array([.double(x), .double(y), .double(z)])])
+        }
+        func cut(_ points: [JSONValue], _ more: [String: JSONValue] = [:]) async throws -> (parsedText: JSONValue?, isError: Bool, content: [JSONValue]) {
+            let reply = try await callTool(server: server, name: "mesh_cut",
+                                           arguments: ["object": .string(id.uuidString), "points": .array(points)].merging(more) { $1 })
+            return (reply.parsedText, reply.isError, reply.content)
+        }
+        // Refusals say which point is wrong and leave the scene alone.
+        let top = (low + high) / 2
+        for (points, more, text) in [
+            ([point(0, high.y, 0)], [:], "2 to"),
+            ([point(top.x, high.y, top.z), point(50, 50, 50)], [:], "Point 2"),
+            ([point(top.x, high.y, top.z), .object(["vertexID": .int(1), "edgeID": .int(2)])], [:], "Point 2"),
+            ([point(top.x, high.y, top.z), .object(["edgeID": .int(Int64(mesh.edges[0].id)), "fraction": .double(3)])], [:], "fraction"),
+            ([point(top.x, high.y, top.z), .object(["vertexID": .int(987_654)])], [:], "point 2"),
+            ([point(low.x, high.y, top.z), point(high.x, high.y, top.z)], ["eye": .array([.int(0), .int(5), .int(0)]), "direction": .array([.int(0), .int(-1), .int(0)])], "either"),
+            ([point(low.x, high.y, top.z), point(high.x, high.y, top.z)], ["through": .string("yes")], "through must be"),
+        ] as [([JSONValue], [String: JSONValue], String)] {
+            let reply = try await cut(points, more)
+            XCTAssertTrue(reply.isError)
+            XCTAssertTrue("\(reply)".contains(text), "\(text) is not in \(reply)")
+        }
+        let untouched = await host.readSnapshot()
+        XCTAssertEqual(untouched.revision, source.revision)
+        // Side to side over the top, then the same through the bottom.
+        let across = [point(low.x, high.y, top.z), point(high.x, high.y, top.z)]
+        let one = try await cut(across)
+        XCTAssertFalse(one.isError, "\(one)")
+        XCTAssertEqual(one.parsedText?["faceCount"]?.intValue, 7)
+        XCTAssertEqual(one.parsedText?["cutEdgeIDs"]?.arrayValue?.count, 1)
+        _ = try await host.undo()
+        let both = try await cut(across, ["through": .bool(true), "direction": .array([.int(0), .int(-1), .int(0)])])
+        // The two sides lie in the line of sight, so the cut goes all the way around.
+        XCTAssertEqual(both.parsedText?["faceCount"]?.intValue, 10, "\(both)")
+        let after = await host.readSelection()
+        XCTAssertEqual(after.mode, selected.mode, "The person's own selection stays")
+        _ = try await host.undo()
+        let loop = try await cut([point(top.x - 0.1, high.y, top.z - 0.1), point(top.x + 0.1, high.y, top.z - 0.1), point(top.x, high.y, top.z + 0.1)], ["closed": .bool(true)])
+        XCTAssertEqual(loop.parsedText?["faceCount"]?.intValue, 8, "\(loop)")
+        let restored = try await host.undo().snapshot
+        XCTAssertEqual(restored.semanticHash(), source.semanticHash())
+    }
+
     func testCollectionExportAllPreflightAndPublish() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)
@@ -795,6 +846,7 @@ final class PolyMCPTests: XCTestCase {
         let rejected: [(String, [String: JSONValue])] = [
             ("mesh_bevel", ["object": .string("Cube"), "width": .double(0.1), "segments": big]),
             ("mesh_loop_cut", ["object": .string("Cube"), "cuts": big]),
+            ("mesh_cut", ["object": .string("Cube"), "points": .array([.object(["vertexID": big]), .object(["vertexID": .int(1)])])]),
             ("object_add_primitive", ["kind": .string("sphere"), "segments": big]),
             ("object_add_primitive", ["kind": .string("plane"), "segments": big]),
             ("object_add_primitive", ["kind": .string("torus"), "segments": .int(100_000), "minorSegments": .int(100_000)]),

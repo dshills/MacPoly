@@ -95,6 +95,7 @@ Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and
 | Faces | `extrude` distance, [individual] · `inset` thickness, [depth] · `poke` [offset] · `subdivide` [cuts 1–4] · `spin` [axis, degrees, steps] · `flipNormals` · `shadeSmooth` · `shadeFlat` · `uvProject` [method planar, box or cylindrical, scale, axis] · `uvUnwrap` [angleDegrees, textureSize, paddingPixels], all faces only |
 | Edges | `bevel` width, [segments 1–8] · `loopCut` [count, slide] · `bridge` [twist, cuts] · `fill` · `split` · `dissolve` · `markSharp` · `clearSharp` · `markSeam` · `clearSeam` |
 | Vertices | `merge` · `weld` [distance] · `dissolveVertices` |
+| `all` | `cut` points as one list of x, y, z, [closed, through, direction]. See [Cut and bevel](CUT_AND_BEVEL.md) |
 | Any | `translate` offset · `rotate` degrees, [axis] · `scale` factors · `delete` · `smooth` [factor, iterations] · `sphere` [factor] · `shrinkFatten` distance · `triangulate` · `recalculateNormals` |
 
 `translate`, `rotate` and `scale` also accept a `pivot`, which defaults to the object origin. Their offsets, axes and pivots are in world space. Distances, widths and positions elsewhere are in the object's own space.

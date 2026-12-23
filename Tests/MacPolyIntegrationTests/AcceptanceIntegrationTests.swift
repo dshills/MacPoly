@@ -1181,27 +1181,19 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(fixHist.committedSnapshot.images[imgID]).isMissingOrCorrupt)
         _ = try PackageWriter(fileSystem: TestLocalFileSystem()).write(snapshot: fixHist.committedSnapshot, to: repairPkg)
 
-        // 4c. Novice recovery: unsupported >3-edge bevel junction returns diagnostic ID & preserves original mesh
-        let subCube = try cube.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        // 4c. Novice recovery: an edge on an open border returns a diagnostic ID & preserves the original mesh
+        let subCube = try cube.deleteElements(domain: .face, elementIDs: [cube.faces[0].id]).get().mesh
         let hashBeforeBevel = subCube.contentHashHex
-        var valence4Edges: [UInt64] = []
-        for v in subCube.vertices {
-            let inc = subCube.edges.filter { $0.v0 == v.id || $0.v1 == v.id }.map(\.id)
-            if inc.count == 4 {
-                valence4Edges = inc
-                break
-            }
-        }
-        XCTAssertEqual(valence4Edges.count, 4)
-        switch subCube.bevelEdges(edgeIDs: valence4Edges, width: 0.05, segments: 1) {
+        let borderEdge = try XCTUnwrap(subCube.inspect().get().boundaryEdges.first)
+        switch subCube.bevelEdges(edgeIDs: [borderEdge], width: 0.05, segments: 1) {
         case .success:
-            XCTFail("Expected unsupportedJunction error when beveling all 4 edges at a valence-4 vertex")
+            XCTFail("Expected unsupportedJunction error when beveling a border edge")
         case .failure(.geometryFailure(let status, _, let diags)):
             XCTAssertEqual(status, .unsupportedJunction)
             XCTAssertFalse(diags.isEmpty)
             XCTAssertNotNil(diags.first?.targetEntity)
         case .failure(let other):
-            XCTFail("Unexpected error for unsupported junction: \(other)")
+            XCTFail("Unexpected error for a border edge: \(other)")
         }
         XCTAssertEqual(subCube.contentHashHex, hashBeforeBevel)
     }

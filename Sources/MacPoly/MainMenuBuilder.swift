@@ -313,6 +313,7 @@ public enum MainMenuBuilder {
             entry.representedObject = route.rawValue
         }
         menu.addItem(withTitle: "Connect Vertices", action: #selector(StudioWindowController.meshConnect(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Knife", action: #selector(StudioWindowController.meshKnifePath(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Knife Between Edges", action: #selector(StudioWindowController.meshKnife(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Vertex Slide", action: #selector(StudioWindowController.meshVertexSlide(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Edge Slide", action: #selector(StudioWindowController.meshSlide(_:)), keyEquivalent: "")

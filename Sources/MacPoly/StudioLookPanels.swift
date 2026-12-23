@@ -464,6 +464,7 @@ struct MeshToolsPanel: View {
 
     var body: some View {
         StudioPanelFrame("More Tools", subtitle: "Each one works on what is selected.", width: 340) {
+            section("Cut", [("Knife", "scissors", { editor.executeCommand(id: "model.knifePath") })])
             section("Faces", [
                 ("Poke", "star", { editor.pokeSelectedFaces(offset: 0) }), ("Spike", "pyramid", { editor.pokeSelectedFaces(offset: 0.25) }),
                 ("Divide in 2", "square.grid.2x2", { editor.subdivideSelectedFaces(cuts: 1) }),
@@ -493,6 +494,8 @@ struct MeshToolsPanel: View {
                     Button { item.2(); close() } label: {
                         Label(item.0, systemImage: item.1).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .help(item.0 == "Knife" ? "Click a line across the surface to cut it" : "")
+                    .accessibilityIdentifier(item.0 == "Knife" ? "macpoly.meshTools.knife" : "")
                 }
             }
         }

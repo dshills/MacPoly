@@ -783,6 +783,12 @@ PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments,
     bool ov = false;
     uint64_t addQuads = safeMul(edges.size(), segments, ov);
     uint64_t addCornerTris = safeMul(mesh->vertices.size(), static_cast<uint64_t>(segments) * segments, ov);
+    // A corner of four or more edges has one grid for each edge.
+    std::unordered_map<uint64_t, uint32_t> degree;
+    for (uint64_t id : edges) {
+        const auto& e = mesh->edges[mesh->edgeIndex.at(id)];
+        for (uint64_t v : {e.v0, e.v1}) if (++degree[v] > 3) addCornerTris += (degree[v] == 4 ? 3 : 1) * uint64_t(segments) * segments;
+    }
     uint64_t addTris = safeMul(addQuads, 2, ov);
     if (!ov && addTris <= UINT64_MAX - baseTris) addTris += baseTris; else ov = true;
     if (!ov && addTris <= UINT64_MAX - addCornerTris) addTris += addCornerTris; else ov = true;
@@ -819,7 +825,7 @@ PGStatus pg_modifier_bevel(
             *outMesh = pg_mesh_clone(mesh);
             return PG_OK;
         }
-        return pg_mesh_bevel_edges(mesh, edgeIDs.data(), edgeIDs.size(), width, segments, outMesh, nullptr, outDiagnostics);
+        return bevelMeshEdges(mesh, edgeIDs.data(), edgeIDs.size(), width, segments, false, outMesh, nullptr, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

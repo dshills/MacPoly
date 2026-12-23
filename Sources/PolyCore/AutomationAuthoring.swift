@@ -351,7 +351,7 @@ extension AutomationAuthoring {
 extension AutomationAuthoring {
     private enum Domain { case only(ComponentDomain), any }
 
-    static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
+    static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "cut", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
         "flipNormals", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
         "shadeFlat", "shadeSmooth", "shrinkFatten", "smooth", "sphere", "spin", "split", "subdivide", "translate", "triangulate",
         "uvProject", "uvUnwrap", "weld"]
@@ -397,6 +397,21 @@ extension AutomationAuthoring {
             let count = try s.integer("count", 1, in: 1...32)
             operation = .loopCut(count: UInt32(count), slide: try s.number("slide", 0, in: -1...1))
             growth = count + 1
+        case "cut":
+            domain = .any
+            let places = try s.points("points", count: 2...KnifeSession.maximumPoints)
+            let closed = try s.flag("closed", false), through = try s.flag("through", false)
+            let sight = try s.vector3("direction", .zero)
+            do {
+                let points = try places.enumerated().map { i, place -> KnifePoint in
+                    guard let point = try mesh.knifePoint(near: place) else {
+                        throw PolyCoreError.invalidOperation("Cut point \(i + 1) is not on this mesh.")
+                    }
+                    return point
+                }
+                let path = try mesh.knifePath(points, closed: closed, eye: sight == .zero ? nil : .direction(sight), through: through)
+                operation = .cutPath(object.id, path)
+            } catch { throw AutomationError("\(context): \(error.localizedDescription)") }
         case "fill": domain = .only(.edge); operation = .fill
         case "bridge":
             domain = .only(.edge)

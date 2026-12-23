@@ -40,6 +40,17 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertEqual(steps.suffix(2), ["Apply", "Cancel"])
     }
 
+    func testKnifeSaysWhatEachKeyDoes() {
+        XCTAssertEqual(guide { $0.mode = .edit; $0.knifePoints = 0 }.suffix(1), ["Cancel"])
+        let one = guide { $0.mode = .edit; $0.knifePoints = 1 }
+        XCTAssertTrue(one.contains("Remove Last") && !one.contains("Apply"))
+        let three = guide { $0.mode = .edit; $0.knifePoints = 3 }
+        XCTAssertTrue(three[0].contains("close the loop"))
+        XCTAssertEqual(three.suffix(3), ["Apply", "Remove Last", "Cancel"])
+        // The pointer sets a running preview, so that still comes first.
+        XCTAssertTrue(guide { $0.knifePoints = 3; $0.toolPreview = "Bevel" }[0].contains("Bevel"))
+    }
+
     func testCountsReadAsSentences() {
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))

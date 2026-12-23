@@ -668,6 +668,43 @@ PGStatus pg_mesh_rotate_edges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t co
 PGStatus pg_mesh_connect_path(PGMeshRef mesh, const uint64_t* vertexIDs, size_t count,
     PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
 
+// Free cutting. A cut point is on a vertex, on an edge (fraction runs from
+// edge.v0 to edge.v1) or inside a face (position in mesh space).
+typedef struct PGCutPoint {
+    PGDomain domain;
+    uint64_t elementID;
+    double fraction;
+    PGVec3d position; // set on output for every domain
+} PGCutPoint;
+
+// A straight cut across one face, or along one existing edge when faceID is 0.
+typedef struct PGCutSegment {
+    PGCutPoint from, to;
+    uint64_t faceID;
+} PGCutSegment;
+
+typedef struct PGCutSegmentList {
+    PGCutSegment* items;
+    size_t count;
+} PGCutSegmentList;
+
+void pg_cut_segment_list_free(PGCutSegmentList* list);
+
+// Find every face that the straight line between two points crosses when seen
+// from `eye`: a position in perspective, otherwise the direction of view. The
+// cutting plane holds both points and the eye. Only visible parts are returned,
+// ordered along the line, or with `through` the hidden ones as well.
+PGStatus pg_mesh_trace_cut(PGMeshRef mesh, PGCutPoint from, PGCutPoint to, PGVec3d eye, bool perspective,
+    bool through, PGCutSegmentList* outSegments, PGDiagnosticList* outDiagnostics);
+
+// Cut all segments at once. They may cross, meet and form loops. Both sides of a
+// split edge get the new vertex. A face stays a set of simple polygons: a cut
+// that ends inside a face is joined to the nearest corner it can reach, and a
+// loop inside a face is joined to the outline by two edges. selectedResult holds
+// the edges along the cut, without those joining edges.
+PGStatus pg_mesh_cut_segments(PGMeshRef mesh, const PGCutSegment* segments, size_t count,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+
 PGStatus pg_mesh_cut_face(
     PGMeshRef mesh, PGDomain domain, uint64_t firstID, uint64_t secondID,
     double firstFraction, double secondFraction, PGMeshRef* outMesh,
