@@ -289,7 +289,7 @@ public struct PhysicsWorld: Codable, Hashable, Sendable {
         guard gravity.isFinite, wind.isFinite, simd_length(gravity) <= 1e4, simd_length(wind) <= 1e4, abs(groundHeight ?? 0) <= 1e9 else {
             throw PolyCoreError.invalidOperation("Check the gravity, wind and floor height.")
         }
-        guard (-1_000_000...1_000_000).contains(startFrame), endFrame > startFrame, endFrame - startFrame < Self.maximumFrames else {
+        guard (-1_000_000...1_000_000).contains(startFrame), endFrame > startFrame, endFrame <= 2_000_000, endFrame - startFrame < Self.maximumFrames else {
             throw PolyCoreError.invalidOperation("Choose from 2 to 10,000 physics frames.")
         }
         guard (1...64).contains(substeps), (1...64).contains(iterations), (0.001...100).contains(timeScale) else {

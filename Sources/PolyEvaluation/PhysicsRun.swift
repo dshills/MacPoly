@@ -176,6 +176,14 @@ struct PhysicsRunner {
             states.append(state)
         }
         try addStartingSpeeds()
+        for (index, solid) in solids.enumerated() {
+            // Something that is held at first has to be fit to move as well.
+            var body = bodies[index]
+            if solid.isRigid { body.inverseMass = 1 / solid.settings.mass }
+            if let problem = RigidWorld.problem(with: body, states[index]) {
+                throw SimulationCacheError("‘\(setup.object(solid.id).name)’: " + problem)
+            }
+        }
         if let height = world.groundHeight {
             bodies.append(PhysicsBody(object: nil, collider: PhysicsColliders.ground(height: height), inverseMass: 0, friction: 0.5, bounce: 0,
                                       linearDamping: 0, angularDamping: 0, groups: .max, startsAsleep: false))
@@ -268,7 +276,7 @@ struct PhysicsRunner {
         for i in deformables.indices { try record(i, start) }
 
         // Without a body that falls there is nothing to solve: obstacles are simply where their keys put them.
-        var engine = motions.isEmpty ? nil : try naming { try RigidWorld(bodies: bodies, states: states, joints: joints, gravity: world.gravity, wind: world.wind, iterations: world.iterations) }
+        var engine = motions.isEmpty ? nil : try RigidWorld(bodies: bodies, states: states, joints: joints, gravity: world.gravity, wind: world.wind, iterations: world.iterations)
         var poses = states.map(\.pose), wasMoving = [Bool](repeating: false, count: solids.count), solved = [ObjectID: Transform]()
         let isTimed = isAnimated || !carried.isEmpty
         for frame in world.startFrame + 1...world.endFrame {
@@ -297,7 +305,9 @@ struct PhysicsRunner {
                     if engine == nil { poses[index] = target }
                 }
                 if engine != nil {
-                    try naming { try engine!.step(dt) }
+                    do { try engine!.step(dt) } catch let error as SimulationCacheError {
+                        throw naming(engine!.failedBody, error)
+                    }
                     poses = engine!.states.map(\.pose)
                     if !carried.isEmpty {
                         for (index, solid) in solids.enumerated() where solid.isRigid && !solid.isHeld(at: frame) {
@@ -370,13 +380,10 @@ struct PhysicsRunner {
     }
 
     /// The solver only knows its bodies by number.
-    private func naming<T>(_ body: () throws -> T) throws -> T {
-        do { return try body() } catch let error as SimulationCacheError {
-            let text = error.localizedDescription, prefix = "Physics body "
-            guard text.hasPrefix(prefix), let end = text.firstIndex(of: ":"), let number = Int(text[text.index(text.startIndex, offsetBy: prefix.count)..<end]),
-                  solids.indices.contains(number - 1) else { throw error }
-            throw SimulationCacheError("‘\(setup.object(solids[number - 1].id).name)’" + text[end...])
-        }
+    private func naming(_ body: Int?, _ error: SimulationCacheError) -> SimulationCacheError {
+        guard let body, solids.indices.contains(body) else { return error }
+        let text = error.localizedDescription, prefix = "Physics body \(body + 1): "
+        return SimulationCacheError("‘\(setup.object(solids[body].id).name)’: " + (text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text))
     }
 }
 

@@ -456,6 +456,9 @@ final class PhysicsRunTests: XCTestCase {
         }, "uneven scale")
         problem(scene { $0.doc.objects[$1]?.constraints = [ObjectConstraint(kind: .limitLocation(min: .zero, max: nil))] }, "‘Prop’ has constraints")
         problem(scene { $0.doc.propertyAnimation = PropertyAnimation(drivers: [PropertyDriver(target: .init($1.rawValue, .locationX), expression: "time")]) }, "has a driver")
+        XCTAssertThrowsError(try PhysicsRun.bake(scene { $0.doc.objects[$1]?.physics?.shape = .mesh })) {
+            XCTAssertTrue($0.localizedDescription.contains("‘Prop’"), $0.localizedDescription)
+        }
         let sheet = MeshHandle.plane(width: 1, depth: 1, segX: 2, segZ: 2)
         XCTAssertTrue(PhysicsRun.problems(in: scene(.cloth, sheet)).isEmpty)
         problem(scene(.cloth, sheet) { s, _ in s.add("Copy", sheet) }, "‘Prop’ shares its mesh with ‘Copy’")
