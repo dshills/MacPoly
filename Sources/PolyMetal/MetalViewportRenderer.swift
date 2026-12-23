@@ -118,6 +118,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var referenceRenderer: ReferencePictureRenderer?
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
+    private var selectionRim: SelectionRim?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, let device, let resourceCache {
@@ -399,6 +400,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         referenceRenderer = nil
         physicsRenderer = nil
         stageRenderer = nil
+        selectionRim = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -582,7 +584,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         // The editor table is culled for viewport visibility and contains selection tint.
         let xRay = xRayEnabled && !isShotPreview
         var drawing: ViewportDrawTable? = isShotPreview ? nil : ViewportDrawTable.prepare(
-            packet: packet, xRay: xRay, previous: viewportTable, cache: encoder.cache)
+            packet: packet, xRay: xRay, tinted: !showsStage(for: packet), previous: viewportTable, cache: encoder.cache)
         viewportTable = drawing
         // Paint is speculative. Only this viewport's local draw table can
         // see it. Keep committed images available to exports and other views.
@@ -752,6 +754,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
         drawReferences(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex, xRay: xRay)
+        if stageFrame != nil {
+            let rim = selectionRim.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? SelectionRim(cache: encoder.cache)
+            selectionRim = rim
+            rim.encode(packet, editing: overlayContext.selection.mode == .edit, commandBuffer: cmdBuf, color: drawable.texture,
+                       width: 2 * Float(viewportMetrics.backingScaleY))
+        }
         if !isShotPreview {
             encoder.encodeOverlaysPass(
                 commandBuffer: cmdBuf,

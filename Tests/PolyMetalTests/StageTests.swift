@@ -48,6 +48,54 @@ final class StageTests: XCTestCase {
         XCTAssertTrue(Set(StageLook.gallery.starterMaterials().map(\.id)).isDisjoint(with: StageLook.gallery.starterMaterials().map(\.id)))
     }
 
+    /// Draws a canvas of the default scene and returns its pixels.
+    @MainActor
+    private func draw(_ stage: ViewStage?, selected: Bool = false) throws -> [UInt8] {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = stage
+        let scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let selection = selected ? SelectionState(selectedObjectIDs: [cube.id], activeObjectID: cube.id) : SelectionState()
+        renderer.overlayContext = ViewportOverlayContext(options: .none, selection: selection, show3DCursor: false)
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: scene, selection: selection, aspectRatio: 4 / 3)
+        let target = try XCTUnwrap(view.currentDrawable?.texture)
+        view.draw()
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 1)
+        XCTAssertEqual(renderer.diagnostics().cacheStats.uploadFailures, 0)
+        let queue = try XCTUnwrap(renderer.commandQueue), row = (target.width * 4 + 255) / 256 * 256
+        let buffer = try XCTUnwrap(device.makeBuffer(length: row * target.height, options: .storageModeShared))
+        let commands = try XCTUnwrap(queue.makeCommandBuffer()), copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1), to: buffer, destinationOffset: 0,
+                  destinationBytesPerRow: row, destinationBytesPerImage: row * target.height)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
+        return (0..<target.height).flatMap { y in (0..<target.width * 4).map { bytes[y * row + $0] } }
+    }
+
+    @MainActor
+    func testStagesAndTheRimCanBeSeen() throws {
+        let plain = try draw(nil)
+        XCTAssertEqual(plain, try draw(nil), "A canvas draws the same twice")
+        var seen = [plain]
+        for look in StageLook.allCases {
+            for dark in [false, true] {
+                let frame = try draw(ViewStage(look: look, isDark: dark))
+                XCTAssertFalse(seen.contains(frame), "\(look) \(dark) looks like nothing else")
+                seen.append(frame)
+            }
+        }
+        let stage = ViewStage(look: .showroom, isDark: true)
+        let changed = zip(try draw(stage), try draw(stage, selected: true)).filter { $0 != $1 }.count
+        XCTAssertGreaterThan(changed, 200, "The rim shows")
+    }
+
     @MainActor
     func testStageIsOnlyForTheWorkingCanvas() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }

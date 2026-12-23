@@ -18,6 +18,8 @@ public struct ViewportDrawTable: @unchecked Sendable {
     let meshHashes: [ObjectID: String]
     let previousHashes: [ObjectID: String]
     let xRay: Bool
+    /// False on the stage, where a rim shows the selection and the material keeps its own color.
+    let tinted: Bool
     private let pages: [(any MTLBuffer)?]
     private let nextID: UInt32
     private let directPicking: Bool
@@ -26,8 +28,8 @@ public struct ViewportDrawTable: @unchecked Sendable {
     var paintMaps: SurfaceMaps?
     private static let pageSize = 128
 
-    static func prepare(packet: RenderPacket, xRay: Bool, previous: Self?, cache: GPUResourceCache) -> Self {
-        if let previous, previous.packetIdentity == packet.packetIdentity, previous.xRay == xRay {
+    static func prepare(packet: RenderPacket, xRay: Bool, tinted: Bool = true, previous: Self?, cache: GPUResourceCache) -> Self {
+        if let previous, previous.packetIdentity == packet.packetIdentity, previous.xRay == xRay, previous.tinted == tinted {
             return previous
         }
         let prior = previous?.documentID == packet.documentID ? previous : nil
@@ -75,7 +77,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
         for start in stride(from: 0, to: visible.count, by: pageSize) {
             let end = min(start + pageSize, visible.count)
             let uniforms = visible[start..<end].map {
-                var uniform = SceneRenderEncoder.makeInstanceUniforms(instance: $0, includeSelectionTint: true,
+                var uniform = SceneRenderEncoder.makeInstanceUniforms(instance: $0, includeSelectionTint: tinted,
                                                                       xRay: xRay, pickMode: 0)
                 uniform.pickID = pickIDs[$0.objectID] ?? $0.pickID
                 return uniform
@@ -90,7 +92,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
         }
         return Self(packetIdentity: packet.packetIdentity, sceneIdentity: packet.sceneIdentity, documentID: packet.documentID,
                     visible: visible, pickIDs: pickIDs, packetIDs: packetIDs, meshHashes: hashes,
-                    previousHashes: cameraOnly ? [:] : (prior?.meshHashes ?? [:]), xRay: xRay, pages: pages, nextID: next, directPicking: direct)
+                    previousHashes: cameraOnly ? [:] : (prior?.meshHashes ?? [:]), xRay: xRay, tinted: tinted, pages: pages, nextID: next, directPicking: direct)
     }
 
     /// Keep speculative buffers local to this draw. Other views and pick passes
@@ -854,7 +856,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if blendOnly || prepared?.bind(index, encoder: encoder, fragment: true) != true {
                     var inst = Self.makeInstanceUniforms(
                         instance: instance,
-                        includeSelectionTint: includeSelectionTint,
+                        includeSelectionTint: includeSelectionTint && stage == nil,
                         xRay: xRay,
                         pickMode: 0
                     )
