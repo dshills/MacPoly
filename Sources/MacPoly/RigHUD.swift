@@ -5,6 +5,8 @@ import PolyEvaluation
 /// The controls for work on a character, at the top of the canvas.
 struct RigHUD: View {
     @Bindable var editor: DocumentEditorState
+    /// The width the canvas has left. A narrow canvas gets more and shorter rows.
+    let room: CGFloat
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
     enum Panel: Identifiable { case library, between, constraints, trails, tools; var id: Self { self } }
@@ -12,13 +14,21 @@ struct RigHUD: View {
     private var tool: RigTool { editor.rig }
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            content(narrow: false)
+            content(narrow: true)
+        }
+        .frame(width: max(room, 1), alignment: .topLeading)
+    }
+
+    private func content(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if let job = tool.job { running(job) }
             if tool.owns(editor) {
                 switch tool.stage {
-                case .pose: pose
-                case .weights: weights
-                case .human: human
+                case .pose: pose(narrow)
+                case .weights: weights(narrow)
+                case .human: human(narrow)
                 case nil: EmptyView()
                 }
             }
@@ -48,9 +58,9 @@ struct RigHUD: View {
             Image(systemName: symbol).foregroundStyle(colors.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.caption.weight(.bold))
-                Text(detail).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("macpoly.rig.summary")
+                Text(detail.count > 34 ? String(detail.prefix(33)) + "…" : detail).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("macpoly.rig.summary")
             }
-            .frame(minWidth: 96, maxWidth: 170, alignment: .leading)
+            .fixedSize().frame(minWidth: 96, alignment: .leading)
         }
     }
 
@@ -70,75 +80,96 @@ struct RigHUD: View {
 
     // MARK: Pose
 
-    private var pose: some View {
+    private func pose(_ narrow: Bool) -> some View {
         let rig = tool.rig(editor), chosen = tool.bones.count
         let name = rig?.joints.first { $0.id == tool.activeBone }?.name
+        let heading = title("Pose", chosen == 0 ? "Click a bone" : chosen == 1 ? name ?? "1 bone" : "\(chosen) bones", "figure.arms.open")
         return Group {
-            HStack(spacing: 8) {
-                title("Pose", chosen == 0 ? "Click a bone" : chosen == 1 ? name ?? "1 bone" : "\(chosen) bones", "figure.arms.open")
-                Button("Copy") { tool.copyPose(editor: editor) }
-                    .help("Copy the pose of the selected bones, or of all bones").accessibilityLabel("Copy Pose").accessibilityIdentifier("macpoly.rig.copy")
-                Button("Paste") { tool.pastePose(mirrored: false, editor: editor) }.disabled(!tool.canPaste)
-                    .help(tool.canPaste ? "Paste the copied pose" : "Copy a pose first").accessibilityLabel("Paste Pose").accessibilityIdentifier("macpoly.rig.paste")
-                Button("Paste Mirrored") { tool.pastePose(mirrored: true, editor: editor) }.disabled(!tool.canPaste)
-                    .help(tool.canPaste ? "Paste the pose with left and right swapped" : "Copy a pose first").accessibilityIdentifier("macpoly.rig.pasteMirrored")
-                Button(chosen == 0 ? "Reset All" : "Reset") { tool.resetPose(editor: editor) }
-                    .help(chosen == 0 ? "Put every bone back to rest" : "Put the selected bones back to rest").accessibilityIdentifier("macpoly.rig.reset")
-                done
-            }
-            HStack(spacing: 8) {
-                Toggle("Follow Chain", isOn: Binding(get: { tool.chain > 0 }, set: { tool.chain = $0 ? 2 : 0; editor.onRequestViewportRedraw?() }))
-                    .toggleStyle(.switch).controlSize(.mini)
-                    .help("With Move, the bones above follow the one you drag").accessibilityIdentifier("macpoly.rig.followChain")
-                if tool.chain > 0 {
-                    Stepper("\(tool.chain) \(tool.chain == 1 ? "bone" : "bones")", value: Binding(get: { tool.chain }, set: { tool.chain = $0 }), in: PoseDrag.chainRange)
-                        .monospacedDigit().accessibilityIdentifier("macpoly.rig.chainLength")
-                }
-                Toggle("Auto Key", isOn: $editor.autoKeyEnabled).toggleStyle(.switch).controlSize(.mini)
-                    .help("Store every pose as keys at the playhead. The same as Record in the timeline").accessibilityIdentifier("macpoly.rig.autoKey")
-                opens("Poses", .library, "Saved poses, and blending toward them", id: "library")
-                opens("In-Between", .between, "Set a pose between the keys on both sides", id: "inBetween")
-                opens("Constraints", .constraints, "Rules that move a bone by themselves", id: "constraints")
-                opens("Trails", .trails, "Show the path of the selection and nearby poses", id: "trails")
+            if narrow {
+                HStack(spacing: 8) { heading; done }
+                HStack(spacing: 8) { clipboard(chosen) }
+                HStack(spacing: 8) { switches }
+                HStack(spacing: 8) { panels }
+            } else {
+                HStack(spacing: 8) { heading; clipboard(chosen); done }
+                HStack(spacing: 8) { switches; panels }
             }
         }
     }
 
+    @ViewBuilder private func clipboard(_ chosen: Int) -> some View {
+        Button("Copy") { tool.copyPose(editor: editor) }
+            .help("Copy the pose of the selected bones, or of all bones").accessibilityLabel("Copy Pose").accessibilityIdentifier("macpoly.rig.copy")
+        Button("Paste") { tool.pastePose(mirrored: false, editor: editor) }.disabled(!tool.canPaste)
+            .help(tool.canPaste ? "Paste the copied pose" : "Copy a pose first").accessibilityLabel("Paste Pose").accessibilityIdentifier("macpoly.rig.paste")
+        Button("Paste Mirrored") { tool.pastePose(mirrored: true, editor: editor) }.disabled(!tool.canPaste)
+            .help(tool.canPaste ? "Paste the pose with left and right swapped" : "Copy a pose first").accessibilityIdentifier("macpoly.rig.pasteMirrored")
+        Button(chosen == 0 ? "Reset All" : "Reset") { tool.resetPose(editor: editor) }
+            .help(chosen == 0 ? "Put every bone back to rest" : "Put the selected bones back to rest").accessibilityIdentifier("macpoly.rig.reset")
+    }
+
+    @ViewBuilder private var switches: some View {
+        Toggle("Follow Chain", isOn: Binding(get: { tool.chain > 0 }, set: { tool.chain = $0 ? 2 : 0; editor.onRequestViewportRedraw?() }))
+            .toggleStyle(.switch).controlSize(.mini).fixedSize()
+            .help("With Move, the bones above follow the one you drag").accessibilityIdentifier("macpoly.rig.followChain")
+        if tool.chain > 0 {
+            Stepper("\(tool.chain) \(tool.chain == 1 ? "bone" : "bones")", value: Binding(get: { tool.chain }, set: { tool.chain = $0 }), in: PoseDrag.chainRange)
+                .monospacedDigit().fixedSize().accessibilityIdentifier("macpoly.rig.chainLength")
+        }
+        Toggle("Auto Key", isOn: $editor.autoKeyEnabled).toggleStyle(.switch).controlSize(.mini).fixedSize()
+            .help("Store every pose as keys at the playhead. The same as Record in the timeline").accessibilityIdentifier("macpoly.rig.autoKey")
+    }
+
+    @ViewBuilder private var panels: some View {
+        opens("Poses", .library, "Saved poses, and blending toward them", id: "library")
+        opens("In-Between", .between, "Set a pose between the keys on both sides", id: "inBetween")
+        opens("Constraints", .constraints, "Rules that move a bone by themselves", id: "constraints")
+        opens("Trails", .trails, "Show the path of the selection and nearby poses", id: "trails")
+    }
+
     // MARK: Weights
 
-    private var weights: some View {
+    private func weights(_ narrow: Bool) -> some View {
         @Bindable var painter = editor.rig.weights
         let rig = tool.rig(editor), locked = painter.isLocked(editor)
-        return Group {
-            HStack(spacing: 8) {
-                title("Paint Weights", locked ? "This bone is locked" : "Red follows fully, blue not at all", "paintbrush.pointed")
-                Picker("Bone", selection: Binding(get: { painter.joint }, set: { if let id = $0 { tool.choose(id, toggle: false, editor: editor) } })) {
-                    ForEach(rig?.joints ?? []) { Text($0.name).tag(Optional($0.id)) }
-                }
-                .frame(width: 150).help("The bone whose weights you paint. You can also hold Command and click a bone")
-                .accessibilityIdentifier("macpoly.rig.weights.bone")
-                Toggle("Lock", isOn: Binding(get: { locked }, set: { painter.setLocked($0, editor: editor) }))
-                    .toggleStyle(.switch).controlSize(.mini).help("Keep the weights of this bone as they are")
-                    .accessibilityIdentifier("macpoly.rig.weights.lock")
-                Toggle("Mirror", isOn: $painter.isMirrored).toggleStyle(.switch).controlSize(.mini)
-                    .help("Paint the bone on the other side at the same time").accessibilityIdentifier("macpoly.rig.weights.mirror")
-                opens("Weight Tools", .tools, "Smooth, mirror, limit or clean all weights", id: "weightTools")
-                done
+        let heading = title("Paint Weights", locked ? "This bone is locked" : "Red is full, blue is none", "paintbrush.pointed")
+        let target = Group {
+            Picker("Bone", selection: Binding(get: { painter.joint }, set: { if let id = $0 { tool.choose(id, toggle: false, editor: editor) } })) {
+                ForEach(rig?.joints ?? []) { Text($0.name).tag(Optional($0.id)) }
             }
-            HStack(spacing: 8) {
-                StudioSegments(items: WeightPainter.Brush.allCases.map {
-                    .init(value: $0, title: $0.rawValue, systemImage: nil, help: Self.help($0), identifier: "macpoly.rig.weights.brush.\($0.rawValue.lowercased())")
-                }, selection: painter.brush, height: 20) { painter.brush = $0 }
-                if painter.brush == .gradient {
-                    Toggle("Round", isOn: $painter.isRadial).toggleStyle(.switch).controlSize(.mini)
-                        .help("Fade in every direction from where the drag starts").accessibilityIdentifier("macpoly.rig.weights.radial")
-                } else {
-                    StudioSlider(title: "Size", value: min(painter.radius, painter.reach), range: painter.reach * 0.005...painter.reach, labelWidth: 26,
-                                 format: { String(format: $0 < 0.1 ? "%.3f m" : "%.2f m", $0) }) { painter.radius = $0 }
-                        .frame(width: 175).help("Brush size. [ and ] change it too")
-                    StudioSlider(title: "Strength", value: painter.strength, range: 0.01...1, labelWidth: 50,
-                                 format: { "\(Int(($0 * 100).rounded()))%" }) { painter.strength = $0 }.frame(width: 190)
-                }
+            .frame(width: 150).help("The bone whose weights you paint. You can also hold Command and click a bone")
+            .accessibilityIdentifier("macpoly.rig.weights.bone")
+            Toggle("Lock", isOn: Binding(get: { locked }, set: { painter.setLocked($0, editor: editor) }))
+                .toggleStyle(.switch).controlSize(.mini).fixedSize().help("Keep the weights of this bone as they are")
+                .accessibilityIdentifier("macpoly.rig.weights.lock")
+            Toggle("Mirror", isOn: $painter.isMirrored).toggleStyle(.switch).controlSize(.mini).fixedSize()
+                .help("Paint the bone on the other side at the same time").accessibilityIdentifier("macpoly.rig.weights.mirror")
+        }
+        let tools = opens("Weight Tools", .tools, "Smooth, mirror, limit or clean all weights", id: "weightTools")
+        let brushes = StudioSegments(items: WeightPainter.Brush.allCases.map {
+            .init(value: $0, title: $0.rawValue, systemImage: nil, help: Self.help($0), identifier: "macpoly.rig.weights.brush.\($0.rawValue.lowercased())")
+        }, selection: painter.brush, height: 20) { painter.brush = $0 }
+        let settings = Group {
+            if painter.brush == .gradient {
+                Toggle("Round", isOn: $painter.isRadial).toggleStyle(.switch).controlSize(.mini).fixedSize()
+                    .help("Fade in every direction from where the drag starts").accessibilityIdentifier("macpoly.rig.weights.radial")
+            } else {
+                StudioSlider(title: "Size", value: min(painter.radius, painter.reach), range: painter.reach * 0.005...painter.reach, labelWidth: 26,
+                             format: { String(format: $0 < 0.1 ? "%.3f m" : "%.2f m", $0) }) { painter.radius = $0 }
+                    .frame(width: 170).help("Brush size. [ and ] change it too")
+                StudioSlider(title: "Strength", value: painter.strength, range: 0.01...1, labelWidth: 50,
+                             format: { "\(Int(($0 * 100).rounded()))%" }) { painter.strength = $0 }.frame(width: 180)
+            }
+        }
+        return Group {
+            if narrow {
+                HStack(spacing: 8) { heading; tools; done }
+                HStack(spacing: 8) { target }
+                brushes
+                HStack(spacing: 8) { settings }
+            } else {
+                HStack(spacing: 8) { heading; target; tools; done }
+                HStack(spacing: 8) { brushes; settings }
             }
         }
     }
@@ -155,16 +186,22 @@ struct RigHUD: View {
 
     // MARK: Human rig
 
-    private var human: some View {
+    private func human(_ narrow: Bool) -> some View {
         let problem = tool.human.problem
-        return HStack(spacing: 10) {
-            title("Human Rig", tool.human.hovered?.title ?? "Drag the dots into the joints", "figure.stand")
-            Text(problem ?? "Both sides move together").foregroundStyle(problem == nil ? Color.secondary : Color.orange)
-                .frame(maxWidth: 260, alignment: .leading).accessibilityIdentifier("macpoly.rig.human.problem")
+        let heading = title("Human Rig", tool.human.hovered?.title ?? "Drag the dots into the joints", "figure.stand")
+        let state = Text(problem ?? "Both sides move together").foregroundStyle(problem == nil ? Color.secondary : Color.orange)
+            .lineLimit(narrow ? 2 : 1).frame(maxWidth: narrow ? 340 : 420, alignment: .leading).accessibilityIdentifier("macpoly.rig.human.problem")
+        let actions = Group {
             Button("Add Rig") { tool.human.apply(editor: editor) }.buttonStyle(.studioPrimary)
                 .disabled(problem != nil || tool.job != nil)
                 .help(problem ?? "Create bones, IK and weights in one step").accessibilityIdentifier("macpoly.rig.human.apply")
             Button("Cancel") { tool.stop(editor: editor) }.help("Leave without adding a rig (Escape)").accessibilityIdentifier("macpoly.rig.human.cancel")
+        }
+        return Group {
+            if narrow {
+                HStack(spacing: 10) { heading; actions }
+                state
+            } else { HStack(spacing: 10) { heading; state; actions } }
         }
     }
 }

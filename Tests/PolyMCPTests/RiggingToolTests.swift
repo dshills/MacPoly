@@ -1,6 +1,7 @@
 import XCTest
 import PolyCore
 import PolyEvaluation
+import simd
 @testable import PolyMCP
 
 final class RiggingToolTests: XCTestCase {
@@ -84,6 +85,43 @@ final class RiggingToolTests: XCTestCase {
         await refused(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("set"), "kind": .string("copyRotation"), "bone": .string("Upper"), "targetBone": .string("Lower")])
         let removed = try await call(registry, "rig_bone_relation", ["skeleton": .string(rig.name), "action": .string("remove"), "constraint": .string("Look")])
         XCTAssertEqual(removed["constraints"]?.arrayValue?.count, 0)
+    }
+
+    func testMirrorSaveBlendAndResetCarryIKGoals() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let markers = HumanRigMarkers(points: [.hips: [0, 0.95, 0], .spine: [0, 1.15, -0.01], .neck: [0, 1.5, -0.02], .shoulder: [0.18, 1.42, -0.02],
+                                               .elbow: [0.42, 1.38, -0.04], .wrist: [0.66, 1.36, 0], .knee: [0.1, 0.5, 0.03], .ankle: [0.11, 0.09, -0.02]],
+                                      bounds: BoundingBox3d(min: [-0.85, 0, -0.15], max: [0.85, 1.8, 0.2]))
+        let rig = try markers.skeleton(name: "Human")
+        doc.skeletons[rig.id] = rig
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func edit(_ action: String, _ bones: [String]?, _ more: [String: JSONValue] = [:], line: UInt = #line) async throws {
+            var args: [String: JSONValue] = ["skeleton": .string("Human"), "action": .string(action)]
+            if let bones { args["bones"] = .array(bones.map(JSONValue.string)) }
+            _ = try await call(registry, "rig_pose_edit", args.merging(more) { $1 }, line: line)
+        }
+        func head(_ name: String) async throws -> SIMD3<Double> {
+            let now = await host.readSnapshot(), posed = try XCTUnwrap(now.skeletons[rig.id])
+            let solved = SkinningEvaluator.evaluateSkeleton(posed, pose: .init(), objectWorldMatrices: [:])
+            return try XCTUnwrap(solved.bones.first { $0.name == name }).headWorld
+        }
+        let left = try await head("Hand.L"), right = try await head("Hand.R")
+        try await edit("move", ["Hand.L"], ["offset": v(-0.2, 0.15, 0.1)])
+        let moved = try await head("Hand.L")
+        XCTAssertGreaterThan(simd_distance(moved, left), 0.2)
+        try await edit("save", nil, ["pose": .string("Wave")])
+        await refused(registry, "rig_pose_edit", ["skeleton": .string("Human"), "action": .string("save"), "pose": .string("Wave")])
+        try await edit("mirror", ["Hand.L"])
+        let mirrored = try await head("Hand.R")
+        XCTAssertLessThan(simd_distance(mirrored, [-moved.x, moved.y, moved.z]), 0.005)
+        try await edit("reset", nil)
+        let a = try await head("Hand.L"), b = try await head("Hand.R")
+        XCTAssertLessThan(simd_distance(a, left), 0.005)
+        XCTAssertLessThan(simd_distance(b, right), 0.005)
+        try await edit("blend", nil, ["pose": .string("Wave"), "amount": .double(1)])
+        let again = try await head("Hand.L")
+        XCTAssertLessThan(simd_distance(again, moved), 0.005)
     }
 
     func testHumanPreviewThenRig() async throws {

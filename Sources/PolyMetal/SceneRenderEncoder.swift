@@ -1071,7 +1071,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
-        if opts.showOutlines || opts.showWireframeOverlay {
+        // The wire of the selected mesh would hide the weight colors on it.
+        let outlines = opts.showOutlines && overlayContext.weights == nil
+        if outlines || opts.showWireframeOverlay {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
             Self.bindOrdinary(encoder)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
@@ -1084,7 +1086,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if isActiveEditCage {
                     continue
                 }
-                let drawSelectionOutline = opts.showOutlines && (instance.isSelected || instance.hasInvalidModifier)
+                let drawSelectionOutline = outlines && (instance.isSelected || instance.hasInvalidModifier)
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),
                    let evalMesh = packet.meshes[instance.contentKey],
@@ -1107,7 +1109,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 }
             }
             drawBatches(.overlay, encoder, packet: packet, table: table,
-                        includeSelectionTint: opts.showOutlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
+                        includeSelectionTint: outlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
         }
 
         // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
@@ -1153,6 +1155,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             encoder.setCullMode(.back)
+            encoder.setFrontFacing(weights.isMirrored ? .clockwise : .counterClockwise)
             weights.draw(encoder, frame: frame, camera: camPos)
         }
 
