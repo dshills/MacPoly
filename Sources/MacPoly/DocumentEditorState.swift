@@ -263,6 +263,8 @@ public final class DocumentEditorState {
     let uv = UVTool()
     let sculptTool = SculptTool()
     let rig = RigTool()
+    let curve = CurveTool()
+    let lattice = LatticeTool()
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
@@ -484,6 +486,7 @@ public final class DocumentEditorState {
     }
 
     public var selectionSummaryText: String {
+        if lattice.owns(self) { return lattice.summary(in: self) }
         switch selection.mode {
         case .object:
             let count = selection.selectedObjectIDs.count
@@ -494,6 +497,7 @@ public final class DocumentEditorState {
             }
             return "\(count) objects selected"
         case .edit:
+            if curve.owns(self) { return curve.summary(in: self) }
             let domainName: String
             let count = selection.totalComponentCount
             switch selection.domain {
@@ -762,7 +766,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if overlayOptions.showGizmos && selection.mode != .sculpt && !paint.isOn {
+        if overlayOptions.showGizmos && selection.mode != .sculpt && !paint.isOn && !curve.draw.isActive {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -865,7 +869,8 @@ public final class DocumentEditorState {
         )
         context.sculptTint = sculptTool.tint(in: self)
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? rig.overlay(editor: self) ?? references.marks(in: self)
+            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self)
+        context.hidesEditCage = curve.owns(self)
         rig.trails.add(to: &context.sketch, editor: self)
         context.weights = rig.weights.surface(in: self)
         context.references = references.overlays(in: self)
@@ -1126,6 +1131,7 @@ public final class DocumentEditorState {
 
     public func performUndo() {
         paint.finish()
+        if curve.draw.removeLast(editor: self) { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
@@ -1312,13 +1318,15 @@ public final class DocumentEditorState {
         var next = history.currentSelection
         if newMode == .edit {
             guard next.mode != .edit else { return }
-            do { try next.beginMeshEditing(in: snapshot) }
+            do { try curve.objectID(in: self) != nil ? next.beginCurveEditing(in: snapshot) : next.beginMeshEditing(in: snapshot) }
             catch { reportTransientError(error.localizedDescription); return }
         } else {
             next.mode = newMode
             next.clearComponentSelection()
         }
         history.updateSelection(next)
+        curve.draw.stop(editor: self)
+        lattice.stop(editor: self)
         if newMode != .edit { knife.stop(editor: self) }
         if newMode != .sculpt { sculptTool.stop(editor: self) }
         if newMode != .object { rig.stop(editor: self) }
@@ -1339,6 +1347,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before changing component domain.")
             return
         }
+        if curve.owns(self) { return } // Curves have one kind of point.
         guard selection.mode == .edit else {
             reportTransientError("Enter Edit mode (Tab) to switch component domains.")
             return
@@ -1366,6 +1375,7 @@ public final class DocumentEditorState {
 
     public func selectAll() {
         if rig.isPosing(self) { rig.selectAll(editor: self); return }
+        if let tool = pointTool { tool.selectAll(self); return }
         updateSelection { sel in
             switch sel.mode {
             case .object:
@@ -1383,6 +1393,7 @@ public final class DocumentEditorState {
     }
 
     public func invertSelection() {
+        if let tool = pointTool { tool.invert(self); return }
         updateSelection { sel in
             switch sel.mode {
             case .object:
@@ -1402,6 +1413,7 @@ public final class DocumentEditorState {
     }
 
     public func clearSelection() {
+        if let tool = pointTool { tool.clear(self); return }
         if !hasActivePreview { references.deselect() }
         updateSelection { sel in
             if sel.mode == .object {
@@ -1500,8 +1512,8 @@ public final class DocumentEditorState {
     }
 
     public func frameSelection() {
-        var bounds = BoundingBox3d.empty
-        if selection.mode == .edit {
+        var bounds = pointTool?.bounds(self) ?? .empty
+        if selection.mode == .edit, pointTool == nil {
             for id in selection.selectedObjectIDs {
                 let ids = selection.components(for: id)[selection.domain].sorted()
                 guard !ids.isEmpty, let world = currentPacket?.worldMatrices[id],
@@ -1617,7 +1629,7 @@ public final class DocumentEditorState {
             onRequestViewportRedraw?()
             return true
         }
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             guard !selection.selectedObjectIDs.isEmpty else { return false }
             for oid in selection.selectedObjectIDs {
                 if snapshot.effectiveLocked(objectID: oid) {
@@ -1640,8 +1652,8 @@ public final class DocumentEditorState {
             hoveredGizmoHandle = session.handle
             onRequestViewportRedraw?()
             return true
-        } else if selection.mode == .edit {
-            guard selection.totalComponentCount > 0 else { return false }
+        } else if selection.mode == .edit || pointTool != nil {
+            guard pointTool?.hasSelection(self) ?? (selection.totalComponentCount > 0) else { return false }
             guard case .success = history.beginPreview(label: "\(label) Components") else { return false }
 
             gizmoBaseTransforms = [:]
@@ -1686,7 +1698,7 @@ public final class DocumentEditorState {
         }
         let label = gizmoActionLabel(for: session.tool)
 
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             let baseSnap = history.committedSnapshot
             var updated: [ObjectID: Transform] = [:]
 
@@ -1764,7 +1776,7 @@ public final class DocumentEditorState {
             }
 
             previewObjectTransforms(updated, label: label)
-        } else if selection.mode == .edit {
+        } else if selection.mode == .edit || pointTool != nil {
             let motion: MeshEditTransform.Motion
             switch session.tool {
             case .translate: motion = .move(delta.translationDelta)
@@ -1784,6 +1796,11 @@ public final class DocumentEditorState {
         if let editPreviewError {
             cancelGizmoPreview()
             reportTransientError(editPreviewError)
+            return false
+        }
+        do { try pointTool?.settle(self) } catch {
+            cancelGizmoPreview()
+            reportTransientError(error.localizedDescription)
             return false
         }
         let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
@@ -1986,6 +2003,8 @@ public final class DocumentEditorState {
         snapScene = nil
         snapNormal = nil
         activeSnapMarker = nil
+        curve.previewEnded()
+        lattice.previewEnded()
     }
 
     private func previewObjectTransforms(_ transforms: [ObjectID: Transform], label: String) {
@@ -2002,6 +2021,18 @@ public final class DocumentEditorState {
     }
 
     private func previewMeshEdit(_ operation: MeshEditOperation) {
+        if let tool = pointTool {
+            guard case .transform(let request) = operation else { return }
+            do {
+                statusBannerMessage = try tool.preview(request, editor: self)
+                editPreviewError = nil
+            } catch {
+                editPreviewError = error.localizedDescription
+                statusBannerMessage = editPreviewError
+            }
+            reevaluateScene()
+            return
+        }
         do {
             let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
             editPreviewError = nil
@@ -2076,6 +2107,7 @@ public final class DocumentEditorState {
             return
         }
         if kind == .extrudeEdges {
+            if curve.owns(self) { curve.extrude(editor: self); return }
             guard selection.mode == .edit, selection.domain == .edge,
                   selection.componentCount(in: .edge) > 0 else {
                 reportTransientError("Select boundary edges in Edit mode.")
@@ -2093,7 +2125,7 @@ public final class DocumentEditorState {
                 return
             }
         }
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             guard !selection.selectedObjectIDs.isEmpty else {
                 reportTransientError("Select at least one object to \(kind.rawValue.lowercased()).")
                 return
@@ -2126,11 +2158,11 @@ public final class DocumentEditorState {
                 proportionalRadius: 0.5
             )
             reevaluateScene()
-        } else if selection.mode == .edit {
+        } else if selection.mode == .edit || pointTool != nil {
             guard let mesh = activeMeshHandle else { return }
-            let vertIDs = selectedVerticesForCurrentDomain(in: mesh)
-            guard selection.totalComponentCount > 0 else {
-                reportTransientError("Select at least one vertex, edge, or face to \(kind.rawValue.lowercased()).")
+            let vertIDs = pointTool == nil ? selectedVerticesForCurrentDomain(in: mesh) : []
+            guard pointTool?.hasSelection(self) ?? (selection.totalComponentCount > 0) else {
+                reportTransientError("Select at least one \(pointTool == nil ? "vertex, edge, or face" : "point") to \(kind.rawValue.lowercased()).")
                 return
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
@@ -2285,7 +2317,7 @@ public final class DocumentEditorState {
             }
         }
 
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             var updated: [ObjectID: Transform] = [:]
             let baseSnap = history.committedSnapshot
             for (oid, baseT) in baseTransforms {
@@ -2323,7 +2355,7 @@ public final class DocumentEditorState {
                 updated[oid] = t
             }
             previewObjectTransforms(updated, label: kind.rawValue)
-        } else if selection.mode == .edit {
+        } else if selection.mode == .edit || pointTool != nil {
             let motion: MeshEditTransform.Motion
             switch kind {
             case .extrudeEdges:
@@ -2346,6 +2378,7 @@ public final class DocumentEditorState {
     // MARK: - Modeling Live Preview Sessions (Extrude, Inset, Bevel, Loop Cut)
 
     public func beginExtrudePreview(initialDistance: Double = 0.25, individual: Bool = false) {
+        if curve.owns(self) { curve.extrude(editor: self); return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2373,6 +2406,7 @@ public final class DocumentEditorState {
     }
 
     public func beginInsetPreview(initialThickness: Double = 0.12, depth: Double = 0.0) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2399,6 +2433,7 @@ public final class DocumentEditorState {
     }
 
     public func beginBevelPreview(initialWidth: Double = 0.08, segments: Int = 2) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2447,6 +2482,7 @@ public final class DocumentEditorState {
     }
 
     public func beginKnifePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0,
               selection.selectedObjectIDs.allSatisfy({ [0, 2].contains(selection.components(for: $0).edges.count) }) else {
@@ -2465,6 +2501,7 @@ public final class DocumentEditorState {
     }
 
     public func beginVertexSlidePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .vertex,
               selection.componentCount(in: .vertex) > 0 else {
             reportTransientError("Select vertices in Edit mode.")
@@ -2494,6 +2531,7 @@ public final class DocumentEditorState {
     }
 
     public func beginEdgeSlidePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0 else {
             reportTransientError("Select one or more unbranched edge strips first.")
@@ -2511,6 +2549,7 @@ public final class DocumentEditorState {
     }
 
     public func beginLoopCutPreview(cuts: Int = 1, slide: Double = 0.0) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2540,9 +2579,14 @@ public final class DocumentEditorState {
 
     @discardableResult
     public func commitModalSession() -> Bool {
+        if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
+            return false
+        }
+        do { try pointTool?.settle(self) } catch {
+            reportTransientError(error.localizedDescription)
             return false
         }
         resetEditInput()
@@ -2577,6 +2621,7 @@ public final class DocumentEditorState {
     // MARK: - Direct Edit-Mode & Object-Mode Modeling Actions (GEO-02 / SCN-03)
 
     func showGridFill() {
+        if curve.refusesMeshTools(self) { return }
         guard selection.mode == .edit, selection.domain == .edge, selection.componentCount(in: .edge) >= 4 else {
             reportTransientError("Select an even boundary loop in Edge mode.")
             return
@@ -2612,6 +2657,7 @@ public final class DocumentEditorState {
     }
 
     public func applyMeshOperation(_ operation: MeshEditOperation, label: String) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2633,6 +2679,7 @@ public final class DocumentEditorState {
     }
 
     public func runDirectMeshEdit(label: String, transform: (MeshHandle) -> Result<MeshEditResult, PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2710,6 +2757,7 @@ public final class DocumentEditorState {
     }
 
     private func runSimpleMeshTransform(label: String, transform: (MeshHandle) -> Result<MeshHandle, PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2779,6 +2827,7 @@ public final class DocumentEditorState {
     }
 
     public func runDirectMeshOp(label: String, transform: (MeshHandle) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2803,6 +2852,9 @@ public final class DocumentEditorState {
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
         if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
+        if curve.draw.isActive { _ = curve.draw.removeLast(editor: self); return }
+        if curve.owns(self) { curve.deletePoints(editor: self); return }
+        if lattice.owns(self) { lattice.reset(editor: self); return }
         if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
@@ -2813,6 +2865,7 @@ public final class DocumentEditorState {
     }
 
     public func separateSelectedFaces() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else { return }
         do { _ = commit(try MeshEditOperation.separate(snapshot: snapshot, selection: selection)) }
         catch { reportTransientError(error.localizedDescription) }
@@ -4165,6 +4218,8 @@ public final class DocumentEditorState {
     // MARK: - Command Dispatch (Command Palette & Shortcuts, UI-02)
 
     public func executeCommand(id: String) {
+        if id == "model.extrude" || id == "model.extrudeEdges", curve.owns(self) { curve.extrude(editor: self); return }
+        if id.hasPrefix("model."), id != "model.quadDraw", curve.refusesMeshTools(self) { return }
         let availability = preferences.commandRegistry.evaluateAvailability(commandID: id, context: currentCommandContext)
         if case .disabled(let reason) = availability, !(id == "model.quadDraw" && quadDraw.isActive) {
             reportTransientError(reason)
@@ -4293,6 +4348,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
         default: break
         }
@@ -4367,6 +4423,7 @@ public final class DocumentEditorState {
 
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
         if rig.owns(self) { return rig.pivot(in: self) }
+        if let tool = pointTool { return tool.pivot(in: self) }
         if let picture = references.selected(in: self) { return references.pivot(of: picture) }
         if pivotMode == .cursor3D {
             return selection.cursor3D
