@@ -74,6 +74,10 @@ extension MCPToolRegistry {
     }()
 
     func handleRigging(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        if let schema = Self.riggingSchemas.first(where: { $0.name == tool })?.inputSchema,
+           let problem = Self.mistyped(.object(args), schema, "arguments") {
+            throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
+        }
         let snapshot = await host.readSnapshot()
         do {
             switch tool {
@@ -87,7 +91,41 @@ extension MCPToolRegistry {
             }
         } catch let error as PolyCoreError {
             throw MCPToolError(code: "RIG_REFUSED", message: error.localizedDescription)
+        } catch is CancellationError {
+            throw MCPToolError(code: "CANCELLED", message: "The work was cancelled. Nothing was changed.")
         }
+    }
+
+    /// The first value whose JSON type differs from the tool's schema, in words. A value of the wrong type
+    /// would otherwise read as absent, and the tool would do something else than was asked.
+    private static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
+        let fits: Bool, wanted: String
+        switch schema["type"]?.stringValue {
+        case "string": fits = value.stringValue != nil; wanted = "text"
+        case "boolean": fits = value.boolValue != nil; wanted = "true or false"
+        case "number": fits = value.doubleValue != nil; wanted = "a number"
+        case "integer": fits = value.intValue != nil; wanted = "a whole number"
+        case "array" where schema["minItems"]?.intValue == 3: return value.vec3Value == nil ? "Provide three numbers for \(name)." : nil
+        case "array":
+            guard let list = value.arrayValue else { return "Provide a list for \(name)." }
+            guard let item = schema["items"] else { return nil }
+            for (i, entry) in list.enumerated() { if let problem = mistyped(entry, item, "\(name)[\(i)]") { return problem } }
+            return nil
+        case "object":
+            guard let fields = value.objectValue else { return "Provide named values for \(name)." }
+            for (key, entry) in fields.sorted(by: { $0.key < $1.key }) {
+                if let known = schema["properties"]?[key], let problem = mistyped(entry, known, name == "arguments" ? key : "\(name).\(key)") { return problem }
+            }
+            return nil
+        default: return nil
+        }
+        return fits ? nil : "Provide \(wanted) for \(name)."
+    }
+
+    /// Runs long weight work that stops soon after the calling task is cancelled.
+    private func cancellable<T>(_ body: (WeightWork) throws -> T) async throws -> T {
+        let work = WeightWork()
+        return try await withTaskCancellationHandler { try body(work) } onCancel: { work.cancel() }
     }
 
     /// Applies a command that was prepared from `snapshot`, unless the document has moved on.
@@ -142,7 +180,8 @@ extension MCPToolRegistry {
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
         let quaternion = args["useDualQuaternion"]?.boolValue ?? object.kind.meshData?.skinBinding?.useDualQuaternion ?? false
-        let result = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: restPlace(object.id, snapshot), skeleton: rig, useDualQuaternion: quaternion)
+        let place = try restPlace(object.id, snapshot)
+        let result = try await cancellable { try HeatWeights.solve(mesh: mesh, meshWorldMatrix: place, skeleton: rig, useDualQuaternion: quaternion, work: $0) }
         _ = try await apply(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: "Weights by Shape")
         return .json(.object([
             "objectID": .string(object.id.uuidString), "skeletonID": .string(rig.id.uuidString), "weightedVertexCount": .int(Int64(result.binding.vertexWeights.count)),
@@ -179,7 +218,8 @@ extension MCPToolRegistry {
                 return id
             })
         }
-        let result = try binding.applying(tool, mesh: mesh, world: restPlace(object.id, snapshot), skeleton: rig, vertexIDs: chosen)
+        let place = try restPlace(object.id, snapshot)
+        let result = try await cancellable { try binding.applying(tool, mesh: mesh, world: place, skeleton: rig, vertexIDs: chosen, work: $0) }
         if result.changedVertices > 0 {
             _ = try await apply(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: tool.title)
         }
@@ -336,7 +376,7 @@ extension MCPToolRegistry {
             "markers": .object(Dictionary(uniqueKeysWithValues: HumanRigMarkers.Marker.allCases.map { ($0.rawValue, .from(markers[$0])) }))]
         if let problem = markers.problem { output["problem"] = .string(problem) }
         if args["preview"]?.boolValue == true { return .json(.object(output)) }
-        let made = try snapshot.humanRigCommand(objectID: object.id, markers: markers, name: args["name"]?.stringValue)
+        let made = try await cancellable { try snapshot.humanRigCommand(objectID: object.id, markers: markers, name: args["name"]?.stringValue, work: $0) }
         let after = try await apply(made.command, from: snapshot, label: "Add Human Rig")
         output["skeletonID"] = .string(made.skeletonID.uuidString)
         output["bones"] = .array((after.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) })

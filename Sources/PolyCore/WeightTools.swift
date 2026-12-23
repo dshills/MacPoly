@@ -71,45 +71,75 @@ public extension SkeletonResource {
     /// The bone on the other side of each bone. Names decide first, then the
     /// place at rest. Bones on the center line are their own counterpart, also
     /// when their name happens to end like a side.
-    func mirroredBones() -> [JointID: JointID] {
+    func mirroredBones() -> [JointID: JointID] { mirrorSides(needsPair: true).pairs }
+
+    /// World X of the plane between left and right, and the bone on the other side of each bone.
+    /// The world's zero is the plane when it fits as well as the armature's own center.
+    /// A single chain away from zero may be a limb without its other side. With `needsPair` it is not taken for a center.
+    func mirrorSides(needsPair: Bool = false) -> (center: Double, pairs: [JointID: JointID]) {
         let byName = Dictionary(grouping: joints, by: \.name)
-        let bones = HeatWeights.segments(of: self)
-        let reach = max(1e-6, BoundingBox3d(points: bones.flatMap { [$0.head, $0.tail] }).diagonal) * 0.01
-        func flip(_ p: SIMD3<Double>) -> SIMD3<Double> { [-p.x, p.y, p.z] }
-        func gap(_ a: HeatWeights.Bone, _ b: HeatWeights.Bone) -> Double {
-            max(simd_distance(flip(a.head), b.head), simd_distance(flip(a.tail), b.tail))
-        }
+        let bones = HeatWeights.segments(of: self), box = BoundingBox3d(points: bones.flatMap { [$0.head, $0.tail] })
+        let reach = max(1e-6, box.diagonal) * 0.01
         let worlds = restWorldMatrices()
-        /// Children can end a center bone off center. Its own axis still tells where it belongs.
-        func isCentered(_ i: Int) -> Bool {
-            guard simd_distance(flip(bones[i].head), bones[i].head) <= reach else { return false }
-            if gap(bones[i], bones[i]) <= reach { return true }
-            guard let m = worlds[joints[i].id], let axis = SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z).normalized() else { return false }
-            return Self.oppositeSideName(joints[i].name) == nil && abs(axis.x) < 0.01
+        let named = joints.map { Self.oppositeSideName($0.name) }
+        let lookup = Dictionary(uniqueKeysWithValues: joints.enumerated().map { ($1.id, $0) })
+        let partner = named.enumerated().map { i, name -> Int? in
+            guard let match = name.flatMap({ byName[$0] }), match.count == 1 else { return nil }
+            return lookup[match[0].id]
         }
-        var result = [JointID: JointID]()
-        for (i, bone) in joints.enumerated() {
-            if isCentered(i) { result[bone.id] = bone.id; continue }
-            if let name = Self.oppositeSideName(bone.name), let match = byName[name], match.count == 1 {
-                result[bone.id] = match[0].id
-                continue
+        /// Pairs about one plane, and how many bones lie where that plane puts them.
+        func pair(about center: Double) -> (pairs: [JointID: JointID], fitting: Int) {
+            func flip(_ p: SIMD3<Double>) -> SIMD3<Double> { [2 * center - p.x, p.y, p.z] }
+            func gap(_ a: HeatWeights.Bone, _ b: HeatWeights.Bone) -> Double {
+                max(simd_distance(flip(a.head), b.head), simd_distance(flip(a.tail), b.tail))
             }
-            if let near = bones.filter({ $0.index != i }).min(by: { gap(bones[i], $0) < gap(bones[i], $1) }), gap(bones[i], near) <= reach {
-                result[bone.id] = joints[near.index].id
+            /// Children can end a center bone off center. Its own axis still tells where it belongs.
+            func isCentered(_ i: Int) -> Bool {
+                guard simd_distance(flip(bones[i].head), bones[i].head) <= reach else { return false }
+                if gap(bones[i], bones[i]) <= reach { return true }
+                guard let m = worlds[joints[i].id], let axis = SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z).normalized() else { return false }
+                return named[i] == nil && abs(axis.x) < 0.01
             }
+            var result = [JointID: JointID](), fitting = 0
+            for (i, bone) in joints.enumerated() {
+                if isCentered(i) {
+                    result[bone.id] = bone.id
+                    if named[i] == nil { fitting += 1 }
+                } else if let other = partner[i] {
+                    result[bone.id] = joints[other].id
+                    if gap(bones[i], bones[other]) <= reach { fitting += 1 }
+                } else if let near = bones.filter({ $0.index != i }).min(by: { gap(bones[i], $0) < gap(bones[i], $1) }), gap(bones[i], near) <= reach {
+                    result[bone.id] = joints[near.index].id
+                    fitting += 1
+                }
+            }
+            // A pair has to agree from both ends.
+            return (result.filter { result[$0.value] == $0.key }, fitting)
         }
-        // A pair has to agree from both ends.
-        return result.filter { result[$0.value] == $0.key }
+        // Pairs by name say best where the middle is, also when the two sides differ a little.
+        let middles = partner.enumerated().compactMap { i, other in other.flatMap { $0 > i ? (bones[i].head.x + bones[$0].head.x) / 2 : nil } }.sorted()
+        var planes = [0.0]
+        if !middles.isEmpty {
+            let own = middles[middles.count / 2]
+            planes.insert(own, at: abs(own) > reach * 5 ? 0 : 1)
+        } else if let root = joints.firstIndex(where: { $0.parentJointID == nil }) { planes += [bones[root].head.x, box.center.x] }
+        var best = (center: 0.0, pairs: [JointID: JointID]()), most = -1
+        for center in planes where center.isFinite && most < joints.count {
+            let found = pair(about: center)
+            if needsPair, center != 0, !found.pairs.contains(where: { $0.key != $0.value }) { continue }
+            if found.fitting > most { best = (center, found.pairs); most = found.fitting }
+        }
+        return best
     }
 
     /// Which way “left to right” points in this armature, from the bones named for the left side.
     var leftSide: WeightMirrorSide {
-        let worlds = restWorldMatrices()
+        let worlds = restWorldMatrices(), center = mirrorSides().center
         var total = 0.0
         for bone in joints {
             guard let other = Self.oppositeSideName(bone.name) else { continue }
             // Swapping right for left changes the letter from r to l, so the left name sorts first.
-            total += (bone.name < other ? 1 : -1) * (worlds[bone.id]?.columns.3.x ?? 0)
+            total += (bone.name < other ? 1 : -1) * ((worlds[bone.id]?.columns.3.x ?? center) - center)
         }
         return total < 0 ? .negativeToPositive : .positiveToNegative
     }
@@ -199,10 +229,14 @@ public extension MeshSkinBinding {
                     skipped.append(vertex.id)
                     continue
                 }
+                // A bone that owns a vertex alone keeps it, and so do locked bones. Say so instead of hiding it.
+                let old = weight(forVertexID: vertex.id, jointIndex: index), wanted = Float(1 - min(1, max(0, t)))
+                let new = (0..<4).reduce(Float(0)) { $0 + (value.jointIndices[$1] == joint ? value.weights[$1] : 0) }
+                if abs(new - old) <= 1e-6, abs(new - wanted) > 1e-3 { skipped.append(vertex.id); continue }
                 store(value, vertex.id)
             }
         case .mirror(let side):
-            let pairs = skeleton.mirroredBones()
+            let (plane, pairs) = skeleton.mirrorSides()
             let lookup = Dictionary(uniqueKeysWithValues: skeleton.joints.enumerated().map { ($1.id, UInt16($0)) })
             let opposite = skeleton.joints.map { pairs[$0.id].flatMap { lookup[$0] } }
             unpaired = zip(skeleton.joints, opposite).compactMap { $1 == nil ? $0.name : nil }
@@ -210,27 +244,38 @@ public extension MeshSkinBinding {
             let vertexOfCorner = Dictionary(uniqueKeysWithValues: mesh.corners.map { ($0.id, $0.vertexID) })
             let size = BoundingBox3d(points: mesh.vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) }).diagonal
             let center = size * 1e-5, reach = size * 0.05, sign: Double = side == .positiveToNegative ? 1 : -1
+            var receivers = 0, across = 0
             for (n, vertex) in mesh.vertices.enumerated() where includes(vertex.id) {
                 if n & 1023 == 0 { try check() }
                 let p = world.transformPoint(SIMD3(pgVec3d: vertex.position))
                 // The source half stays as painted. The seam takes the average of both halves.
-                if p.x * sign > center { continue }
-                guard let hit = index.nearest(to: [-p.x, p.y, p.z], maxDistance: reach) else { skipped.append(vertex.id); continue }
+                if (p.x - plane) * sign > center { continue }
+                receivers += 1
+                guard let hit = index.nearest(to: [2 * plane - p.x, p.y, p.z], maxDistance: reach) else { skipped.append(vertex.id); continue }
+                across += 1
                 var scores = [UInt16: Float](), lost = false
                 for k in 0..<3 where hit.barycentric[k] > 1e-9 {
                     guard let id = vertexOfCorner[hit.cornerIDs[k]], let old = try? vertexWeights[id]?.scores(jointCount: count) else { lost = true; break }
                     for (joint, value) in old {
                         guard let other = opposite[Int(joint)] else { lost = true; continue }
                         scores[other, default: 0] += value * Float(hit.barycentric[k])
-                        if abs(p.x) <= center { scores[joint, default: 0] += value * Float(hit.barycentric[k]) }
+                        if abs(p.x - plane) <= center { scores[joint, default: 0] += value * Float(hit.barycentric[k]) }
                     }
                 }
                 if !lost, let value = try? Self.pack(scores, original: vertexWeights[vertex.id], locked: locks) { store(value, vertex.id) }
                 else { skipped.append(vertex.id) }
             }
+            guard receivers > 0 else {
+                throw PolyCoreError.invalidOperation("No vertex to change lies on the side that receives the weights. The armature’s center is at X \(Self.short(plane)) m.")
+            }
+            guard across > 0 else {
+                throw PolyCoreError.invalidOperation("The mesh has no matching surface on the other side of the armature’s center, at X \(Self.short(plane)) m.")
+            }
         }
         return try result()
     }
+
+    private static func short(_ value: Double) -> String { String(format: "%.3g", value) }
 
     /// One vertex with `joint` set to `value`. The other unlocked bones share the rest as before.
     internal func painted(_ id: UInt64, joint: UInt16, to value: Float, jointCount: Int, locked: Set<UInt16>) -> VertexSkinInfluence? {
