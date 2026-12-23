@@ -252,6 +252,7 @@ public final class DocumentEditorState {
     // V1.3 3D Texture Paint state
     let groomTool = GroomTool()
     let quadDraw = QuadDrawTool()
+    let knife = KnifeTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -844,7 +845,7 @@ public final class DocumentEditorState {
             show3DCursor: overlayOptions.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
-        context.sketch = quadDraw.overlay(editor: self)
+        context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self)
         return context
     }
 
@@ -1296,6 +1297,7 @@ public final class DocumentEditorState {
             next.clearComponentSelection()
         }
         history.updateSelection(next)
+        if newMode != .edit { knife.stop(editor: self) }
         if newMode == .sculpt {
             activeTool = .sculpt
         } else if activeTool == .sculpt {
@@ -2746,6 +2748,7 @@ public final class DocumentEditorState {
     public func deleteSelection() {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
+        if knife.owns(self) { knife.removeLast(editor: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
@@ -4219,6 +4222,7 @@ public final class DocumentEditorState {
         case "model.loopCut": beginLoopCutPreview()
         case "model.connect": applyMeshOperation(.connect, label: "Connect Vertices")
         case "model.knife": beginKnifePreview()
+        case "model.knifePath": knife.toggle(editor: self)
         case "model.slide": beginEdgeSlidePreview()
         case "model.vertexSlide": beginVertexSlidePreview()
         case "model.quadRemesh":

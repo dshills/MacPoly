@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + knifeSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4465,6 +4465,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "mesh_groom": return try await handleGroom(arguments)
             case "mesh_multires": return try await handleMultires(arguments)

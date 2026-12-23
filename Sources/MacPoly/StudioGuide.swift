@@ -28,6 +28,8 @@ struct StudioGuide: Equatable {
         var subject: Subject = .nothing
         var sceneIsEmpty = false
         var toolPreview: String?
+        /// The number of points clicked while the knife is out.
+        var knifePoints: Int?
         var viewingCamera: String?
         /// Set while a brush paints color onto the object.
         var isPainting = false
@@ -43,6 +45,11 @@ struct StudioGuide: Equatable {
 
         if let tool = now.toolPreview {
             steps = [Step("Move the pointer or type a value to set \(tool)"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+        } else if let points = now.knifePoints {
+            let text = points == 0 ? "Click a point, edge or face where the cut starts"
+                : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
+            steps = [Step(text)] + (points > 1 ? [Step("Apply", key: "↩")] : [])
+                + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {

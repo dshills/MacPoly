@@ -505,6 +505,39 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(help.waitForNonExistence(timeout: 5), "Escape must stop the tool.")
     }
 
+    /// Cuts the cube with real clicks and keys. Written for a free Mac, like every test here.
+    @MainActor
+    func testKnifeCutsAlongClickedPointsAndUndoes() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        app.typeKey(.tab, modifierFlags: [])
+        chooseMenu("Mesh", "Knife", in: app)
+        func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
+        let apply = element("macpoly.knife.apply")
+        XCTAssertTrue(apply.waitForExistence(timeout: 5), "The knife must show its controls.")
+        XCTAssertFalse(apply.isEnabled, "There is nothing to cut yet.")
+        let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
+        let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for x in [-18, 18, 40] { center.withOffset(CGVector(dx: x, dy: 6)).click() }
+        XCTAssertTrue(apply.isEnabled)
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(apply.isEnabled, "Two points are left.")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 5), "Return must apply the cut and put the knife away.")
+        app.menuBars.menuBarItems["Edit"].click()
+        let undo = app.menuBars.menuItems["Undo Knife"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4), "The cut must be one undo step.")
+        undo.click()
+        chooseMenu("Mesh", "Knife", in: app)
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 5), "Escape must cancel.")
+    }
+
     @MainActor
     func testGameAssetLevelsAndCollisionCanBeAuthored() throws {
         let app = launchIsolatedApp()

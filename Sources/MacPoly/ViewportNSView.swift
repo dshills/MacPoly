@@ -283,6 +283,7 @@ public final class ViewportMTKView: MTKView {
     public override func mouseExited(with event: NSEvent) {
         lastHoverPoint = nil
         editorState.quadDraw.leave(editor: editorState)
+        editorState.knife.leave(editor: editorState)
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
@@ -291,7 +292,8 @@ public final class ViewportMTKView: MTKView {
     public override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         lastHoverPoint = pt
-        if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState) {
+        if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
+            || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState) {
             renderer.recordInput()
         } else if editorState.selection.mode == .sculpt {
             updateSculptHoverCursor(at: pt)
@@ -335,7 +337,8 @@ public final class ViewportMTKView: MTKView {
             dragMode = .modalDrag(start: pt, original: original)
             return
         }
-        if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState) {
+        if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
+            || editorState.knife.press(pt, view: quadDrawView(), editor: editorState) {
             dragMode = .none
             return
         }
@@ -719,6 +722,7 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if mods.intersection([.command, .option, .control]).isEmpty, editorState.knife.key(keyCode, editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
             editorState.quadDraw.escape(editor: editorState)
             return
