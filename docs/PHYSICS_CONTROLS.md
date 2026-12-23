@@ -32,6 +32,10 @@ Numbers are checked while you type, and a wrong one says why. Return applies it 
 
 **Remove Result** takes out the solved motion and brings your own animation back. The settings stay. The same state and buttons are above the keys in the Animate workspace.
 
+## Cloth that can fold
+
+A cloth folds where its faces meet, so a plane with one face stays flat. When a cloth or soft shape has fewer than 64 faces, the panel says so and offers **Make It Finer**. It splits the faces, keeps the outline and the pinned points, and is one undo step.
+
 ## Joints
 
 Select one object to hang it on a point in the world, or two to join them, then choose **Add Joint**. The kinds are Fixed, Hinge, Ball, Slider, Spring and Distance. Objects without physics get it: the first one falls and the other becomes an obstacle.
