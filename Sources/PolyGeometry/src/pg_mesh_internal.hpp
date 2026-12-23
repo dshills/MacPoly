@@ -682,8 +682,17 @@ PGStatus cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID,
 
 // Bevel for the edit command (strict) and the modifier. Without `strict`, corners
 // supported since the first version keep their result even where a face folds.
+// The defaults give the bevel that saved scenes and recorded results rely on.
+struct BevelShape {
+    double profile = 0.5;
+    PGBevelCorner corner = PG_BEVEL_CORNER_SMOOTH;
+    bool vertices = false; // the IDs name vertices
+    bool carry = false;    // keep textures, seams and creases in place
+    std::vector<PGVertexSource>* sources = nullptr;
+    bool custom(uint32_t segments) const { return vertices || profile != 0.5 || corner != PG_BEVEL_CORNER_SMOOTH || segments > 8; }
+};
 PGStatus bevelMeshEdges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments,
-                        bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+                        bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics, const BevelShape& shape = {});
 
 // Affine matrices assembled via inverse(sourceWorld) * targetWorld can
 // accumulate roundoff in their final row. Reject genuine perspective.
