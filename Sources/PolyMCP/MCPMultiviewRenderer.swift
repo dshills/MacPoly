@@ -14,8 +14,12 @@ internal final class MCPRenderEngine: Sendable {
     private let rendererLock = OSAllocatedUnfairLock<OffscreenRenderer?>(initialState: nil)
     private let pathTracerLock = OSAllocatedUnfairLock<MetalPathTracer?>(initialState: nil)
 
-    init(evaluator: SceneEvaluator = SceneEvaluator()) {
+    /// Films for compositing graphs.
+    let compositeFilms: any FrameFilmSource
+
+    init(evaluator: SceneEvaluator = SceneEvaluator(), compositeFilms: (any FrameFilmSource)? = nil) {
         self.evaluator = evaluator
+        self.compositeFilms = compositeFilms ?? TracedFilmSource(evaluator: evaluator)
     }
 
     private func withRenderer<T>(_ body: (OffscreenRenderer) throws -> T) throws -> T {

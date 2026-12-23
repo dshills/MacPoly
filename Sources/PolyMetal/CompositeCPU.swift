@@ -189,7 +189,7 @@ public struct CompositeCPUKernel: CompositeKernel {
             }
             return map { source.at($0,$1) }
         case .effect(let effect):
-            throw CompositeError("\(effect.kind.title) cannot be calculated yet.")
+            return try CompositeEffectsCPU.render(effect, inputs: inputs, region: region, canvas: canvas, frame: frame)
         case .toDisplay8:
             return unary { p in
                 let c = p.straight

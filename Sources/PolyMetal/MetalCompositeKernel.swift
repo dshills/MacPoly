@@ -21,6 +21,8 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
     private let queue: any MTLCommandQueue
     private let pipeline: any MTLComputePipelineState
     private let broker: ResourceBroker
+    /// Compiled when a graph first uses one of the newer effects.
+    private let effects = OSAllocatedUnfairLock<CompositeEffectsMetal?>(uncheckedState: nil)
     private let counters = OSAllocatedUnfairLock(initialState: CompositeGPUStatistics())
     public var statistics: CompositeGPUStatistics { counters.withLock { $0 } }
 
@@ -142,6 +144,20 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
 
     public func process(operation: CompositeOperation, inputs: [CompositeTile], region: FilmRegion,
                         canvas: CompositeCanvas, frame: Int) throws -> [SIMD4<Float>]? {
+        if case .effect(let effect) = operation {
+            try operation.validate()
+            guard !Task.isCancelled else { throw CancellationError() }
+            let started = ProcessInfo.processInfo.systemUptime
+            let made = try autoreleasepool { try readyEffects().render(effect, inputs: inputs, region: region, canvas: canvas, frame: frame) }
+            counters.withLock {
+                $0.operations += 1
+                $0.dispatches += made.dispatches
+                $0.pixels += made.pixels.count
+                $0.maximumResidentBytes = max($0.maximumResidentBytes, made.bytes)
+                $0.milliseconds += (ProcessInfo.processInfo.systemUptime - started) * 1000
+            }
+            return made.pixels
+        }
         guard let params = try Parameters(operation, frame: frame) else {
             counters.withLock { $0.fallbacks += 1 }
             return nil
@@ -167,6 +183,15 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
         guard !Task.isCancelled else { throw CancellationError() }
         return try autoreleasepool {
             try processTile(params, inputs: inputs, region: region, support: support, canvas: canvas)
+        }
+    }
+
+    private func readyEffects() throws -> CompositeEffectsMetal {
+        try effects.withLockUnchecked { ready in
+            if let ready { return ready }
+            let made = try CompositeEffectsMetal(device: device, queue: queue, broker: broker)
+            ready = made
+            return made
         }
     }
 

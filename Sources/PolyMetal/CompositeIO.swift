@@ -76,6 +76,10 @@ public enum CompositeIO {
                                                     height: film.height, transparentBackground: true)
     }
 
+    public static func png(_ tile: CompositeTile) throws -> Data {
+        try png(film(width: tile.region.width, height: tile.region.height, pixels: tile.pixels))
+    }
+
     public static func write(_ film: LinearFilm, to url: URL, color: FilmColorConfiguration? = nil) throws {
         switch url.pathExtension.lowercased() {
         case "png": try png(film, color: color).write(to: url, options: .atomic)
