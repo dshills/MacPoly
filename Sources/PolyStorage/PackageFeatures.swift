@@ -45,9 +45,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryScene = "geometry-scene.v1"
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
+    case compositeCanvas = "composite-canvas.v1"
 
     public var minimumReader: String {
         switch self {
+        case .compositeCanvas: return "1.16.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -95,6 +97,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
+        case .compositeCanvas: return "Keep compositing operations, their places, sources and use in renders."
         case .shaderAOVs: return "Preserve named shader passes and their material bindings."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
@@ -176,8 +179,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(resource.formatVersion == 2 ? .sequenceFraming : .sequenceTimeline)
         }
         if let graph = snapshot.compositeGraph {
-            try graph.validate()
+            try graph.validateStructure()
             features.append(.compositeGraph)
+            if graph.usesCanvasFeatures { features.append(.compositeCanvas) }
             if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
                 features.append(.compositeDenoise)
             }

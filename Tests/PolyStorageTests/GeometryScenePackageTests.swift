@@ -93,8 +93,9 @@ final class GeometryScenePackageTests: XCTestCase {
             guard let contains = part("if", "requiredFeatures")?["contains"] as? [String: Any], let versions = part("then", "minimumReaderVersion")?["enum"] as? [String] else { continue }
             for name in contains["enum"] as? [String] ?? [contains["const"] as? String].compactMap({ $0 }) { allowed[name] = versions }
         }
+        // Newer readers open these too, and a project may need one for another feature.
         let new = PackageFeature.allCases.filter { $0.minimumReader == "1.14.0" }
         XCTAssertGreaterThanOrEqual(new.count, 4)
-        for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0"], feature.rawValue) }
+        for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"], feature.rawValue) }
     }
 }

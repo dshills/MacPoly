@@ -415,7 +415,7 @@ extension DocumentSnapshot {
         }
         materials[id] = material
         paintStacks[id] = change.after
-        let kept = referencedImages().union(paintImageIDs).union(referencePictureImageIDs)
+        let kept = referencedImages().union(paintImageIDs).union(referencePictureImageIDs).union(compositeGraph?.imageIDs ?? [])
         for image in mine where !kept.contains(image) { images[image] = nil }
         let now = PaintStack.decodedBytes(images.values)
         if now > PaintStack.maximumDocumentBytes, now > held { throw PaintStack.noRoom }

@@ -643,7 +643,7 @@ extension PackageCodec.DecodedScenePayload {
         )
 
         do {
-            try snapshot.compositeGraph?.validate()
+            try snapshot.compositeGraph?.validateStructure()
             try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
         } catch {

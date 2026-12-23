@@ -188,6 +188,8 @@ public struct CompositeCPUKernel: CompositeKernel {
                 source = CompositeTile(region: source.region, pixels: result)
             }
             return map { source.at($0,$1) }
+        case .effect(let effect):
+            throw CompositeError("\(effect.kind.title) cannot be calculated yet.")
         case .toDisplay8:
             return unary { p in
                 let c = p.straight

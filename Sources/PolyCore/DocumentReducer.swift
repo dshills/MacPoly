@@ -1048,7 +1048,10 @@ public enum DocumentReducer {
                     next.calibratedLighting = enabled
 
                 case .setCompositeGraph(let graph):
-                    try graph?.validate()
+                    try graph?.validateStructure()
+                    if let gone = graph?.imageIDs.first(where: { next.images[$0] == nil }) {
+                        throw CompositeError("The compositing graph uses a picture that is not in the project (\(gone.uuidString)). Import it first or choose another one.")
+                    }
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
@@ -1332,7 +1335,7 @@ public enum DocumentReducer {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.paintImageIDs)
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.paintImageIDs).union(next.compositeGraph?.imageIDs ?? [])
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }

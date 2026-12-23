@@ -64,3 +64,35 @@ extension CompositeGraphStorageTests {
         }
     }
 }
+
+extension CompositeGraphStorageTests {
+    func testCanvasFeatureIsAskedForOnlyWhereItIsUsed() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let canvas = CompositeCanvas(width: 960, height: 540), old = CompositeGraph.denoising(canvas: canvas)
+        var active = old, open = old, muted = old
+        active.isActive = false
+        open.links.removeAll()
+        muted.muted = [old.outputs[0].node]
+        var graphs = [(old, false), (active, true), (open, true), (muted, true)]
+        graphs += try CompositeLook.allCases.map { (try $0.graph(canvas: canvas, options: .init(objects: [ObjectID()])), true) }
+        for (index, (graph, isNew)) in graphs.enumerated() {
+            let package = folder.appendingPathComponent("\(index).macpoly")
+            var doc = DocumentSnapshot.makeDefault()
+            doc.compositeGraph = graph
+            let manifest = try PackageWriter().write(snapshot: doc, to: package).manifest
+            XCTAssertEqual(manifest.requiredFeatures.contains("composite-canvas.v1"), isNew, "\(index)")
+            XCTAssertEqual(manifest.minimumReaderVersion, isNew ? "1.16.0" : "1.12.0")
+            let loaded = try PackageReader().read(at: package).snapshot
+            XCTAssertEqual(loaded.compositeGraph, graph)
+            XCTAssertEqual(loaded.semanticHash(), doc.semanticHash())
+            XCTAssertFalse(loaded.isReadOnly)
+        }
+        var bad = active
+        bad.muted = [NodeID()]
+        var doc = DocumentSnapshot.makeDefault()
+        doc.compositeGraph = bad
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: folder.appendingPathComponent("Bad.macpoly")))
+    }
+}

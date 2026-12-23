@@ -23,9 +23,19 @@ public protocol FrameRenderBackend: Sendable {
 
     func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
                      transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data
+
+    /// Like the call above, with the project that the packet came from. Compositing needs it for further sources.
+    func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                     cancellationToken: RenderCancellationToken) throws -> Data
 }
 
 extension FrameRenderBackend {
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                            cancellationToken: RenderCancellationToken) throws -> Data {
+        try renderFrame(packet: packet, width: request.width, height: request.height, samplesPerPixel: samplesPerPixel,
+                        transparentBackground: request.isTransparent, cancellationToken: cancellationToken)
+    }
+
     /// Existing backends can finish their atomic operation. Multi-pass backends
     /// also check the same token between passes, before publishing a frame.
     public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
