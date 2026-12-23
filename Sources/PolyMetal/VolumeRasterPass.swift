@@ -1,0 +1,227 @@
+import Foundation
+import Metal
+import os
+import PolyCore
+import PolyEvaluation
+import simd
+
+/// Shaders for raster pictures with volumes. Scenes without volumes never compile them.
+final class VolumePipelines: @unchecked Sendable {
+    /// The usual surface shaders, which also look up the shadow of smoke.
+    let opaque, cutout, blended: any MTLRenderPipelineState
+    let shade: any MTLComputePipelineState
+    let volumes: any MTLRenderPipelineState
+
+    init(device: any MTLDevice) throws {
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        options.languageVersion = .version2_4
+        let library: any MTLLibrary
+        do { library = try device.makeLibrary(source: VolumeShaderSource.raster(), options: options) } catch {
+            throw PolyMetalError.shaderLibraryCompilationFailed("Smoke and fog: \(error.localizedDescription)")
+        }
+        func function(_ name: String) throws -> any MTLFunction {
+            guard let made = library.makeFunction(name: name) else { throw PolyMetalError.shaderFunctionNotFound(name) }
+            return made
+        }
+        let mesh = try function("mesh_vertex_instanced")
+        func surface(cutout: Bool, blends: Bool) throws -> any MTLRenderPipelineState {
+            let constants = MTLFunctionConstantValues()
+            var cutout = cutout
+            constants.setConstantValue(&cutout, type: .bool, index: 0)
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.label = "MacPoly.PBR.InSmoke"
+            descriptor.vertexFunction = mesh
+            descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
+            descriptor.depthAttachmentPixelFormat = .depth32Float
+            Self.target(descriptor, blends: blends)
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        opaque = try surface(cutout: false, blends: false)
+        cutout = try surface(cutout: true, blends: false)
+        blended = try surface(cutout: true, blends: true)
+        shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = "MacPoly.Volumes"
+        descriptor.vertexFunction = try function("smoke_vertex")
+        descriptor.fragmentFunction = try function("smoke_fragment")
+        Self.target(descriptor, blends: true)
+        volumes = try device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    /// Premultiplied source over, as the scene pass blends glass.
+    private static func target(_ descriptor: MTLRenderPipelineDescriptor, blends: Bool) {
+        let attachment = descriptor.colorAttachments[0]!
+        attachment.pixelFormat = .rgba16Float
+        attachment.isBlendingEnabled = blends
+        attachment.sourceRGBBlendFactor = .one
+        attachment.destinationRGBBlendFactor = blends ? .oneMinusSourceAlpha : .zero
+        attachment.sourceAlphaBlendFactor = .one
+        attachment.destinationAlphaBlendFactor = blends ? .oneMinusSourceAlpha : .zero
+    }
+}
+
+/// Matches `SmokeLight` in `VolumeShaderSource`.
+struct VolumeLightMap {
+    var toMap = matrix_identity_float4x4
+    var direction = SIMD4<Float>.zero
+    /// x: 1 when there is a map.
+    var info = SIMD4<UInt32>.zero
+}
+
+/// What one picture needs, made before its surfaces are drawn.
+public struct VolumeScene {
+    let binding: VolumeBinding
+    let pipelines: VolumePipelines
+    let shade: VolumeLightMap
+    let map: any MTLTexture
+}
+
+/// Draws smoke, fire and fog over a finished raster scene, front to back along each pixel's ray.
+final class VolumeRasterPass: @unchecked Sendable {
+    /// Most steps along one pixel's ray, shared by all volumes that it crosses.
+    static let renderSteps = 160, viewportSteps = 72
+    /// Pixels in one command buffer of a final picture.
+    static let bandPixels = 512 * 1024
+    private static let mapSize = (side: 128, depth: 96)
+
+    private let cache: GPUResourceCache
+    init(cache: GPUResourceCache) { self.cache = cache }
+
+    /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
+    func prepare(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, forRender: Bool, shadingMode: ShadingMode) -> VolumeScene? {
+        guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
+              let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
+        let pipelines: VolumePipelines
+        do { pipelines = try SharedShaders.volumes(device: cache.device) } catch {
+            cache.recordFailure(error.localizedDescription)
+            return nil
+        }
+        var shade = VolumeLightMap(), fromMap = matrix_identity_float4x4
+        // The first directional light that casts shadows, as in `buildLightingAndFrame`.
+        let light = frame.shadowParams.x > 0.5 ? packet.lights.first {
+            if case .directional = $0.kind { return $0.castsShadows && $0.intensity > 0 && (forRender ? $0.renderVisible : $0.viewportVisible) }
+            return false
+        } : nil
+        if let light, let fit = Self.fit(binding.volumes, direction: light.worldDirection, origin: packet.cameraPositionWorld) {
+            fromMap = fit
+            shade = VolumeLightMap(toMap: fit.inverse, direction: SIMD4(SIMD3<Float>(light.worldDirection), 0), info: [1, 0, 0, 0])
+        }
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type3D
+        descriptor.pixelFormat = .r16Float
+        let size = shade.info.x == 1 ? Self.mapSize : (side: 1, depth: 1)
+        (descriptor.width, descriptor.height, descriptor.depth) = (size.side, size.side, size.depth)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .private
+        guard let map = cache.makeResidentTexture(descriptor) else { return nil }
+        map.label = "MacPoly.Smoke.Shade"
+        if shade.info.x == 1 {
+            guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
+            encoder.label = "MacPoly.Smoke.Shade"
+            encoder.setComputePipelineState(pipelines.shade)
+            var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1)
+            encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
+            encoder.setBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 1)
+            encoder.setBytes(&fromMap, length: MemoryLayout<simd_float4x4>.stride, index: 2)
+            encoder.setTextures(binding.density, range: 0..<16)
+            encoder.setTexture(map, index: 16)
+            encoder.dispatchThreads(MTLSize(width: size.side, height: size.side, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            encoder.endEncoding()
+        }
+        return VolumeScene(binding: binding, pipelines: pipelines, shade: shade, map: map)
+    }
+
+    /// Takes the map, where each side runs from 0 to 1, to camera-relative space. It covers every box, with an empty border.
+    private static func fit(_ volumes: [EvaluatedVolume], direction: SIMD3<Double>, origin: SIMD3<Double>) -> simd_float4x4? {
+        guard let z = direction.normalized() else { return nil }
+        let x = simd_normalize(simd_cross(abs(z.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0), z)), y = simd_cross(z, x)
+        var low = SIMD3(repeating: Double.infinity), high = -low
+        for corner in volumes.flatMap(\.corners) {
+            let p = corner - origin, q = SIMD3(simd_dot(p, x), simd_dot(p, y), simd_dot(p, z))
+            low = simd_min(low, q)
+            high = simd_max(high, q)
+        }
+        let pad = simd_max(high - low, SIMD3(repeating: 1e-3)) / SIMD3(Double(mapSize.side - 4), Double(mapSize.side - 4), Double(mapSize.depth - 4)) * 2
+        low -= pad
+        high += pad
+        let size = high - low, start = x * low.x + y * low.y + z * low.z
+        guard size.isFinite, start.isFinite else { return nil }
+        return simd_float4x4(columns: (SIMD4(SIMD3<Float>(x * size.x), 0), SIMD4(SIMD3<Float>(y * size.y), 0),
+                                       SIMD4(SIMD3<Float>(z * size.z), 0), SIMD4(SIMD3<Float>(start), 1)))
+    }
+
+    /// Lets the surfaces of a scene pass look up the shadow of smoke.
+    func bindShade(_ scene: VolumeScene, encoder: any MTLRenderCommandEncoder) {
+        var shade = scene.shade
+        encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 8)
+        encoder.setFragmentTexture(scene.map, index: 7)
+    }
+
+    /// `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
+    func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
+                color: any MTLTexture, depth: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
+                forRender: Bool, rows: Range<Int>? = nil) {
+        let rows = rows ?? 0..<color.height
+        guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = color
+        descriptor.colorAttachments[0].loadAction = .load
+        descriptor.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+        encoder.label = "MacPoly.Volumes"
+        encoder.setRenderPipelineState(scene.pipelines.volumes)
+        encoder.setScissorRect(area)
+        let steps = forRender ? Self.renderSteps : Self.viewportSteps
+        var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1)
+        var frame = frame, shade = scene.shade
+        // Uniform fog needs steps only to find where shadows fall into it.
+        let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
+        var pass = (info: SIMD4<UInt32>(0, UInt32(steps), forRender ? 48 : 24, 0), shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)), 0, 0, 0))
+        encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
+        encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
+        encoder.setFragmentBytes(&pass, length: 32, index: 3)
+        lights.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 4) }
+        encoder.setFragmentTextures(scene.binding.density, range: 0..<16)
+        encoder.setFragmentTextures(scene.binding.heat, range: 16..<32)
+        encoder.setFragmentTexture(depth, index: 32)
+        encoder.setFragmentTexture(shadowMap, index: 33)
+        encoder.setFragmentTexture(cache.hdriTexture(for: packet.environment, images: packet.images), index: 34)
+        encoder.setFragmentTexture(scene.map, index: 35)
+        encoder.setFragmentSamplerState(shadowSampler, index: 0)
+        encoder.setFragmentSamplerState(cache.hdriSampler, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    /// The part of a band of rows that the boxes can cover. Nil when they are out of sight.
+    private static func area(_ volumes: [EvaluatedVolume], camera: EvaluatedCamera, width: Int, rows: Range<Int>, height: Int) -> MTLScissorRect? {
+        var low = SIMD2(Double.infinity, .infinity), high = -low
+        for volume in volumes {
+            let corners = volume.corners.map { camera.viewProjMatrix * SIMD4($0, 1) }
+            if corners.allSatisfy({ $0.w <= 1e-6 }) { continue }
+            guard corners.allSatisfy({ $0.w > 1e-6 }) else {
+                (low, high) = (SIMD2(-1, -1), SIMD2(1, 1))
+                break
+            }
+            for p in corners {
+                low = simd_min(low, SIMD2(p.x, p.y) / p.w)
+                high = simd_max(high, SIMD2(p.x, p.y) / p.w)
+            }
+        }
+        // Two pixels more leave room for the jitter between samples.
+        func pixel(_ value: Double, _ size: Int) -> Int { Int((max(-0.1, min(1.1, value)) * Double(size)).rounded(.down)) }
+        guard low.x <= high.x else { return nil }
+        let left = max(0, pixel(low.x * 0.5 + 0.5, width) - 2), right = min(width, pixel(high.x * 0.5 + 0.5, width) + 3)
+        let top = max(rows.lowerBound, pixel(0.5 - high.y * 0.5, height) - 2), bottom = min(rows.upperBound, pixel(0.5 - low.y * 0.5, height) + 3)
+        guard left < right, top < bottom else { return nil }
+        return MTLScissorRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    /// Bands of rows for a final picture, each small enough for one command buffer.
+    static func bands(width: Int, height: Int) -> [Range<Int>] {
+        let rows = max(1, bandPixels / max(1, width))
+        return stride(from: 0, to: height, by: rows).map { $0..<min(height, $0 + rows) }
+    }
+}

@@ -1,0 +1,208 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import simd
+
+/// Smoke, fire and fog for the portable path tracer. The mathematics follow `VolumeShaderSource.common` line by line.
+struct CPUVolumeTracer: Sendable {
+    private struct Volume: Sendable {
+        let medium: VolumeMedium
+        let object: ObjectID
+        let size: SIMD3<Int32>
+        /// The two stored frames around the moment. The second is empty when only the first counts.
+        let first, second: [UInt32]
+        var glows: Bool { medium.hot.x > 0 || medium.hot.y > 0 || medium.hot.z > 0 }
+    }
+
+    struct Hit { var distance = Float.infinity, index = -1, glow = SIMD3<Float>.zero }
+
+    private let volumes: [Volume]
+    static let steps = 128, shadowSteps = 48
+
+    /// Nil without visible volumes, so that other scenes run their usual code.
+    init?(packet: RenderPacket) throws {
+        let drawn = EvaluatedVolume.drawn(in: packet, forRender: true, origin: .zero)
+        guard !drawn.isEmpty else { return nil }
+        volumes = try drawn.map { volume, medium in
+            guard let bake = volume.bake, volume.volume.needsBake else {
+                return Volume(medium: medium, object: volume.objectID, size: .one, first: [], second: [])
+            }
+            let place = bake.place(at: volume.frame)
+            return Volume(medium: medium, object: volume.objectID, size: bake.dimensions, first: try VolumeTextures.cells(of: bake, frame: place.first),
+                          second: place.blend > 0 ? try VolumeTextures.cells(of: bake, frame: place.second) : [])
+        }
+    }
+
+    func color(_ index: Int) -> SIMD3<Float> { volumes[index].medium.color.xyz }
+    func object(_ index: Int) -> ObjectID { volumes[index].object }
+
+    static func random(_ state: inout UInt32) -> Float {
+        state = state &* 747796405 &+ 2891336453
+        let word = ((state >> ((state >> 28) + 4)) ^ state) &* 277803737
+        return Float(((word >> 22) ^ word) >> 8) / 16777216
+    }
+
+    /// A loop count from any number. Zero, negative and NaN give one step, and infinity gives `cap`.
+    static func count(_ wanted: Float, _ cap: Int) -> Int {
+        guard wanted > 1 else { return 1 }
+        return wanted < Float(cap) ? min(Int(wanted.rounded(.up)), cap) : cap
+    }
+
+    // MARK: - Density
+
+    private static func lattice(_ x: Int32, _ y: Int32, _ z: Int32, _ seed: UInt32) -> Float {
+        let u = UInt32(bitPattern: x) & 1023, v = UInt32(bitPattern: y) & 1023, w = UInt32(bitPattern: z) & 1023
+        var h = (u &* 0x8da6b343) ^ (v &* 0xd8163841) ^ (w &* 0xcb1ab31f) ^ (seed &* 0x9e3779b9)
+        h = (h ^ (h >> 15)) &* 0x2c1b3c6d
+        h = (h ^ (h >> 12)) &* 0x297a2d39
+        return Float((h ^ (h >> 15)) >> 8) / 16777216
+    }
+
+    private static func noise(_ p: SIMD3<Float>, _ seed: UInt32) -> Float {
+        let base = p.rounded(.down)
+        var f = p - base
+        f = f * f * (3 - 2 * f)
+        let i = SIMD3<Int32>(base)
+        func line(_ y: Int32, _ z: Int32) -> Float {
+            let a = lattice(i.x, i.y &+ y, i.z &+ z, seed), b = lattice(i.x &+ 1, i.y &+ y, i.z &+ z, seed)
+            return a + (b - a) * f.x
+        }
+        func plane(_ z: Int32) -> Float { let a = line(0, z), b = line(1, z); return a + (b - a) * f.y }
+        let a = plane(0), b = plane(1)
+        return a + (b - a) * f.z
+    }
+
+    private static func smoothstep(_ low: Float, _ high: Float, _ x: Float) -> Float {
+        let t = min(1, max(0, (x - low) / (high - low)))
+        return t * t * (3 - 2 * t)
+    }
+
+    static func fog(_ v: VolumeMedium, _ place: SIMD3<Float>) -> Float {
+        let q = simd_clamp(place, .zero, .one)
+        var amount: Float = 1
+        if v.fog.y > 0 {
+            for axis in 0..<3 { amount *= smoothstep(0, v.fog.y, 1 - abs(2 * q[axis] - 1)) }
+        }
+        if v.fog.x > 0 { amount *= exp(-q.y * v.fog.x) }
+        if v.fog.z > 0 {
+            let p = q * v.noiseScale.xyz + v.noiseShift.xyz
+            let n = (noise(p, v.mask.y) * 2 + noise(p * 2 + 17, v.mask.y)) / 3
+            amount *= 1 - v.fog.z * smoothstep(0.25, 0.75, n)
+        }
+        return amount
+    }
+
+    /// Mixes the eight cells around a place, holding the outermost cells, as the GPU does.
+    private static func mix(_ cells: [UInt32], _ size: SIMD3<Int32>, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
+        let top = SIMD3<Float>(Float(size.x), Float(size.y), Float(size.z)), p = simd_clamp(q, .zero, .one) * top - 0.5
+        let base = p.rounded(.down), f = p - base, low = SIMD3<Int32>(base)
+        var sum = SIMD2<Float>.zero
+        for corner in 0..<8 as Range<Int32> {
+            let step = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
+            let at = pointwiseMin(pointwiseMax(low &+ step, .zero), size &- 1)
+            let w = (step.x == 1 ? f.x : 1 - f.x) * (step.y == 1 ? f.y : 1 - f.y) * (step.z == 1 ? f.z : 1 - f.z)
+            sum += value(UInt32(littleEndian: cells[Int(at.x) + Int(size.x) * (Int(at.y) + Int(size.y) * Int(at.z))])) * w
+        }
+        return sum
+    }
+
+    private func sample(_ volume: Volume, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
+        let first = Self.mix(volume.first, volume.size, q, value)
+        guard !volume.second.isEmpty else { return first }
+        return first + (Self.mix(volume.second, volume.size, q, value) - first) * volume.medium.cool.w
+    }
+
+    private func density(_ volume: Volume, _ q: SIMD3<Float>) -> Float {
+        if volume.medium.cells.w > 0.5 { return volume.medium.color.w * Self.fog(volume.medium, q) }
+        let now = sample(volume, q) { SIMD2(Float(Float16(bitPattern: UInt16(truncatingIfNeeded: $0))), 0) }.x
+        // A damaged bake can hold infinity or NaN.
+        return now > 0 ? volume.medium.color.w * min(now, 65_504) : 0
+    }
+
+    private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD3<Float> {
+        let now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
+        let cool = volume.medium.cool.xyz
+        return (cool + (volume.medium.hot.xyz - cool) * now.x) * now.y
+    }
+
+    // MARK: - Rays
+
+    private struct Span {
+        var start, step: SIMD3<Float>, from, to, cells: Float
+        func count(_ cap: Int) -> Int { CPUVolumeTracer.count((to - from) * cells, cap) }
+    }
+
+    private static func cross(_ medium: VolumeMedium, _ origin: SIMD3<Float>, _ direction: SIMD3<Float>, _ limit: Float) -> Span? {
+        let start = (medium.toBox * SIMD4(origin, 1)).xyz, step = (medium.toBox * SIMD4(direction, 0)).xyz
+        let inverse = 1 / step.replacing(with: SIMD3(repeating: 1e-12), where: simd_abs(step) .< 1e-12)
+        let a = -start * inverse, b = (1 - start) * inverse
+        let from = max(0, simd_reduce_max(simd_min(a, b))), to = min(limit, simd_reduce_min(simd_max(a, b)))
+        guard to > from, to.isFinite, (0..<3).allSatisfy({ start[$0].isFinite && step[$0].isFinite }) else { return nil }
+        return Span(start: start, step: step, from: from, to: to, cells: simd_reduce_max(simd_abs(step) * medium.cells.xyz))
+    }
+
+    /// The share of light that gets through every volume.
+    func through(origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32) -> Float {
+        var depth: Float = 0
+        for volume in volumes {
+            guard let span = Self.cross(volume.medium, origin, direction, limit) else { continue }
+            let steps = span.count(Self.shadowSteps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
+            for s in 0..<steps {
+                depth += density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size)) * size
+                if depth > 24 { return 0 }
+            }
+        }
+        return exp(-depth)
+    }
+
+    /// Chooses where a ray scatters, in proportion to the light removed there, and adds up the glow on its way.
+    func travel(origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32) -> Hit {
+        var hit = Hit()
+        var events = SIMD8<Float>(repeating: .infinity)
+        for (i, volume) in volumes.enumerated() {
+            guard let span = Self.cross(volume.medium, origin, direction, limit) else { continue }
+            let steps = span.count(Self.steps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
+            var left = -log(max(1 - Self.random(&random), 1e-8))
+            for s in 0..<steps {
+                let removed = density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size))
+                if removed * size > left {
+                    events[i] = span.from + Float(s) * size + left / removed
+                    break
+                }
+                left -= removed * size
+            }
+            if events[i] < hit.distance { (hit.distance, hit.index) = (events[i], i) }
+        }
+        for (i, volume) in volumes.enumerated() where volume.glows {
+            var end = limit
+            for k in volumes.indices where k != i { end = min(end, events[k]) }
+            guard let span = Self.cross(volume.medium, origin, direction, end) else { continue }
+            let steps = span.count(Self.steps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
+            var through: Float = 1
+            for s in 0..<steps where through > 1e-4 {
+                let q = span.start + span.step * (span.from + (Float(s) + offset) * size)
+                let removed = density(volume, q), passes = exp(-removed * size)
+                hit.glow += glow(volume, q) * (through * (removed * size > 1e-4 ? (1 - passes) / removed : size))
+                through *= passes
+            }
+        }
+        return hit
+    }
+
+    func phase(_ index: Int, along: Float) -> Float {
+        let g = volumes[index].medium.hot.w, d = max(1 + g * g - 2 * g * along, 1e-6)
+        return (1 - g * g) / (4 * .pi * d * d.squareRoot())
+    }
+
+    func turn(_ index: Int, _ direction: SIMD3<Float>, random: inout UInt32) -> SIMD3<Float> {
+        let g = volumes[index].medium.hot.w, u = Self.random(&random), angle = 2 * Float.pi * Self.random(&random)
+        var along = 1 - 2 * u
+        if abs(g) > 1e-3 {
+            let r = (1 - g * g) / (1 - g + 2 * g * u)
+            along = max(-1, min(1, (1 + g * g - r * r) / (2 * g)))
+        }
+        let side = max(0, 1 - along * along).squareRoot()
+        let x = simd_normalize(simd_cross(abs(direction.x) < 0.8 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0), direction))
+        return simd_normalize(direction * along + (x * cos(angle) + simd_cross(direction, x) * sin(angle)) * side)
+    }
+}

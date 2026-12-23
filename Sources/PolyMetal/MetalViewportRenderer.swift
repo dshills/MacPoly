@@ -988,7 +988,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         hdrDesc.usage = [.renderTarget, .shaderRead]
         hdrDesc.storageMode = .private
         let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
-        depthDesc.usage = [.renderTarget]
+        depthDesc.usage = packet.volumes.isEmpty ? [.renderTarget] : [.renderTarget, .shaderRead]
         depthDesc.storageMode = .private
         let bgraDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         bgraDesc.usage = [.renderTarget, .shaderRead]

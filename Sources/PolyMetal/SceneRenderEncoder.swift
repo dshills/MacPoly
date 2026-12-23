@@ -147,6 +147,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
+    let volumes: VolumeRasterPass
     private let overlayBuffers = OSAllocatedUnfairLock(initialState: OverlayBuffers())
 
     func discardOverlays() {
@@ -189,6 +190,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         self.device = device
         self.pipelines = pipelines
         self.cache = cache
+        volumes = VolumeRasterPass(cache: cache)
 
         let shadowDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .depth32Float,
@@ -705,11 +707,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         forRender: Bool,
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
-        viewportTable: ViewportDrawTable? = nil
+        viewportTable: ViewportDrawTable? = nil,
+        volumes: VolumeScene? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
         var metrics = PassMetrics()
+        // Callers that split the work over several command buffers prepare the volumes and draw them on their own.
+        let smoke = volumes ?? self.volumes.prepare(commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, forRender: forRender, shadingMode: shadingMode)
 
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = colorTarget
@@ -813,8 +818,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
+        let blendedPipeline = smoke?.pipelines.blended ?? pipelines.pbrXRayPipeline
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline :
-            (xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline))
+            (xRay ? blendedPipeline : smoke?.pipelines.opaque ?? pipelines.pbrOpaquePipeline))
+        if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
         Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
@@ -830,7 +837,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
-        if !xRay && !studio { binder.pipelines = (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline) }
+        if !xRay && !studio {
+            binder.pipelines = smoke.map { ($0.pipelines.opaque, $0.pipelines.cutout) } ?? (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline)
+        }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
@@ -888,7 +897,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
             binder.pipelines = nil
-            encoder.setRenderPipelineState(pipelines.pbrXRayPipeline)
+            encoder.setRenderPipelineState(blendedPipeline)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
             let forward = packet.activeCamera.forward
@@ -897,7 +906,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }, blendOnly: true)
         }
         encoder.endEncoding()
+        if volumes == nil, let smoke {
+            encodeVolumes(smoke, commandBuffer: commandBuffer, packet: packet, frameUniforms: frameUniforms, lights: lights,
+                          colorTarget: colorTarget, depthTarget: depthTarget, shadowMap: shadowMap, forRender: forRender)
+        }
         return metrics
+    }
+
+    /// Draws the volumes over a finished scene pass, for all rows or for a band of them.
+    func encodeVolumes(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frameUniforms: FrameUniforms,
+                       lights: [LightUniform], colorTarget: any MTLTexture, depthTarget: any MTLTexture, shadowMap: (any MTLTexture)?,
+                       forRender: Bool, rows: Range<Int>? = nil) {
+        volumes.encode(scene, commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, color: colorTarget,
+                       depth: depthTarget, shadowMap: shadowMap ?? fallbackShadowTexture, shadowSampler: pipelines.shadowCompareSampler,
+                       forRender: forRender, rows: rows)
     }
 
     // MARK: - Pass 3a: Linear Accumulation (4x Spatial Supersampling)

@@ -2692,6 +2692,10 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+#if MACPOLY_VOLUMES
+    constant SmokeLight& smokeLight [[buffer(8)]],
+    texture3d<float> smokeMap [[texture(7)]],
+#endif
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -2848,6 +2852,9 @@ fragment float4 pbr_fragment_instanced(
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
                     shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+#if MACPOLY_VOLUMES
+                    shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
+#endif
                     shadowUsed = true;
                 }
             } else if (kind == 3u) {
