@@ -33,6 +33,7 @@ public final class ViewportMTKView: MTKView {
         case modalDrag(start: NSPoint, original: ModalToolSession)
         case gizmoDrag
         case sculpt
+        case sculptOutline
         case texturePaint
     }
 
@@ -297,7 +298,7 @@ public final class ViewportMTKView: MTKView {
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState) {
             renderer.recordInput()
         } else if editorState.selection.mode == .sculpt {
-            updateSculptHoverCursor(at: pt)
+            if !editorState.sculptTool.owns(editorState) { updateSculptHoverCursor(at: pt) }
         } else if editorState.modalSession != nil {
             renderer.recordInput()
             handleModalPointerMove(to: pt)
@@ -341,6 +342,10 @@ public final class ViewportMTKView: MTKView {
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState) {
             dragMode = .none
+            return
+        }
+        if editorState.sculptTool.press(pt, view: quadDrawView(), editor: editorState) {
+            dragMode = .sculptOutline
             return
         }
         guard let token = selectionContext() else {
@@ -479,8 +484,14 @@ public final class ViewportMTKView: MTKView {
         case .gizmoDrag:
             continueGizmoDrag(to: pt)
 
+        case .sculptOutline:
+            _ = editorState.sculptTool.drag(pt, editor: editorState)
+
         case .sculpt:
-            if let hit = pickSurfaceForSculpt(at: pt) {
+            if let ray = worldRayForViewportPoint(pt), let point = editorState.sculptDragPoint(origin: ray.origin, direction: ray.direction) {
+                editorState.continueSculptStroke(worldPoint: point, worldNormal: -ray.direction,
+                                                 pressure: event.subtype == .tabletPoint ? Double(event.pressure) : 1)
+            } else if let hit = pickSurfaceForSculpt(at: pt) {
                 let tablet = event.subtype == .tabletPoint
                 let pressure = tablet ? Double(event.pressure) : 1.0
                 let tilt = tablet ? SIMD2(Double(event.tilt.x), Double(event.tilt.y)) : .zero
@@ -543,6 +554,9 @@ public final class ViewportMTKView: MTKView {
 
         case .sculpt:
             editorState.endSculptStroke()
+
+        case .sculptOutline:
+            _ = editorState.sculptTool.release(editor: editorState)
 
         case .texturePaint:
             editorState.endTexturePaintStroke()
@@ -747,6 +761,10 @@ public final class ViewportMTKView: MTKView {
         if keyCode == 53 && editorState.isTexturePaintModeEnabled {
             editorState.cancelTexturePaintStroke()
             dragMode = .none
+            return
+        }
+        if keyCode == 53 && editorState.sculptTool.owns(editorState) {
+            editorState.sculptTool.escape(editor: editorState)
             return
         }
         if keyCode == 53 && editorState.selection.mode == .sculpt {

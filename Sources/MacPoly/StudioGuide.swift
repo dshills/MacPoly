@@ -30,6 +30,8 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// The number of points clicked while the knife is out.
         var knifePoints: Int?
+        /// What releasing the outline does, while a sculpt outline tool is out.
+        var sculptOutline: String?
         var viewingCamera: String?
         /// Set while a brush paints color onto the object.
         var isPainting = false
@@ -50,6 +52,8 @@ struct StudioGuide: Equatable {
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
             steps = [Step(text)] + (points > 1 ? [Step("Apply", key: "↩")] : [])
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
+        } else if let result = now.sculptOutline {
+            steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {

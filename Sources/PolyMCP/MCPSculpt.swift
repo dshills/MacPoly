@@ -4,7 +4,7 @@ import simd
 
 extension MCPToolRegistry {
     private static let faceSetActions = ["list", "fromMask", "fromParts", "fromUVs", "fromSharpEdges", "fromMaterials",
-                                         "grow", "shrink", "hide", "isolate", "remove", "showAll", "clear"]
+                                         "grow", "shrink", "hide", "show", "isolate", "remove", "showAll", "clear"]
     private static let protections: [(String, SculptAutoMask)] = [
         ("faceSet", .faceSet), ("connected", .connected), ("openBorders", .openBorders), ("cavities", .cavities), ("edges", .edges)
     ]
@@ -13,7 +13,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [
             "protect": S.array(items: S.string("Protection", enumValues: protections.map(\.0)),
-                               description: "Leave parts alone automatically. faceSet and connected keep the stroke on the face set or connected part where it starts. openBorders, cavities and edges stay as they are."),
+                               description: "Leave parts alone automatically. faceSet and connected keep the stroke on the face set or connected part where it starts. openBorders, cavities and edges stay as they are. Pose uses only faceSet and connected."),
             "protectAmount": S.number("How strongly cavities and edges are protected, 0 to 1 (default 1)."),
             "stamp": S.string("Built-in grayscale stamp.", enumValues: SculptStampPattern.allCases.map(\.rawValue)),
             "stampPath": S.string("Picture on disk to use as the stamp instead. White is high. Read at up to 1024 pixels a side."),
@@ -43,7 +43,7 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
                     "action": S.string("Operation", enumValues: faceSetActions),
-                    "set": S.integer("Set number from list. Needed for grow, shrink, hide, isolate and remove."),
+                    "set": S.integer("Set number from list. Needed for grow, shrink, hide, show, isolate and remove."),
                     "angle": S.number("Degrees that count as a sharp edge for fromSharpEdges, 1 to 180 (default 30).")
                 ], required: ["object", "action"])),
             MCPToolSchema(name: "mesh_sculpt_mask", description: "Change the sculpt mask: grow, shrink, blur, sharpen, add cavities or edges, clear, invert, or mask inside an outline. extract makes a new closed object from the masked faces.",
@@ -220,6 +220,7 @@ extension MCPToolRegistry {
         case "grow": .grow(try set())
         case "shrink": .shrink(try set())
         case "hide": .hide(try set())
+        case "show": .show(try set())
         case "isolate": .isolate(try set())
         case "remove": .remove(try set())
         case "showAll": .showAll
@@ -269,15 +270,11 @@ extension MCPToolRegistry {
 
     func handleSculptTrim(_ args: [String: JSONValue], world: (SceneObject, DocumentSnapshot) throws -> simd_double4x4) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let (object, id, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let (object, id, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let mode = args["mode"]?.stringValue ?? "cut"
         guard ["cut", "fill"].contains(mode) else { throw invalid("mode is cut or fill.") }
         let shape = try outline(args, world: try world(object, snapshot))
-        var surface = try snapshot.sculptSurface(id)
-        if surface.sculpt == nil, args["autoTriangulate"]?.boolValue ?? true, mesh.faces.contains(where: { $0.cornerCount != 3 }) {
-            surface = SculptSurface(meshID: id, base: try mesh.commitTriangulate().get().mesh, sculpt: nil)
-        }
-        let command = try surface.trimming(shape, fill: mode == "fill")
+        let command = try snapshot.trimmingSculpt(id, shape, fill: mode == "fill", splitsFaces: args["autoTriangulate"]?.boolValue ?? true)
         let output = try await publish(command, from: snapshot, label: command.undoLabel)
         guard let result = output.meshes[id] else { throw invalid("The mesh is missing.") }
         let report = try result.inspect().get()

@@ -2194,7 +2194,9 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             dv.vertexID = c.vertexID;
             dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
             dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
+            // The viewport reads mask and face set from one number. Without sets it is the mask alone.
             dv.mask = mask;
+            if (fi != kInvalidIdx) if (const uint32_t set = (facesData[fi].flags & PG_FACE_SET_BITS) >> PG_FACE_SET_SHIFT) dv.mask += 2.0f * float(set);
             outVerts[ci] = dv;
         };
 
