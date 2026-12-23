@@ -54,7 +54,7 @@ public enum AssetCatalog {
         let manifest = try object("manifest.json", in: package, limits: limits)
         guard manifest["format"]?.stringValue == PolyStorageModule.packageFormatTag else { throw LibraryError("“\(package.lastPathComponent)” is not a MacPoly project.") }
         guard manifest["requiredFeatures"]?.arrayValue?.contains(where: { $0.stringValue == PackageFeature.assetMarks.rawValue }) == true else { return [] }
-        guard let project = manifest["documentID"]?.stringValue.flatMap(DocumentID.init(uuidString:)) else { throw LibraryError("“\(package.lastPathComponent)” is damaged.") }
+        guard let project = manifest["documentUUID"]?.stringValue.flatMap(DocumentID.init(uuidString:)) else { throw LibraryError("“\(package.lastPathComponent)” is damaged.") }
         let scene = try object("scene.json", in: package, limits: limits)
         // A project can hold linked assets without offering any.
         guard let list = scene["assets"] else { return [] }
