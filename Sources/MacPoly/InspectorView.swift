@@ -2129,6 +2129,9 @@ public struct InspectorView: View {
                         }
                     }
 
+                    RigToolsCard(editor: editorState, skeletonID: effectiveSelectedID,
+                                 dualQuaternion: activeMeshData?.skinBinding?.useDualQuaternion ?? bindUseDualQuaternion)
+
                     // 2. Active Mesh Skinning Controls
                     if let obj = activeObject, let mData = activeMeshData {
                         Divider()

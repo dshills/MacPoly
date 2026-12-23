@@ -619,6 +619,23 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, tooltip) in [
+            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas. Run again to stop."),
+            ("rig.paintWeights", "Paint Weights", "Paint how strongly the selected mesh follows each bone. Run again to stop."),
+            ("rig.human", "Add Human Rig", "Place a ready skeleton inside the selected body."),
+            ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
+            ("rig.pastePose", "Paste Pose", "Paste the copied pose."),
+            ("rig.pasteMirroredPose", "Paste Mirrored Pose", "Paste the copied pose with left and right swapped."),
+            ("rig.resetPose", "Reset Pose", "Put the selected bones, or all bones, back to rest."),
+            ("animate.motionTrails", "Motion Trails", "Show or hide the path of the selection.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
+                if id == "animate.motionTrails" { return .enabled }
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return .enabled
+            }
+        }
+
         for mode in FaceMergeMode.allCases {
             reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
                 tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",

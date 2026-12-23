@@ -254,6 +254,7 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let knife = KnifeTool()
+    let rig = RigTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -562,6 +563,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        rig.close()
         clearPaintStroke()
         previews.close()
         playbackEvaluation?.cancel()
@@ -849,14 +851,16 @@ public final class DocumentEditorState {
             options: overlayOptions,
             selection: selection,
             gizmo: gizmo,
-            brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,
+            brushCursor: selection.mode == .sculpt ? activeBrushCursor : rig.brushCursor(in: self),
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
             weightHeatmapPoints: heatmapPoints,
             show3DCursor: overlayOptions.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
-        context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? references.marks(in: self)
+        context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? rig.overlay(editor: self) ?? references.marks(in: self)
+        rig.trails.add(to: &context.sketch, editor: self)
+        context.weights = rig.weights.surface(in: self)
         context.references = references.overlays(in: self)
         return context
     }
@@ -1011,7 +1015,7 @@ public final class DocumentEditorState {
         }
     }
 
-    private func handleHistoryCommitResult(
+    func handleHistoryCommitResult(
         _ result: HistoryCommitResult,
         retryCommand: DocumentCommand?
     ) -> Bool {
@@ -1304,6 +1308,7 @@ public final class DocumentEditorState {
         }
         history.updateSelection(next)
         if newMode != .edit { knife.stop(editor: self) }
+        if newMode != .object { rig.stop(editor: self) }
         if newMode == .sculpt {
             activeTool = .sculpt
         } else if activeTool == .sculpt {
@@ -1347,6 +1352,7 @@ public final class DocumentEditorState {
     }
 
     public func selectAll() {
+        if rig.isPosing(self) { rig.selectAll(editor: self); return }
         updateSelection { sel in
             switch sel.mode {
             case .object:
@@ -1590,8 +1596,8 @@ public final class DocumentEditorState {
 
         let label = gizmoActionLabel(for: session.tool)
 
-        if references.selected(in: self) != nil {
-            guard references.beginDrag(in: self) else { return false }
+        if rig.isPosing(self) || references.selected(in: self) != nil {
+            guard rig.isPosing(self) ? rig.beginDrag(session, in: self) : references.beginDrag(in: self) else { return false }
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
@@ -1657,6 +1663,10 @@ public final class DocumentEditorState {
             delta.translationDelta = snapped
         }
         activeGizmoReadout = delta.readoutLabel
+        if rig.isDragging {
+            rig.drag(delta, session: session, in: self)
+            return
+        }
         if references.isDragging {
             references.drag(delta, session: session, in: self)
             return
@@ -1765,6 +1775,7 @@ public final class DocumentEditorState {
         }
         let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
         clearGizmoDragState()
+        if rig.isDragging { return rig.endDrag(in: self) }
         if references.isDragging { return references.endDrag(in: self) }
 
         let result = history.commitPreview(policy: .warn)
@@ -1796,6 +1807,7 @@ public final class DocumentEditorState {
         guard activeGizmoDrag != nil || !gizmoBaseTransforms.isEmpty else { return }
         clearGizmoDragState()
         references.cancelDrag()
+        rig.cancelDrag()
         history.cancelPreview()
         statusBannerMessage = nil
         reevaluateScene()
@@ -2036,6 +2048,12 @@ public final class DocumentEditorState {
     }
 
     public func beginModalTransform(_ kind: ModalTransformKind) {
+        // While a rig is posed, these keys pick the tool that turns the bones. They must never move the object behind it.
+        if rig.owns(self) {
+            if rig.isPosing(self), kind != .extrudeEdges { setActiveGizmoTool(kind == .move ? .translate : kind == .rotate ? .rotate : .scale) }
+            onRequestViewportRedraw?()
+            return
+        }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2771,6 +2789,7 @@ public final class DocumentEditorState {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
+        if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
         if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
@@ -4131,6 +4150,7 @@ public final class DocumentEditorState {
     }
 
     public func insertKeyframeForActiveSelection() {
+        if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
             return
@@ -4295,6 +4315,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
         default: break
         }
@@ -4368,6 +4389,7 @@ public final class DocumentEditorState {
     }
 
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
+        if rig.owns(self) { return rig.pivot(in: self) }
         if let picture = references.selected(in: self) { return references.pivot(of: picture) }
         if pivotMode == .cursor3D {
             return selection.cursor3D
@@ -4422,6 +4444,7 @@ public final class DocumentEditorState {
     }
 
     public func constraintBasisMatrix() -> simd_double3x3 {
+        if rig.isPosing(self) { return rig.basis(in: self) }
         if let picture = references.selected(in: self), transformSpace == .local || activeGizmoTool == .scale {
             return picture.frame
         }

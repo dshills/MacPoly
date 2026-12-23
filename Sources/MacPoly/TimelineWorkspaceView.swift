@@ -212,6 +212,8 @@ public struct TimelineWorkspaceView: View {
             .help("Make a full turn that loops, in one click")
             .accessibilityIdentifier("macpoly.timeline.turntableMenu")
 
+            TrailButton(editor: editorState)
+
             if let clip = active {
                 Button("Keys…") {
                     editorState.stopPlayback()
