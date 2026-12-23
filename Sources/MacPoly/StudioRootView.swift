@@ -41,6 +41,8 @@ public struct StudioRootView: View {
             StudioToolbar(editor: editorState, chrome: chrome, colors: colors,
                           reduceMotion: reduceMotion || editorState.preferences.effectiveReduceMotion)
         }
+        .overlay { if chrome.isDropTarget { DropOutline() } }
+        .dropDestination(for: URL.self) { urls, _ in chrome.receive(urls) } isTargeted: { chrome.isDropTarget = $0 }
         .environment(\.studioColors, colors)
         .tint(colors.accent)
         .onChange(of: editorState.workspace) { chrome.panel = nil }

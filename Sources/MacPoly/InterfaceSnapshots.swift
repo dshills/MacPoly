@@ -300,6 +300,6 @@ struct InterfacePicture {
         InterfacePicture("model-large", example: "SciFiSpacecraft", size: NSSize(width: 2560, height: 1400)) { editor($0).shadingMode = .sceneLit },
         InterfacePicture("export-light", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500) { $0.exportGLBAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ]
+    ] + references
 }
 #endif

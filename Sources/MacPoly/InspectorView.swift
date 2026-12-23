@@ -262,6 +262,8 @@ public struct InspectorView: View {
                             objectConstraintsSection(obj)
                             PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
                             measurementsSection
+                        } else if let picture = editorState.references.selected(in: editorState) {
+                            ReferenceInspector(editor: editorState, picture: picture).id(picture.id)
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "cursorarrow.click.2")

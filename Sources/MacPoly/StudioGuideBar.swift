@@ -32,6 +32,7 @@ struct StudioGuideBar: View {
             default: .other
             }
         }
+        if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
         return StudioGuide(now)
     }
 

@@ -61,6 +61,12 @@ struct AddPanel: View {
                 kind: .camera(CameraData()))
     ]
 
+    private static let pictures: [Entry] = [
+        Entry(id: "reference", title: "Reference Picture", symbol: "photo.badge.plus", keywords: "image blueprint photo background plan") {
+            $0.references.chooseFiles(in: $0)
+        }
+    ]
+
     private static let models: [Entry] = [
         .mesh("Palace", "building.columns", name: "OrientalPalace", lift: 0, keywords: "samarkand") { try SilkRoadFantasyGenerators.orientalPalace() },
         .mesh("Stupa", "building", name: "HimalayanStupa", lift: 0, keywords: "himalayan temple") { try HimalayanAlpineGenerators.himalayanStupa() },
@@ -95,8 +101,9 @@ struct AddPanel: View {
                         }
                     }
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
+                    group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.lights, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }

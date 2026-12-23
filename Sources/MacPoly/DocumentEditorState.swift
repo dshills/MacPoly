@@ -252,6 +252,7 @@ public final class DocumentEditorState {
     // V1.3 3D Texture Paint state
     let groomTool = GroomTool()
     let quadDraw = QuadDrawTool()
+    let references = ReferenceTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -472,6 +473,7 @@ public final class DocumentEditorState {
         switch selection.mode {
         case .object:
             let count = selection.selectedObjectIDs.count
+            if let picture = references.selected(in: self) { return "Picture: \(picture.name)" }
             if count == 0 { return "Nothing selected" }
             if count == 1, let name = activeObject?.name {
                 return "Object: \(name)"
@@ -846,7 +848,8 @@ public final class DocumentEditorState {
             show3DCursor: overlayOptions.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
-        context.sketch = quadDraw.overlay(editor: self)
+        context.sketch = quadDraw.overlay(editor: self) ?? references.marks(in: self)
+        context.references = references.overlays(in: self)
         return context
     }
 
@@ -882,13 +885,6 @@ public final class DocumentEditorState {
             reportTransientError("Auto-Repair failed: \(err.localizedDescription)")
             return nil
         }
-    }
-
-    /// V2.0 Replace active document snapshot from a USD/USDZ import.
-    public func replaceDocumentFromImport(snapshot newSnapshot: DocumentSnapshot) {
-        self.snapshot = newSnapshot
-        self.selection = newSnapshot.defaultInitialSelection
-        self.reevaluateScene()
     }
 
     /// V2.0 Run deterministic rigid-body drop simulation on visible mesh objects and bake into an undoable AnimationClip.
@@ -1228,6 +1224,7 @@ public final class DocumentEditorState {
         }
         var next = history.currentSelection
         mutate(&next)
+        if !next.selectedObjectIDs.isEmpty { references.deselect() }
         history.updateSelection(next)
         reevaluateScene()
     }
@@ -1377,6 +1374,7 @@ public final class DocumentEditorState {
     }
 
     public func clearSelection() {
+        if !hasActivePreview { references.deselect() }
         updateSelection { sel in
             if sel.mode == .object {
                 sel.selectedObjectIDs.removeAll()
@@ -1492,6 +1490,7 @@ public final class DocumentEditorState {
         if !bounds.isValid && !selection.selectedObjectIDs.isEmpty {
             bounds = evaluatedBounds(Array(selection.selectedObjectIDs))
         }
+        if let picture = references.selected(in: self) { bounds = BoundingBox3d(points: picture.corners) }
         if !bounds.isValid {
             bounds = currentPacket?.sceneBounds ?? .empty
         }
@@ -1582,6 +1581,14 @@ public final class DocumentEditorState {
 
         let label = gizmoActionLabel(for: session.tool)
 
+        if references.selected(in: self) != nil {
+            guard references.beginDrag(in: self) else { return false }
+            activeGizmoDrag = session
+            activeGizmoReadout = nil
+            hoveredGizmoHandle = session.handle
+            onRequestViewportRedraw?()
+            return true
+        }
         if selection.mode == .object {
             guard !selection.selectedObjectIDs.isEmpty else { return false }
             for oid in selection.selectedObjectIDs {
@@ -1641,6 +1648,10 @@ public final class DocumentEditorState {
             delta.translationDelta = snapped
         }
         activeGizmoReadout = delta.readoutLabel
+        if references.isDragging {
+            references.drag(delta, session: session, in: self)
+            return
+        }
         let label = gizmoActionLabel(for: session.tool)
 
         if selection.mode == .object {
@@ -1745,6 +1756,7 @@ public final class DocumentEditorState {
         }
         let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
         clearGizmoDragState()
+        if references.isDragging { return references.endDrag(in: self) }
 
         let result = history.commitPreview(policy: .warn)
         let committed: Bool
@@ -1774,6 +1786,7 @@ public final class DocumentEditorState {
     public func cancelGizmoPreview() {
         guard activeGizmoDrag != nil || !gizmoBaseTransforms.isEmpty else { return }
         clearGizmoDragState()
+        references.cancelDrag()
         history.cancelPreview()
         statusBannerMessage = nil
         reevaluateScene()
@@ -2748,6 +2761,7 @@ public final class DocumentEditorState {
     public func deleteSelection() {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
+        if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
         if selection.mode == .edit {
             applyMeshOperation(.delete, label: "Delete Components")
         } else {
@@ -4343,6 +4357,7 @@ public final class DocumentEditorState {
     }
 
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
+        if let picture = references.selected(in: self) { return references.pivot(of: picture) }
         if pivotMode == .cursor3D {
             return selection.cursor3D
         }
@@ -4396,6 +4411,9 @@ public final class DocumentEditorState {
     }
 
     public func constraintBasisMatrix() -> simd_double3x3 {
+        if let picture = references.selected(in: self), transformSpace == .local || activeGizmoTool == .scale {
+            return picture.frame
+        }
         if transformSpace == .custom, let customBasis { return customBasis }
         if transformSpace == .local, let activeID = selection.activeObjectID,
            let m = currentPacket?.worldMatrices[activeID]?.upperLeft3x3 {

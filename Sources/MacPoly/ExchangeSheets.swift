@@ -37,11 +37,12 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind,
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, source: URL? = nil,
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
+        self._importSourceURL = State(initialValue: source)
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
     }
 
@@ -73,7 +74,10 @@ public struct ExchangeSheetContainerView: View {
         .background(colors.window)
         .environment(\.studioColors, colors)
         .tint(colors.accent)
-        .onAppear { runPreflight() }
+        .onAppear {
+            runPreflight()
+            if case .importOBJ = kind { refreshOBJBoundsPreview() }
+        }
         .onDisappear {
             checking?.cancel()
             importing?.cancel()
@@ -418,9 +422,9 @@ public struct ExchangeSheetContainerView: View {
 
         func review(_ doc: DocumentSnapshot) -> ExchangeConversionReport {
             switch self {
-            case .glb(let opts): GLBExporter.preflightGLBExport(snapshot: doc, options: opts)
-            case .usdz(let opts): USDExporter.preflightUSDExport(snapshot: doc, options: opts)
-            case .obj(let opts): OBJExchange.preflightOBJExport(snapshot: doc, options: opts)
+            case .glb(let opts): GLBExporter.preflightGLBExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
+            case .usdz(let opts): USDExporter.preflightUSDExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
+            case .obj(let opts): OBJExchange.preflightOBJExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
             }
         }
 

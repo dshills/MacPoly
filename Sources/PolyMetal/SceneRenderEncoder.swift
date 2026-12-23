@@ -1155,7 +1155,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     mark.positions.map { OverlayVertex(position: Self.relPos($0, camPos), color: mark.color, pointSize: mark.size) }
                 }
             }
-            encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+            encoder.setDepthStencilState(xRay || sketch.isOnTop ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
             encoder.setCullMode(.none)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)

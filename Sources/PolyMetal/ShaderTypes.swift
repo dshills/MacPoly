@@ -314,6 +314,8 @@ public struct SketchOverlayState: Sendable {
     public var triangles: [Mark] = []
     public var lines: [Mark] = []
     public var points: [Mark] = []
+    /// Drawn over everything, for marks that belong to no surface.
+    public var isOnTop = false
     public init() {}
 }
 
@@ -334,6 +336,8 @@ public struct ViewportBackdrop: Sendable, Equatable {
 public struct ViewportOverlayContext: Sendable {
     /// Linear colours of a gradient behind the scene while editing. Finished pictures never use it.
     public var backdrop: ViewportBackdrop? = nil
+    /// Pictures to model against. Only the interactive viewport draws them.
+    public var references: [ReferenceOverlay] = []
     public var options: OverlayOptions
     public var selection: SelectionState
     public var gizmo: GizmoOverlayState?

@@ -90,6 +90,14 @@ public enum ExchangeRegistry {
                                  selection: SelectionState? = nil, frame: Int? = nil,
                                  sidecars: Bool = false, expandObjectSelection: Bool = true,
                                  dracoBits: Int? = nil, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
+        check(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars,
+              expandObjectSelection: expandObjectSelection, dracoBits: dracoBits, gameAssets: gameAssets)
+            .notingReferencePictures(in: snapshot)
+    }
+
+    private static func check(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
+                              selection: SelectionState?, frame: Int?, sidecars: Bool, expandObjectSelection: Bool,
+                              dracoBits: Int?, gameAssets: GameAssetConvention?) -> ExchangeConversionReport {
         if let gameAssets, !GameAssetConvention.supported(by: format).contains(gameAssets) {
             return .init(errors: [.init(code: "exchange.profile", severity: .error,
                 message: "\(gameAssets.displayName) detail levels and collision are not available for \(format.rawValue.uppercased()).",
@@ -129,6 +137,16 @@ public enum ExchangeRegistry {
                              approved: Set<ExchangeLossCode> = [], sidecars: Bool = false,
                              overwrite: Bool = false, expandObjectSelection: Bool = true,
                              dracoBits: Int? = nil, gameAssets: GameAssetConvention? = nil) throws -> ExchangeConversionReport {
+        try publish(format, snapshot: snapshot, to: url, selection: selection, frame: frame, approved: approved,
+                    sidecars: sidecars, overwrite: overwrite, expandObjectSelection: expandObjectSelection,
+                    dracoBits: dracoBits, gameAssets: gameAssets)
+            .notingReferencePictures(in: snapshot)
+    }
+
+    private static func publish(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,
+                                selection: SelectionState?, frame: Int?, approved: Set<ExchangeLossCode>, sidecars: Bool,
+                                overwrite: Bool, expandObjectSelection: Bool,
+                                dracoBits: Int?, gameAssets: GameAssetConvention?) throws -> ExchangeConversionReport {
         guard url.pathExtension.lowercased() == format.rawValue else {
             throw ExchangeError.invalidInput("The destination extension does not match the selected profile.")
         }
@@ -188,5 +206,16 @@ public enum ExchangeRegistry {
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
         default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot)
         }
+    }
+}
+
+extension ExchangeConversionReport {
+    /// Reference pictures guide the artist and are not part of the model, so leaving them out needs a note, not an approval.
+    public func notingReferencePictures(in snapshot: DocumentSnapshot) -> Self {
+        let note = "Reference pictures stay in MacPoly."
+        guard !snapshot.referencePictures.isEmpty, !isBlocked, !informationalNotes.contains(note) else { return self }
+        var result = self
+        result.informationalNotes.append(note)
+        return result
     }
 }

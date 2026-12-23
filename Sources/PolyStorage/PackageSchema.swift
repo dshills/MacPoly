@@ -1378,7 +1378,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "drawing", "tracking", "sequenceTimeline",
+        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1688,6 +1688,10 @@ public enum PackageCodec {
                          "language": .string(text.language.rawValue), "body": .string(text.body)])
             })
         }
+        if !snapshot.referencePictures.isEmpty {
+            try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
+            sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
+        }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1745,6 +1749,7 @@ public enum PackageCodec {
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
+        let referencePictures: [ReferencePicture]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
@@ -2510,6 +2515,7 @@ public enum PackageCodec {
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
             textBlocks: textBlocks,
+            referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,

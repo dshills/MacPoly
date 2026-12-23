@@ -26,6 +26,8 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.sceneIsEmpty = true }[0].contains("Choose Add"))
         XCTAssertTrue(guide { $0.subject = .mesh; $0.tool = "Rotate" }[0].contains("rings"))
         XCTAssertTrue(guide { $0.mode = .edit; $0.domain = .edge }[0].contains("an edge"))
+        XCTAssertTrue(guide { $0.subject = .picture; $0.sceneIsEmpty = true }[0].contains("real size"))
+        XCTAssertTrue(guide { $0.subject = .lockedPicture }[0].contains("Unlock"))
         XCTAssertTrue(guide { $0.mode = .edit; $0.domain = .face; $0.componentCount = 1 }.contains("Extrude"))
         XCTAssertTrue(guide { $0.workspace = .uvMaterials; $0.isPainting = true; $0.subject = .mesh }[0].contains("paint"))
         XCTAssertTrue(guide { $0.workspace = .uvMaterials; $0.isUnwrapping = true; $0.subject = .mesh }[0].contains("flat"))

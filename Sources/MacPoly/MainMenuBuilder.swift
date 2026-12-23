@@ -125,6 +125,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import USD / USDZ…", action: #selector(StudioWindowController.importUSDZAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import STL (3D Print)…", action: #selector(StudioWindowController.importSTLAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Add Reference Pictures…", action: #selector(StudioWindowController.addReferencePicturesAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Export GLB (glTF 2.0)…", action: #selector(StudioWindowController.exportGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Current Pose GLB…", action: #selector(StudioWindowController.exportCurrentPoseGLBAction(_:)), keyEquivalent: "")

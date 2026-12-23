@@ -195,6 +195,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
+    public var referencePictures: [ReferencePicture]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
@@ -232,6 +233,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
         textBlocks: [TextBlock] = [],
+        referencePictures: [ReferencePicture] = [],
         drawing: DrawingProject? = nil,
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
@@ -267,6 +269,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
         self.textBlocks = textBlocks
+        self.referencePictures = referencePictures
         self.drawing = drawing
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
@@ -695,6 +698,21 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(text.name)
             feedString(text.language.rawValue)
             feedString(text.body)
+        }
+        for picture in referencePictures {
+            feedTag("reference-pictures.v1")
+            feedString(picture.id.uuidString)
+            feedString(picture.name)
+            feedString(picture.imageID.uuidString)
+            feedVec3(picture.position)
+            feedVec4(picture.rotation.xyzw)
+            feedDouble(picture.size.x)
+            feedDouble(picture.size.y)
+            feedDouble(picture.opacity)
+            for flag in [picture.flipHorizontal, picture.flipVertical, picture.isVisible, picture.isLocked, picture.onlyStraightOn] {
+                feedBool(flag)
+            }
+            feedString(picture.depth.rawValue)
         }
         if let drawing {
             feedTag("drawing.v1")
