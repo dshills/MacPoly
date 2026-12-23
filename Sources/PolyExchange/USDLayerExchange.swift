@@ -14,7 +14,9 @@ public struct USDVariant: Sendable {
 /// executable. No original input URL is given to the resolver. Convert a crate
 /// as one layer, enumerate and rebase authorized assets, then compose the copy.
 public enum USDLayerExchange {
-    static var hasConverter: Bool { FileManager.default.isExecutableFile(atPath: "/usr/bin/usdcat") }
+    /// Part of macOS. Tests point it elsewhere.
+    @TaskLocal static var converter = "/usr/bin/usdcat"
+    static var hasConverter: Bool { FileManager.default.isExecutableFile(atPath: converter) }
     private static let limit = 512 << 20
 
     private static func temporary<T>(_ body: (URL) throws -> T) throws -> T {
@@ -26,13 +28,16 @@ public enum USDLayerExchange {
     }
 
     private static func convert(_ file: URL, to ext: String, flatten: Bool = false) throws -> Data {
-        guard hasConverter else { throw ExchangeError.unsupportedFeature("Install macOS USD tools for layer or crate conversion.") }
+        guard hasConverter else { 
+            throw ExchangeError.unsupportedFeature("macOS reads this kind of USD file with its own tool, \(converter), which is missing from this Mac. " +
+                "Update or reinstall macOS, or save the file as USD text (.usda) without other layers in the app that made it.")
+        }
         let folder = file.deletingLastPathComponent()
         let result = folder.appendingPathComponent(UUID().uuidString + "." + ext)
         let log = folder.appendingPathComponent(UUID().uuidString + ".log")
         defer { try? FileManager.default.removeItem(at: result); try? FileManager.default.removeItem(at: log) }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/usdcat")
+        process.executableURL = URL(fileURLWithPath: converter)
         process.currentDirectoryURL = folder
         process.environment = ["PATH":"/usr/bin:/bin","HOME":folder.path,"TMPDIR":folder.path]
         process.arguments = [file.path, "-o", result.path] + (flatten ? ["--flatten","--skipSourceFileComment"] : [])
@@ -64,81 +69,127 @@ public enum USDLayerExchange {
     public static func read(from url: URL, authorizedRoot: URL? = nil) throws -> USDImportResult {
         let main = try ExchangeFiles.read(url)
         let name = url.deletingPathExtension().lastPathComponent
-        if url.pathExtension.lowercased() == "usdz" {
+        if main.starts(with: [0x50, 0x4B, 0x03, 0x04]) || url.pathExtension.lowercased() == "usdz" {
             return try USDImporter.importUSDZ(data: main, name: name)
         }
-        let root = try authorizedRoot.map(ExchangeRoot.init)
-        return try temporary { folder in
+        return try compose(main, at: url.standardizedFileURL.resolvingSymlinksInPath(), files: authorizedRoot.map { .folder(try ExchangeRoot($0)) }, name: name)
+    }
+
+    /// Where a layer may find the files it names.
+    enum Files {
+        case folder(ExchangeRoot)
+        case archive([String: Data])
+
+        func resolve(_ token: String, from layer: URL) throws -> URL {
+            switch self {
+            case .folder(let root): return try root.resolve(token, relativeTo: layer)
+            case .archive(let files):
+                let folder = Array(layer.pathComponents.dropFirst().dropLast())
+                // A plain path is looked up beside the layer first, then from the top of the archive.
+                for base in token.hasPrefix(".") ? [folder] : [folder, []] {
+                    var names = base, inside = true
+                    for part in token.split(separator: "/", omittingEmptySubsequences: false) where part != "." {
+                        if part == ".." { inside = inside && names.popLast() != nil } else { names.append(String(part)) }
+                    }
+                    let path = names.joined(separator: "/")
+                    if inside, files[path] != nil { return URL(fileURLWithPath: "/" + path) }
+                }
+                throw ExchangeError.invalidInput("The USDZ archive does not contain ‘\(token)’.")
+            }
+        }
+
+        func load(_ token: String, from layer: URL, limit: Int) throws -> Data {
+            switch self {
+            case .folder(let root): return try root.read(token, relativeTo: layer, maximumBytes: limit)
+            case .archive(let files):
+                let path = try resolve(token, from: layer).path.dropFirst()
+                guard let data = files[String(path)], data.count <= limit else { throw ExchangeError.invalidInput("The USD scene is too large.") }
+                return data
+            }
+        }
+    }
+
+    /// Reads one layer with everything it refers to, all of it through `files`.
+    static func compose(_ main: Data, at url: URL, files: Files?, name: String) throws -> USDImportResult {
+        try temporary { folder in
             var remaining = limit - main.count
-            var active = Set<URL>(), names = [URL:String](), images = [String:Data]()
-            var composed = false
-            let matcher = try NSRegularExpression(pattern: #"@([^@\r\n]+)@"#)
-            func stage(_ bytes: Data, source: URL) throws -> String {
-                guard active.count < 32, active.insert(source).inserted, names.count < 256 else {
-                    throw ExchangeError.invalidInput("Cyclic or over-budget USD composition.")
-                }
+            var active = Set<URL>(), names = [URL: String](), images = [String: USDImage](), warnings = [String]()
+
+            func parse(_ bytes: Data, _ index: Int) throws -> USDReader {
+                guard remaining >= 0 else { throw ExchangeError.invalidInput("The USD scene is too large.") }
+                guard bytes.starts(with: "PXR-USDC".utf8) else { return try USDReader(bytes) }
+                let crate = folder.appendingPathComponent("Layer\(index).usdc")
+                try bytes.write(to: crate)
+                defer { try? FileManager.default.removeItem(at: crate) }
+                let text = try convert(crate, to: "usda")
+                remaining -= text.count
+                guard remaining >= 0 else { throw ExchangeError.invalidInput("The USD scene is too large.") }
+                return try USDReader(text)
+            }
+
+            /// Copies a layer beside the others, with every path in it pointing at a copy.
+            func stage(_ layer: USDReader, source: URL) throws -> String {
+                guard active.count < 32, active.insert(source).inserted else { throw ExchangeError.invalidInput("The USD layers refer to each other in a loop.") }
                 defer { active.remove(source) }
-                let index = names.count
-                let filename = "Layer\(index).usda"
+                let filename = names[source] ?? "Layer\(names.count).usda"
                 names[source] = filename
-                var ascii = bytes
-                if bytes.starts(with: "PXR-USDC".utf8) {
-                    let crate = folder.appendingPathComponent("Layer\(index).usdc")
-                    try bytes.write(to: crate)
-                    ascii = try convert(crate, to: "usda")
-                    remaining -= ascii.count
-                }
-                guard remaining >= 0, let text = String(data: ascii, encoding: .utf8),
-                      text.hasPrefix("#usda 1.0"), !text.contains("@@@"), !text.contains("`"),
-                      !text.contains("\u{0}"), !text.contains("assetPaths.timeSamples") else {
-                    throw ExchangeError.invalidInput("Expected a bounded USD layer with literal relative asset paths.")
-                }
-                if ["subLayers", "references", "variantSet", "payload", "inherits", "specializes"].contains(where: text.contains) {
-                    composed = true
-                }
-                let count = text.utf8.filter { $0 == 64 }.count
-                guard count <= 8192 else { throw ExchangeError.invalidInput("Too many USD references.") }
-                let matches = matcher.matches(in: text, range: NSRange(text.startIndex..., in: text))
-                guard count == matches.count * 2 else { throw ExchangeError.invalidInput("Malformed USD asset references.") }
-                var normalized = "", last = text.startIndex
-                for match in matches {
-                    try Task.checkCancellation()
-                    guard let root, let range = Range(match.range, in: text) else {
-                        throw ExchangeError.invalidInput("Choose an authorized directory to resolve USD assets.")
-                    }
-                    let token = String(text[range].dropFirst().dropLast())
-                    let resolved = try root.resolve(token, relativeTo: source)
-                    guard !active.contains(resolved) else { throw ExchangeError.invalidInput("Cyclic USD reference.") }
-                    let entry: String
-                    if let existing = names[resolved] { entry = existing }
-                    else {
-                        let blob = try root.read(token, relativeTo: source, maximumBytes: remaining)
-                        remaining -= blob.count
-                        let ext = resolved.pathExtension.lowercased()
-                        switch ext {
-                        case "usda","usdc","usd":
-                            entry = try stage(blob, source: resolved)
-                        case "png","jpeg","jpg":
-                            guard names.count < 256 else { throw ExchangeError.invalidInput("Too many USD assets.") }
-                            entry = "Image\(names.count)." + ext
-                            images[entry] = blob
-                            names[resolved] = entry
-                            try blob.write(to: folder.appendingPathComponent(entry))
-                        default: throw ExchangeError.unsupportedFeature("Unsupported USD asset type " + ext)
-                        }
-                    }
-                    normalized += text[last..<range.lowerBound] + "@" + entry + "@"
+                var text = Data(), last = 0
+                for range in layer.assets {
+                    text += layer.data[last..<range.lowerBound] + Data(try entry(layer.text(range), from: source).utf8)
                     last = range.upperBound
                 }
-                normalized += text[last...]
-                try Data(normalized.utf8).write(to: folder.appendingPathComponent(filename))
+                text += layer.data[last...]
+                try text.write(to: folder.appendingPathComponent(filename))
                 return filename
             }
-            let mainLayer = folder.appendingPathComponent(try stage(main, source: url.standardizedFileURL.resolvingSymlinksInPath()))
-            let data = try composed ? convert(mainLayer, to: "usda", flatten: true) : ExchangeFiles.read(mainLayer)
-            guard let text = String(data: data, encoding: .utf8) else { throw ExchangeError.invalidInput("Invalid USD data.") }
-            return try USDImporter.parseUSDA(text: text.replacingOccurrences(of: "@" + folder.path + "/", with: "@"),
-                                             embeddedFiles: images, name: name)
+
+            func entry(_ token: String, from source: URL) throws -> String {
+                try Task.checkCancellation()
+                let ext = (token as NSString).pathExtension.lowercased()
+                let isLayer = ["usd", "usda", "usdc"].contains(ext)
+                guard isLayer || ["png", "jpg", "jpeg"].contains(ext) else {
+                    warnings.append("The linked file ‘\(token)’ was left out. MacPoly opens USD layers and PNG or JPEG images.")
+                    return "Omitted"
+                }
+                guard let files else {
+                    if isLayer { throw ExchangeError.invalidInput("This USD file uses other layers, such as ‘\(token)’. Choose the folder that holds them.") }
+                    warnings.append("The image ‘\(token)’ is a separate file. Choose its folder to include it.")
+                    return "Omitted"
+                }
+                do {
+                    let resolved = try files.resolve(token, from: source)
+                    guard !active.contains(resolved) else { throw ExchangeError.invalidInput("The USD layers refer to each other in a loop.") }
+                    if let known = names[resolved] { return known }
+                    guard names.count < 4096 else { throw ExchangeError.invalidInput("The USD scene uses too many files.") }
+                    let blob = try files.load(token, from: source, limit: remaining)
+                    remaining -= blob.count
+                    if isLayer { return try stage(parse(blob, names.count), source: resolved) }
+                    let filename = "Image\(names.count)." + ext
+                    names[resolved] = filename
+                    images[filename] = USDImage(name: resolved.deletingPathExtension().lastPathComponent, data: blob)
+                    return filename
+                } catch let error as ExchangeError where !isLayer {
+                    warnings.append("The image ‘\(token)’ was left out. \(error.localizedDescription)")
+                    return "Omitted"
+                }
+            }
+
+            names[url] = "Layer0.usda"
+            var layer = try parse(main, 0)
+            if layer.isComposed {
+                let first = folder.appendingPathComponent(try stage(layer, source: url))
+                layer = try USDReader(convert(first, to: "usda", flatten: true))
+                var builder = USDSceneBuilder(layer: layer, images: images, usesCopies: true, name: name, warnings: warnings)
+                return try builder.build()
+            }
+            active.insert(url)
+            var found = [String: USDImage](), tried = Set<String>()
+            for range in layer.assets {
+                let token = layer.text(range)
+                if tried.insert(token).inserted { found[token] = images[try entry(token, from: url)] }
+            }
+            var builder = USDSceneBuilder(layer: layer, images: found, usesCopies: false, name: name, warnings: warnings)
+            return try builder.build()
         }
     }
 

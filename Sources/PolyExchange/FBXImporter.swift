@@ -196,7 +196,7 @@ public struct FBXImporter {
     }
 
     /// Objects cannot be scaled to nothing, so keep them just visible to the maths.
-    private static func usable(_ scale: SIMD3<Double>) -> SIMD3<Double> {
+    static func usable(_ scale: SIMD3<Double>) -> SIMD3<Double> {
         var result = scale
         for i in 0..<3 where abs(result[i]) < 1e-5 { result[i] = result[i] < 0 ? -1e-5 : 1e-5 }
         return result

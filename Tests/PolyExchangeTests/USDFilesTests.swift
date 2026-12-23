@@ -1,0 +1,327 @@
+import Foundation
+import PolyCore
+import simd
+import XCTest
+@testable import PolyExchange
+
+/// USD files with binary layers, from this app, from Blender's USD library and from nowhere good.
+final class USDFilesTests: XCTestCase {
+    private struct Measure: Decodable { let meshes: Int, points: Int, low: [Double], high: [Double] }
+
+    private static let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let fixtures = project.appendingPathComponent("Fixtures/Parity/usd")
+
+    private func sandbox() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private static func measures(_ file: String) throws -> [String: Measure] {
+        try JSONDecoder().decode([String: Measure].self, from: Data(contentsOf: fixtures.appendingPathComponent(file)))
+    }
+
+    /// Bounds from placed points, as the fixture script takes them.
+    private static func bounds(_ snapshot: DocumentSnapshot) throws -> (low: SIMD3<Double>, high: SIMD3<Double>) {
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for object in snapshot.objects.values {
+            guard let id = object.kind.meshData?.meshID else { continue }
+            let world = try snapshot.worldMatrix(objectID: object.id), mesh = try XCTUnwrap(snapshot.meshes[id])
+            let (a, b, c, d) = world.columns
+            // Plain numbers, because the largest examples have millions of vertices.
+            for axis in 0..<3 {
+                let x = a[axis], y = b[axis], z = c[axis], w = d[axis]
+                var least = low[axis], most = high[axis]
+                for vertex in mesh.vertices {
+                    let p = vertex.position, value = x * p.x + y * p.y + z * p.z + w
+                    if value < least { least = value }
+                    if value > most { most = value }
+                }
+                low[axis] = least
+                high[axis] = most
+            }
+        }
+        return (low, high)
+    }
+
+    private static func problem(_ result: USDImportResult, _ expected: Measure) throws -> String? {
+        guard result.importedMeshCount == expected.meshes else { return "\(result.importedMeshCount) meshes instead of \(expected.meshes): \(result.warnings)" }
+        let (low, high) = try bounds(result.snapshot)
+        let error = max(simd_distance(low, SIMD3(expected.low)), simd_distance(high, SIMD3(expected.high)))
+        let size = simd_distance(SIMD3(expected.low), SIMD3(expected.high))
+        return error > 1e-5 * max(1, size) ? "bounds are off by \(error)" : nil
+    }
+
+    // MARK: - Files
+
+    /// Mesh counts and bounds were taken with the USD library, not with this reader.
+    func testEveryBundledExampleReopens() throws {
+        let expected = try Self.measures("examples.json"), folder = Self.project.appendingPathComponent("Examples")
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".usdz") }
+        XCTAssertEqual(Set(files), Set(expected.keys), "Run Scripts/Parity/usd_blender.py after changing the examples.")
+        // The largest first, so that no lane ends up alone with one.
+        let ordered = files.sorted { expected[$0]?.points ?? 0 > expected[$1]?.points ?? 0 }
+        let lock = NSLock()
+        nonisolated(unsafe) var failures = [String](), next = 0
+        // Each lane can hold over a gigabyte of text and geometry.
+        DispatchQueue.concurrentPerform(iterations: min(8, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))) { _ in
+            while let name = lock.withLock({ () -> String? in
+                defer { next += 1 }
+                return next < ordered.count ? ordered[next] : nil
+            }) {
+                autoreleasepool {
+                    var problem: String?
+                    do {
+                        let result = try ExchangeRegistry.read(.usdz, from: folder.appendingPathComponent(name))
+                        let meshes = result.snapshot.objects.values.count { $0.kind.meshData != nil }
+                        let value = USDImportResult(snapshot: result.snapshot, importedObjectCount: 0, importedMeshCount: meshes, importedMaterialCount: 0,
+                                                    importedImageCount: 0, warnings: result.report.warnings.map(\.message))
+                        problem = try Self.problem(value, expected[name]!)
+                    } catch { problem = error.localizedDescription }
+                    if let problem { lock.withLock { failures.append("\(name): \(problem)") } }
+                }
+            }
+        }
+        XCTAssertEqual(failures, [])
+    }
+
+    /// Centimetres with Z up, pivots, matrices, copies of a second binary layer, and images, all inside one archive.
+    func testLayeredArchiveFromAnotherWriter() throws {
+        let url = Self.fixtures.appendingPathComponent("layers.usdz")
+        let result = try USDLayerExchange.read(from: url), scene = result.snapshot
+        XCTAssertNil(try Self.problem(result, XCTUnwrap(Self.measures("expected.json")["layers.usdz"])))
+
+        func object(_ name: String) throws -> SceneObject { try XCTUnwrap(scene.objects.values.first { $0.name == name }, name) }
+        func data(_ name: String) throws -> MeshObjectData { try XCTUnwrap(object(name).kind.meshData, name) }
+        // The copies share one mesh and one material, with every image in its place.
+        let copies = try ["Copy0", "Copy1", "Copy2"].map(data)
+        XCTAssertEqual(Set(copies.map(\.meshID)).count, 1)
+        let material = try XCTUnwrap(copies[0].materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0] })
+        XCTAssertEqual(material.name, "Painted")
+        XCTAssertEqual(material.baseColorFactor, [0.5, 0.25, 1, 1])
+        XCTAssertEqual(material.clearcoatFactor, 0.35, accuracy: 1e-6)
+        for (binding, name) in [(material.baseColorTexture, "color"), (material.metallicRoughnessTexture, "packed"), (material.normalTexture, "bump"), (material.emissiveTexture, "glow")] {
+            let binding = try XCTUnwrap(binding, name)
+            XCTAssertEqual(scene.images[binding.imageID]?.name, name)
+            XCTAssertEqual(scene.images[binding.imageID]?.width, 2)
+            XCTAssertEqual(binding.wrapS, .clampToEdge)
+            XCTAssertEqual(binding.wrapT, .mirroredRepeat)
+        }
+        let block = try XCTUnwrap(scene.meshes[copies[0].meshID])
+        XCTAssertEqual(block.uvLayers.map(\.name), ["UVMap"])
+        XCTAssertFalse(block.isReadOnlyPreview)
+
+        let tint = try XCTUnwrap(data("Mesh").materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0] })
+        XCTAssertEqual(tint.baseColorFactor.y, 0.4, accuracy: 1e-6)
+        XCTAssertFalse(try object("Hidden").renderVisible)
+        guard case .camera(let camera) = try object("Lens").kind, case .perspective(let length) = camera.projection else { return XCTFail("No camera") }
+        XCTAssertEqual(length, 72, accuracy: 0.01)
+        XCTAssertEqual(camera.nearClip, 0.1, accuracy: 1e-6)
+        guard case .light(let lamp) = try object("Lamp").kind, case .area(let width, let height) = lamp.kind else { return XCTFail("No light") }
+        XCTAssertEqual([width, height, lamp.intensity], [2, 1, 12])
+
+        // This box is wound outwards, which turns it inside out in a left-handed mesh.
+        let mirrored = try XCTUnwrap(scene.meshes[data("Mirrored").meshID]).triangulateDisplay().get().displayMesh
+        let v = mirrored.vertices, i = mirrored.indices
+        func point(_ k: Int) -> SIMD3<Float> { let p = v[Int(i[k])].position; return [p.x, p.y, p.z] }
+        XCTAssertLessThan(simd_dot(simd_cross(point(1) - point(0), point(2) - point(0)), point(0) + point(1) + point(2)), 0)
+
+        for text in ["Sphere items", "Motion was left out", "‘Ball’", "‘Moving’"] {
+            XCTAssertTrue(result.warnings.contains { $0.contains(text) }, "\(text) is missing from \(result.warnings)")
+        }
+    }
+
+    func testBinaryLayerThroughEveryEntry() throws {
+        let folder = try sandbox(), scene = DocumentSnapshot.makeDefault()
+        let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        let url = folder.appendingPathComponent("Scene.usdc")
+        _ = try USDLayerExchange.write(scene, to: url, options: options)
+        let bytes = try Data(contentsOf: url)
+        XCTAssertTrue(bytes.starts(with: "PXR-USDC".utf8))
+        let archive = USDZArchiveWriter.buildArchive(entries: [(name: "Scene.usdc", data: bytes)])
+        XCTAssertEqual(try USDImporter.importUSD(data: bytes).importedMeshCount, scene.meshes.count)
+        XCTAssertEqual(try USDImporter.importUSD(data: archive).importedMeshCount, scene.meshes.count)
+        // The bytes decide, not the extension.
+        let other = folder.appendingPathComponent("Other.usd")
+        try archive.write(to: other)
+        XCTAssertEqual(try ExchangeRegistry.read(.usd, from: other).snapshot.meshes.count, scene.meshes.count)
+    }
+
+    func testMissingConverterSaysWhatToDo() throws {
+        let archive = Self.fixtures.appendingPathComponent("layers.usdz")
+        try USDLayerExchange.$converter.withValue("/usr/bin/no-such-usdcat") {
+            XCTAssertThrowsError(try USDLayerExchange.read(from: archive)) {
+                let text = $0.localizedDescription
+                XCTAssertTrue(text.contains("/usr/bin/no-such-usdcat"), text)
+                XCTAssertTrue(text.contains("macOS") && text.contains(".usda"), text)
+            }
+            // Text without other layers never needs it.
+            let result = try USDImporter.importUSD(data: Data(Self.triangle.utf8))
+            XCTAssertEqual(result.importedMeshCount, 1)
+        }
+    }
+
+    // MARK: - Text
+
+    private static let triangle = """
+    #usda 1.0
+    (
+      metersPerUnit = 1
+      upAxis = "Y"
+    )
+    def Mesh "Leaf" {
+      int[] faceVertexCounts = [3]
+      int[] faceVertexIndices = [0, 1, 2]
+      point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1e0, -0.0)]
+    }
+
+    """
+
+    func testTextOutsideTheUsualLayout() throws {
+        let text = """
+        #usda 1.0
+        (
+            doc = \"\"\"Braces } and ( in text, and me@example.com\"\"\"
+            customLayerData = { string note = "}" , dictionary inner = { double n = 1 } }
+            upAxis = "Z"
+            metersPerUnit = 0.01
+        )
+        # def Xform "Comment" {
+        class Mesh "Hull" {
+            int[] faceVertexCounts = [3, 2, 3]
+            int[] faceVertexIndices = [0, 1, 2, 0, 1, 1, 3, 2]
+            point3f[] points.timeSamples = {
+                0: [(0, 0, 0), (100, 0, 0), (0, 100, 0),
+                    (100, 100, 0)],
+                10: [(0, 0, 5), (100, 0, 5), (0, 100, 5), (100, 100, 5)],
+            }
+            color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)] ( interpolation = "vertex" )
+        }
+        def "Untyped" ( kind = "component" )
+        {
+            double3 xformOp:translate.timeSamples = {
+                0: (100, 0, 200),
+                10: (0, 0, 0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            def Mesh "Copy" ( prepend references = </Hull> ) { }
+            def Mesh "Off" ( active = false references = </Hull> ) { }
+            over "Nothing" { }
+        }
+        def Mesh "Loop" ( references = </Loop> ) { }
+
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8)), scene = result.snapshot
+        XCTAssertEqual(Set(scene.objects.values.map(\.name)), ["Untyped", "Loop"])
+        XCTAssertEqual(result.importedMeshCount, 1)
+        let mesh = try XCTUnwrap(scene.meshes.values.first)
+        XCTAssertEqual(mesh.vertexCount, 4)
+        XCTAssertEqual(mesh.faceCount, 2, "A face with two corners is no face.")
+        XCTAssertEqual(mesh.colorLayers.map(\.name), ["displayColor"])
+        let placed = try XCTUnwrap(scene.objects.values.first { $0.name == "Untyped" })
+        let corner = try scene.worldMatrix(objectID: placed.id) * SIMD4(0, 1, 0, 1)
+        XCTAssertLessThan(simd_distance(corner, [1, 2, -1, 1]), 1e-6)
+        XCTAssertTrue(result.warnings.contains { $0.contains("Motion was left out") })
+        XCTAssertTrue(result.warnings.contains { $0.contains("‘Loop’") })
+    }
+
+    func testNumbersReadExactly() throws {
+        var generator = SystemRandomNumberGenerator()
+        var values = [0, -0.0, 1, 0.1, 1e22, 1e23, 1.7976931348623157e308, 5e-324, 123456789012345680000, 0.000001234]
+        for _ in 0..<2000 { values.append(Double(bitPattern: UInt64.random(in: 0...UInt64.max, using: &generator))) }
+        values = values.filter(\.isFinite)
+        let text = "#usda 1.0\ndef \"A\" {\n double[] v = [" + values.map { "\($0)" }.joined(separator: ", ") + "]\n}\n"
+        let reader = try USDReader(Data(text.utf8))
+        let range = try XCTUnwrap(reader.prims["/A"]?.properties["v"]?.value)
+        XCTAssertEqual(reader.numbers(range, limit: .max), values)
+        let words = try USDReader(Data("#usda 1.0\ndef \"A\" {\n double[] v = [None, inf, 2, nan, 3]\n}\n".utf8))
+        let odd = try words.numbers(XCTUnwrap(words.prims["/A"]?.properties["v"]?.value))
+        XCTAssertEqual(odd.count, 4)
+        XCTAssertEqual([odd[0], odd[1], odd[3]], [.infinity, 2, 3])
+    }
+
+    // MARK: - Files that must not get in
+
+    func testArchiveStaysInsideItself() throws {
+        func archive(_ reference: String, _ others: [(name: String, data: Data)] = []) -> Data {
+            let text = "#usda 1.0\ndef \"A\" ( references = @\(reference)@ ) { }\n"
+            return USDZArchiveWriter.buildArchive(entries: [(name: "scene.usda", data: Data(text.utf8))] + others)
+        }
+        let leaf = Data(Self.triangle.replacingOccurrences(of: "upAxis", with: "\n defaultPrim = \"Leaf\"\n upAxis").utf8)
+        XCTAssertEqual(try USDImporter.importUSDZ(data: archive("parts/leaf.usda", [("parts/leaf.usda", leaf)])).importedMeshCount, 1)
+        // A linked file of another kind is left out, also when the layers are joined first.
+        let sound = leaf + Data("def \"Paint\" {\n asset inputs:file = @../../secret.exr@\n}\n".utf8)
+        let joined = try USDImporter.importUSDZ(data: archive("leaf.usda", [("leaf.usda", sound)]))
+        XCTAssertEqual(joined.importedMeshCount, 1)
+        XCTAssertTrue(joined.warnings.contains { $0.contains("secret.exr") }, "\(joined.warnings)")
+        for reference in ["../leaf.usda", "/etc/leaf.usda", "missing.usda", "scene.usda", "https://example.com/leaf.usda", "other.usdz", "model.abc"] {
+            XCTAssertThrowsError(try USDImporter.importUSDZ(data: archive(reference)), reference)
+        }
+        XCTAssertThrowsError(try USDImporter.importUSDZ(data: USDZArchiveWriter.buildArchive(entries: [(name: "a.png", data: Data([1]))])))
+        XCTAssertThrowsError(try USDImporter.importUSD(data: Data("#usda 1.0\n( subLayers = [@other.usda@] )\n".utf8)))
+        XCTAssertThrowsError(try USDImporter.importUSD(data: Data("#usda 1.0\ndef \"A\" ( clips = { dictionary a = { string templateAssetPath = \"/x.#.usd\" } } ) { }\n".utf8)))
+    }
+
+    func testMissingImageIsNamedAndTheRestOpens() throws {
+        let text = Self.triangle + """
+        def Material "Paint" {
+            token outputs:surface.connect = </Paint/S.outputs:surface>
+            def Shader "S" { uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Paint/T.outputs:rgb> }
+            def Shader "T" { uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @gone.png@ }
+        }
+        """
+        let folder = try sandbox(), url = folder.appendingPathComponent("a.usda")
+        try Data(text.utf8).write(to: url)
+        for root in [nil, folder] {
+            let result = try USDLayerExchange.read(from: url, authorizedRoot: root)
+            XCTAssertEqual(result.importedMeshCount, 1)
+            XCTAssertTrue(result.warnings.contains { $0.contains("gone.png") }, "\(result.warnings)")
+        }
+    }
+
+    func testDamagedFilesFailCleanly() throws {
+        let url = Self.fixtures.appendingPathComponent("layers.usdz"), whole = try Data(contentsOf: url)
+        for length in [0, 3, 40, whole.count / 3] { XCTAssertThrowsError(try USDImporter.importUSD(data: whole.prefix(length))) }
+        var text = Array(Self.triangle.utf8)
+        for bad in ["def", "def Mesh \"A\" {", "def Mesh \"A\" { int[] x = [1", "def \"A\" { } }", "def \"A\" { string s = \"open", "def \"A\" { = }"] {
+            XCTAssertThrowsError(try USDImporter.importUSD(data: Data(("#usda 1.0\n" + bad).utf8)), bad)
+        }
+        let deep = "#usda 1.0\n" + String(repeating: "def Xform \"A\" {", count: 5000) + String(repeating: "}", count: 5000)
+        XCTAssertThrowsError(try USDImporter.importUSD(data: Data(deep.utf8)))
+        // Any answer is fine except a crash or a hang.
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<1500 {
+            let place = Int.random(in: 9..<text.count, using: &generator), old = text[place]
+            text[place] = UInt8.random(in: 1...255, using: &generator)
+            _ = try? USDImporter.importUSD(data: Data(text))
+            text[place] = old
+        }
+        // References that multiply stop at the object limit.
+        var bomb = "#usda 1.0\ndef \"L0\" { def \"a\" { } }\n"
+        for level in 1...24 { bomb += "class \"L\(level)\" { def \"a\" ( references = </L\(level - 1)> ) { } def \"b\" ( references = </L\(level - 1)> ) { } }\n" }
+        bomb += "def \"Top\" ( references = </L24> ) { }\n"
+        XCTAssertThrowsError(try USDImporter.importUSD(data: Data(bomb.utf8)))
+    }
+
+    func testCancellationStopsTheConverter() async throws {
+        let bytes = try Data(contentsOf: Self.fixtures.appendingPathComponent("layers.usdz"))
+        let task = Task { () -> Bool in
+            while !Task.isCancelled { await Task.yield() }
+            do { _ = try USDImporter.importUSD(data: bytes); return false } catch { return error is CancellationError }
+        }
+        task.cancel()
+        let stopped = await task.value
+        XCTAssertTrue(stopped)
+    }
+
+    func testImportIsOneUndoStep() throws {
+        let result = try ExchangeRegistry.read(.usdz, from: Self.fixtures.appendingPathComponent("layers.usdz"))
+        let before = DocumentSnapshot.makeDefault()
+        guard case .batch(let commands, let label) = try result.appendCommand(to: before) else { return XCTFail("Expected one batch") }
+        XCTAssertEqual(commands.count, 1)
+        XCTAssertEqual(label, "Import layers")
+    }
+}

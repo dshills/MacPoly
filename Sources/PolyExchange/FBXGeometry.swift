@@ -2,7 +2,7 @@ import Foundation
 import PolyCore
 import simd
 
-/// A polygon mesh as the file stores it: shared control points, and values that belong
+/// A polygon mesh as exchange files store it: shared control points, and values that belong
 /// to face corners.
 struct FBXGeometry {
     struct Shape {
@@ -40,6 +40,8 @@ struct FBXGeometry {
     var dualQuaternion = false
     /// Plain-language facts about what this mesh lost.
     var notes = [String]()
+
+    init(name: String) { self.name = name }
 
     init(_ object: FBXDocument.Object, in file: FBXDocument, deformers: Bool) throws {
         name = object.name
