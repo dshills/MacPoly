@@ -107,6 +107,63 @@ final class MaterialNodeLibraryTests: XCTestCase {
         }
     }
 
+    /// Images that keep their identity but change their pixels go with the nodes that were chosen, without a second question.
+    func testImagesFollowTheChosenNodes() throws {
+        let (source, id, _) = try live()
+        let shot = try apply(plan(.link, source, empty).command(), to: empty)
+        let link = try XCTUnwrap(shot.libraryLinks.first), local = link.localID(id)
+        func edited(_ scene: DocumentSnapshot, _ id: MaterialID, _ shade: UInt8, repaint: Bool) throws -> DocumentSnapshot {
+            var material = try XCTUnwrap(scene.materials[id])
+            material.shaderGraph?.nodes[1].parameters["metallic"] = .float(Double(shade) / 255)
+            material.metallicFactor = Double(shade) / 255
+            let next = try apply(.setMaterialNodes(material: material, images: []), to: scene)
+            guard repaint else { return next }
+            return try apply(.relinkImage(imageID: XCTUnwrap(material.baseColorTexture?.imageID), newImage: image(shade)), to: next)
+        }
+        func sha(_ scene: DocumentSnapshot, _ id: MaterialID) -> String? {
+            scene.materials[id]?.baseColorTexture.flatMap { scene.images[$0.imageID]?.sha256 }
+        }
+        let changed = try edited(source, id, 40, repaint: true), factorOnly = try edited(source, id, 40, repaint: false)
+        let cases = [("both repainted", changed, try edited(shot, local, 70, repaint: true)),
+                     ("repainted upstream", changed, try edited(shot, local, 70, repaint: false)),
+                     ("new image here, same image upstream", factorOnly, try rebaked(shot, local, 70)),
+                     ("new image here, repainted upstream", changed, try rebaked(shot, local, 70))]
+        for (name, upstream, mine) in cases {
+            let asked = try plan(.resync(link.id), upstream, mine)
+            XCTAssertEqual(asked.conflicts.map(\.field), ["shaderGraph"], name)
+            let question = try XCTUnwrap(asked.conflicts.first)
+            for answer in [LibraryResolution.local, .upstream] {
+                let result = try apply(plan(.resync(link.id), upstream, mine, [question.id: answer]).command(), to: mine)
+                try check(XCTUnwrap(result.materials[local]), in: result)
+                XCTAssertEqual(result.materials[local]?.metallicFactor, (answer == .local ? 70.0 : 40) / 255, name)
+                XCTAssertEqual(sha(result, local), answer == .local ? sha(mine, local) : sha(upstream, id), "\(name) \(answer)")
+            }
+        }
+    }
+
+    func testBringingBackADeletedMaterialBringsItsImages() throws {
+        let (source, id, _) = try live()
+        let shot = try apply(plan(.link, source, empty).command(), to: empty)
+        let link = try XCTUnwrap(shot.libraryLinks.first), local = link.localID(id)
+        var mine = shot
+        let made = Set(try XCTUnwrap(mine.materials[local]?.shaderGraph?.maps?.images))
+        XCTAssertFalse(made.isEmpty)
+        for object in mine.objects.keys {
+            guard case .mesh(var mesh) = mine.objects[object]?.kind else { continue }
+            mesh.materialSlots = mesh.materialSlots.map { $0 == local ? nil : $0 }
+            mine.objects[object]?.kind = .mesh(mesh)
+        }
+        mine.materials[local] = nil
+        for image in made { mine.images[image] = nil }
+        var changed = source
+        changed.materials[id]?.metallicFactor = 0.3
+        let asked = try plan(.resync(link.id), changed, mine)
+        var answers = [String: LibraryResolution]()
+        for question in asked.conflicts { answers[question.id] = .upstream }
+        let result = try apply(plan(.resync(link.id), changed, mine, answers).command(), to: mine)
+        try check(XCTUnwrap(result.materials[local]), in: result)
+    }
+
     func testDuplicateSharesImagesUntilOneIsEdited() throws {
         let (scene, id, _) = try live(), copyID = MaterialID()
         let both = try apply(.duplicateMaterial(materialID: id, newID: copyID), to: scene)

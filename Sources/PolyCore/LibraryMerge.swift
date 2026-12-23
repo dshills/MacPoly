@@ -66,6 +66,7 @@ private struct LibraryMerge {
     var records = [LibraryRecord]()
     /// Images made from material nodes. They follow their material and never need a decision of their own.
     var nodeImages = Set<ImageID>()
+    var followed = [ImageID:LibraryResolution]()
 
     /// Changes are computed from upstream-vs-baseline and local-vs-baseline
     /// independently. Decisions are bound to all three values, never just IDs.
@@ -122,6 +123,10 @@ private struct LibraryMerge {
                 continue
             }
             guard let here, let current else {
+                if let image = key as? ImageID, nodeImages.contains(image) {
+                    if followed[image] == .upstream { local[key] = value; updated += 1 } else { kept += 1 }
+                    continue
+                }
                 if incoming == base { kept += 1; continue }
                 let decision = try resolve(kind,key.rawValue,label,"item","Deleted locally and edited upstream",
                     [LibraryCoding.digest(LibraryCoding.data(base)),"absent",LibraryCoding.digest(LibraryCoding.data(incoming))])
@@ -144,6 +149,10 @@ private struct LibraryMerge {
                     (previous,a,b) = try (joined(base,previous),joined(current,a),joined(incoming,b))
                 }
                 if a == b { continue }
+                if let image = key as? ImageID, let choice = followed[image] {
+                    if choice == .local { field.retain(&value,here); kept += 1 } else { changed = true }
+                    continue
+                }
                 let removedNodes = a == previous && (member == "data" || member == "shaderGraph")
                     && !graphNodes(here).isSubset(of:graphNodes(value))
                 if a == previous && !removedNodes { changed = true; continue }
@@ -260,14 +269,6 @@ public enum LibraryService {
         target.geometrySources = local.compactMapValues(\.geometry)
         merge.nodeImages = Set((destination.materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
             + source.materials.values.flatMap { $0.shaderGraph?.maps?.images.map(ns.map) ?? [] })
-        try merge.merge(.image,remote:source.images,local:&target.images,fields:[
-            .init("content",hash:{ LibraryCoding.digest(Data($0.sha256.utf8)) },retain:{ image,local in
-                let name = image.name; image = local; image.name = name
-            }),.init("name",\.name)
-        ],name:{ $0.name }) { image,id in
-            ImageResource(id:id,name:image.name,sha256:image.sha256,format:image.format,width:image.width,
-                          height:image.height,encodedBytes:image.encodedBytes)
-        }
         try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
                         name:{ $0.name },together:nodeResults) { value,key in
             var value = try ns.remap(value)
@@ -277,6 +278,16 @@ public enum LibraryService {
                 value.shaderGraph?.maps?.surface = here
             }
             return value
+        }
+        // Materials come first, because images made from nodes follow the version that was chosen.
+        merge.followed = try nodeImageChoices(destination:destination,source:source,merged:target,ns:ns)
+        try merge.merge(.image,remote:source.images,local:&target.images,fields:[
+            .init("content",hash:{ LibraryCoding.digest(Data($0.sha256.utf8)) },retain:{ image,local in
+                let name = image.name; image = local; image.name = name
+            }),.init("name",\.name)
+        ],name:{ $0.name }) { image,id in
+            ImageResource(id:id,name:image.name,sha256:image.sha256,format:image.format,width:image.width,
+                          height:image.height,encodedBytes:image.encodedBytes)
         }
         target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
         try merge.properties(source:source,destination:&target,link:link)
@@ -309,6 +320,37 @@ public enum LibraryService {
         guard a.shaderGraph?.maps != nil || b.shaderGraph?.maps != nil else { return [] }
         return ["baseColorFactor","metallicFactor","roughnessFactor","normalScale","emissiveFactor","alphaMode",
                 "baseColorTexture","metallicRoughnessTexture","normalTexture","emissiveTexture"]
+    }
+
+    /// Which version of its images each live material shows after the merge. Images are left out when both versions
+    /// have the same nodes, or when two materials chose differently. Those are compared like any other image.
+    private static func nodeImageChoices(destination: DocumentSnapshot, source: DocumentSnapshot, merged: DocumentSnapshot,
+                                         ns: LibraryNamespace) throws -> [ImageID:LibraryResolution] {
+        var choices = [ImageID:LibraryResolution](), mixed = Set<ImageID>()
+        let upstream = Dictionary(uniqueKeysWithValues:source.materials.map { (ns.map($0.key),$0.value) })
+        for (id,material) in merged.materials {
+            guard let images = material.shaderGraph?.maps?.images, !images.isEmpty else { continue }
+            var choice = LibraryResolution.local
+            if let next = try upstream[id].map({ try ns.remap($0) }) {
+                // Without a version here, the material was new or brought back from the library.
+                choice = .upstream
+                if let here = destination.materials[id] {
+                    let names = nodeResults(here,next).union(["shaderGraph"])
+                    func look(_ value: MaterialResource) throws -> [String] {
+                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(value) }
+                    }
+                    let ours = try look(here)
+                    if try ours == look(next) { continue }
+                    if try look(material) == ours { choice = .local }
+                }
+            }
+            for image in images {
+                if let other = choices[image], other != choice { mixed.insert(image) }
+                choices[image] = choice
+            }
+        }
+        for image in mixed { choices[image] = nil }
+        return choices
     }
 
     private static var materialFields: [Field<MaterialResource>] { [
