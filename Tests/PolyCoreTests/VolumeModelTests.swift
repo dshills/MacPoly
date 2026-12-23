@@ -143,6 +143,9 @@ final class VolumeModelTests: XCTestCase {
     /// Edits hold many objects on the stack, and background threads have little of it.
     func testVolumesAddOnlyAPointerToObjects() throws {
         XCTAssertEqual(MemoryLayout<Boxed<SceneVolume>>.size, MemoryLayout<Int>.size)
+        // 840 bytes when this was written, with room for a few more pointers. At 1,156 an edit in a debug build ran out of
+        // the 544 KB stack of a concurrency thread. Put `@Boxed` on a large new property instead of raising this.
+        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.size, 896)
         let doc = DocumentSnapshot.makeEmpty()
         var object = SceneObject(name: "Plume", collectionID: doc.rootCollectionID, kind: .empty)
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(object), as: UTF8.self).contains("volume"))
