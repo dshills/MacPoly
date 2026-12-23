@@ -1,4 +1,4 @@
-import PolyCore
+@testable import PolyCore
 @testable import PolyMCP
 import XCTest
 
@@ -122,5 +122,55 @@ final class PaintFixToolTests: XCTestCase {
         XCTAssertNotEqual(square, turned)
         let off = try await painted(["buildUp": .bool(false), "randomAngle": .bool(false), "pressureSize": .bool(true), "pressureStrength": .bool(false)])
         XCTAssertEqual(plain, off)
+    }
+
+    /// Alpha of the paint in one map row, by column.
+    private func row(_ y: Int, of snapshot: DocumentSnapshot) -> [UInt8] {
+        let side = PaintBlock.side, planes = snapshot.paintStacks[clay.id]?.layers.last?.planes[.color] ?? [:]
+        var alpha = [UInt8](repeating: 0, count: 256)
+        for x in 0..<256 {
+            guard let block = planes[PaintPlace(tile: 1001, x: x / side, y: y / side)] else { continue }
+            let texel = (y % side) * side + x % side
+            alpha[x] = block.pixels.bytes[texel * 4 + 3]
+        }
+        return alpha
+    }
+
+    func testFillKeepsToTheFacesItIsGiven() async throws {
+        let mesh = try MeshHandle.buildFromRaw(positions: [[-1, -0.5, 0], [0, -0.5, 0], [0, 0.5, 0], [-1, 0.5, 0], [1, -0.5, 0], [1, 0.5, 0]], faceCornerCounts: [4, 4],
+                                               faceVertexIndices: [0, 1, 2, 3, 1, 4, 5, 2],
+                                               cornerUVs: [[0.1, 0.2], [0.4, 0.2], [0.4, 0.8], [0.1, 0.8], [0.6, 0.2], [0.9, 0.2], [0.9, 0.8], [0.6, 0.8]]).get().mesh
+        let (_, host, registry) = start(mesh)
+        let faces = JSONValue.array([.int(Int64(mesh.faces[0].id))])
+        let filled = await call(registry, "fill", ["size": .int(256), "color": red, "faces": faces])
+        XCTAssertFalse(filled.isError, "\(filled)")
+        let after = await host.readSnapshot(), painted = row(128, of: after)
+        XCTAssertEqual(painted[64], 255)
+        XCTAssertEqual(painted[192], 0, "The other face stays as it was.")
+        // Input that only makes sense for a part must not fill everything.
+        let misplaced: [[String: JSONValue]] = [["faces": faces, "region": .string("object")], ["points": .array([point(0.3, 0.5)])], ["tolerance": .double(0.2)]]
+        for more in misplaced {
+            let refused = await call(registry, "fill", more.merging(["color": red]) { a, _ in a })
+            XCTAssertTrue(refused.isError, "\(more)")
+        }
+        let last = await host.readSnapshot()
+        XCTAssertEqual(last.revision, after.revision)
+    }
+
+    func testLongFineStrokeIsWholeOrRefused() async throws {
+        let (_, host, registry) = start(try halfMapped())
+        // About 20,000 dabs between two points. The stroke comes in from outside the canvas.
+        let line = JSONValue.array([point(-9, 0.5), point(0.55, 0.5)])
+        let done = await call(registry, "stroke", ["size": .int(256), "color": red, "points": line, "radius": .double(0.02), "spacing": .double(0.02)])
+        XCTAssertFalse(done.isError, "\(done)")
+        let after = await host.readSnapshot(), painted = row(128, of: after)
+        XCTAssertEqual(painted[70], 255)
+        XCTAssertEqual(painted[190], 255, "The stroke reaches its end.")
+        let zigzag = (0..<24).map { point($0 % 2 == 0 ? -10 : 10, 0.5) }
+        let refused = await call(registry, "stroke", ["color": red, "points": .array(zigzag), "radius": .double(0.02), "spacing": .double(0.02)])
+        XCTAssertTrue(refused.isError, "\(refused)")
+        XCTAssertTrue("\(refused)".contains("spacing"), "\(refused)")
+        let last = await host.readSnapshot()
+        XCTAssertEqual(last.revision, after.revision)
     }
 }

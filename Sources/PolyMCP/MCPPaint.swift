@@ -55,7 +55,7 @@ extension MCPToolRegistry {
                     "stencilWidth": S.number("Width of the stencil as a share of the canvas. Default 1."),
                     "stencilAngle": S.number("Degrees."),
                     "cloneFrom": S.array(items: S.number("Coordinate"), description: "Canvas place that clone copies from."),
-                    "region": S.string("Part for fill and gradient. Default object.", enumValues: ["object", "faces", "island", "similar"]),
+                    "region": S.string("Part for fill and gradient. Default object, or faces when faces are given.", enumValues: ["object", "faces", "island", "similar"]),
                     "faces": S.array(items: S.integer("Face ID"), description: "Faces for region faces."),
                     "tolerance": S.number("Color difference for region similar, 0 to 1. Default 0.1."),
                     "radial": S.boolean("Round gradient."),
@@ -248,9 +248,14 @@ extension MCPToolRegistry {
                     let source = try args["cloneFrom"].map { try hit(try place($0, "cloneFrom").place) }
                     let stroke = try PaintStroke(stack: stack, layer: layer, surface: surface, slot: slot, compositor: compositor, brush: brush, view: view,
                                                  stencil: stencil, cloneSource: source)
+                    var parts = 0
                     for (n, point) in points.enumerated() {
                         if n % 16 == 0 { try Task.checkCancellation() }
-                        try stroke.move(to: point.place, pressure: point.pressure)
+                        while try !stroke.move(to: point.place, pressure: point.pressure) {
+                            try Task.checkCancellation()
+                            parts += 1
+                            guard parts < 32 else { throw paintError("This stroke is too long for such a fine brush. Use a larger radius or spacing, or paint it in parts.") }
+                        }
                     }
                     try stroke.end()
                     warnings = Self.paintWarnings(isFull: stroke.isFull, missedUVs: stroke.missedUVs)
@@ -268,8 +273,12 @@ extension MCPToolRegistry {
                         guard let first = points.first else { throw paintError("Provide a point on the part to fill.") }
                         return try hit(first.place)
                     }
-                    let region: PaintRegion
-                    switch args["region"]?.stringValue ?? "object" {
+                    let region: PaintRegion, part = args["region"]?.stringValue ?? (args["faces"] == nil ? "object" : "faces")
+                    // Input for a part must not end in paint over everything.
+                    if args["faces"] != nil, part != "faces" { throw paintError("faces belong to region faces, not to region \(part).") }
+                    if args["tolerance"] != nil, part != "similar" { throw paintError("tolerance belongs to region similar, not to region \(part).") }
+                    if !points.isEmpty, action == "fill", part == "object" || part == "faces" { throw paintError("points belong to region island or similar, not to region \(part).") }
+                    switch part {
                     case "object": region = .object
                     case "island": region = .island(try start())
                     case "similar": region = .similar(try start(), tolerance: try number("tolerance") ?? 0.1)

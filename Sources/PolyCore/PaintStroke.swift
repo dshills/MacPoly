@@ -207,18 +207,20 @@ public final class PaintStroke: PaintPreviewSource {
     // MARK: Movement
 
     /// Continues the stroke to a place on the canvas.
-    public func move(to position: SIMD2<Double>, pressure: Double = 1) throws {
-        guard position.x.isFinite, position.y.isFinite, !isEnded else { return }
+    /// One call puts down at most 4096 dabs. False means that the place was not reached. Call it again with the same place to go on.
+    @discardableResult
+    public func move(to position: SIMD2<Double>, pressure: Double = 1) throws -> Bool {
+        guard position.x.isFinite, position.y.isFinite, !isEnded else { return true }
         let pressure = min(1, max(0, pressure.isFinite ? pressure : 1))
         guard let start = last else {
             started = position
             last = (position, pressure)
             // A tip that follows the stroke waits for a direction.
             if !(brush.followsStroke && brush.tip != nil) { try dab(at: position, pressure: pressure) }
-            return
+            return true
         }
         let way = position - start.position, length = simd_length(way)
-        guard length > 0 else { return }
+        guard length > 0 else { return true }
         heading = way / length
         if dabs == 0, let started, brush.followsStroke { try dab(at: started, pressure: start.pressure) }
         var at = step - travelled, count = 0
@@ -232,11 +234,13 @@ public final class PaintStroke: PaintPreviewSource {
         if at <= length, !isFull {
             // Too far for one step. The next move goes on from here.
             travelled = 0
-            last = (start.position + way * ((at - step) / length), pressure)
-            return
+            let t = (at - step) / length
+            last = (start.position + way * t, start.pressure + (pressure - start.pressure) * t)
+            return false
         }
         travelled = length - (at - step)
         last = (position, pressure)
+        return true
     }
 
     private var isEnded = false

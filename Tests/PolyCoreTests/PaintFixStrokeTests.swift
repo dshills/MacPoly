@@ -11,8 +11,11 @@ final class PaintFixStrokeTests: XCTestCase {
         var stack: PaintStack
         var layer: UUID { stack.layers[0].id }
 
-        init(_ uvs: [SIMD2<Float>], tiles: [Int] = [1001], isTiled: Bool = false, size: Int = 256, image: PolyCore.ImageResource? = nil) throws {
-            mesh = try MeshHandle.buildFromRaw(positions: PaintFixture.positions, faceCornerCounts: [4, 4], faceVertexIndices: [0, 1, 2, 3, 1, 4, 5, 2], cornerUVs: uvs).get().mesh
+        init(_ uvs: [SIMD2<Float>], tiles: [Int] = [1001], isTiled: Bool = false, size: Int = 256, image: PolyCore.ImageResource? = nil, isSplit: Bool = false) throws {
+            let p = PaintFixture.positions
+            // Split leaves a gap between the sides. Edges at one place count as one surface.
+            mesh = try MeshHandle.buildFromRaw(positions: isSplit ? p + [p[1] + [0.1, 0, 0], p[2] + [0.1, 0, 0]] : p, faceCornerCounts: [4, 4],
+                                               faceVertexIndices: [0, 1, 2, 3] + (isSplit ? [6, 4, 5, 7] : [1, 4, 5, 2]), cornerUVs: uvs).get().mesh
             var clay = MaterialResource(name: "Clay")
             clay.baseColorFactor = .one
             clay.baseColorTexture = image.map { TextureBinding(imageID: $0.id) }
@@ -136,6 +139,30 @@ final class PaintFixStrokeTests: XCTestCase {
         XCTAssertEqual(try board.paint(-0.9, 0), [0, 0, 255, 255])
         XCTAssertEqual(try board.paint(0, 0), [255, 0, 0, 255])
         XCTAssertEqual(try board.paint(0.9, 0), [0, 0, 0, 0])
+    }
+
+    func testSimilarFillFollowsAPieceOverTheBorderOfASquare() throws {
+        func turned(_ uvs: [SIMD2<Float>]) -> [SIMD2<Float>] { uvs.map { [$0.y, $0.x] } }
+        // One piece. Its faces meet on the border, or one of them lies across it.
+        let meeting = Self.square(0.6...1, 0.2...0.8) + Self.square(1...1.4, 0.2...0.8), across = Self.square(0.5...0.9, 0.2...0.8) + Self.square(0.9...1.3, 0.2...0.8)
+        let cases: [(String, [SIMD2<Float>], [Int])] = [("meeting u", meeting, [1001, 1002]), ("meeting v", turned(meeting), [1001, 1011]), ("across u", across, [1001, 1002]),
+                                                        ("across v", turned(across), [1001, 1011]), ("one image", across, [1001]), ("one image v", turned(across), [1001])]
+        for (name, uvs, tiles) in cases {
+            for x in [-0.5, 0.9] {
+                var board = try Board(uvs, tiles: tiles, isTiled: tiles.count > 1)
+                board.stack = try board.stack.filling(.similar(try board.hit(x, 0), tolerance: 0.1), layer: board.layer, values: .init(color: [0, 0, 1]), surface: board.surface, slot: 0,
+                                                      compositor: board.compositor)
+                for place in [-0.95, -0.01, 0.01, 0.2, 0.3, 0.95] { XCTAssertEqual(try board.paint(place, 0.3), [0, 0, 255, 255], "\(name) from \(x) at \(place)") }
+            }
+        }
+        // Pieces that are neighbors in the map but not on the surface stay apart.
+        for (uvs, tiles) in [(meeting, [1001, 1002]), (turned(meeting), [1001, 1011])] {
+            var board = try Board(uvs, tiles: tiles, isTiled: true, isSplit: true)
+            board.stack = try board.stack.filling(.similar(try board.hit(-0.5, 0), tolerance: 0.1), layer: board.layer, values: .init(color: [0, 0, 1]), surface: board.surface, slot: 0,
+                                                  compositor: board.compositor)
+            XCTAssertEqual(try board.paint(-0.5, 0.3), [0, 0, 255, 255])
+            XCTAssertEqual(try board.paint(0.5, 0.3), [0, 0, 0, 0])
+        }
     }
 
     // MARK: Mirror

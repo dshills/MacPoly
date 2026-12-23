@@ -581,15 +581,19 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
             }
             return best;
         };
-        // Borders that lie on the same edge of the surface join their pieces.
+        // Borders that lie on the same edge of the surface join their pieces. So does an edge inside a piece that lies on the border of a square.
+        auto onSquare = [](double a, double b, int side) {
+            const double line = std::round(a / side) * side;
+            return std::abs(a - line) < 0.01 && std::abs(b - line) < 0.01;
+        };
         struct Side { uint64_t key; uint32_t triangle; uint8_t from, to; };
         std::vector<Side> sides;
         for (uint32_t i = 0; i < session->triangles.size(); ++i) {
             const auto& t = session->triangles[i];
             if (t.slot != slot || !t.mapped) continue;
             for (uint8_t k = 0; k < 3; ++k) {
-                if (!t.border[k]) continue;
                 uint8_t a = (k + 1) % 3, b = (k + 2) % 3;
+                if (!t.border[k] && !onSquare(t.x[a], t.x[b], w) && !onSquare(t.y[a], t.y[b], h)) continue;
                 uint64_t pa = session->places[i][a], pb = session->places[i][b];
                 if (pa > pb) { std::swap(pa, pb); std::swap(a, b); }
                 sides.push_back({(pa << 32) | pb, i, a, b});
@@ -617,6 +621,46 @@ PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t
                 }
             }
             i = end;
+        }
+        // Faces that lie across the border of a square go on at the other side of it.
+        auto numbered = [&](double cx, double cy) -> uint64_t {
+            if (session->tiled && (cx < 0 || cx > 9 || cy < 0 || cy > 99)) return UINT64_MAX;
+            const auto found = order.find(session->tiled ? 1001 + uint32_t(cx) + 10 * uint32_t(cy) : 1001);
+            return found == order.end() ? UINT64_MAX : found->second;
+        };
+        for (const auto& t : session->triangles) {
+            if (t.slot != slot || !t.mapped) continue;
+            for (int axis = 0; axis < 2; ++axis) {
+                const double* u = axis == 0 ? t.x : t.y;
+                const double* v = axis == 0 ? t.y : t.x;
+                const int across = axis == 0 ? w : h, along = axis == 0 ? h : w;
+                const double first = std::floor(std::min({u[0], u[1], u[2]}) / across) + 1, last = std::ceil(std::max({u[0], u[1], u[2]}) / across) - 1;
+                if (last - first >= kMaximumCells) continue;
+                for (double c = first; c <= last; ++c) {
+                    // The part of the line that the face covers.
+                    const double line = c * across;
+                    double low = INFINITY, high = -INFINITY;
+                    for (int k = 0; k < 3; ++k) {
+                        const int n = (k + 1) % 3;
+                        if ((u[k] < line) == (u[n] < line)) continue;
+                        const double at = v[k] + (v[n] - v[k]) * ((line - u[k]) / (u[n] - u[k]));
+                        low = std::min(low, at);
+                        high = std::max(high, at);
+                    }
+                    if (!(high - low <= double(along) * kMaximumCells)) continue;
+                    for (double r = std::floor(low); r <= std::floor(high); ++r) {
+                        const double other = std::floor(r / along);
+                        const uint64_t near = axis == 0 ? numbered(c - 1, other) : numbered(other, c - 1), far = axis == 0 ? numbered(c, other) : numbered(other, c);
+                        if (near == UINT64_MAX || far == UINT64_MAX) continue;
+                        const uint64_t place = uint64_t(r - other * along);
+                        const uint64_t p = near * area + (axis == 0 ? place * w + uint64_t(w - 1) : uint64_t(h - 1) * w + place);
+                        const uint64_t q = far * area + (axis == 0 ? place * w : place);
+                        if (claims[near]->texels[p % area] != 0 || claims[far]->texels[q % area] != 0) continue;
+                        links.push_back({p, q});
+                        links.push_back({q, p});
+                    }
+                }
+            }
         }
         std::sort(links.begin(), links.end());
         links.erase(std::unique(links.begin(), links.end()), links.end());
