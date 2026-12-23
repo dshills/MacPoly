@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import PolyCore
 
@@ -43,22 +42,22 @@ public enum VolumeRun {
 
     /// What stops a bake, or what an artist should know first. Missing emitters and obstacles are named.
     public static func problems(of id: ObjectID, in snapshot: DocumentSnapshot) -> [PhysicsProblem] {
-        guard let settings = snapshot.objects[id]?.volume?.simulation else { return [] }
-        var result = [PhysicsProblem]()
-        for (source, name, word) in settings.emitters.filter(\.isEnabled).map({ ($0.objectID, $0.name, "emitter") })
-            + settings.obstacles.filter(\.isEnabled).map({ ($0.objectID, $0.name, "obstacle") }) where snapshot.objects[source] == nil {
-            result.append(.init(objectID: id, message: "The \(word) \(name.map { "‘\($0)’" } ?? "of this volume") is missing. Remove it from the list, or pick another object."))
-        }
-        if !settings.emitters.contains(where: \.isEnabled) { result.append(.init(objectID: id, message: "Nothing gives off smoke yet. Pick a mesh as an emitter.")) }
-        return result
+        (try? VolumeSetup(id, in: snapshot))?.problems() ?? []
     }
 
     /// Solves every frame. Runs synchronously, stops when its task is cancelled and never changes the document:
     /// commit the result with `DocumentCommand.setVolumeBake`.
     /// - Parameter progress: From 0 to 1, on the calling thread.
     public static func bake(_ id: ObjectID, in snapshot: DocumentSnapshot, progress: (Double) -> Void = { _ in }) throws -> VolumeBake {
-        if let problem = problems(of: id, in: snapshot).first(where: { !$0.isWarning }) { throw SimulationCacheError(problem.text(in: snapshot)) }
-        throw SimulationCacheError("Smoke cannot be baked yet in this version.")
+        try bake(id, in: snapshot, threads: ProcessInfo.processInfo.activeProcessorCount, progress: progress)
+    }
+
+    static func bake(_ id: ObjectID, in snapshot: DocumentSnapshot, threads: Int, progress: (Double) -> Void = { _ in }) throws -> VolumeBake {
+        let setup = try VolumeSetup(id, in: snapshot)
+        if let problem = setup.problems().first(where: { !$0.isWarning }) { throw SimulationCacheError(problem.text(in: snapshot)) }
+        try Task.checkCancellation()
+        return try VolumeSolver(setup, threads: threads).bake(inputs: setup.digest(), limit: estimate(of: id, in: snapshot)?.availableBytes ?? 0,
+                                                              progress: progress)
     }
 
     /// Bakes away from the calling thread. Cancelling the calling task stops the solver.
@@ -68,8 +67,5 @@ public enum VolumeRun {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    static func digest(of id: ObjectID, in snapshot: DocumentSnapshot) throws -> String {
-        guard let volume = snapshot.objects[id]?.volume, let settings = volume.simulation else { throw SimulationCacheError("This object has no smoke.") }
-        return SHA256.hash(data: try SimulationIdentity.encode(settings) + SimulationIdentity.encode(volume.size)).hexText
-    }
+    static func digest(of id: ObjectID, in snapshot: DocumentSnapshot) throws -> String { try VolumeSetup(id, in: snapshot).digest() }
 }

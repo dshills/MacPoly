@@ -138,6 +138,20 @@ final class VolumeToolTests: XCTestCase {
         await assertRefused(stage, "scene_volume", "explode", [:], "add, update, remove or inspect")
     }
 
+    func testTheRealSolverRunsThroughTheTool() async throws {
+        let stage = stage(.live), plume = JSONValue.string("Plume")
+        _ = try entry(await stage.call("scene_volume", "add", ["kind": .string("smoke"), "name": plume, "size": vec([2, 4, 2]), "position": vec([0, 1, 0]),
+            "cells": .int(16), "endFrame": .int(5), "emitters": .array([.string("Pot")])]))
+        let baked = try entry(await stage.call("volume_bake", "run", ["object": plume]))
+        XCTAssertEqual(baked["status"], .string("current"))
+        XCTAssertEqual(baked["bake"]?.objectValue?["frames"], .int(6))
+        XCTAssertGreaterThan(baked["bake"]?.objectValue?["bytes"]?.intValue ?? 0, 2048, "There is smoke in it.")
+        let look = try entry(await stage.call("scene_volume", "update", ["object": plume, "density": .double(9)]))
+        XCTAssertEqual(look["status"], .string("current"))
+        let moved = try entry(await stage.call("scene_volume", "update", ["object": plume, "position": vec([0.3, 1, 0])]))
+        XCTAssertEqual(moved["status"], .string("outOfDate"))
+    }
+
     func testABakeForAnOlderDocumentIsNotApplied() async throws {
         let stage = stage(VolumeService(status: { _, _ in .neverBaked }, problems: { _, _ in [] }, bake: { _, _, _ in
             Thread.sleep(forTimeInterval: 0.4)

@@ -6,8 +6,8 @@ import PolyStorage
 import SwiftUI
 import simd
 
-/// Pictures of smoke, fire and fog: the inspector in every state, the Add panel and the box on the canvas. A stand-in for the
-/// solver holds each state still. "volumes-check" also drives the real canvas with made-up events, so it needs no pointer, focus
+/// Pictures of smoke, fire and fog: the inspector in every state, the Add panel and the box on the canvas. The
+/// bakes are real. "volumes-check" also drives the real canvas with made-up events, so it needs no pointer, focus
 /// or visible window. A failed check ends the run with an error.
 @MainActor
 extension InterfacePicture {
@@ -35,7 +35,6 @@ extension InterfacePicture {
                 let parts = try columns.map { column in
                     let document = MacPolyDocument(template: .defaultScene), state = document.editorState
                     volumeDocuments.append(document)
-                    state.volumes.engine = engine(.neverBaked)
                     let id = try setUp(column.kind, state)
                     try column.make(state, id)
                     return VolumeColumnView(editor: state, id: id, showsMore: column.showsMore)
@@ -74,27 +73,6 @@ extension InterfacePicture {
         guard condition else { throw Trouble(description: "Volumes: \(what)") }
     }
 
-    private static func engine(_ status: VolumeRun.Status, problems: [PhysicsProblem] = [],
-                               bake: @escaping VolumeService.Bake = { id, doc, _ in try plume(id, doc) }) -> VolumeService {
-        VolumeService(status: { $1.volumeBakes[$0] == nil ? .neverBaked : status }, problems: { _, _ in problems }, bake: bake)
-    }
-
-    /// A column that widens and drifts.
-    nonisolated private static func plume(_ id: ObjectID, _ snapshot: DocumentSnapshot) throws -> VolumeBake {
-        let isFire = snapshot.objects[id]?.volume?.kind == .fire
-        return try .synthetic(dimensions: [24, 36, 24], frameCount: 24) { frame, p in
-            let sway = 0.1 * sin(p.y * 9 + Double(frame) * 0.3), away = hypot(p.x - 0.5 - sway * p.y, p.z - 0.5), wide = 0.09 + 0.26 * p.y
-            let thick = max(0, 1 - away / wide) * min(1, (1 - p.y) * 3)
-            return (thick, isFire ? max(0, 1 - p.y * 1.4) * thick : 0, isFire ? max(0, 1 - p.y * 2) * thick : 0)
-        }
-    }
-
-    private static let slow: VolumeService.Bake = { _, _, report in
-        report(0.42)
-        while !Task.isCancelled { Thread.sleep(forTimeInterval: 0.05) }
-        throw CancellationError()
-    }
-
     /// A pot that gives it off and a shelf in the way.
     private static func setUp(_ kind: SceneVolume.Kind, _ state: DocumentEditorState) throws -> ObjectID {
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
@@ -115,16 +93,18 @@ extension InterfacePicture {
         return id
     }
 
-    private static func store(_ state: DocumentEditorState, _ id: ObjectID, _ status: VolumeRun.Status) throws {
-        state.volumes.engine = engine(status)
-        try require(state.applyVolume(.setVolumeBake(objectID: id, plume(id, state.snapshot))), "store")
+    /// Bakes one second for real.
+    private static func store(_ state: DocumentEditorState, _ id: ObjectID, outOfDate: Bool = false) throws {
+        state.editVolume(id) { $0.simulation?.endFrame = 23 }
+        try require(state.applyVolume(.setVolumeBake(objectID: id, VolumeRun.bake(id, in: state.snapshot))), "store")
+        if outOfDate { state.editVolume(id) { $0.simulation?.swirl += 1 } }
+        state.volumes.refresh(from: state)
     }
 
     private static func volumeWindow(_ name: String, _ look: StudioAppearance, _ kind: SceneVolume.Kind, size: NSSize = NSSize(width: 1500, height: 940),
                                      _ make: @escaping @MainActor (DocumentEditorState, ObjectID) throws -> Void = { _, _ in }) -> InterfacePicture {
         InterfacePicture("volumes-" + name + (look == .light ? "-light" : ""), size: size, appearance: look, settle: 2000) { controller in
             let state = controller.macPolyDocument.editorState
-            state.volumes.engine = engine(.neverBaked)
             let id = try setUp(kind, state)
             state.editorCamera.yaw = 0.6
             state.editorCamera.pitch = 0.25
@@ -137,13 +117,12 @@ extension InterfacePicture {
         volumeBoard("kinds", height: 1180, [VolumeColumn(.smoke), VolumeColumn(.fire), VolumeColumn(.fog), VolumeColumn(.fog) { state, id in
             state.editVolume(id) { $0.fog?.falloff = .height; $0.fog?.noise = 0.5; $0.fog?.drift = [0.3, 0, 0] }
         }]) + volumeBoard("bake", height: 1180, [
-            VolumeColumn(.smoke) { try store($0, $1, .current) },
-            VolumeColumn(.smoke) { try store($0, $1, .outOfDate) },
-            VolumeColumn(.fire) { state, id in state.volumes.engine = engine(.neverBaked, bake: slow); state.volumes.bake(id, in: state) },
+            VolumeColumn(.smoke) { try store($0, $1) },
+            VolumeColumn(.smoke) { try store($0, $1, outOfDate: true) },
+            VolumeColumn(.fire) { state, id in state.editVolume(id) { $0.simulation?.cells = VolumeDetail.finest.cells(for: $0.size) }; state.volumes.bake(id, in: state) },
             VolumeColumn(.smoke) { state, id in
                 let pot = state.snapshot.objects[id]!.volume!.sourceIDs[0]
                 try require(state.commit(.deleteObjects(objectIDs: [pot], keepChildren: true)), "delete")
-                state.volumes.engine = .live
                 state.volumes.bake(id, in: state)
             }
         ]) + volumeBoard("more", height: 1420, [
@@ -152,8 +131,8 @@ extension InterfacePicture {
             },
             VolumeColumn(.smoke) { state, id in _ = state.commit(.setLocked(objectIDs: [id], locked: true)) }
         ]) + [StudioAppearance.dark, .light].flatMap { look in [
-            volumeWindow("window", look, .smoke) { try store($0, $1, .current) },
-            volumeWindow("fire", look, .fire) { try store($0, $1, .outOfDate) },
+            volumeWindow("window", look, .smoke) { state, id in try store(state, id); state.currentFrame = 20 },
+            volumeWindow("fire", look, .fire) { state, id in try store(state, id, outOfDate: true); state.currentFrame = 20 },
             volumeWindow("pick", look, .smoke) { state, id in state.volumeCanvas.startPicking(.obstacles, for: id) },
             InterfacePicture("volumes-add" + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 900), appearance: look, settle: 5000) { controller in
                 let state = controller.macPolyDocument.editorState
@@ -173,7 +152,6 @@ extension InterfacePicture {
 
     private static func checkVolumes(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState
-        state.volumes.engine = engine(.current)
         let id = try setUp(.smoke, state)
         func pause(_ time: Int = 300) async throws {
             // The undo manager gathers the changes of one event, so each pause sends the app an empty one.
@@ -265,8 +243,11 @@ extension InterfacePicture {
         try require(state.volumeCanvas.picking == nil, "Escape stops picking")
 
         // One bake, from the palette's command to the timeline.
+        let clock = ContinuousClock(), start = clock.now
         state.runVolumeCommand("bake")
-        for _ in 0..<100 where state.volumes.isRunning { try await pause(50) }
+        for _ in 0..<2400 where state.volumes.isRunning { try await pause(50) }
+        print("VOLUME BAKE \(clock.now - start), \(state.snapshot.volumeBakes[id]?.byteCount ?? 0) bytes")
+        try require(VolumeRun.status(of: id, in: state.committedSnapshot) == .current, "the bake is current")
         try require(state.snapshot.volumeBakes[id] != nil && state.isPlaying, "a bake is stored and plays")
         state.stopPlayback()
         state.setWorkspace(.render)
@@ -280,7 +261,7 @@ extension InterfacePicture {
         _ = try PackageWriter().write(snapshot: state.committedSnapshot, to: url)
         let good = MacPolyDocument()
         try good.read(from: url, ofType: "com.macpoly.document")
-        try require(good.editorState.snapshot.volumeBakes[id] != nil && good.editorState.statusBannerMessage?.contains("baked smoke") != true, "a bake is there after opening")
+        try require(VolumeRun.status(of: id, in: good.editorState.snapshot) == .current && good.editorState.statusBannerMessage?.contains("baked smoke") != true, "a bake is there after opening")
         let member = url.appendingPathComponent("volumes/\(id.uuidString).mpvolumes")
         var bytes = try Data(contentsOf: member)
         bytes[bytes.count - 1] ^= 1

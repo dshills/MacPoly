@@ -389,6 +389,7 @@ targets:
       - path: Sources/MacPoly/MaterialNodeSession.swift
     dependencies:
       - target: PolyEvaluation
+      - target: PolyStorage
       - target: PolyCore
       - target: PolyGeometry
     settings:
