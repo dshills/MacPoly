@@ -180,6 +180,10 @@ public struct PhysicsJoint: Codable, Hashable, Sendable, Identifiable {
     public var second: ObjectID?
     public var position: SIMD3<Double>
     public var rotation: Quatd
+    /// Spring and distance joints only: where they hold the second object, in its local space with its scale, or in
+    /// the world without a second object. Nil is the second object's centre of mass, or in the world the place that
+    /// `position` starts from. The other kinds hold both bodies at `position`.
+    public var secondPosition: SIMD3<Double>?
     /// Hinge: radians about the axis. Slider and distance: metres. Ball: the upper value is the cone half angle in
     /// radians. Nil is free, and for a distance joint keeps the starting length.
     public var lowerLimit: Double?
@@ -197,7 +201,7 @@ public struct PhysicsJoint: Codable, Hashable, Sendable, Identifiable {
     public var connectedCollide: Bool
 
     public init(id: UUID = UUID(), name: String, kind: Kind, isEnabled: Bool = true, first: ObjectID, second: ObjectID? = nil,
-                position: SIMD3<Double> = .zero, rotation: Quatd = .identity, lowerLimit: Double? = nil, upperLimit: Double? = nil,
+                position: SIMD3<Double> = .zero, rotation: Quatd = .identity, secondPosition: SIMD3<Double>? = nil, lowerLimit: Double? = nil, upperLimit: Double? = nil,
                 motorSpeed: Double? = nil, motorStrength: Double = 100, springStiffness: Double = 100, springDamping: Double = 5,
                 breakForce: Double? = nil, connectedCollide: Bool = false) {
         self.id = id
@@ -208,6 +212,7 @@ public struct PhysicsJoint: Codable, Hashable, Sendable, Identifiable {
         self.second = second
         self.position = position
         self.rotation = rotation
+        self.secondPosition = secondPosition
         self.lowerLimit = lowerLimit
         self.upperLimit = upperLimit
         self.motorSpeed = motorSpeed
@@ -227,13 +232,17 @@ public struct PhysicsJoint: Codable, Hashable, Sendable, Identifiable {
         for id in [first, second].compactMap({ $0 }) where snapshot.objects[id]?.kind.meshData == nil {
             throw fail("Join existing mesh objects.")
         }
-        guard position.isFinite, simd_length(position) <= 1e9, rotation.isFinite, abs(rotation.length - 1) < 1e-6 else {
+        guard position.isFinite, simd_length(position) <= 1e9, rotation.isFinite, abs(rotation.length - 1) < 1e-6,
+              secondPosition.map({ $0.isFinite && simd_length($0) <= 1e9 }) ?? true else {
             throw fail("Its position or direction is not valid.")
         }
         for limit in [lowerLimit, upperLimit].compactMap({ $0 }) where !(limit.isFinite && abs(limit) <= 1e6) {
             throw fail("A limit is out of range.")
         }
         if let lowerLimit, let upperLimit, lowerLimit > upperLimit { throw fail("The lower limit is above the upper limit.") }
+        guard secondPosition == nil || kind == .spring || kind == .distance else {
+            throw fail("Only springs and distance joints have a second attachment point.")
+        }
         switch kind {
         case .hinge:
             guard abs(lowerLimit ?? 0) <= .pi, abs(upperLimit ?? 0) <= .pi else { throw fail("Hinge limits stay within half a turn each way.") }
