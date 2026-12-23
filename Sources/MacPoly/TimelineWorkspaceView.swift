@@ -7,7 +7,6 @@ import PolyEvaluation
 public struct TimelineWorkspaceView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
-    @State private var showValueCurves: Bool = false
     @State private var showChannelX: Bool = true
     @State private var showChannelY: Bool = true
     @State private var showChannelZ: Bool = true
@@ -45,10 +44,13 @@ public struct TimelineWorkspaceView: View {
                 .background(Color.orange.opacity(0.14))
             }
 
-            if showValueCurves {
-                valueCurvesView
-            } else {
-                dopeSheetView
+            StripBanner(editor: editorState)
+            rulerRow
+            Divider()
+            switch editorState.timeline.tab {
+            case .keys: dopeSheetView
+            case .curves: valueCurvesView
+            case .strips: StripsTab(editor: editorState)
             }
         }
         .background(colors.sidebar)
@@ -235,10 +237,11 @@ public struct TimelineWorkspaceView: View {
                     }
             }
 
-            StudioSegments(items: [.init(value: false, title: "Keys", systemImage: "diamond", help: "When things change"),
-                                   .init(value: true, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                         help: "How fast things change")],
-                           selection: showValueCurves, height: 22) { showValueCurves = $0 }
+            StudioSegments(items: [.init(value: TimelineViewState.Tab.keys, title: "Keys", systemImage: "diamond", help: "When things change"),
+                                   .init(value: .curves, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                                         help: "How fast things change"),
+                                   .init(value: .strips, title: "Strips", systemImage: "rectangle.stack", help: "Mix and layer animations")],
+                           selection: editorState.timeline.tab, height: 22) { editorState.timeline.tab = $0 }
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .fixedSize()
                 .accessibilityIdentifier("macpoly.timeline.viewModePicker")
@@ -257,6 +260,34 @@ public struct TimelineWorkspaceView: View {
         .help(name).accessibilityLabel(name)
     }
 
+    // MARK: - Time
+
+    private var source: TimelineSource? {
+        editorState.timeline.tab == .strips ? .shot(editorState) : .keys(editorState)
+    }
+
+    private var rulerRow: some View {
+        let source = source
+        return HStack(alignment: .top, spacing: 0) {
+            Text(editorState.timeline.tab == .strips ? "Layers" : "What Moves")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 12)
+                .frame(width: TimelineViewState.labelWidth, height: TimelineRuler.height, alignment: .leading)
+            VStack(spacing: 0) {
+                TimelineRuler(editor: editorState, source: source)
+                if let source { MarkerRuler(editor: editorState, source: source) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                editorState.timeline.layout(width: $0, clip: self.source?.clip)
+            }
+            .onChange(of: [source?.clip.startFrame, source?.clip.endFrame]) { layoutTime() }
+            .onChange(of: source?.clip.id) { layoutTime() }
+        }
+    }
+
+    private func layoutTime() { editorState.timeline.layout(width: editorState.timeline.width, clip: source?.clip) }
+
     // MARK: - Dope Sheet View
 
     private var dopeSheetView: some View {
@@ -265,55 +296,6 @@ public struct TimelineWorkspaceView: View {
         let endF = max(startF + 1, clip?.endFrame ?? 47)
 
         return VStack(spacing: 0) {
-            // Frame Scrubber Ruler
-            GeometryReader { geo in
-                let labelWidth: CGFloat = 190
-                let trackWidth = max(100, geo.size.width - labelWidth - 16)
-
-                HStack(spacing: 0) {
-                    Text("What Moves")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 12)
-                        .frame(width: labelWidth, alignment: .leading)
-
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(colors.field)
-                        // Frame ticks
-                        let step = max(1, (endF - startF) / 12)
-                        ForEach(Array(stride(from: startF, through: endF, by: step)), id: \.self) { f in
-                            let x = trackWidth * CGFloat(f - startF) / CGFloat(max(1, endF - startF))
-                            Text("\(f)")
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .position(x: x + 8, y: 13)
-                        }
-                        // Playhead
-                        let playX = trackWidth * CGFloat(min(max(editorState.currentFrame, startF), endF) - startF) / CGFloat(max(1, endF - startF))
-                        Text(String(editorState.currentFrame))
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundStyle(colors.onAccent)
-                            .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 18)
-                            .background(colors.accent, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .fixedSize()
-                            .position(x: playX + 8, y: 13)
-                    }
-                    .frame(width: trackWidth + 16, height: 26)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0).onChanged { val in
-                            let frac = max(0, min(1, (val.location.x - 8) / trackWidth))
-                            let frame = startF + Int((frac * CGFloat(endF - startF)).rounded())
-                            editorState.stopPlayback()
-                            editorState.currentFrame = frame
-                        }
-                    )
-                }
-            }
-            .frame(height: 26)
-
-            Divider()
-
             if let clip, !clip.tracks.isEmpty {
                 ScrollView {
                     VStack(spacing: 0) {

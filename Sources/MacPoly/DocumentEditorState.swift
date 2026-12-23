@@ -266,6 +266,7 @@ public final class DocumentEditorState {
     let sculptTool = SculptTool()
     let rig = RigTool()
     let paint = PaintTool()
+    let timeline = TimelineViewState()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     // V1.9 Weight Heatmap overlay state
