@@ -15,6 +15,10 @@ enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
     static let origin = NSPoint(x: -30_000, y: -30_000)
+    /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
+    static var cutout: NSRect?
+    /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
+    static var isReady: (@MainActor () -> Bool)?
 
     private typealias CaptureWindows = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
     /// An app may read its own windows without the Screen Recording permission. The SDK only offers a
@@ -71,9 +75,13 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
+        (cutout, isReady) = (nil, nil)
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
+        let limit = ContinuousClock.now + .seconds(120)
+        while let isReady, !isReady(), ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(200)) }
+        if let isReady { print("READY \(picture.name) \(isReady())"); try await Task.sleep(for: .milliseconds(600)) }
         func canvases(_ view: NSView) -> [ViewportMTKView] {
             ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
         }
@@ -82,7 +90,12 @@ enum InterfaceSnapshots {
             for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
             try await Task.sleep(for: .milliseconds(150))
         }
-        guard let image = capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
+        guard var image = capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
+        if let cutout {
+            let scale = CGFloat(image.width) / window.frame.width
+            image = image.cropping(to: CGRect(x: cutout.minX * scale, y: CGFloat(image.height) - cutout.maxY * scale,
+                                              width: cutout.width * scale, height: cutout.height * scale)) ?? image
+        }
         let bitmap = NSBitmapImageRep(cgImage: image)
         try bitmap.representation(using: .png, properties: [:])?
             .write(to: folder.appendingPathComponent(picture.name + ".png"))
@@ -330,6 +343,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + references + physics + physicsCanvas
+    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas
 }
 #endif

@@ -18,15 +18,21 @@ final class StudioThumbnails {
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         case scene(@Sendable () throws -> DocumentSnapshot)
+        /// A scene with one ball, seen as closely as a material.
+        case ball(@Sendable () throws -> DocumentSnapshot)
     }
 
     private var pictures: [String: NSImage] = [:]
+    private var failed: Set<String> = []
     @ObservationIgnored private var requested: Set<String> = []
     /// The newest finished picture of something that keeps changing, such as a material being edited.
     @ObservationIgnored private var newest: [String: String] = [:]
     @ObservationIgnored private var waiting: [(key: String, group: String?, subject: Subject)] = []
     @ObservationIgnored private var isDrawing = false
     @ObservationIgnored private let artist = Artist()
+
+    /// False once a picture is ready or cannot be drawn.
+    func isPending(_ key: String) -> Bool { pictures[key] == nil && !failed.contains(key) }
 
     func picture(_ key: String, group: String? = nil) -> NSImage? {
         pictures[key] ?? group.flatMap { newest[$0] }.flatMap { pictures[$0] }
@@ -48,7 +54,9 @@ final class StudioThumbnails {
         Task {
             while let next = waiting.popLast() {
                 do {
-                    if let image = try await artist.draw(next.subject) {
+                    let image = try await artist.draw(next.subject)
+                    if image == nil { failed.insert(next.key) }
+                    if let image {
                         pictures[next.key] = NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))
                         if let group = next.group {
                             if let old = newest.updateValue(next.key, forKey: group), old != next.key {
@@ -58,6 +66,7 @@ final class StudioThumbnails {
                         }
                     }
                 } catch {
+                    failed.insert(next.key)
                     #if DEBUG
                     print("No picture for \(next.key): \(error)")
                     #endif
@@ -102,6 +111,10 @@ final class StudioThumbnails {
                 lens = 70
                 margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
             case .scene(let make): scene = try make()
+            case .ball(let make):
+                scene = try make()
+                lens = 70
+                margin = 0.66
             case .sky(let preset):
                 scene.environment.preset = preset
                 scene.environment.hdriVisibleInBackground = true
@@ -148,6 +161,7 @@ struct StudioThumbnail: View {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: fills ? .fill : .fit)
             } else {
                 Image(systemName: symbol).font(.system(size: 20, weight: .light)).foregroundStyle(.tertiary)
+                    .symbolEffect(.pulse, isActive: StudioThumbnails.shared.isPending(key))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

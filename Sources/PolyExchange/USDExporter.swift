@@ -55,29 +55,11 @@ public enum USDExporter {
         let materials: [MaterialID: MaterialResource]
     }
 
-    /// The file holds one UV map for each mesh. When every image on a mesh uses the same other map, that one is written.
-    private static func usingOnlyBoundMap(_ source: DocumentSnapshot) -> DocumentSnapshot {
-        var layers = [MeshID: Set<UInt32?>]()
-        for object in source.objects.values {
-            guard let data = object.kind.meshData else { continue }
-            for case let id? in data.materialSlots {
-                layers[data.meshID, default: []].formUnion(source.materials[id]?.allTextureBindings.map(\.uvLayerID) ?? [])
-            }
-        }
-        var snapshot = source
-        for (id, used) in layers where used.count == 1 {
-            guard case let layer?? = used.first, let mesh = source.meshes[id], mesh.renderUVLayerID != layer,
-                  let changed = try? mesh.settingRenderUVLayer(layer) else { continue }
-            snapshot.meshes[id] = changed
-        }
-        return snapshot
-    }
-
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
     private static func prepare(
         snapshot source: DocumentSnapshot, options: USDExportOptions, writing: Bool
     ) -> (report: ExchangeConversionReport, plan: ExportPlan?) {
-        let snapshot = usingOnlyBoundMap(source)
+        let snapshot = source.withoutVisualNodes().usingOnlyBoundMap()
         var losses: [ExchangeLossItem] = []
         var notes: [String] = []
         var warnings: [DiagnosticItem] = []
@@ -278,6 +260,8 @@ public enum USDExporter {
                 }
             }
         }
+
+        notes += source.visualNodeNotes(checked)
 
         // Referenced ancestors provide transforms, never their materials or textures.
         if options.selectedObjectIDs != nil { materials = materials.filter { checked.contains($0.key) } }
@@ -567,7 +551,14 @@ public enum USDExporter {
             texturesOut[path] = image.encodedBytes
             packedPath = path
         }
-        if hasBaseColorTex || packedPath != nil {
+        func picture(_ binding: TextureBinding?) -> (path: String, binding: TextureBinding)? {
+            guard let binding, let image = images[binding.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else { return nil }
+            let path = "textures/\(image.sha256).\(image.format.fileExtension)"
+            texturesOut[path] = image.encodedBytes
+            return (path, binding)
+        }
+        let normal = picture(mat.normalTexture), glow = picture(mat.emissiveTexture)
+        if hasBaseColorTex || packedPath != nil || normal != nil || glow != nil {
             lines.append("            def Shader \"STReader\"")
             lines.append("            {")
             lines.append("                uniform token info:id = \"UsdPrimvarReader_float2\"")
@@ -603,6 +594,36 @@ public enum USDExporter {
             lines.append("            }")
         }
 
+        func emit(_ name: String, _ item: (path: String, binding: TextureBinding), space: String, values: [String]) {
+            func wrap(_ mode: SamplerWrap) -> String {
+                switch mode {
+                case .repeat: "repeat"
+                case .clampToEdge: "clamp"
+                case .mirroredRepeat: "mirror"
+                }
+            }
+            lines.append("            def Shader \"\(name)\"")
+            lines.append("            {")
+            lines.append("                uniform token info:id = \"UsdUVTexture\"")
+            lines.append("                asset inputs:file = @\(item.path)@")
+            lines.append("                float2 inputs:st.connect = <\(basePath)/STReader.outputs:result>")
+            lines.append("                token inputs:sourceColorSpace = \"\(space)\"")
+            lines.append("                token inputs:wrapS = \"\(wrap(item.binding.wrapS))\"")
+            lines.append("                token inputs:wrapT = \"\(wrap(item.binding.wrapT))\"")
+            lines += values.map { "                " + $0 }
+            lines.append("                float3 outputs:rgb")
+            lines.append("            }")
+        }
+        if let normal {
+            // MacPoly's green points down the image and USD's points up.
+            let s = fmt(mat.normalScale), twice = fmt(2 * mat.normalScale)
+            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), -\(twice), 2, 1)", "float4 inputs:bias = (-\(s), \(s), -1, 0)"])
+        }
+        if let glow {
+            let e = mat.emissiveFactor
+            emit("GlowTexture", glow, space: "sRGB", values: ["float4 inputs:scale = (\(fmt(e.x)), \(fmt(e.y)), \(fmt(e.z)), 1)"])
+        }
+
         lines.append("            def Shader \"PreviewSurface\"")
         lines.append("            {")
         lines.append("                uniform token info:id = \"UsdPreviewSurface\"")
@@ -622,7 +643,10 @@ public enum USDExporter {
             lines.append("                float inputs:clearcoat = \(fmt(mat.clearcoatFactor))")
             lines.append("                float inputs:clearcoatRoughness = \(fmt(mat.clearcoatRoughness))")
         }
-        if mat.emissiveFactor.x > 1e-6 || mat.emissiveFactor.y > 1e-6 || mat.emissiveFactor.z > 1e-6 {
+        if normal != nil { lines.append("                normal3f inputs:normal.connect = <\(basePath)/NormalTexture.outputs:rgb>") }
+        if glow != nil {
+            lines.append("                color3f inputs:emissiveColor.connect = <\(basePath)/GlowTexture.outputs:rgb>")
+        } else if mat.emissiveFactor.x > 1e-6 || mat.emissiveFactor.y > 1e-6 || mat.emissiveFactor.z > 1e-6 {
             lines.append("                color3f inputs:emissiveColor = (\(fmt(mat.emissiveFactor.x)), \(fmt(mat.emissiveFactor.y)), \(fmt(mat.emissiveFactor.z)))")
         }
         let opacity = max(0.0, min(1.0, mat.baseColorFactor.w * (1.0 - mat.transmissionFactor)))

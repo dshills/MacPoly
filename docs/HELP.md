@@ -45,7 +45,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Physics:** Select a shape, open **Physics** and choose Falls, Obstacle, Cloth or Soft, then press **Simulate**. See [Make things fall, hang and drape](#make-things-fall-hang-and-drape).
 - **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
 - **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package**. Choose a parent folder and approve the listed losses. The background job creates a new `<name>_Delivery` folder with GLB, USDZ, OBJ and a SHA-256 manifest. Showcase adds the editable document and Beauty PNG in `<name>_ShowcaseBundle`. Existing destinations are never replaced. Cancel in the progress panel before publication. MacPoly finishes the current conversion step and discards the staged output.
-- **Native MCP Control (`macpoly mcp`):** **299 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
+- **Native MCP Control (`macpoly mcp`):** **306 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 
@@ -116,6 +116,10 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
+
+### Build materials from nodes
+
+Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
 
 ### Make things fall, hang and drape
 

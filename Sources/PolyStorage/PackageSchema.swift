@@ -970,7 +970,9 @@ public enum PackageCodec {
                     CanonicalJSONEncoder.encode(sgVal, memberName: member, limits: limits) {
                     exactMaterial = false
                 }
-            }
+            } else if graph.needsMaterialNodes, try !MaterialNodeSchema.check(graph, raw: sgVal, knownImages: {
+                imageDescriptorsByID[$0] != nil || discoveredImages[$0] != nil
+            }, member: member) { exactMaterial = false }
         } else {
             shaderGraph = nil
         }
@@ -3538,6 +3540,7 @@ public enum PackageCodec {
 
     private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {
         if let program = graph.program {
+            guard graph.maps == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", "shaderGraph") }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let fields = try CanonicalJSONParser.parseObject(data: encoder.encode(program),
@@ -3553,25 +3556,30 @@ public enum PackageCodec {
                     paramsObj[k] = encodeNodeValue(v)
                 }
             }
-            return .object([
+            var fields: [String: CanonicalJSONValue] = [
                 "id": .string(node.id.uuidString),
                 "name": .string(node.name),
                 "kind": .string(node.kind.rawValue),
                 "canvasPosition": .array([.double(node.canvasPosition.x), .double(node.canvasPosition.y)]),
                 "parameters": .object(paramsObj)
-            ])
+            ]
+            if let texture = node.texture { fields["texture"] = MaterialNodeSchema.encode(texture) }
+            return .object(fields)
         }
-        return .object([
+        var encoded: [String: CanonicalJSONValue] = [
             "id": .string(graph.id.uuidString),
             "name": .string(graph.name),
             "nodes": .array(nodeValues),
             "links": .array(graph.links.map { encodeNodeLink($0) })
-        ])
+        ]
+        if let maps = graph.maps { encoded["maps"] = MaterialNodeSchema.encode(maps) }
+        return .object(encoded)
     }
 
     private static func decodeShaderNodeGraph(_ value: CanonicalJSONValue, member: String,
                                               limits: StorageLimits) throws -> ShaderNodeGraph {
         if let obj = value.objectValue, obj["formatVersion"] != nil || obj["program"] != nil {
+            guard obj["maps"] == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", member) }
             guard obj["formatVersion"]?.intValue == 2, let raw = obj["program"],
                   let idString = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idString),
                   let name = obj["name"]?.stringValue else {
@@ -3593,8 +3601,11 @@ public enum PackageCodec {
         for (idx, item) in nodesArr.enumerated() {
             guard let nObj = item.objectValue,
                   let nidStr = nObj["id"]?.stringValue, let nid = NodeID(uuidString: nidStr),
-                  let kindStr = nObj["kind"]?.stringValue, let kind = ShaderNodeKind(rawValue: kindStr) else {
+                  let kindStr = nObj["kind"]?.stringValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid shader node at index \(idx).")
+            }
+            guard let kind = ShaderNodeKind(rawValue: kindStr) else {
+                throw MaterialNodeSchema.failure("Unknown shader node kind '\(kindStr.prefix(64))' at index \(idx).", member)
             }
             let nName = nObj["name"]?.stringValue ?? kind.rawValue
             let canvasPos: SIMD2<Double>
@@ -3611,14 +3622,16 @@ public enum PackageCodec {
                     params[pk] = try decodeNodeValue(pv, member: member, path: "shaderGraph.nodes[\(idx)].parameters.\(pk)")
                 }
             }
-            nodes.append(ShaderNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos, parameters: params))
+            nodes.append(ShaderNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos, parameters: params,
+                                    texture: try nObj["texture"].map { try MaterialNodeSchema.texture($0, member: member) }))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)
         for item in linksArr {
             links.append(try decodeNodeLink(item, member: member))
         }
-        return ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links)
+        return ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links,
+                               maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
     }
 
     private static func decodeNullableEntityID<ID: EntityID>(

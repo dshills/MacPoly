@@ -76,7 +76,15 @@ A project that uses one of these asks for reader 1.13.0, and earlier versions of
 
 Bevel now accepts corners of any number of edges and edges that end on an open border. A project whose Bevel modifier relies on this has no feature mark, so earlier versions open it but cannot make that bevel.
 
-### 2.4 Physics needs reader 1.15.0
+### 2.4 Features that need reader 1.14.0
+
+A project that uses one of these asks for reader 1.14.0, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
+
+| Required feature | Holds |
+| --- | --- |
+| `material-nodes.v1` | Live [material nodes](MATERIAL_NODES.md), their pictures and the images made from them. Exports carry the images |
+
+### 2.5 Physics needs reader 1.15.0
 
 A project with physics settings, joints or a solved motion has the required feature `physics.v1`, and earlier versions of MacPoly refuse to open it. Projects without physics are written as before.
 
@@ -155,5 +163,5 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **299 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **306 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

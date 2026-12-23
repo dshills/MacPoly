@@ -102,7 +102,8 @@ enum BlendSurface {
     static func resolve(_ mat: MaterialResource) -> (material: MaterialResource, loss: String?) {
         guard mat.shaderGraph != nil else { return (mat,nil) }
         guard let program = try? MaterialIR.compile(material:mat) else {
-            return (mat,"Material \(mat.name): its legacy node graph stays in MacPoly. Factors and image maps transfer.")
+            let carried = mat.shaderGraph?.maps == nil ? "Factors and image maps transfer." : "The images made from them transfer."
+            return (mat.withoutVisualNodes,"Material \(mat.name): its nodes stay in MacPoly. \(carried)")
         }
         let result = program.resolvedMaterial(from:mat)
         let detail = program.baked ? "Its baked maps transfer." : "The sampled preview values transfer."

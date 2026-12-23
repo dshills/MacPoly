@@ -115,11 +115,14 @@
         "id": { "$ref": "#/$defs/uuid" },
         "name": { "type": "string" },
         "formatVersion": { "const": 2 },
-        "program": { "$ref": "#/$defs/materialProgram" }
+        "program": { "$ref": "#/$defs/materialProgram" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/shaderNode" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/shaderLink" } },
+        "maps": { "$ref": "#/$defs/shaderNodeMaps" }
       },
       "oneOf": [
         { "required": ["nodes", "links"], "not": { "anyOf": [{"required": ["program"]}, {"required": ["formatVersion"]}] } },
-        { "required": ["formatVersion", "program"], "not": { "anyOf": [{"required": ["nodes"]}, {"required": ["links"]}] } }
+        { "required": ["formatVersion", "program"], "not": { "anyOf": [{"required": ["nodes"]}, {"required": ["links"]}, {"required": ["maps"]}] } }
       ]
     },
     "textures": {
@@ -172,12 +175,12 @@
       "properties": {
         "wrapS": {
           "type": "string",
-          "enum": ["repeat", "clampToEdge"],
+          "enum": ["repeat", "clampToEdge", "mirroredRepeat"],
           "default": "repeat"
         },
         "wrapT": {
           "type": "string",
-          "enum": ["repeat", "clampToEdge"],
+          "enum": ["repeat", "clampToEdge", "mirroredRepeat"],
           "default": "repeat"
         },
         "minFilter": {
@@ -192,6 +195,67 @@
         }
       },
       "additionalProperties": true
+    },
+    "shaderNode": {
+      "description": "One visual material node. Kinds after fresnel and the texture field require the material-nodes.v1 package feature.",
+      "type": "object", "required": ["id", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string" },
+        "kind": { "enum": [
+            "principledOutput", "texCoord", "noiseTexture", "voronoiTexture", "checkerTexture", "waveTexture",
+            "colorRamp", "mixColor", "math", "fresnel", "value", "rgb",
+            "mapping", "imageTexture", "gradientTexture", "brickTexture", "magicTexture", "whiteNoiseTexture",
+            "colorCurves", "hueSaturation", "brightnessContrast", "gamma", "invertColor", "separateColor",
+            "combineColor", "colorToValue", "separateVector", "combineVector", "vectorMath", "mapRange",
+            "clamp", "bump", "normalMap"
+        ] },
+        "canvasPosition": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object", "required": ["type", "value"],
+            "oneOf": [
+              { "properties": { "type": { "const": "float" }, "value": { "type": "number" } } },
+              { "properties": { "type": { "const": "int" }, "value": { "type": "integer" } } },
+              { "properties": { "type": { "const": "bool" }, "value": { "type": "boolean" } } },
+              { "properties": { "type": { "const": "vec3" }, "value": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 } } },
+              { "properties": { "type": { "const": "color" }, "value": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } } },
+              { "properties": { "type": { "const": "string" }, "value": { "type": "string" } } }
+            ]
+          }
+        },
+        "texture": {
+          "description": "The picture of an imageTexture node.",
+          "type": "object", "required": ["imageID", "sampler"],
+          "properties": { "imageID": { "$ref": "#/$defs/uuid" }, "sampler": { "$ref": "#/$defs/sampler" } }
+        }
+      }
+    },
+    "shaderLink": {
+      "type": "object", "required": ["id", "fromNodeID", "fromSocket", "toNodeID", "toSocket"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "fromNodeID": { "$ref": "#/$defs/uuid" }, "fromSocket": { "type": "string" },
+        "toNodeID": { "$ref": "#/$defs/uuid" }, "toSocket": { "type": "string" }
+      }
+    },
+    "shaderNodeMaps": {
+      "description": "The images made from live material nodes. Requires the material-nodes.v1 package feature. Omitted when the nodes are not live.",
+      "type": "object", "required": ["resolution", "images"],
+      "properties": {
+        "resolution": { "enum": [256, 512, 1024, 2048, 4096] },
+        "images": { "type": "array", "maxItems": 4, "uniqueItems": true, "items": { "$ref": "#/$defs/uuid" } },
+        "surface": {
+          "description": "The object whose shape the patterns follow. Omitted when they follow the flat UV map.",
+          "type": "object", "required": ["objectID", "source"],
+          "properties": {
+            "objectID": { "$ref": "#/$defs/uuid" },
+            "uvLayerID": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+            "source": { "description": "Fingerprint of the shape the images were made from.", "type": "string", "maxLength": 1024 }
+          }
+        }
+      }
     },
     "materialNodes": {
       "type": "array", "maxItems": 256,

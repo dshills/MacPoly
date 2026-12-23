@@ -309,6 +309,11 @@ public enum ShaderNodeKind: String, CaseIterable, Codable, Sendable, Hashable {
     case mixColor
     case math
     case fresnel
+    case value, rgb, mapping
+    case imageTexture, gradientTexture, brickTexture, magicTexture, whiteNoiseTexture
+    case colorCurves, hueSaturation, brightnessContrast, gamma, invertColor, separateColor, combineColor, colorToValue
+    case separateVector, combineVector, vectorMath, mapRange, clamp
+    case bump, normalMap
 }
 
 public struct ShaderNode: Sendable, Hashable, Codable, Identifiable {
@@ -317,19 +322,23 @@ public struct ShaderNode: Sendable, Hashable, Codable, Identifiable {
     public var kind: ShaderNodeKind
     public var canvasPosition: SIMD2<Double>
     public var parameters: [String: NodeValue]
+    /// The picture of an Image node.
+    public var texture: TextureBinding?
 
     public init(
         id: NodeID = NodeID(),
         name: String,
         kind: ShaderNodeKind,
         canvasPosition: SIMD2<Double> = .zero,
-        parameters: [String: NodeValue] = [:]
+        parameters: [String: NodeValue] = [:],
+        texture: TextureBinding? = nil
     ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.canvasPosition = canvasPosition
         self.parameters = parameters
+        self.texture = texture
     }
 }
 
@@ -340,6 +349,8 @@ public struct ShaderNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var links: [NodeLink]
     /// V1 uses the original untyped graph. V2 has one typed source of truth.
     public var program: MaterialProgram?
+    /// The images made from a visual graph that keeps its material up to date.
+    public var maps: ShaderNodeMaps?
     public var formatVersion: Int { program == nil ? 1 : 2 }
 
     public init(
@@ -347,13 +358,15 @@ public struct ShaderNodeGraph: Sendable, Hashable, Codable, Identifiable {
         name: String = "Shader Nodes",
         nodes: [ShaderNode] = [],
         links: [NodeLink] = [],
-        program: MaterialProgram? = nil
+        program: MaterialProgram? = nil,
+        maps: ShaderNodeMaps? = nil
     ) {
         self.id = id
         self.name = name
         self.nodes = nodes
         self.links = links
         self.program = program
+        self.maps = maps
     }
 
     public func topologicalOrder() -> Result<[NodeID], NodeGraphCycleError> {

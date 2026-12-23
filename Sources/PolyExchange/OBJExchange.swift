@@ -538,7 +538,19 @@ public enum OBJExchange {
 
     public static func preflightWithMaterials(snapshot: DocumentSnapshot,
                                               options: OBJExportOptions = .init()) -> ExchangeConversionReport {
-        var report = preflightOBJExport(snapshot: snapshot, options: options)
+        let original = snapshot, snapshot = original.withoutVisualNodes().usingOnlyBoundMap()
+        let plan = prepareOBJExportPlan(snapshot: snapshot, options: options)
+        var report = plan.report
+        let ids = snapshot.materialIDs(on: plan.exportedMeshIDs)
+        report.informationalNotes += original.visualNodeNotes(ids,
+            carried: "The color image made from them transfers. Metal and roughness become their average, bumps and glow stay behind.")
+        for id in ids.sorted() {
+            guard let material = snapshot.materials[id], material.baseColorTexture?.udimTiles == nil, material.baseColorTexture != nil,
+                  !OBJMaterials.usesWrittenMap(material, in: snapshot) else { continue }
+            report.warnings.append(.init(code: "OBJ_MAP_OMITTED", severity: .warning,
+                message: "OBJ holds one UV map for each mesh. The color image of ‘\(material.name)’ uses another one and is left out.",
+                targetEntity: id.uuidString))
+        }
         for i in report.losses.indices where report.losses[i].code == .materials &&
             report.losses[i].message.hasPrefix("Single-file OBJ") {
             report.losses[i] = .init(code: .materials,
@@ -552,6 +564,7 @@ public enum OBJExchange {
                                            options: OBJExportOptions = .init(),
                                            overwrite: Bool = false) throws -> ExchangeConversionReport {
         let report = preflightWithMaterials(snapshot: snapshot, options: options)
+        let snapshot = snapshot.withoutVisualNodes(averaging: true).usingOnlyBoundMap()
         guard !report.isBlocked else { throw ExchangeError.blocked(report) }
         let missing = report.requiredLossCodes.subtracting(options.approvedLosses)
         guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }

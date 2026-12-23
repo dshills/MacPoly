@@ -73,6 +73,9 @@ private struct LibraryMerge {
     var conflicts = [LibraryConflict]()
     var added = 0, updated = 0, removed = 0, kept = 0, reused = 0
     var records = [LibraryRecord]()
+    /// Images made from material nodes. They follow their material and never need a decision of their own.
+    var nodeImages = Set<ImageID>()
+    var followed = [ImageID:LibraryResolution]()
 
     /// Changes are computed from upstream-vs-baseline and local-vs-baseline
     /// independently. Decisions are bound to all three values, never just IDs.
@@ -87,6 +90,7 @@ private struct LibraryMerge {
 
     mutating func merge<K: EntityID,Value>(_ kind: LibraryKind, remote: [K:Value], local: inout [K:Value],
                                            fields: [Field<Value>], name: (Value)->String,
+                                           together: (Value,Value) -> Set<String> = { _,_ in [] },
                                            mapped: (Value,K) throws -> Value) throws {
         let prior = Dictionary(uniqueKeysWithValues:old.filter { $0.kind == kind }.map { (K($0.remoteID),$0) })
         for sourceID in Set(prior.keys).union(remote.keys).sorted() {
@@ -120,6 +124,7 @@ private struct LibraryMerge {
             }
             guard var value = next, let incoming else {
                 guard let current else { continue }
+                if let image = key as? ImageID, nodeImages.contains(image) { continue }
                 let decision = try resolve(kind,key.rawValue,label,"item","Removed upstream",
                     [LibraryCoding.digest(LibraryCoding.data(base)),LibraryCoding.digest(LibraryCoding.data(current)),"absent"])
                 if decision == .upstream { local[key] = nil; removed += 1 }
@@ -127,6 +132,10 @@ private struct LibraryMerge {
                 continue
             }
             guard let here, let current else {
+                if let image = key as? ImageID, nodeImages.contains(image) {
+                    if followed[image] == .upstream { local[key] = value; updated += 1 } else { kept += 1 }
+                    continue
+                }
                 if incoming == base { kept += 1; continue }
                 let decision = try resolve(kind,key.rawValue,label,"item","Deleted locally and edited upstream",
                     [LibraryCoding.digest(LibraryCoding.data(base)),"absent",LibraryCoding.digest(LibraryCoding.data(incoming))])
@@ -135,20 +144,35 @@ private struct LibraryMerge {
                 continue
             }
             var changed = false
-            for field in fields {
+            let tied = together(here,value)
+            for field in fields where field.name == "shaderGraph" || !tied.contains(field.name) {
                 let member = field.name
                 let none = field.isOptional ? "absent" : nil
-                guard let previous = base[member] ?? none, let a = current[member] ?? none, let b = incoming[member] ?? none else {
+                guard var previous = base[member] ?? none, var a = current[member] ?? none, var b = incoming[member] ?? none else {
                     throw LibraryError("Unsupported baseline for \(kind.rawValue) \(member).")
                 }
+                let group = member == "shaderGraph" ? fields.filter { tied.contains($0.name) } : []
+                if !group.isEmpty {
+                    func joined(_ values: [String:String], _ first: String) throws -> String {
+                        try LibraryCoding.digest(LibraryCoding.data([first] + group.map { values[$0.name] ?? "" }))
+                    }
+                    (previous,a,b) = try (joined(base,previous),joined(current,a),joined(incoming,b))
+                }
                 if a == b { continue }
+                if let image = key as? ImageID, let choice = followed[image] {
+                    if choice == .local { field.retain(&value,here); kept += 1 } else { changed = true }
+                    continue
+                }
                 let removedNodes = a == previous && (member == "data" || member == "shaderGraph")
                     && !graphNodes(here).isSubset(of:graphNodes(value))
                 if a == previous && !removedNodes { changed = true; continue }
                 let reason = removedNodes ? "Graph nodes removed upstream" : "Edited locally and upstream"
                 let policy = b == previous ? LibraryResolution.local :
                     try resolve(kind,key.rawValue,label,member,reason,[previous,a,b])
-                if policy == .local { field.retain(&value,here); kept += 1 } else { changed = true }
+                if policy == .local {
+                    for item in [field] + group { item.retain(&value,here) }
+                    kept += 1
+                } else { changed = true }
             }
             if changed { local[key] = value; updated += 1 }
         }
@@ -253,6 +277,20 @@ public enum LibraryService {
         target.meshNames = local.compactMapValues(\.name)
         target.sculpts = local.compactMapValues(\.sculpt)
         target.geometrySources = local.compactMapValues(\.geometry)
+        merge.nodeImages = Set((destination.materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
+            + source.materials.values.flatMap { $0.shaderGraph?.maps?.images.map(ns.map) ?? [] })
+        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
+                        name:{ $0.name },together:nodeResults) { value,key in
+            var value = try ns.remap(value)
+            // A reused material keeps following the object it already follows. The new copy has the same shape.
+            if reuse, let here = destination.materials[key]?.shaderGraph?.maps?.surface, let next = value.shaderGraph?.maps?.surface,
+               here.source == next.source, here.uvLayerID == next.uvLayerID {
+                value.shaderGraph?.maps?.surface = here
+            }
+            return value
+        }
+        // Materials come first, because images made from nodes follow the version that was chosen.
+        merge.followed = try nodeImageChoices(destination:destination,source:source,merged:target,ns:ns)
         try merge.merge(.image,remote:source.images,local:&target.images,fields:[
             .init("content",hash:{ LibraryCoding.digest(Data($0.sha256.utf8)) },retain:{ image,local in
                 let name = image.name; image = local; image.name = name
@@ -261,8 +299,7 @@ public enum LibraryService {
             ImageResource(id:id,name:image.name,sha256:image.sha256,format:image.format,width:image.width,
                           height:image.height,encodedBytes:image.encodedBytes)
         }
-        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
-                        name:{ $0.name }) { value,_ in try ns.remap(value) }
+        target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
         var fresh = append
         if case .link = mode { fresh = true }
         var notes = try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
@@ -289,6 +326,44 @@ public enum LibraryService {
         return LibraryPlan(conflicts:merge.conflicts,changes:changes,notes:notes,sourceID:source.documentID,
                            sourceGeneration:source.generation,sourceHash:hash,linkID:append ? nil : link.id,
                            transition:.init(before:destination,after:target,label:label))
+    }
+
+    /// Live nodes and what they produced change together. Mixing two versions would show neither.
+    private static func nodeResults(_ a: MaterialResource, _ b: MaterialResource) -> Set<String> {
+        guard a.shaderGraph?.maps != nil || b.shaderGraph?.maps != nil else { return [] }
+        return ["baseColorFactor","metallicFactor","roughnessFactor","normalScale","emissiveFactor","alphaMode",
+                "baseColorTexture","metallicRoughnessTexture","normalTexture","emissiveTexture"]
+    }
+
+    /// Which version of its images each live material shows after the merge. Images are left out when both versions
+    /// have the same nodes, or when two materials chose differently. Those are compared like any other image.
+    private static func nodeImageChoices(destination: DocumentSnapshot, source: DocumentSnapshot, merged: DocumentSnapshot,
+                                         ns: LibraryNamespace) throws -> [ImageID:LibraryResolution] {
+        var choices = [ImageID:LibraryResolution](), mixed = Set<ImageID>()
+        let upstream = Dictionary(uniqueKeysWithValues:source.materials.map { (ns.map($0.key),$0.value) })
+        for (id,material) in merged.materials {
+            guard let images = material.shaderGraph?.maps?.images, !images.isEmpty else { continue }
+            var choice = LibraryResolution.local
+            if let next = try upstream[id].map({ try ns.remap($0) }) {
+                // Without a version here, the material was new or brought back from the library.
+                choice = .upstream
+                if let here = destination.materials[id] {
+                    let names = nodeResults(here,next).union(["shaderGraph"])
+                    func look(_ value: MaterialResource) throws -> [String?] {
+                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(value) }
+                    }
+                    let ours = try look(here)
+                    if try ours == look(next) { continue }
+                    if try look(material) == ours { choice = .local }
+                }
+            }
+            for image in images {
+                if let other = choices[image], other != choice { mixed.insert(image) }
+                choices[image] = choice
+            }
+        }
+        for image in mixed { choices[image] = nil }
+        return choices
     }
 
     private static var materialFields: [Field<MaterialResource>] { [
@@ -397,6 +472,18 @@ private extension LibraryMerge {
 }
 
 private extension DocumentSnapshot {
+    /// Removes images of node versions that the merge replaced or did not choose.
+    mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
+        guard !ids.isEmpty else { return }
+        let listed = Set(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
+        let used = referencedImages().union(referencePictureImageIDs).union(listed)
+        let links = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
+        for id in ids where !used.contains(id) && images[id] != nil && !links.contains(id.uuidString.uppercased()) {
+            images[id] = nil
+            if before.images[id] != nil { removed += 1 }
+        }
+    }
+
     mutating func rebuildLibraryOrder(source: DocumentSnapshot,namespace: LibraryNamespace) {
         let present = Set(objectOrder)
         objectOrder = objectOrder.filter { objects[$0] != nil }
