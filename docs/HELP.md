@@ -121,6 +121,10 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 Geometry nodes can follow curves, read other objects and show their settings in the Inspector. Select an object, open **Procedural Shape** and pick a ready graph. See [Geometry nodes](GEOMETRY_NODES.md).
 
+### Edit UVs on the map
+
+Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV & Materials**. See [Editing UVs](UV_EDITING.md).
+
 ### Find objects in a large scene
 
 Type words from a collection, parent and object name together in **Find an object**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.
