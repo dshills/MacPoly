@@ -138,14 +138,19 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
     double sign = invert ? -1.0 : 1.0;
     double effPress = std::clamp(pressure, 0.0, 2.0);
     bool brushOnSymPlane = symmetryX && (std::abs(worldPos.x) <= kSymPlaneEps);
+    // On the plane the near half is the one that the stroke comes from.
+    const double nearX = !brushOnSymPlane ? worldPos.x : std::abs(prevWorldPos.x) > kSymPlaneEps ? prevWorldPos.x : 1.0;
 
     const bool whole = sess.options.stamp && sess.options.stampWhole;
     auto falloff = [&](double distance) { return whole ? 1 - smoothRamp(0.9, 1, distance / radius) : brushFalloff(distance, radius); };
     // Automatic masks and the stamp. Exactly 1 without them.
     StampFrame frame;
     auto share = [&](uint32_t vi, const PGVec3d& p, bool mirrorSide, bool onSymPlane, bool centered) {
-        double w = sess.options.autoMask ? autoMaskAt(sess, vi, mirrorSide, onSymPlane) : 1.0;
-        if (frame.stamp && w > 0) w *= frame.at(p, mirrorSide || (symmetryX && centered && p.x < 0));
+        // A dab or stroke start on the plane has no side of its own, so each half keeps what it started on.
+        const int32_t startSide = pass.stroke.startSide;
+        const bool otherHalf = symmetryX && (centered || startSide == 0) ? !onSymPlane && p.x * (startSide < 0 ? -1.0 : 1.0) < 0 : mirrorSide;
+        double w = sess.options.autoMask ? autoMaskAt(sess, vi, otherHalf, onSymPlane) : 1.0;
+        if (frame.stamp && w > 0) w *= frame.at(p, centered ? p.x < 0 : mirrorSide);
         return w;
     };
     double shared = 1.0; // of the vertex evaluated last
@@ -154,6 +159,7 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
     auto plainWeight = [&](uint32_t vi, bool& outMirrorSide, bool& outOnSymPlane) -> double {
         const PGVec3d& p = sess.working->vertices[vi].position;
         outOnSymPlane = symmetryX && (std::abs(p.x) <= kSymPlaneEps);
+        outMirrorSide = symmetryX && !outOnSymPlane && !(p.x * nearX > 0.0);
 
         if (frontFaceOnly && lengthSq(viewDir) > 0.5) {
             // Front-facing means vertex normal opposes view ray direction (dot(n, -viewDir) > 0, i.e. dot(n, viewDir) < 0)
@@ -161,31 +167,19 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             // If dot(viewDir, brushN) < 0, viewDir points camera->surface, so front faces have dot(vN, viewDir) <= 0.
             // If dot(viewDir, brushN) > 0, viewDir points surface->camera, so front faces have dot(vN, viewDir) >= 0.
             double refSign = (dot(viewDir, brushN) >= 0.0) ? 1.0 : -1.0;
-            if (dot(sess.vertNormals[vi], viewDir) * refSign < -0.05) {
+            if (dot(sess.vertNormals[vi], brushOnSymPlane && outMirrorSide ? mirrorX(viewDir) : viewDir) * refSign < -0.05) {
                 return 0.0;
             }
         }
 
-        if (!symmetryX || brushOnSymPlane) {
-            outMirrorSide = false;
-            return falloff(dist(p, worldPos));
-        }
+        if (!symmetryX) return falloff(dist(p, worldPos));
 
-        // With symmetryX and |worldPos.x| > eps:
         // Pick the side matching p.x sign (strictly closer center, continuous at X=0, zero double displacement!)
         if (outOnSymPlane) {
-            outMirrorSide = false;
             return std::max(falloff(dist(p, worldPos)),
                             falloff(dist(p, mirrorPos)));
         }
-        bool sameSide = (p.x * worldPos.x > 0.0);
-        if (sameSide) {
-            outMirrorSide = false;
-            return falloff(dist(p, worldPos));
-        } else {
-            outMirrorSide = true;
-            return falloff(dist(p, mirrorPos));
-        }
+        return falloff(dist(p, outMirrorSide ? mirrorPos : worldPos));
     };
 
     auto evaluateVertexWeight = [&](uint32_t vi, bool& mirrorSide, bool& onSymPlane) {
@@ -209,12 +203,12 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
                 bool onSym = symmetryX && (std::abs(p.x) <= kSymPlaneEps);
                 bool mir = false;
                 double w = 0.0;
-                if (!symmetryX || startOnSym) {
+                if (!symmetryX) {
                     w = falloff(dist(p, prevWorldPos));
                 } else if (onSym) {
                     w = std::max(falloff(dist(p, prevWorldPos)),
                                  falloff(dist(p, mPrev)));
-                } else if (p.x * prevWorldPos.x > 0.0) {
+                } else if (p.x * (startOnSym ? 1.0 : prevWorldPos.x) > 0.0) {
                     mir = false;
                     w = falloff(dist(p, prevWorldPos));
                 } else {
@@ -227,10 +221,13 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
                 }
             }
             pass.grabActive = true;
+            pass.grabOnPlane = startOnSym;
         }
 
         PGVec3d delta = sub(worldPos, prevWorldPos);
         if (lengthSq(delta) <= 1e-24) return;
+        // A grab from the plane pulls each half toward the pointer's copy on that half.
+        if (pass.grabOnPlane) delta.x = std::abs(worldPos.x) - std::abs(prevWorldPos.x);
         PGVec3d mDelta{-delta.x, delta.y, delta.z};
         double gain = std::clamp(strength * effPress, 0.0, 2.0) * sign;
 
@@ -311,7 +308,7 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             if (w <= 1e-9) continue;
             const auto& p = sess.working->vertices[vi].position;
             const auto& vn = sess.vertNormals[vi];
-            if (mir) {
+            if (mir && !brushOnSymPlane) {
                 mSumP = add(mSumP, mul(p, w));
                 mSumN = add(mSumN, mul(vn, w));
                 mSumW += w;
@@ -331,14 +328,18 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             PGVec3d mnAvg = normalize(mSumN);
             if (lengthSq(mnAvg) > 0.5) mirrorPlaneNormal = mnAvg;
         }
+        // One plane across the middle, not a ridge between two.
+        if (brushOnSymPlane) { mirrorPlaneOrigin = planeOrigin; mirrorPlaneNormal = planeNormal; }
     }
 
     // The two planes of the multi-plane scrape meet in a line along the stroke.
-    PGVec3d sideways{0, 0, 0};
+    PGVec3d sideways{0, 0, 0}, mirrorSideways{0, 0, 0};
     double tiltCosine = 1, tiltSine = 0;
     if (brush == PG_BRUSH_MULTIPLANE_SCRAPE) {
         sideways = normalize(cross(planeNormal, pass.stroke.direction));
         if (!pass.stroke.hasDirection || lengthSq(sideways) < 0.5) return;
+        // On the plane both halves share one plane, and only the direction is mirrored.
+        mirrorSideways = brushOnSymPlane ? normalize(cross(planeNormal, mirrorX(pass.stroke.direction))) : mirrorX(sideways);
         const double tilt = 0.5 * (sess.options.planeAngle > 0 ? sess.options.planeAngle : 1.0471975512) * sign;
         tiltCosine = std::cos(tilt);
         tiltSine = std::sin(tilt);
@@ -354,6 +355,7 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
         if (brush == PG_BRUSH_MASK) {
             double deltaM = strength * effPress * w * sign;
             v.mask = static_cast<float>(std::clamp(static_cast<double>(v.mask) + deltaM, 0.0, 1.0));
+            sess.touched = true; // no point moved, but a reset has to bring the mask back
             continue;
         }
 
@@ -478,7 +480,9 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             PGVec3d delta = sub(worldPos, prevWorldPos);
             PGVec3d dir = lengthSq(delta) > 1e-12 ? normalize(delta) : PGVec3d{1.0, 0.0, 0.0};
             PGVec3d foldAxis = normalize(cross(cNorm, dir));
+            if (brushOnSymPlane) foldAxis = normalize(cross(brushN, dir));
             if (lengthSq(foldAxis) < 0.25) foldAxis = PGVec3d{0.0, 0.0, 1.0};
+            if (brushOnSymPlane && mir) foldAxis = mirrorX(foldAxis);
             double phase = dot(sub(v.position, cPos), foldAxis) * (7.8539816 / std::max(radius, 1e-4));
             double wave = std::sin(phase);
             PGVec3d nDir = cNorm;
@@ -492,8 +496,9 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             v.position = add(v.position, add(mul(cNorm, dispScale * 1.2 * w * mFactor), mul(out, spread)));
         } else if (brush == PG_BRUSH_FILL) {
             // The opposite of Scrape: raises hollows to the local plane and leaves peaks
-            const PGVec3d pNorm = mir ? mirrorX(planeNormal) : planeNormal;
-            const double height = dot(sub(v.position, mir ? mirrorX(planeOrigin) : planeOrigin), pNorm);
+            const bool flip = mir && !brushOnSymPlane;
+            const PGVec3d pNorm = flip ? mirrorX(planeNormal) : planeNormal;
+            const double height = dot(sub(v.position, flip ? mirrorX(planeOrigin) : planeOrigin), pNorm);
             if (sign >= 0.0 ? height < 0.0 : height > 0.0) {
                 const double alpha = std::clamp(strength * effPress * 0.72 * w * mFactor, 0.0, 0.90);
                 v.position = add(v.position, mul(pNorm, -height * alpha));
@@ -506,8 +511,9 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
             d = sub(d, mul(n, dot(d, n)));
             v.position = add(v.position, mul(d, std::clamp(strength * effPress, 0.0, 1.0) * w * mFactor * sign));
         } else if (brush == PG_BRUSH_MULTIPLANE_SCRAPE) {
-            const PGVec3d n = mir ? mirrorX(planeNormal) : planeNormal, side = mir ? mirrorX(sideways) : sideways;
-            const PGVec3d q = sub(v.position, mir ? mirrorX(planeOrigin) : planeOrigin);
+            const bool flip = mir && !brushOnSymPlane;
+            const PGVec3d n = flip ? mirrorX(planeNormal) : planeNormal, side = mir ? mirrorSideways : sideways;
+            const PGVec3d q = sub(v.position, flip ? mirrorX(planeOrigin) : planeOrigin);
             const PGVec3d tilted = add(mul(n, tiltCosine), mul(side, dot(q, side) >= 0 ? tiltSine : -tiltSine));
             const double height = dot(q, tilted);
             if (height > 0.0) {

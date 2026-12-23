@@ -1125,6 +1125,7 @@ PGStatus pg_sculpt_session_reset(PGSculptSessionRef session);
 // for every dab and carries this over.
 typedef struct PGSculptStrokeState {
     bool started, hasMirror, hasDirection;
+    int32_t startSide; // sign of x at the start with symmetry, 0 on the plane
     uint32_t faceSet, mirrorFaceSet;
     uint64_t part, mirrorPart; // lowest vertex ID of the connected part
     double travelled;
