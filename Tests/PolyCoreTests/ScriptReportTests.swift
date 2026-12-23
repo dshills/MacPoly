@@ -48,6 +48,7 @@ final class ScriptReportTests: XCTestCase {
         let words = TextLineMap(source, language: .go).tokens.map { ((source as NSString).substring(with: $0.0), $0.1) }
         XCTAssertEqual(words.map(\.0), ["// note", "func", "`b\nc`", "return", "1"])
         XCTAssertEqual(words.map(\.1), [.comment, .keyword, .string, .keyword, .number])
+        XCTAssertEqual(TextLineMap("/*/ if\n1 */ 2", language: .go).tokens.map(\.0), [NSRange(location: 0, length: 11), NSRange(location: 12, length: 1)])
         // An unfinished string reaches the end and no further.
         XCTAssertEqual(TextLineMap("`ab", language: .go).tokens.map(\.0), [NSRange(location: 0, length: 3)])
         XCTAssertTrue(TextLineMap("a / b", language: .go).tokens.isEmpty)

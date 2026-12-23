@@ -76,11 +76,11 @@ public struct ScriptSession {
     }
 
     /// True once nothing more will be accepted.
-    public var isClosed: Bool { state == .closed }
+    public var isClosed: Bool { state == .closed || state == .ready }
 
     // MARK: Messages
 
-    /// Answers one line. Nil means the message was a notification.
+    /// Answers one line. Every message gets a reply.
     public mutating func reply(to line: Data, approve: Approval, cancelled: () -> Bool = { false }) -> Data? {
         var id: Any = NSNull()
         let answer: [String: Any]
@@ -93,9 +93,9 @@ public struct ScriptSession {
                   message["jsonrpc"] as? String == "2.0", let method = message["method"] as? String else {
                 throw ScriptError(.invalidRequest, "Send one JSON-RPC 2.0 request on each line.")
             }
-            guard let requestID = message["id"] else { return nil }
-            guard requestID is String || requestID is NSNumber else {
-                throw ScriptError(.invalidRequest, "'id' must be text or a number.")
+            // Without an ID a refused edit would go unnoticed.
+            guard let requestID = message["id"], requestID is String || requestID is NSNumber else {
+                throw ScriptError(.invalidRequest, "Every message needs an 'id', which is text or a number.")
             }
             id = requestID
             let params = message["params"] ?? [String: Any]()

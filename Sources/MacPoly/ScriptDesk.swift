@@ -375,6 +375,8 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func approve(_ permissions: [ExtensionPermission]) -> Bool {
+        // An earlier answer never counts for a new question.
+        lock.withLock { reply = nil }
         DispatchQueue.main.async { self.ask(permissions) }
         return lock.withLock {
             while reply == nil, !stopped { lock.wait() }

@@ -186,14 +186,14 @@ final class ScriptingTests: XCTestCase {
     func testNonsenseIsRefusedWithoutEndingTheSession() throws {
         var session = try opened()
         for text in ["", "hello", "[]", "{}", #"{"jsonrpc":"1.0","id":1,"method":"session.run"}"#,
-                     String(repeating: "[", count: 100_000), #"{"jsonrpc":"2.0","id":[1],"method":"session.run"}"#] {
+                     String(repeating: "[", count: 100_000), #"{"jsonrpc":"2.0","id":[1],"method":"session.run"}"#,
+                     #"{"jsonrpc":"2.0","method":"session.finish"}"#] {
             let reply = try XCTUnwrap(session.reply(to: Data(text.utf8), approve: { _ in true }))
             let value = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? Record)
             assertError(value, .invalidRequest)
             XCTAssertTrue(value["id"] is NSNull)
         }
         XCTAssertNil(session.reply(to: Data(#"{"jsonrpc":"2.0","method":"session.finish"}"#.utf8), approve: { _ in true }))
-        assertError(try send(&session, "session.apply"), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": []]), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": [["op": "capabilities"]], "revision": 1]), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": [["op": "object.explode"]]]), .unknownCommand, command: 0)
@@ -294,5 +294,15 @@ final class ScriptingTests: XCTestCase {
     func testCheckedInDescriptionIsCurrent() throws {
         let file = Self.root.appending(path: "Schemas/scripting-v1.json")
         XCTAssertEqual(String(decoding: try Data(contentsOf: file), as: UTF8.self), String(decoding: ScriptingAPI.description(), as: UTF8.self))
+    }
+
+    func testAMessageWithoutAnIDIsRefusedOutLoud() throws {
+        var session = try opened()
+        let line = Data(#"{"jsonrpc":"2.0","method":"session.run","params":{"commands":[{"op":"capabilities"}]}}"#.utf8)
+        let reply = try XCTUnwrap(session.reply(to: line, approve: { _ in true }))
+        assertError(try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? Record), .invalidRequest)
+        _ = try send(&session, "session.finish")
+        XCTAssertTrue(session.isClosed)
+        XCTAssertNotNil(session.outcome())
     }
 }

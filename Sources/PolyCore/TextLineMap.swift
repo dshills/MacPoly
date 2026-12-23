@@ -35,6 +35,11 @@ public struct TextLineMap: Sendable {
             if language == .python ? c == 35 : c == 47 && i < length && units[i] == 47 {
                 while i < length && units[i] != 10 && units[i] != 13 { i += 1 }
                 style = .comment
+            } else if language == .go && c == 47 && i < length && units[i] == 42 {
+                i += 1
+                while i < length && !(units[i] == 47 && units[i-1] == 42 && i > start+2) { i += 1 }
+                i = min(i+1,length)
+                style = .comment
             } else if language == .go && c == 96 {
                 // Text between backquotes can hold line breaks.
                 while i < length && units[i] != 96 { i += 1 }
