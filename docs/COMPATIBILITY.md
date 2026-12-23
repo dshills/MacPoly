@@ -54,7 +54,8 @@ Every untrusted package and import is checked against these hard bounds before a
 | Texture image dimension (width or height) | `8,192 px` per axis |
 | Decoded texture memory per document | `1 GiB` (plus device-aware working memory check) |
 | Single evaluated modifier stack result | `5,000,000` triangles |
-| Linear Array modifier count | `256` copies (`1..256`) |
+| Linear Array modifier count | No separate limit, within the triangle limit |
+| Array along a curve | `100,000` copies, within the triangle limit |
 | Catmull–Clark Subdivision modifier levels | `0..3` levels |
 | Bevel segments | `1..8` segments |
 | Loop cut count | `1..32` cuts |
@@ -62,6 +63,18 @@ Every untrusted package and import is checked against these hard bounds before a
 | Offline render spatial samples | `1×` or `4×` |
 | Animation frame rate | `1..120` integer fps (clock: `27,720,000` ticks/sec) |
 | Undo history memory budget | `512 MiB` (≥ 100 ordinary reference-prop edits) |
+
+### 2.3 Features that need reader 1.13.0
+
+A project that uses one of these asks for reader 1.13.0, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
+
+| Required feature | Holds |
+| --- | --- |
+| `curve-modifiers.v1` | The Curve modifier and Array along a curve |
+| `surface-wear.v1` | Wear settings and the original materials |
+| `reference-pictures.v1` | Reference pictures. Exports leave them out and say so |
+
+Bevel now accepts corners of any number of edges and edges that end on an open border. A project whose Bevel modifier relies on this has no feature mark, so earlier versions open it but cannot make that bevel.
 
 ---
 
@@ -112,7 +125,12 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 - **Coordinate System & Units:** `upAxis = "Y"` (automatically converts `upAxis = "Z"` on import), `metersPerUnit = 1.0`, automatic V-flip of `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
 - **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG/JPEG assets inside the `.usdz` archive.
 - **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`/`RectLight` (physical area light), and per-frame `timeSamples` for animated transforms.
+- **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, as a static scene. Motion, skeletons and built-in shapes are left out and named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 - **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
+
+### FBX import
+
+Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clips. Cameras and lights become empties. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 
 ---
 
@@ -126,5 +144,5 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Deterministic fixed-step Rigid-Body physics baked to undoable Animation Clips + XPBD Cloth draping with gravity, wind, pinning, and obstacle collisions. |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **72 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **295 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

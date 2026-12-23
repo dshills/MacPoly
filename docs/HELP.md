@@ -45,7 +45,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Deterministic Physics Simulation:** Fixed-step Rigid-Body dynamics (gravity, bounce, friction, collisions) baked to undoable Animation Clips, plus XPBD Cloth draping with wind, pinning, and obstacle collisions.
 - **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
 - **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package**. Choose a parent folder and approve the listed losses. The background job creates a new `<name>_Delivery` folder with GLB, USDZ, OBJ and a SHA-256 manifest. Showcase adds the editable document and Beauty PNG in `<name>_ShowcaseBundle`. Existing destinations are never replaced. Cancel in the progress panel before publication. MacPoly finishes the current conversion step and discards the staged output.
-- **Native MCP Control (`macpoly mcp`):** **72 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
+- **Native MCP Control (`macpoly mcp`):** **295 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 
@@ -101,6 +101,21 @@ Under **More Options**, existing files are kept unless you choose to replace the
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
+
+### Bring in pictures and models
+
+Drop pictures, models or projects on the window, or use the **File** menu.
+
+- **Reference pictures:** choose **File → Add Reference Pictures…** to model over a drawing or photo. They never appear in renders or exports. See [Reference pictures](REFERENCE_PICTURES.md).
+- **FBX and USD:** **File → Import FBX…** and **Import USD / USDZ…** list what comes in and what is left out before anything changes. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+
+### Bend and repeat along a curve
+
+Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
+
+### Add wear and dirt
+
+**Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
 
 ### Find objects in a large scene
 
@@ -206,6 +221,7 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 In Edit mode, press Return to apply a preview or Escape to cancel it. Each applied operation is one undo step, including multi-object edits.
 
 - **Boundary extrusion** works on edges with one incident face. Press `E`, choose an axis with `X`, `Y` or `Z`, and enter a distance such as `12mm`. Shared endpoints stay connected. A move parallel to an edge would collapse a wall and is refused.
+- **Mesh → Knife** (also **More** in the tool rail) cuts along the points you click. Return applies, Escape cancels and Delete removes the last point. See [Cut and bevel](CUT_AND_BEVEL.md).
 - **Mesh → Knife Between Edges** cuts between two selected edges. For a multi-face cut, choose endpoints with an unambiguous path across the surface. Drag horizontally to move the first cut point and vertically to move the active one, or enter the two fractions in the inspector.
 - **Mesh → Vertex Slide** moves each selected vertex toward an unselected neighbor. Cycle neighbors with `[` and `]`. **Edge Slide** accepts multiple independent strips of quads. Slide factors stop short of merging the endpoints.
 - **Bevel** accepts lengths in meters, centimeters or millimeters. Drag in the viewport to adjust the width and press `[` or `]` to change the number of segments. Shift slows dragging. For knife and slide previews, hold Control during a drag to snap to tenths.
@@ -264,7 +280,7 @@ Build a beveled, mirrored, textured crate prop from scratch and export it as a g
 ### Recovering from Common Novice Mistakes (`UI-04`)
 
 - **Clicked a generated modifier face and can't edit it?** Generated geometry (such as the mirrored half) is marked read-only so you don't accidentally fight the stack. Either select the corresponding face on the **edit cage** (highlighted overlay) or click **Apply Through Here** in the Modifier Inspector to bake that prefix into an editable mesh.
-- **Bevel says "Unsupported Junction" or "Collision"?** Click the error badge in the status strip to highlight the exact edge/vertex IDs. Reduce width below the reported **Maximum Feasible Width**, or deselect the highlighted non-manifold/unsupported junction edges and retry.
+- **A bevel is refused?** The message names the place and, when there is one, a smaller width that works there. If no width works, leave the named edges out of the selection. See [Cut and bevel](CUT_AND_BEVEL.md#bevel).
 - **See a pink/black checker and a Missing Texture warning?** Click the warning in the status strip to jump straight to the affected material well, then click **Relink…** or **Replace…** to choose a valid PNG/JPEG file. Your work is never lost.
 
 ---
