@@ -57,7 +57,7 @@ final class HumanRigPlacer {
         var best: (HumanRigMarkers.Marker, Double)?
         for marker in HumanRigMarkers.Marker.allCases {
             let place = markers[marker]
-            for p in marker.isCentered ? [place] : [place, [-place.x, place.y, place.z]] {
+            for p in marker.isCentered ? [place] : [place, markers.opposite(place)] {
                 guard let at = CameraMath.project(worldPoint: p, viewProjection: lens.viewProjection, viewportSize: lens.size) else { continue }
                 let distance = simd_distance(SIMD2(at.x, at.y), SIMD2(Double(point.x), Double(point.y)))
                 if distance < 14, distance < best?.1 ?? .infinity { best = (marker, distance) }
@@ -82,7 +82,7 @@ final class HumanRigPlacer {
     }
 
     func move(_ point: NSPoint, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
-        guard let held, let old = markers?[held], let view,
+        guard let held, let old = markers?[held], let twin = markers?.opposite(old), let view,
               let ray = CameraMath.screenRay(screenPoint: SIMD2(Double(point.x), Double(point.y)),
                                              inverseViewProjection: view.viewProjection.inverse, viewportSize: view.size) else { return }
         if let inside = probe?.middle(origin: ray.origin, direction: ray.direction) {
@@ -91,8 +91,8 @@ final class HumanRigPlacer {
             // Beside the body the marker keeps its distance from the eye.
             var place = old
             if !held.isCentered, let a = CameraMath.project(worldPoint: old, viewProjection: view.viewProjection, viewportSize: view.size),
-               let b = CameraMath.project(worldPoint: [-old.x, old.y, old.z], viewProjection: view.viewProjection, viewportSize: view.size),
-               abs(b.x - Double(point.x)) < abs(a.x - Double(point.x)) { place.x = -old.x }
+               let b = CameraMath.project(worldPoint: twin, viewProjection: view.viewProjection, viewportSize: view.size),
+               abs(b.x - Double(point.x)) < abs(a.x - Double(point.x)) { place = twin }
             markers?[held] = ray.origin + ray.direction * simd_dot(place - ray.origin, ray.direction)
         }
         editor.onRequestViewportRedraw?()
@@ -124,7 +124,7 @@ final class HumanRigPlacer {
         guard let markers else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        func other(_ p: SIMD3<Double>) -> SIMD3<Double> { [-p.x, p.y, p.z] }
+        func other(_ p: SIMD3<Double>) -> SIMD3<Double> { markers.opposite(p) }
         let limbs: [(HumanRigMarkers.Marker, HumanRigMarkers.Marker)] = [(.neck, .shoulder), (.shoulder, .elbow), (.elbow, .wrist), (.hips, .knee), (.knee, .ankle)]
         let lines = [markers[.hips], markers[.spine], markers[.spine], markers[.neck]]
             + limbs.flatMap { [markers[$0.0], markers[$0.1], other(markers[$0.0]), other(markers[$0.1])] }

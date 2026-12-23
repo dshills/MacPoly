@@ -81,7 +81,7 @@ final class WeightPainter {
                     let stroke = try WeightStroke(binding: binding, mesh: mesh, world: world, skeleton: rig,
                                                   posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) })
                     let places = stroke.nodePositions
-                    let surface = WeightSurfaceOverlay(positions: places, triangles: stroke.nodeTriangles, lift: lift) {
+                    let surface = WeightSurfaceOverlay(positions: places, triangles: stroke.nodeTriangles, lift: lift, isMirrored: world.determinant < 0) {
                         WeightSurfaceOverlay.color(weight: stroke.weight(node: $0, joint: joint))
                     }
                     return Skin(stroke: stroke, surface: surface, size: simd_length(BoundingBox3d(points: places).extents))

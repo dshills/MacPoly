@@ -5,7 +5,7 @@ The buttons are in the inspector under **Skeleton and Skin**, in the part **On t
 
 ## Add a human rig
 
-1. Select the mesh of a standing body that faces +Z, with its middle at X = 0.
+1. Select the mesh of a standing body that faces +Z. It can stand anywhere in the scene.
 2. Choose **Add Human Rig…**. Dots appear at the hips, spine, neck, shoulders, elbows, wrists, knees and ankles.
 3. Drag each dot into its joint. The dot goes to the middle of the limb. The other side moves with it.
 4. Choose **Add Rig**. MacPoly creates the bones, IK for hands and feet, and the weights in one step.

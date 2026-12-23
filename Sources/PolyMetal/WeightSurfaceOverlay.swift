@@ -17,11 +17,14 @@ public final class WeightSurfaceOverlay: @unchecked Sendable {
     private let origin: SIMD3<Double>
     /// The share of the distance to the eye by which the colors come forward.
     private let lift: Float
+    /// The object is mirrored in the world, so its faces turn the other way.
+    let isMirrored: Bool
     private let state: OSAllocatedUnfairLock<Resident>
 
     /// `positions` are world places. `color` gives the first color of each.
-    public init(positions: [SIMD3<Double>], triangles: [SIMD3<Int32>], lift: Float = 0.002, color: (Int) -> SIMD4<Float>) {
+    public init(positions: [SIMD3<Double>], triangles: [SIMD3<Int32>], lift: Float = 0.002, isMirrored: Bool = false, color: (Int) -> SIMD4<Float>) {
         self.lift = lift
+        self.isMirrored = isMirrored
         origin = positions.first ?? .zero
         let origin = origin
         indices = triangles.flatMap { [UInt32($0.x), UInt32($0.y), UInt32($0.z)] }

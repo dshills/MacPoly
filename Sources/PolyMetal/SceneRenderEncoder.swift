@@ -1072,7 +1072,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
-        if opts.showOutlines || opts.showWireframeOverlay {
+        // The wire of the selected mesh would hide the weight colors on it.
+        let outlines = opts.showOutlines && overlayContext.weights == nil
+        if outlines || opts.showWireframeOverlay {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
             Self.bindOrdinary(encoder)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
@@ -1087,7 +1089,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 }
                 // Every edge of a dense sculpt would cover the sculpt itself.
                 let isSculpted = overlayContext.sculptTint != nil && instance.isActive && !instance.hasInvalidModifier
-                let drawSelectionOutline = opts.showOutlines && !isSculpted && (instance.isSelected || instance.hasInvalidModifier)
+                let drawSelectionOutline = outlines && !isSculpted && (instance.isSelected || instance.hasInvalidModifier)
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),
                    let evalMesh = packet.meshes[instance.contentKey],
@@ -1110,7 +1112,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 }
             }
             drawBatches(.overlay, encoder, packet: packet, table: table,
-                        includeSelectionTint: opts.showOutlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
+                        includeSelectionTint: outlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
         }
 
         if var tint = overlayContext.sculptTint, tint.max() > 0 {
@@ -1176,6 +1178,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             encoder.setCullMode(.back)
+            encoder.setFrontFacing(weights.isMirrored ? .clockwise : .counterClockwise)
             weights.draw(encoder, frame: frame, camera: camPos)
         }
 

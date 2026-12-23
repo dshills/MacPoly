@@ -152,6 +152,16 @@ extension InterfacePicture {
         state.undoManager = nil
         let canvas = try await view(controller)
         // Markers.
+        let home = state.snapshot.objects[id]!.transform
+        var aside = home
+        aside.translation.x += 3
+        try expect(state.commit(.setTransform(objectID: id, transform: aside)), "the body moves aside")
+        state.executeCommand(id: "rig.human")
+        try await wait("markers aside") { state.rig.human.markers != nil }
+        let twins = state.rig.human.overlay(editor: state)!.points.filter { $0.positions.count == 2 }.map(\.positions)
+        try expect(!twins.isEmpty && twins.allSatisfy { abs(($0[0].x + $0[1].x) / 2 - 3 - home.translation.x) < 0.02 && $0[0].x > $0[1].x }, "markers stand on both sides of a body away from zero")
+        state.rig.stop(editor: state)
+        try await undo(state)
         state.executeCommand(id: "rig.human")
         try await wait("markers") { state.rig.human.markers != nil }
         let first = state.rig.human.markers!
@@ -182,6 +192,11 @@ extension InterfacePicture {
         try expect(state.rig.bones == [chest.jointID, head.jointID], "Shift adds a bone")
         try await gesture([NSPoint(x: 30, y: 300)], canvas)
         try expect(state.rig.bones.isEmpty && state.selection.selectedObjectIDs == [id], "an empty click clears bones and keeps the object")
+        // A press on the panel must reach its buttons and not the canvas behind them.
+        let content = controller.window!.contentView!
+        func reaches(_ x: Double, _ y: Double) -> NSView? { content.hitTest(content.superview!.convert(canvas.convert(NSPoint(x: x, y: y), to: nil), from: nil)) }
+        try expect(reaches(300, 400) === canvas, "a press beside the panel reaches the canvas")
+        for x in [150.0, 250, 440] { try expect(reaches(x, 70) != nil && reaches(x, 70) !== canvas, "a press on the panel at \(x) reaches the panel") }
         try await gesture([NSPoint(x: 30, y: 60), NSPoint(x: canvas.bounds.width - 30, y: canvas.bounds.height - 30)], canvas)
         try expect(state.rig.bones.count == state.snapshot.skeletons[rigID]!.joints.count, "a box selects bones")
 
