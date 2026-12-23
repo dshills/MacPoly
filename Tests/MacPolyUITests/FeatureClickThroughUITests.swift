@@ -26,8 +26,13 @@ final class FeatureClickThroughUITests: XCTestCase {
     /// Menu bar items can share a title with an item of the open menu.
     @MainActor
     private func openMenuItem(_ title: String, in app: XCUIApplication) throws -> XCUIElement {
-        try XCTUnwrap(app.menuItems.matching(NSPredicate(format: "title == %@", title)).allElementsBoundByIndex
-            .first { $0.isHittable }, "The open menu must offer \(title).")
+        let items = app.menuItems.matching(NSPredicate(format: "title == %@", title))
+        // A busy Mac can take a moment to open the menu.
+        for _ in 0..<10 {
+            if let item = items.allElementsBoundByIndex.first(where: { $0.isHittable }) { return item }
+            usleep(300_000)
+        }
+        return try XCTUnwrap(nil, "The open menu must offer \(title).")
     }
 
     @MainActor
