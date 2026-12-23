@@ -98,7 +98,7 @@ struct FBXExporter {
         if options.frame == nil {
             var motion = snapshot
             // Sampled joints already contain the IK result.
-            if !snapshot.clips.isEmpty { for id in snapshot.skeletons.keys { motion.skeletons[id]?.ikConstraints = [] } }
+            if !snapshot.clips.isEmpty { for id in snapshot.skeletons.keys { motion.skeletons[id]?.ikConstraints = []; motion.skeletons[id]?.rigAuthoring?.relations = nil } }
             report.errors += ConstrainedMotion.unsupportedMotion(motion, ids: included)
             for object in included.compactMap({ snapshot.objects[$0] }) where snapshot.clips.isEmpty && ConstrainedMotion.timeDriven(object) {
                 fail("Add a clip for ‘\(object.name)’ or export a single pose.", object.id.rawValue)
@@ -440,7 +440,8 @@ struct FBXExporter {
                     guard let node = jointIndex[joint.id] else { continue }
                     let rest = joint.restLocalTransform
                     transforms[node, default: []].append(Transform(translation: pose.jointTranslations[joint.id] ?? rest.translation,
-                                                                   rotation: pose.jointRotations[joint.id] ?? rest.rotation, scale: rest.scale))
+                                                                   rotation: pose.jointRotations[joint.id] ?? rest.rotation,
+                                                                   scale: pose.jointScales[joint.id] ?? rest.scale))
                 }
                 for (i, entry) in shapeKeys.enumerated() {
                     for (k, key) in entry.keys.enumerated() {
@@ -519,6 +520,7 @@ struct FBXExporter {
         } else {
             let controlled = skeletonIDs.compactMap { source.skeletons[$0] }.filter {
                 $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
+                    || $0.relations.contains(where: \.isActive)
                     || $0.rigAuthoring?.correctives.isEmpty == false
             }.map(\.name)
             let driven = source.propertyAnimation?.isEmpty == false ? ["Property drivers and curves"] : []

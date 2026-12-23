@@ -64,7 +64,7 @@ enum BlendMotionOwner: Hashable {
     init?(_ target: TrackTarget) {
         switch target {
         case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): self = .object(id)
-        case .jointTranslation(let id,_), .jointRotation(let id,_): self = .rig(id)
+        case .jointTranslation(let id,_), .jointRotation(let id,_), .jointScale(let id,_): self = .rig(id)
         case .shapeKeyWeight(let id,_): self = .shapes(id)
         case .lightIntensity, .cameraFocalLength: return nil
         }
@@ -203,15 +203,26 @@ struct BlendMotion {
             for i in 0..<3 {
                 try spatial(track.keyframes,object,scale:track.target == .objectScale(id),component:i,vector:true)
             }
-        case .jointTranslation(let id,let joint), .jointRotation(let id,let joint):
+        case .jointTranslation(let id,let joint), .jointRotation(let id,let joint), .jointScale(let id,let joint):
             guard let rig = armatures[id], let i = rig.index(joint) else { throw ExchangeError.invalidInput("a missing joint") }
             let prefix = "pose.bones[\(BlendAxes.quoted(rig.bones[i].name))]."
             if case .jointRotation = track.target {
                 try rotations(track.keyframes,owner:owner,path:prefix+"rotation_quaternion") { rig.rotation(i,$0) }
                 return
             }
+            if case .jointScale = track.target {
+                let size = rig.channel(i,.init(scale:SIMD3(repeating:1))).scale
+                func scaled(_ v: [Double]?) -> [Double]? { v.map { zip($0,[size.x,size.y,size.z]).map(*) } }
+                let keys = try track.keyframes.map { key -> Keyframe in
+                    guard case .vec3(let v) = key.value else { throw ExchangeError.invalidInput("Incorrect joint key type.") }
+                    return .init(tick:key.tick,value:.vec3(v*size),interpolation:key.interpolation,
+                                 inTangent:scaled(key.inTangent),outTangent:scaled(key.outTangent))
+                }
+                for axis in 0..<3 { try scalar(keys,owner:owner,path:prefix+"scale",axis:axis,component:axis) }
+                return
+            }
             // A connected head ignores translation in both applications.
-            if rig.skeleton.rigAuthoring?.connectedJoints?.contains(joint) == true { return }
+            if rig.skeleton.rigAuthoring?.connectedJoints?.contains(joint) == true, !rig.skeleton.headsMovedByRelations.contains(joint) { return }
             let local = rig.rest(i,rig.skeleton)
             let keys = try track.keyframes.map { key -> Keyframe in
                 guard case .vec3(let p) = key.value else { throw ExchangeError.invalidInput("Incorrect joint key type.") }

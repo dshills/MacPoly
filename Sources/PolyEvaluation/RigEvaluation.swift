@@ -78,13 +78,15 @@ extension SkinningEvaluator {
     public static func bakingRig(snapshot: DocumentSnapshot, pose: EvaluatedPose,
                                  objectWorldMatrices: [ObjectID: simd_double4x4]) throws -> EvaluatedPose {
         var result = pose
+        let curves = snapshot.rigCurves
         for skeleton in snapshot.skeletons.values {
-            let solved = try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices)
+            let solved = try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves)
             for bone in skeleton.joints {
-                guard let local = solvedLocal(bone, solved.jointWorldMatrices), local.isValid,
-                      simd_distance(local.scale, bone.restLocalTransform.scale) <= 1e-6 else {
+                guard let local = solvedLocal(bone, solved.jointWorldMatrices), local.isValid else {
                     throw PolyCoreError.invalidOperation("Bake cannot encode the scale on joint '\(bone.name)'.")
                 }
+                if simd_distance(local.scale, bone.restLocalTransform.scale) > 1e-6 { result.jointScales[bone.id] = local.scale }
+                else { result.jointScales[bone.id] = nil }
                 result.jointRotations[bone.id] = local.rotation
                 result.jointTranslations[bone.id] = local.translation
             }
@@ -97,16 +99,37 @@ extension SkinningEvaluator {
         return result
     }
 
+    /// Bones whose size can differ from rest somewhere in this clip.
+    static func scalableJoints(in snapshot: DocumentSnapshot, clip: AnimationClip) throws -> Set<JointID> {
+        var result = Set<JointID>()
+        for target in clip.actionTargets(in: snapshot) {
+            if case .jointScale(_, let id) = target { result.insert(id) }
+        }
+        for rig in snapshot.skeletons.values {
+            for bone in rig.joints {
+                if let pose = rig.poseOverrides[bone.id], simd_distance(pose.scale, bone.restLocalTransform.scale) > 1e-6 { result.insert(bone.id) }
+            }
+            for item in rig.rigAuthoring?.constraints ?? [] where item.influence > 0 && (item.channel == .scale || item.channel == .transform) {
+                result.insert(item.jointID)
+            }
+            for item in rig.relations where item.isActive {
+                if case .stretchTo = item.kind { result.insert(item.jointID) }
+            }
+        }
+        return result
+    }
+
     /// Match a static FK pose and an IK target before switching influence.
     /// A moving target must be aligned first. Never silently discard a target binding.
     public static func matchIK(_ skeleton: SkeletonResource, constraintID: UUID, weight: Double,
-                               objectWorldMatrices: [ObjectID: simd_double4x4] = [:]) throws -> SkeletonResource {
+                               objectWorldMatrices: [ObjectID: simd_double4x4] = [:],
+                               curves: [ObjectID: CurveSource] = [:]) throws -> SkeletonResource {
         guard (0...1).contains(weight), let i = skeleton.ikConstraints.firstIndex(where: { $0.id == constraintID }) else {
             throw PolyCoreError.invalidOperation("Choose a valid IK constraint and influence.")
         }
         let constraint = skeleton.ikConstraints[i]
         guard (1...32).contains(constraint.chainLength) else { throw PolyCoreError.invalidOperation("Invalid IK chain length.") }
-        let previous = try checkedSkeleton(skeleton, pose: .init(), objectWorldMatrices: objectWorldMatrices)
+        let previous = try checkedSkeleton(skeleton, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves)
         let worlds = previous.jointWorldMatrices
         var next = skeleton
         var cursor: JointID? = constraint.endEffectorJointID
@@ -125,7 +148,7 @@ extension SkinningEvaluator {
             if points.count == 3 { next.ikConstraints[i].poleTargetPosition = points[1] }
         }
         next.ikConstraints[i].weight = weight
-        let after = try checkedSkeleton(next, pose: .init(), objectWorldMatrices: objectWorldMatrices)
+        let after = try checkedSkeleton(next, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves)
         for (id, world) in worlds {
             guard let newWorld = after.jointWorldMatrices[id] else { throw PolyCoreError.invalidOperation("Lost joint.") }
             let a = try Transform.decompose(matrix: world)

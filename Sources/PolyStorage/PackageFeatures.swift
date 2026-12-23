@@ -41,9 +41,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
+    case boneRelations = "bone-relations.v1"
 
     public var minimumReader: String {
         switch self {
+        case .boneRelations: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -72,6 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, and keyed bone scale."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -193,6 +196,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.connectedJoints != nil }) {
                 features.append(.connectedBones)
             }
+        }
+        if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.relations != nil }) ||
+            snapshot.clips.values.contains(where: { $0.tracks.contains { if case .jointScale = $0.target { return true }; return false } }) {
+            try snapshot.validateRigTargets()
+            features.append(.boneRelations)
         }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {

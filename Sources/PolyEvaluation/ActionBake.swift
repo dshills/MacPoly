@@ -41,6 +41,8 @@ public extension AnimationEvaluator {
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
         var trackIndices = [TrackTarget: Int]()
+        // A size track is only written for bones that can change size.
+        let scaled = try SkinningEvaluator.scalableJoints(in: snapshot, clip: clip)
         for frame in clip.startFrame...stop {
             let tick = clip.tick(atFrame: frame)
             let result = evaluateWithDiagnostics(snapshot: snapshot, clipID: clipID, tick: tick)
@@ -106,6 +108,9 @@ public extension AnimationEvaluator {
                     }
                     if let position = pose.jointTranslations[joint.id] {
                         try append(.jointTranslation(skeleton.id, joint.id), .vec3(position))
+                    }
+                    if scaled.contains(joint.id) {
+                        try append(.jointScale(skeleton.id, joint.id), .vec3(pose.jointScales[joint.id] ?? joint.restLocalTransform.scale))
                     }
                 }
             }

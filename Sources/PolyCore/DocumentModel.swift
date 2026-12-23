@@ -1092,6 +1092,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .cameraFocalLength(let id): feedTag("cf"); feedString(id.uuidString)
                 case .jointTranslation(let skelID, let jointID): feedTag("jt"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .jointRotation(let skelID, let jointID): feedTag("jr"); feedString(skelID.uuidString); feedString(jointID.uuidString)
+                case .jointScale(let skelID, let jointID): feedTag("js"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
                 feedInt64(Int64(track.keyframes.count))

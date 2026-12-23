@@ -95,6 +95,9 @@ public enum ConstrainedMotion {
             if let binding = mesh.skinBinding,
                snapshot.skeletons[binding.skeletonID]?.ikConstraints.contains(where: { $0.weight > 0 }) == true {
                 reason = "IK deformation"
+            } else if let binding = mesh.skinBinding,
+                      snapshot.skeletons[binding.skeletonID]?.relations.contains(where: \.isActive) == true {
+                reason = "bones that follow other objects or bones"
             } else if mesh.modifiers.contains(where: {
                 if case .particleEmitter = $0.kind { return $0.enabled }
                 return false

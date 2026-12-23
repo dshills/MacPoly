@@ -209,7 +209,7 @@ public struct CollectionExportPlan: Sendable {
                 guard let rig = snapshot.skeletons[binding.skeletonID] else {
                     throw ExchangeError.invalidInput("Repair the missing skeleton on ‘\(object.name)’.")
                 }
-                stack += rig.ikConstraints.compactMap(\.targetObjectID)
+                stack += rig.ikConstraints.compactMap(\.targetObjectID) + rig.relations.compactMap(\.kind.objectID)
             }
             for mid in mesh.materialSlots.compactMap({ $0 }) {
                 guard let mat = snapshot.materials[mid],

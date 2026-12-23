@@ -1057,6 +1057,9 @@ public enum PackageCodec {
             case .jointRotation(_, let jointID):
                 propertyName = "jointRotation"
                 extraTargetFields["targetJointID"] = .string(jointID.uuidString)
+            case .jointScale(_, let jointID):
+                propertyName = "jointScale"
+                extraTargetFields["targetJointID"] = .string(jointID.uuidString)
             case .shapeKeyWeight(_, let shapeKeyID):
                 propertyName = "shapeKeyWeight"
                 extraTargetFields["targetShapeKeyID"] = .string(shapeKeyID.uuidString)
@@ -1233,6 +1236,11 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
                 }
                 target = .jointRotation(SkeletonID(rawValue: targetObjID.rawValue), jointID)
+            case "jointScale":
+                guard let jointID = cObj["targetJointID"]?.stringValue.flatMap(JointID.init(uuidString:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
+                }
+                target = .jointScale(SkeletonID(rawValue: targetObjID.rawValue), jointID)
             case "shapeKeyWeight":
                 guard let skidStr = cObj["targetShapeKeyID"]?.stringValue,
                       let shapeKeyID = ShapeKeyID(uuidString: skidStr) else {
@@ -1291,7 +1299,7 @@ public enum PackageCodec {
                 var outTangent: [Double]?
 
                 switch target {
-                case .objectTranslation, .objectScale, .jointTranslation:
+                case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
                     let v = try rawValue.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].value")
                     value = .vec3(v)
                     if let tIn = kObj["inTangent"], !tIn.isNull {

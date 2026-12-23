@@ -448,10 +448,11 @@ public final class SceneEvaluator: Sendable {
             plan = try ConstraintEvaluator.resolve(snapshot: snapshot, pose: pose, previous: previous)
             worldMatrices = plan.matrices
             // Object targets must be final before FK and IK solve. Never expose a partially solved rig.
+            let curves = snapshot.rigCurves
             for id in snapshot.skeletons.keys.sorted() {
                 guard let skeleton = snapshot.skeletons[id] else { continue }
                 let result = try SkinningEvaluator.checkedSkeleton(
-                    skeleton, pose: pose, objectWorldMatrices: worldMatrices)
+                    skeleton, pose: pose, objectWorldMatrices: worldMatrices, curves: curves)
                 evaluatedSkeletons.append(result)
                 evaluatedSkeletonsByID[id] = result
             }
