@@ -76,8 +76,17 @@ final class CompositingToolTests: XCTestCase {
         let film = try CompositeIO.read(from: path)
         XCTAssertEqual(film.width, 64)
         guard case .float(let red)? = film.channels["ViewLayer.Combined.R"] else { return XCTFail("No picture") }
-        XCTAssertEqual(red[10], 0.4, accuracy: 0.01, "Twice as bright inside the mask")
-        XCTAssertLessThan(red[50], 0.1)
+        // The project's exposure and tone mapping come last, as in every render.
+        func shown(_ value: Float) async throws -> Float {
+            var even = CompositeIO.film(width: 64, height: 36, pixels: .init(repeating: [value, value, value, 1], count: 64 * 36))
+            even.carryDisplayInformation(from: nil, engine: .pathTracer)
+            let packet = SceneEvaluator().evaluate(snapshot: await host.readSnapshot(), tick: 0, aspectRatio: 64.0 / 36)
+            guard case .float(let red)? = try CompositeIO.image(SceneFilmSource().png(even, packet: packet, transparent: false, region: nil)).channels["ViewLayer.Combined.R"] else { throw CompositeError("No picture") }
+            return red[10]
+        }
+        let bright = try await shown(0.4), dark = try await shown(0.1)
+        XCTAssertEqual(red[10], bright, accuracy: 0.01, "Twice as bright inside the mask")
+        XCTAssertLessThan(red[50], dark)
         await good(registry, "render", ["path": .string(path.path), "node": .string("Thing"), "width": .int(64)])
 
         await good(registry, "add", ["operation": .string("vignette"), "name": .string("Edges"), "inputs": .object(["Image": .string("Mixed")]), "settings": .object(["strength": .double(0.9)])])
@@ -99,6 +108,54 @@ final class CompositingToolTests: XCTestCase {
         await good(registry, "source", ["name": .string("Later"), "camera": .string(try XCTUnwrap(camera).name)])
         let report = await call(registry, "inspect")
         for word in ["Edges", "colorRamp", "Later"] { XCTAssertTrue("\(report)".contains(word), word) }
+    }
+
+    /// Real renders through both tools give the picture that an ordinary render gives.
+    func testPicturesMatchOrdinaryRenders() async throws {
+        guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeDefault()), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let size: [String: JSONValue] = ["width": .int(96), "height": .int(64)]
+        func file(_ name: String) -> (value: JSONValue, url: URL) { (.string(folder.appendingPathComponent(name).path), folder.appendingPathComponent(name)) }
+        func frame(_ name: String, _ more: [String: JSONValue]) async throws -> Data {
+            let target = file(name)
+            let result = await registry.callTool(name: "render_frame", arguments: size.merging(more) { $1 }.merging(["outputPath": target.value, "includeBase64Image": .bool(false)]) { $1 })
+            XCTAssertFalse(result.isError, "\(result)")
+            return try Data(contentsOf: target.url)
+        }
+        let traced: [String: JSONValue] = ["engine": .string("pathtracer"), "spp": .int(4), "bounces": .int(6)]
+        let plain = try await frame("plain.png", [:]), plainTraced = try await frame("plainTraced.png", traced)
+        let name = await host.readSnapshot().objects.values.first { if case .mesh = $0.kind { true } else { false } }!.name
+        await good(registry, "look", ["look": .string("objectInColor"), "objects": .array([.string(name)])])
+        let off = try await frame("off.png", [:])
+        XCTAssertEqual(off, plain, "A graph that is not used in renders changes nothing.")
+        await good(registry, "activate")
+        for (pair, more, untouched) in [("quick", [:], plain), ("traced", traced, plainTraced)] {
+            let shown = try await frame("\(pair).png", more)
+            XCTAssertNotEqual(shown, untouched)
+            let snapshot = await host.readSnapshot()
+            var request = FrameFilmRequest(snapshot: snapshot, camera: snapshot.renderSettings.activeCameraID, width: 96, height: 64, engine: pair == "quick" ? .raster : .pathTracer,
+                                           tracing: .init(samplesPerPixel: 4, maxBounces: 6))
+            request.samplesPerPixel = 1
+            XCTAssertEqual(shown, try CompositeRenderer().png(XCTUnwrap(snapshot.compositeGraph), of: request))
+        }
+        let own = file("own.png")
+        await good(registry, "render", size.merging(["path": own.value, "samples": .int(4)]) { $1 })
+        let same = try Data(contentsOf: folder.appendingPathComponent("traced.png"))
+        XCTAssertEqual(try Data(contentsOf: own.url), same)
+        // A mask is shown plainly.
+        await good(registry, "add", ["operation": .string("objectMask"), "name": .string("Thing"), "objects": .array([.string(name)])])
+        await good(registry, "render", size.merging(["path": own.value, "samples": .int(4), "node": .string("Thing")]) { $1 })
+        guard case .float(let gray)? = try CompositeIO.read(from: own.url).channels["ViewLayer.Combined.R"] else { return XCTFail("No mask") }
+        XCTAssertEqual(gray[32 * 96 + 48], 1, accuracy: 0.01)
+        XCTAssertEqual(gray[0], 0)
+        // Wireframes and other working views stay as they are.
+        let wire = try await frame("wire.png", ["shadingMode": .string("wireframe")])
+        await good(registry, "activate", ["on": .bool(false)])
+        let wireOff = try await frame("wireOff.png", ["shadingMode": .string("wireframe")])
+        XCTAssertEqual(wire, wireOff)
     }
 
     func testRefusalsChangeNothing() async throws {

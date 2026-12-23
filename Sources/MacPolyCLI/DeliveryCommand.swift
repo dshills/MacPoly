@@ -36,7 +36,7 @@ enum DeliveryCommand {
             let plan = try DeliveryPlan.load(file)
             try plan.validate()
             let result = try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(),
-                resume: options.resume, backend: MetalFrameRenderBackend(), cancellation: token,
+                resume: options.resume, backend: DeliveryRunner.backend(for: plan), cancellation: token,
                 progress: { task, done, total, reused in
                     CLIIO.writeStderr("\(done)/\(total) \(task) \(reused ? "verified" : "rendered")\n")
                 })

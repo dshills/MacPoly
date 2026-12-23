@@ -213,7 +213,7 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
         defer { lease.release() }
         guard let source = device.makeBuffer(length: inputCount * stride, options: .storageModeShared),
               let destination = device.makeBuffer(length: pixels * stride, options: .storageModeShared),
-              let command = queue.makeCommandBuffer() else { throw CompositeError("Unable to allocate compositor tile.") }
+              var command = queue.makeCommandBuffer() else { throw CompositeError("Unable to allocate compositor tile.") }
         let intermediate = separable ? device.makeBuffer(length: scratch * stride, options: .storageModePrivate) : nil
         if separable && intermediate == nil { throw CompositeError("Unable to allocate separable blur scratch.") }
         command.label = "MacPoly.Composite"
@@ -238,14 +238,22 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
             offset += input.pixels.count
         }
 
-        func encode(_ from: any MTLBuffer, _ to: any MTLBuffer, _ region: FilmRegion) throws {
+        func finish() throws {
+            command.commit()
+            command.waitUntilCompleted()
+            guard command.status == .completed else {
+                throw CompositeError(command.error?.localizedDescription ?? "Metal compositor command failed.")
+            }
+            guard !Task.isCancelled else { throw CancellationError() }
+        }
+        func encode(_ from: any MTLBuffer, _ to: any MTLBuffer, _ region: FilmRegion, first row: Int = 0) throws {
             guard let encoder = command.makeComputeCommandEncoder() else { throw CompositeError("Cannot encode compositor tile.") }
             defer { encoder.endEncoding() }
             params.output = window(region)
             encoder.setComputePipelineState(pipeline)
             encoder.setBytes(&params, length: MemoryLayout<Parameters>.stride, index: 0)
             encoder.setBuffer(from, offset: 0, index: 1)
-            encoder.setBuffer(to, offset: 0, index: 2)
+            encoder.setBuffer(to, offset: row * region.width * stride, index: 2)
             encoder.setBuffer(source, offset: 0, index: 3)
             let width = pipeline.threadExecutionWidth
             let height = max(1,min(8,pipeline.maxTotalThreadsPerThreadgroup / width))
@@ -260,14 +268,21 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
             params.mode.w = 1
             try encode(intermediate, destination, region)
         } else {
-            try encode(source, destination, region)
+            // Work goes out in portions, so that a wide defocus never holds the graphics processor for long.
+            let side = Int(parameters.mode.y) * 2 + 1
+            let reads = parameters.mode.x == 19 || parameters.mode.x == 25 ? side * side : parameters.mode.x == 20 ? Int(parameters.mode.z) : 1
+            let rows = max(8, min(region.height, 300_000_000 / (region.width * reads)))
+            for row in Swift.stride(from: 0, to: region.height, by: rows) {
+                if row > 0 {
+                    try finish()
+                    guard let next = queue.makeCommandBuffer() else { throw CompositeError("Unable to start the compositor.") }
+                    command = next
+                    command.label = "MacPoly.Composite"
+                }
+                try encode(source, destination, FilmRegion(x: region.x, y: region.y + row, width: region.width, height: min(rows, region.height - row)), first: row)
+            }
         }
-        command.commit()
-        command.waitUntilCompleted()
-        guard command.status == .completed else {
-            throw CompositeError(command.error?.localizedDescription ?? "Metal compositor command failed.")
-        }
-        guard !Task.isCancelled else { throw CancellationError() }
+        try finish()
         let ptr = destination.contents().assumingMemoryBound(to: SIMD4<Float>.self)
         let result = Array(UnsafeBufferPointer(start: ptr, count: pixels))
         let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000

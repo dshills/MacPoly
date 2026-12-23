@@ -72,7 +72,7 @@ import PolyMetal
     @ObservationIgnored private(set) var shows = 0
 
     /// - Parameter usesMetal: The processor gives the same pictures without it, only later.
-    init(films: any FrameFilmSource = TracedFilmSource(), usesMetal: Bool = true) { worker = CompositeWorker(films: films, usesMetal: usesMetal) }
+    init(films: any FrameFilmSource = SceneFilmSource(), usesMetal: Bool = true) { worker = CompositeWorker(films: films, usesMetal: usesMetal) }
 
     /// Pictures of the interface use films that are quick to make.
     func replaceFilms(_ films: any FrameFilmSource, usesMetal: Bool = true) { (worker, origin) = (CompositeWorker(films: films, usesMetal: usesMetal), nil) }

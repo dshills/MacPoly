@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyExchange
+import PolyMetal
 
 // MARK: - Parsed CLI Commands
 
@@ -82,6 +83,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let pathTracerSPP: Int
     let pathTracerBounces: Int
     let pathTracerDenoise: Bool
+    let pathTracerShutter: Double
     let pathTracerApertureFStop: Double
     let pathTracerFocusDistance: Double
     let aovDirectoryPath: String?
@@ -560,6 +562,7 @@ internal enum CLIArgumentParser {
         var pathTracerSPP: Int = 32
         var pathTracerBounces: Int = 6
         var pathTracerDenoise: Bool = true
+        var pathTracerShutter = 0.0
         var pathTracerApertureFStop: Double = 0.0
         var pathTracerFocusDistance: Double = 6.0
         var aovDirectoryPath: String?
@@ -759,6 +762,19 @@ internal enum CLIArgumentParser {
                     }
                     pathTracerDenoise = false
 
+                case "--shutter":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Double(val), parsed == 0 || (0.1...1).contains(parsed) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_shutter",
+                            message: "Invalid '--shutter' value '\(val)'. Expected 0 for no motion blur, or 0.1...1.",
+                            suggestedAction: "Specify the part of a frame that the shutter stays open, such as '--shutter 0.5'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerShutter = parsed
+
                 case "--dof-fstop":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
                     guard let parsed = Double(val), parsed.isFinite, parsed >= 0.0 else {
@@ -873,6 +889,16 @@ internal enum CLIArgumentParser {
             )
         }
 
+        if pathTracerShutter > 0, let reason = engine.motionBlurRefusal {
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.shutter_requires_pathtracer",
+                message: reason,
+                suggestedAction: "Pass '--engine pathtracer' with '--shutter', or remove '--shutter'.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
         if format.isMovie {
             if resume {
                 throw CLIUsageError(
@@ -912,6 +938,7 @@ internal enum CLIArgumentParser {
             pathTracerSPP: pathTracerSPP,
             pathTracerBounces: pathTracerBounces,
             pathTracerDenoise: pathTracerDenoise,
+            pathTracerShutter: pathTracerShutter,
             pathTracerApertureFStop: pathTracerApertureFStop,
             pathTracerFocusDistance: pathTracerFocusDistance,
             aovDirectoryPath: aovDirectoryPath,
@@ -1119,7 +1146,7 @@ internal enum CLIArgumentParser {
                    (--frame <N> | --range <start:end>) --output <path>
                    [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--width <W>] [--height <H>] [--samples <1|4>]
-                   [--spp <N>] [--bounces <N>] [--no-denoise]
+                   [--spp <N>] [--bounces <N>] [--no-denoise] [--shutter <F>]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
                    [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
 
@@ -1141,6 +1168,8 @@ internal enum CLIArgumentParser {
               --spp <N>                 Path tracer samples per pixel (1...4096, default: 32).
               --bounces <N>             Path tracer maximum light bounces (1...16, default: 6).
               --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
+              --shutter <F>             Path tracer motion blur: part of a frame that the shutter is open
+                                        (0.1...1, default: 0 = off). Blurs moving objects and cameras.
               --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: 0).
               --focus-distance <m>      Thin-lens focus distance in meters (default: 6.0).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,

@@ -1765,7 +1765,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    private func encodeAtrousDenoiser(
+    func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -1773,7 +1773,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovAlbedo: any MTLTexture,
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
-        stepSizes: [Int32]
+        stepSizes: [Int32],
+        only: Int? = nil
     ) -> any MTLTexture {
         let width = inputBeauty.width
         let height = inputBeauty.height
@@ -1792,6 +1793,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 currentOutput = pingTexture
             }
 
+            if let only, only != passIdx { continue }
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
             encoder.label = "MacPoly.PT.AtrousDenoise.Step\(step)"
             encoder.setComputePipelineState(denoisePipeline)
@@ -1824,7 +1826,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return currentOutput
     }
 
-    private func encodeResolveSRGB(
+    func encodeResolveSRGB(
         commandBuffer: any MTLCommandBuffer,
         linearBeauty: any MTLTexture,
         outputSRGB: any MTLTexture,
@@ -2142,7 +2144,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Low-Level Metal Resource Helpers
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,

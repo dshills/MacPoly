@@ -266,7 +266,8 @@ internal enum RenderCommand {
                     enableDenoiser: options.pathTracerDenoise,
                     apertureFStop: options.pathTracerApertureFStop,
                     focusDistance: options.pathTracerFocusDistance,
-                    enableAOVExport: wantsAOVs
+                    enableAOVExport: wantsAOVs,
+                    motionBlurShutter: options.pathTracerShutter
                 )
                 backend = try PathTracedFrameRenderBackend(
                     settings: ptSettings,

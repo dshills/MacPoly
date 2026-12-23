@@ -398,9 +398,10 @@ extension MCPToolRegistry {
         let path = try requireString("path", in: args), url = URL(fileURLWithPath: path)
         guard url.pathExtension.lowercased() == "png" else { throw compositeError("path must end in .png.") }
         let width = args["width"]?.intValue.flatMap { Int(exactly: $0) } ?? graph.canvas.width
-        guard (1...8192).contains(width) else { throw compositeError("Pictures can be 1 to 8192 pixels wide here.") }
+        let limits = RenderSettings.minDimension...RenderSettings.maxDimension
+        guard limits.contains(width) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels wide here.") }
         let height = args["height"]?.intValue.flatMap { Int(exactly: $0) } ?? max(1, Int((Double(width) * Double(graph.canvas.height) / Double(graph.canvas.width)).rounded()))
-        guard (1...8192).contains(height) else { throw compositeError("Pictures can be 1 to 8192 pixels high here.") }
+        guard limits.contains(height) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels high here.") }
         let samples = args["samples"]?.intValue.flatMap { Int(exactly: $0) } ?? 32, frame = args["frame"]?.intValue.flatMap { Int(exactly: $0) } ?? 0
         guard (1...1024).contains(samples) else { throw compositeError("samples goes from 1 to 1024.") }
         guard (0...1_000_000).contains(frame) else { throw compositeError("frame goes from 0 to 1000000.") }
@@ -410,14 +411,11 @@ extension MCPToolRegistry {
             guard found.count == 1 else { throw compositeError(found.isEmpty ? "There is no node ‘\(text)’." : "Several nodes are called ‘\(text)’. Use the UUID from inspect.") }
             node = found[0].id
         }
-        let canvas = CompositeCanvas(width: width, height: height, pixelAspect: graph.canvas.pixelAspect), clip = snapshot.renderSettings.activeClipID
+        let clip = snapshot.renderSettings.activeClipID
         let base = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24),
                                     width: width, height: height, engine: .pathTracer, tracing: PathTracerSettings(samplesPerPixel: samples, maxBounces: 6, enableDenoiser: true, enableAOVExport: false))
-        let ready = try graph.resolution(for: canvas, showing: node)
-        let inputs = try CompositeFilms.gather(ready.requirements, base: base, from: renderEngine.compositeFilms, cancelled: { Task.isCancelled })
-        let tile = try CompositeProcessor(kernel: MetalCompositeKernel()).render(graph: graph, frame: frame, inputs: inputs, showing: node, canvas: canvas, cancelled: { Task.isCancelled })
-        try CompositeIO.png(tile).write(to: url, options: .atomic)
+        try renderEngine.compositor.png(graph, of: base, showing: node) { Task.isCancelled }.write(to: url, options: .atomic)
         return .json(.object(["path": .string(url.path), "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)),
-                              "note": .string("Shown in plain sRGB, without the project's exposure and tone mapping.")]))
+                              "note": .string("Colors look as in a render of the project. Masks and distances are shown plainly, without exposure and tone mapping.")]))
     }
 }

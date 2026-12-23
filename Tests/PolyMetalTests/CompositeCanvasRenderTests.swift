@@ -176,19 +176,25 @@ final class CompositeCanvasRenderTests: XCTestCase {
     }
 
     func testTracedFilmsHoldWhatLooksRead() throws {
-        let (scene, near) = try stage(), films = TracedFilmSource()
-        var request = FrameFilmRequest(snapshot: scene, width: 96, height: 54, engine: .pathTracer, tracing: PathTracerSettings(samplesPerPixel: 8, maxBounces: 3, enableDenoiser: false))
+        let (scene, near) = try stage(), films = SceneFilmSource()
+        let request = FrameFilmRequest(snapshot: scene, width: 96, height: 54, engine: .pathTracer, tracing: PathTracerSettings(samplesPerPixel: 8, maxBounces: 3, enableDenoiser: false))
         let look = try CompositeLook.shallowFocus.graph(canvas: .init(width: 96, height: 54), options: .init(distance: 6)), ready = try look.resolution(for: look.canvas)
         let inputs = try CompositeFilms.gather(ready.requirements, base: request, from: films)
         guard case .float(let depth)? = inputs[CompositeInput("Render")]?.channels["ViewLayer.Depth.Z"] else { return XCTFail("No distance") }
         XCTAssertEqual(depth.count, 96 * 54)
         XCTAssertEqual(depth[27 * 96 + 30], 2.5, accuracy: 1.5, "The near ball")
         XCTAssertEqual(try processorOutput(look, inputs).count, 96 * 54)
-        request.engine = .raster
-        XCTAssertThrowsError(try films.film(request, cancelled: { false }))
-        request.engine = .pathTracer
+        var quickly = request
+        quickly.engine = .raster
+        quickly.needs = ["Depth"]
+        guard case .float(let quick)? = try films.film(quickly, cancelled: { false }).channels["ViewLayer.Depth.Z"] else { return XCTFail("No distance from Quick") }
+        XCTAssertEqual(quick[27 * 96 + 30], depth[27 * 96 + 30], accuracy: 0.05, "Both engines measure the same")
         let chosen = try CompositeLook.objectInColor.graph(canvas: look.canvas, options: .init(objects: [near])).resolution(for: look.canvas)
-        XCTAssertThrowsError(try CompositeFilms.gather(chosen.requirements, base: request, from: films), "Masks are refused until the film source can make them.")
+        let masked = try XCTUnwrap(CompositeFilms.gather(chosen.requirements, base: request, from: films)[CompositeInput("Render")])
+        guard let pass = chosen.requirements.first?.masks.first?.pass, case .float(let mask)? = masked.channels["ViewLayer.\(pass).X"] else { return XCTFail("No mask") }
+        XCTAssertEqual(mask[27 * 96 + 30], 1, accuracy: 1e-5, "The near ball")
+        XCTAssertEqual(mask[27 * 96 + 80], 0, "The ball beside it")
+        XCTAssertEqual(mask[95], 0, "The sky")
     }
 
     private func processorOutput(_ graph: CompositeGraph, _ inputs: [CompositeInput: LinearFilm]) throws -> [SIMD4<Float>] {
@@ -208,7 +214,7 @@ final class CompositeCanvasRenderTests: XCTestCase {
         XCTAssertEqual(request.tick, TimeClock.ticksPerSecond / 2)
         for bad in [CompositeSource.render(scene: SceneID(), layer: nil, camera: nil), .render(scene: nil, layer: ViewLayerID(), camera: nil), .render(scene: nil, layer: nil, camera: ObjectID()), .picture(ImageID())] {
             graph.sources = ["Render": bad]
-            XCTAssertThrowsError(try CompositeFilms.gather(graph.resolution(for: graph.canvas).requirements, base: base, from: TracedFilmSource()))
+            XCTAssertThrowsError(try CompositeFilms.gather(graph.resolution(for: graph.canvas).requirements, base: base, from: SceneFilmSource()))
         }
         var film = CompositeIO.film(width: 40, height: 80, pixels: .init(repeating: .one, count: 3200))
         film = try CompositeFilms.fitted(film, width: 32, height: 18)
@@ -224,7 +230,7 @@ final class CompositeCanvasRenderTests: XCTestCase {
         let (scene, near) = try stage(), w = 640, h = 360, canvas = CompositeCanvas(width: w, height: h), gap = 6
         let request = FrameFilmRequest(snapshot: scene, width: w, height: h, engine: .pathTracer, tracing: PathTracerSettings(samplesPerPixel: 128, maxBounces: 4, enableDenoiser: false))
         let shot = CompositeRequirement(source: "Render", frameOffset: 0, binding: .shot, passes: ["Combined", "Depth"])
-        var film = try XCTUnwrap(CompositeFilms.gather([shot], base: request, from: TracedFilmSource())[CompositeInput("Render")])
+        var film = try XCTUnwrap(CompositeFilms.gather([shot], base: request, from: SceneFilmSource())[CompositeInput("Render")])
         guard case .float(let depth)? = film.channels["ViewLayer.Depth.Z"] else { return XCTFail("No distance") }
         let mask = CompositeMaskRequest(objects: [near])
         film.channels["ViewLayer.\(mask.pass).X"] = .float(depth.enumerated().map { $1 > 0 && $1 < 3.4 && $0 % w < w / 2 && $0 / w < h * 3 / 4 ? 1 : 0 })

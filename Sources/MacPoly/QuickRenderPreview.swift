@@ -20,6 +20,8 @@ struct QuickRenderRequest: Sendable {
         let view: CameraOverride?
         let clip: ClipID?
         let blocked: Bool
+        /// The part of the picture to render, in output pixels. Nil renders all of it.
+        var region: FilmRegion?
     }
 
     let snapshot: DocumentSnapshot
@@ -55,9 +57,16 @@ struct QuickRenderRequest: Sendable {
 /// Limit each preview to one GPU submission at a time and reuse the Metal
 /// pipelines across edits. Full-size renders use the same backends as export.
 actor QuickRenderWorker {
-    private let evaluator = SceneEvaluator()
-    private var raster: MetalFrameRenderBackend?
-    private var traced: PathTracedFrameRenderBackend?
+    private let evaluator: SceneEvaluator
+    private let films: SceneFilmSource
+    private var raster: CompositedFrameBackend?
+    private var traced: CompositedFrameBackend?
+
+    init() {
+        let shared = SceneEvaluator()
+        evaluator = shared
+        films = SceneFilmSource(evaluator: shared)
+    }
 
     func render(_ request: QuickRenderRequest, draft: Bool) throws -> Data {
         try Task.checkCancellation()
@@ -74,27 +83,35 @@ actor QuickRenderWorker {
         guard !packet.hasBlockingErrors else {
             throw RenderJobError.blockingEvaluationError(packet.diagnostics.filter { $0.severity == .error })
         }
-        let backend: any FrameRenderBackend
+        let backend: CompositedFrameBackend
         if draft || key.engine == .raster {
             if let raster { backend = raster }
             else {
-                let renderer = try MetalFrameRenderBackend()
+                let renderer = CompositedFrameBackend(wrapping: try MetalFrameRenderBackend(), source: films)
                 raster = renderer
                 backend = renderer
             }
-        } else if let traced, traced.pathTracerSettings == key.tracing {
+        } else if let traced, traced.tracing == key.tracing {
             backend = traced
         } else {
-            let renderer = try PathTracedFrameRenderBackend(settings: key.tracing)
+            let renderer = CompositedFrameBackend(wrapping: try PathTracedFrameRenderBackend(settings: key.tracing), source: films)
             traced = renderer
             backend = renderer
         }
         try Task.checkCancellation()
         let scale = draft ? min(1, 800 / Double(max(settings.width, settings.height))) : 1
-        return try backend.renderFrame(packet: packet,
-            width: max(RenderSettings.minDimension, Int((Double(settings.width) * scale).rounded())),
-            height: max(RenderSettings.minDimension, Int((Double(settings.height) * scale).rounded())),
-            samplesPerPixel: draft ? 1 : settings.samplesPerPixel, transparentBackground: settings.transparentBackground)
+        func scaled(_ length: Int) -> Int { Int((Double(length) * scale).rounded()) }
+        let width = max(RenderSettings.minDimension, scaled(settings.width)), height = max(RenderSettings.minDimension, scaled(settings.height))
+        var frame = FrameFilmRequest(snapshot: request.snapshot, clip: key.clip, tick: packet.evaluatedTick, camera: key.camera, width: width, height: height,
+                                     isTransparent: settings.transparentBackground)
+        frame.view = key.view
+        frame.quality = draft ? .viewport : .full
+        if let region = key.region {
+            let x = min(width - 1, max(0, scaled(region.x))), y = min(height - 1, max(0, scaled(region.y)))
+            frame.region = FilmRegion(x: x, y: y, width: max(1, min(width - x, scaled(region.width))), height: max(1, min(height - y, scaled(region.height))))
+        }
+        return try backend.renderFrame(request: frame, packet: packet, samplesPerPixel: draft ? 1 : settings.samplesPerPixel,
+                                       cancellationToken: RenderCancellationToken())
     }
 }
 

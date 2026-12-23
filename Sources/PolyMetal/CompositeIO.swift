@@ -176,9 +176,9 @@ struct CompositePlanes {
                 }
             }
             switch plane {
-            case .float(let values): copy { values[$0] }
+            case .float(let values): PixelCopy.fill(component, of: &pixels, from: values, width: width, region: region)
             case .half(let values): copy { Float(values[$0]) }
-            case .uint(let values): copy { Float(bitPattern: values[$0]) }
+            case .uint(let values): PixelCopy.fill(component, of: &pixels, from: values, width: width, region: region)
             }
         }
         if straight {

@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import PolyStorage
 
 public struct DeliveryResult: Codable, Sendable, Equatable {
@@ -46,6 +47,10 @@ public enum DeliveryRunner {
                            progress: (_ task: DeliveryTaskID, _ done: Int, _ total: Int, _ reused: Bool) -> Void = { _,_,_,_ in },
                            boundary: (DeliveryBoundary) throws -> Void = { _ in }) throws -> DeliveryResult {
         try plan.validate()
+        let backend = backend as? CompositedFrameBackend ?? CompositedFrameBackend(wrapping: backend)
+        guard plan.engine == nil || backend.engineKind == plan.engine else {
+            throw DeliveryError("This plan asks for \(plan.engine == .pathTracer ? "Realistic" : "Quick") pictures, but another renderer was started.")
+        }
         let files = DeliveryFiles(root: root, plan: plan)
         let fs = LocalFileSystem()
         let manager = FileManager.default
@@ -76,7 +81,7 @@ public enum DeliveryRunner {
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
             let frozen = FrozenDelivery(plan: plan,
-                renderer: "\(backend.rendererBuild)/\(String(reflecting: type(of: backend)))/delivery-1",
+                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1",
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage
@@ -158,6 +163,7 @@ public enum DeliveryRunner {
                                                     cancellation: cancellation, sourceURL: url)
                         } else {
                             var source = try selected(snapshot, shot)
+                            if !plan.usesProjectGraph(shot) { source.compositeGraph?.isActive = nil }
                             if let simulation = composite.simulations[shot.name] {
                                 source = try simulation.apply(frame: task.frame, to: source, files: files,
                                                               dependencies: composite.dependencies)
@@ -168,11 +174,19 @@ public enum DeliveryRunner {
                                 cameraObjectID: shot.camera(at: task.frame) ?? source.renderSettings.activeCameraID,
                                 aspectRatio: Double(plan.width) / Double(plan.height))
                             guard !packet.hasBlockingErrors else { throw RenderJobError.blockingEvaluationError(packet.diagnostics) }
-                            if shot.image == .exr {
-                                try composite.renderEXR(packet: packet, shot: shot, at: target, cancellation: cancellation)
+                            var request = FrameFilmRequest(snapshot: source, clip: shot.clip ?? source.renderSettings.activeClipID,
+                                tick: plan.rate.ticks(at: Int64(task.frame)),
+                                camera: shot.camera(at: task.frame) ?? source.renderSettings.activeCameraID,
+                                width: plan.width, height: plan.height, engine: .pathTracer, tracing: plan.traceSettings(),
+                                isTransparent: plan.transparent == true)
+                            request.rate = plan.rate
+                            request.packet = packet
+                            if shot.image == .exr, source.compositeGraph?.isActive == true {
+                                try CompositeIO.write(backend.film(request, cancellationToken: cancellation), to: target)
+                            } else if shot.image == .exr {
+                                try composite.renderEXR(request, packet: packet, shot: shot, at: target, evaluator: evaluator, cancellation: cancellation)
                             } else {
-                                let png = try backend.renderFrame(packet: packet, width: plan.width, height: plan.height,
-                                    samplesPerPixel: plan.samples ?? 1, transparentBackground: plan.transparent == true,
+                                let png = try backend.renderFrame(request: request, packet: packet, samplesPerPixel: plan.samples ?? 1,
                                     cancellationToken: cancellation)
                                 guard let reader = CGImageSourceCreateWithData(png as CFData, nil),
                                       CGImageSourceGetType(reader) as String? == "public.png",
@@ -236,6 +250,11 @@ public enum DeliveryRunner {
             try boundary(.afterPublish)
             return result
         }
+    }
+
+    /// The renderer that a plan asks for.
+    public static func backend(for plan: DeliveryPlan) throws -> any FrameRenderBackend {
+        plan.engine == .pathTracer ? try PathTracedFrameRenderBackend(settings: plan.traceSettings()) : try MetalFrameRenderBackend()
     }
 
     private static func selected(_ snapshot: DocumentSnapshot, _ shot: DeliveryShot) throws -> DocumentSnapshot {

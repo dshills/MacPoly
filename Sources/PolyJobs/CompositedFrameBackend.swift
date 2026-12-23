@@ -4,16 +4,22 @@ import PolyEvaluation
 import PolyMetal
 
 /// Runs the project's compositing graph between a renderer and its resolve step, when the graph is used in renders.
-public final class CompositedFrameBackend: FrameRenderBackend {
+public final class CompositedFrameBackend: FrameRenderBackend, @unchecked Sendable {
     private let engine: any FrameRenderBackend
-    private let films: any FrameFilmSource
-    private let resolve: any FilmResolving
-    public var rendererBuild: String { engine.rendererBuild }
+    private let compositor: CompositeRenderer
 
-    public init(wrapping engine: any FrameRenderBackend, films: any FrameFilmSource = TracedFilmSource(), resolve: any FilmResolving = UnavailableFilmResolve()) {
+    public var rendererBuild: String { engine.rendererBuild }
+    public var engineKind: RenderEngineKind { engine.engineKind }
+    public var tracing: PathTracerSettings { engine.tracing }
+    public var engineName: String { engine.engineName }
+
+    public init(wrapping engine: any FrameRenderBackend, films: any FrameFilmSource, resolve: any FilmResolving) {
         self.engine = engine
-        self.films = films
-        self.resolve = resolve
+        compositor = CompositeRenderer(films: films, resolve: resolve)
+    }
+
+    public convenience init(wrapping engine: any FrameRenderBackend, source: SceneFilmSource = SceneFilmSource()) {
+        self.init(wrapping: engine, films: source, resolve: source)
     }
 
     /// Without the project there is no graph, so this is the plain render.
@@ -28,9 +34,63 @@ public final class CompositedFrameBackend: FrameRenderBackend {
     }
 
     public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int, cancellationToken: RenderCancellationToken) throws -> Data {
-        guard request.snapshot.compositeGraph?.isActive == true else {
+        guard let graph = request.snapshot.compositeGraph, graph.isActive == true else {
             return try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken)
         }
-        throw CompositeError("Renders cannot use the compositing graph yet. Turn off Use in Renders to render without it.")
+        let png = try cancellationToken.whileRunning {
+            let read = request.completed(for: engine, packet: packet, samplesPerPixel: samplesPerPixel)
+            return try compositor.png(graph, of: read) { cancellationToken.isCancelled || Task.isCancelled }
+        }
+        // The caller also wants the raw passes of the engine, which only its own render makes.
+        if engine.tracing.enableAOVExport {
+            _ = try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken)
+        }
+        return png
+    }
+
+    /// The result of the graph in linear light, with the engine and settings of the request, which must hold its packet.
+    func film(_ request: FrameFilmRequest, cancellationToken: RenderCancellationToken) throws -> LinearFilm {
+        guard let graph = request.snapshot.compositeGraph, request.packet != nil else { throw CompositeError("There is nothing to composite.") }
+        return try cancellationToken.whileRunning { try compositor.film(graph, of: request) { cancellationToken.isCancelled || Task.isCancelled } }
+    }
+}
+
+extension FrameFilmRequest {
+    /// With what the renderer decides.
+    func completed(for engine: any FrameRenderBackend, packet: RenderPacket, samplesPerPixel: Int) -> Self {
+        var result = self
+        result.engine = engine.engineKind
+        result.tracing = engine.tracing
+        result.tracing.enableAOVExport = false
+        result.samplesPerPixel = samplesPerPixel
+        result.packet = packet
+        return result
+    }
+}
+
+extension SceneFilmSource {
+    /// A render without the graph, through linear light. For regions and motion blur, which the engines' direct routes do not have.
+    func png(_ request: FrameFilmRequest, packet: RenderPacket, cancelled: @Sendable () -> Bool) throws -> Data {
+        var read = request
+        if request.engine == .pathTracer {
+            read.region = request.region?.grown(by: MetalPathTracer.displayReach(packet, width: request.width, height: request.height), width: request.width, height: request.height)
+        }
+        let film = try film(read, cancelled: cancelled)
+        guard !cancelled() else { throw CancellationError() }
+        return try png(film, packet: packet, transparent: request.isTransparent, region: request.region)
+    }
+}
+
+extension RenderCancellationToken {
+    /// Jobs expect their own error when the work stops early.
+    func whileRunning<T>(_ work: () throws -> T) throws -> T {
+        do {
+            guard !isCancelled && !Task.isCancelled else { throw CancellationError() }
+            return try work()
+        } catch is CancellationError {
+            throw RenderJobError.cancelled
+        } catch PolyMetalError.noMetalDevice {
+            throw RenderJobError.noMetalDevice
+        }
     }
 }

@@ -33,7 +33,7 @@ final class DeliveryQueue {
             do {
                 guard !token.isCancelled else { throw CancellationError() }
                 let result = try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(), resume: resume,
-                    backend: MetalFrameRenderBackend(), cancellation: token, progress: { task, done, total, reused in
+                    backend: DeliveryRunner.backend(for: plan), cancellation: token, progress: { task, done, total, reused in
                         DispatchQueue.main.async {
                             self.update(id, "\(task) · \(done) / \(total)" + (reused ? " · verified" : ""))
                         }
