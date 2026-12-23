@@ -466,6 +466,8 @@ public struct RenderPacket: Sendable {
     /// Shared only by camera reprojections of this exact immutable scene.
     /// Screen-space resources and picks must still use packetIdentity.
     public internal(set) var sceneIdentity: UUID
+    /// True while a nearby frame of some particles stands in for this one. `ParticleStore.didChange` tells when to evaluate again.
+    public internal(set) var awaitsParticles = false
     public let documentID: DocumentID
     public let documentRevision: UInt64
     public let packetSerial: UInt64
@@ -482,7 +484,7 @@ public struct RenderPacket: Sendable {
     public let meshes: [String: EvaluatedRenderMesh]
     public let instances: [RenderInstance]
     /// Contiguous, nonoverlapping pick ranges in ascending emission order.
-    public let instanceBatches: [RenderInstanceBatch]
+    public internal(set) var instanceBatches: [RenderInstanceBatch]
     public let realizedSources: [ObjectID: [RealizedGeometry.Source]]
     public let pickIDToObjectID: [UInt32: ObjectID]
     public let materials: [MaterialID: MaterialResource]

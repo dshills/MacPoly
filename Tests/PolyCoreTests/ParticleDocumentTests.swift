@@ -1,5 +1,6 @@
 @testable import PolyCore
 import XCTest
+import os
 import simd
 
 final class ParticleDocumentTests: XCTestCase {
@@ -85,5 +86,60 @@ final class ParticleDocumentTests: XCTestCase {
         XCTAssertEqual(fewer.shatterGroups[0].bonds.map(\.area), [2])
         XCTAssertTrue(try apply(.deleteObjects(objectIDs: [pieces[1]], keepChildren: false), doc).snapshot.shatterGroups.isEmpty)
         XCTAssertEqual(try apply(.deleteObjects(objectIDs: [original], keepChildren: false), doc).snapshot.shatterGroups, doc.shatterGroups)
+    }
+
+    /// Commands hold several objects on the stack at once, so rare settings stay behind a pointer.
+    func testRareSettingsDoNotMakeEveryObjectLarger() throws {
+        XCTAssertEqual(MemoryLayout<Boxed<ParticleEmitter>>.size, 8)
+        XCTAssertEqual(MemoryLayout<Boxed<ForceField>>.size, 8)
+        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.size, 840)
+        let (start, ids) = try boxes(["A", "B"])
+        let failure = OSAllocatedUnfairLock<String?>(initialState: "It never ran.")
+        let thread = Thread {
+            do {
+                var doc = start
+                for rate in 1...20 {
+                    doc = try DocumentReducer.apply(command: .setParticles(settings: Dictionary(uniqueKeysWithValues: ids.map { ($0, ParticleEmitter(rate: Double(rate))) })),
+                                                    to: doc, selection: SelectionState()).get().snapshot
+                }
+                let last = doc
+                failure.withLock { $0 = last.objects[ids[1]]?.particles?.rate == 20 ? nil : "The last change is missing." }
+            } catch { failure.withLock { $0 = error.localizedDescription } }
+        }
+        // What a background thread gets.
+        thread.stackSize = 512 << 10
+        thread.start()
+        while !thread.isFinished { usleep(1000) }
+        XCTAssertNil(failure.withLock { $0 })
+    }
+
+    func testBoxedSettingsAreSavedLikeAnyOptionalAndCopied() throws {
+        struct Plain: Encodable { var particles: ParticleEmitter?; var forceField: ForceField? }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let emitter = ParticleEmitter(rate: 1.0 / 3, burst: 4, colorOverLife: [.init(position: 0, color: .one)]), force = ForceField(kind: .turbulence, strength: 1.0 / 7)
+        let bare = SceneObject(name: "A", collectionID: CollectionID(), kind: .empty)
+        func members(_ object: SceneObject) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(object)) as? [String: Any]) }
+        XCTAssertNil(try members(bare)["particles"])
+        XCTAssertNil(try members(bare)["forceField"])
+        var full = bare
+        (full.particles, full.forceField) = (emitter, force)
+        let text = String(decoding: try encoder.encode(full), as: UTF8.self), plain = String(decoding: try encoder.encode(Plain(particles: emitter, forceField: force)), as: UTF8.self)
+        // Sorted keys put "forceField" and "particles" apart, so each is looked for by itself.
+        for part in [String(decoding: try encoder.encode(Plain(particles: emitter)), as: UTF8.self), String(decoding: try encoder.encode(Plain(forceField: force)), as: UTF8.self)] {
+            XCTAssertTrue(text.contains(part.dropFirst().dropLast()), part)
+            XCTAssertTrue(plain.contains(part.dropFirst().dropLast()), part)
+        }
+        XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: encoder.encode(full)), full)
+        var copy = full
+        copy.particles?.rate = 9
+        XCTAssertEqual(full.particles, emitter)
+        XCTAssertNotEqual(copy, full)
+        copy.particles?.rate = emitter.rate
+        XCTAssertEqual(copy, full)
+        XCTAssertEqual(copy.hashValue, full.hashValue)
+        copy.particles = nil
+        copy.forceField = nil
+        XCTAssertEqual(copy, bare)
     }
 }

@@ -130,9 +130,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics?
     /// Particles that this mesh gives off. Nil on ordinary objects.
-    public var particles: ParticleEmitter?
+    @Boxed public var particles: ParticleEmitter?
     /// The force that this empty object puts into the scene. Nil on ordinary objects.
-    public var forceField: ForceField?
+    @Boxed public var forceField: ForceField?
 
     public init(
         id: ObjectID = ObjectID(),

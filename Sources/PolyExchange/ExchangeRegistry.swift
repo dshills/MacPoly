@@ -85,6 +85,7 @@ public enum ExchangeRegistry {
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
         if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
+        if snapshot.usesEffects { extras.append("Particle settings, force fields and the bonds of shattered pieces") }
         return extras
     }
 
