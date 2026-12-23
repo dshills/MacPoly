@@ -211,7 +211,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - File / Exchange Actions
 
     @objc public func saveCopyAction(_ sender: Any?) {
-        _ = macPolyDocument.runSaveCopyPanel()
+        macPolyDocument.afterMaterialEdits { [weak self] in _ = self?.macPolyDocument.runSaveCopyPanel() }
     }
 
     @objc public func motionCaptureAction(_ sender: Any?) {
@@ -230,7 +230,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func exchangeProfilesAction(_ sender: Any?) {
-        presentExchangeProfiles()
+        macPolyDocument.afterMaterialEdits { [weak self] in self?.presentExchangeProfiles() }
     }
 
     func presentExchangeProfiles(source: (format: ExchangeFormat, url: URL)? = nil) {
@@ -383,6 +383,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func deliverAssetPackageAction(_ sender: Any?) {
+        macPolyDocument.afterMaterialEdits { [weak self] in self?.deliverAssetPackage() }
+    }
+
+    private func deliverAssetPackage() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true

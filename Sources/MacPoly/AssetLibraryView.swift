@@ -275,7 +275,7 @@ struct AssetLibraryView: View {
                 let item = nodes[index]
                 StudioSymbolTile(title: item.0, symbol: "point.3.connected.trianglepath.dotted", height: 88,
                                  help: "A material built from nodes that you can change in the node editor") {
-                    editorState.applyShaderNodePreset(item.1, bakeToMaterial: true)
+                    editorState.applyShaderNodePreset(item.1)
                     close()
                 }
             }

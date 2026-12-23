@@ -715,7 +715,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
 
     public var allTextureBindings: [TextureBinding] {
         [baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture]
-            .compactMap { $0 } + (shaderGraph?.program?.textures ?? [])
+            .compactMap { $0 } + (shaderGraph?.program?.textures ?? []) + (shaderGraph?.nodes.compactMap(\.texture) ?? [])
     }
 
     public var referencedImageIDs: Set<ImageID> {
@@ -724,6 +724,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
             ids.insert(t.imageID)
             if let tiles = t.udimTiles { ids.formUnion(tiles.values) }
         }
+        if let maps = shaderGraph?.maps { ids.formUnion(maps.images) }
         return ids
     }
 }

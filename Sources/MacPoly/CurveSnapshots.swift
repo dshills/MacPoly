@@ -18,6 +18,8 @@ extension InterfacePicture {
     private struct Canvas {
         let state: DocumentEditorState
         let view: ViewportMTKView
+        /// Presses then count only when macOS has reported the frame, as for an artist.
+        var waitsForFrames = false
         var curve: CurveTool { state.curve }
 
         init(_ controller: StudioWindowController) async throws {
@@ -67,7 +69,7 @@ extension InterfacePicture {
 
         func send(_ type: NSEvent.EventType, _ p: NSPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) throws {
             // The canvas ignores a press until it shows the current scene, and off screen nothing reports that.
-            if type == .leftMouseDown { view.renderer.treatCurrentFrameAsDisplayed() }
+            if type == .leftMouseDown, !waitsForFrames { view.renderer.treatCurrentFrameAsDisplayed() }
             guard let event = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: 0,
                                                  windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)
             else { throw CheckFailure(description: "No event") }
@@ -719,6 +721,42 @@ extension InterfacePicture {
         try await report("draw curve")
         try stroke("draw curve") { state.curve.draw.isHolding }
         state.curve.draw.stop(editor: state)
+
+        // Without help: the canvas must have learned by itself that the newest frame is on screen.
+        var real = c
+        real.waitsForFrames = true
+        func shown(_ name: String) async throws -> Bool {
+            let start = CACurrentMediaTime()
+            while CACurrentMediaTime() - start < 3 {
+                if c.view.renderer.selectableContext() != nil { return true }
+                c.view.renderer.requestRedraw()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            print("MOUSE-PATH \(name): macOS reported no frame, not checked")
+            return false
+        }
+        let curve = try c.place(wave(5))
+        if state.selection.mode != .edit { try c.tab() }
+        state.setActiveGizmoTool(.select)
+        if try await shown("curve point") {
+            let p = try c.item(1), before = try c.stored(curve), timed = c.view.renderer.lastPresentation?.presentedTime
+            try real.gesture([p, offset(p, 0, 20), offset(p, 0, 40)])
+            try expect(try c.stored(curve).points[1] != before.points[1], "a real press moves a curve point")
+            print("MOUSE-PATH curve point: moved, last frame time \(timed.map { "\($0)" } ?? "none")")
+        }
+        try c.tab()
+        guard state.commit(.addPrimitive(kind: .cube(), materialID: nil)), let cube = state.selection.activeObjectID,
+              let mesh = state.snapshot.objects[cube]?.kind.meshData.flatMap({ state.snapshot.meshes[$0.meshID] }) else { throw CheckFailure(description: "No cube") }
+        let fit = try LatticeSource.fitting(mesh), spec = ModifierSpec(kind: .surface(.lattice(.init(source: fit.lattice, transform: fit.transform))))
+        try expect(state.commit(.addModifier(objectID: cube, modifier: spec)), "a lattice")
+        state.lattice.start(spec.id, of: cube, editor: state)
+        if try await shown("lattice point") {
+            let world = state.snapshot.worldMatrix(objectID: cube) * fit.transform.matrix, steps = state.history.undoCount
+            let p = try c.screen(world.transformPoint(fit.lattice.restPoint(at: 7) ?? .zero))
+            try real.gesture([p, offset(p, 0, 20), offset(p, 0, 40)])
+            try expect(state.history.undoCount == steps + 1 && state.lattice.activePoint(in: state) == 7, "a real press moves a lattice point")
+            print("MOUSE-PATH lattice point: moved")
+        }
         fflush(stdout)
     }
 

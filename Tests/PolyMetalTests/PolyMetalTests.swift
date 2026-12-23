@@ -2341,6 +2341,64 @@ extension PolyMetalTests {
         XCTAssertEqual(observed[1].packetIdentity, packet.packetIdentity)
     }
 
+    /// macOS sometimes reports 0 as the time of a frame that is on screen. The canvas ignored every click after such a frame.
+    @MainActor
+    func testFramesWithoutATimeTakeInputButNeverForAnOldView() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: NSRect(x: 0, y: 0, width: 64, height: 64), device: device)
+        view.isPaused = true
+        view.enableSetNeedsDisplay = false
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        renderer.attach(to: view)
+        let first = SceneEvaluator().evaluate(snapshot: .makeDefault()), second = SceneEvaluator().evaluate(snapshot: .makeDefault())
+        var timed: [UInt64] = []
+        renderer.onPresentation = { timed.append($0.frameSerial) }
+        func frame(_ packet: RenderPacket, _ serial: UInt64) throws -> SubmittedFrame {
+            renderer.currentPacket = packet
+            return SubmittedFrame(documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
+                                  quality: packet.quality, tick: packet.evaluatedTick, token: try XCTUnwrap(renderer.currentPickContextToken()),
+                                  serial: serial, inputSerial: 0, inputTime: nil, drawTime: 100 + Double(serial), renderGeneration: renderer.renderGeneration,
+                                  meshUploadBytes: 0, meshBlitBytes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, overlayUploadBytes: 0)
+        }
+        func takesInput() -> Bool { renderer.selectableContext() != nil }
+
+        let one = try frame(first, 1)
+        XCTAssertFalse(takesInput(), "Nothing is on screen yet.")
+        renderer.presented(one, at: 0)
+        XCTAssertTrue(takesInput(), "A frame without a time is on screen.")
+        XCTAssertNil(renderer.lastPresentation, "It has no timing to record.")
+
+        let two = try frame(second, 2)
+        XCTAssertFalse(takesInput(), "The screen still shows the old packet.")
+        renderer.presented(one, at: 0)
+        XCTAssertFalse(takesInput(), "The old frame again changes nothing.")
+        renderer.presented(two, at: 102.01)
+        XCTAssertTrue(takesInput())
+
+        // The packet changes while its frame is on the way.
+        let three = try frame(first, 3), four = try frame(second, 4)
+        renderer.presented(three, at: 0)
+        XCTAssertFalse(takesInput(), "Frame 3 shows an old packet.")
+        renderer.presented(four, at: 0)
+        XCTAssertTrue(takesInput())
+        // Reports that arrive late must neither block the newest frame nor bring an old one back.
+        renderer.presented(three, at: 103.01)
+        XCTAssertTrue(takesInput(), "A late report of an older frame leaves the newest one alone.")
+        let five = try frame(first, 5)
+        renderer.presented(four, at: 104.01)
+        XCTAssertFalse(takesInput(), "Frame 4 is out of date now.")
+        renderer.presented(five, at: 0)
+        XCTAssertTrue(takesInput())
+        renderer.backingPropertiesChanged()
+        XCTAssertFalse(takesInput(), "A new surface needs a new frame.")
+        renderer.presented(five, at: 0)
+        XCTAssertFalse(takesInput())
+        XCTAssertEqual(timed, [2, 3, 4], "Only frames with a time count for timing.")
+    }
+
     func testQ09IncrementalMeshLeasesAndStableViewIDs() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let broker = ResourceBroker()
