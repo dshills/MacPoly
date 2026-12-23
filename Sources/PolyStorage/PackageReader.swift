@@ -664,6 +664,7 @@ extension PackageCodec.DecodedScenePayload {
             try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
             try snapshot.validatePhysics()
+            try snapshot.validateVolumes()
         } catch {
             throw StorageError.schemaValidationFailed(member: "scene.json", detail: error.localizedDescription)
         }

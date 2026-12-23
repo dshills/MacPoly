@@ -41,11 +41,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
+    case volumes = "scene-volumes.v1"
     case physics = "physics.v1"
     case materialNodes = "material-nodes.v1"
 
     public var minimumReader: String {
         switch self {
+        case .volumes: return "1.16.0"
         case .physics: return "1.15.0"
         case .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -76,6 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .volumes: return "Keep smoke, fire and fog with their baked frames."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -149,6 +152,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        if snapshot.usesVolumes {
+            try snapshot.validateVolumes()
+            // The settings are part of scene.json. The baked frames need a member of their own, which is not written yet.
+            guard snapshot.volumeBakes.isEmpty else {
+                throw StorageError.schemaValidationFailed(member: "scene.json",
+                    detail: "Baked smoke and fire cannot be saved yet. Clear the bakes, then save.")
+            }
+            features.append(.volumes)
+        }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

@@ -129,6 +129,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var surfaceWear: SurfaceWear?
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics?
+    /// Smoke, fire or fog around an empty object. Nil on ordinary objects.
+    public var volume: SceneVolume?
 
     public init(
         id: ObjectID = ObjectID(),
@@ -144,7 +146,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         constraints: [ObjectConstraint] = [],
         gameAsset: GameAssetSpec? = nil,
         surfaceWear: SurfaceWear? = nil,
-        physics: ObjectPhysics? = nil
+        physics: ObjectPhysics? = nil,
+        volume: SceneVolume? = nil
     ) {
         self.id = id
         self.name = name
@@ -160,11 +163,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = gameAsset
         self.surfaceWear = surfaceWear
         self.physics = physics
+        self.volume = volume
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
     }
 
     public init(from decoder: any Decoder) throws {
@@ -183,6 +187,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
         self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
         self.physics = try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics)
+        self.volume = try c.decodeIfPresent(SceneVolume.self, forKey: .volume)
     }
 }
 
@@ -213,6 +218,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// Baked smoke and fire. They play at their own frames, whichever clip is active.
+    public var volumeBakes: [ObjectID: VolumeBake]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -253,6 +260,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         grooms: [ObjectID: GroomResource] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        volumeBakes: [ObjectID: VolumeBake] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -291,6 +299,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.grooms = grooms
         self.physics = physics
         self.meshMotions = meshMotions
+        self.volumeBakes = volumeBakes
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -773,6 +782,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
         }
+        for id in volumeBakes.keys.sorted() {
+            feedTag("volume-bake.v1")
+            feedString(id.uuidString)
+            feedString(volumeBakes[id]!.digest)
+        }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
             feedString(host.uuidString)
@@ -907,6 +921,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let physics = o.physics {
                 feedTag("objectPhysics")
                 if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
+            }
+
+            if let volume = o.volume {
+                feedTag("sceneVolume")
+                if let data = try? LibraryCoding.data(volume) { hasher.update(data: data) }
             }
 
             switch o.kind {

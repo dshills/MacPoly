@@ -82,6 +82,13 @@ PGStatus pg_gas_detail_plane(const PGFluidCell* base, size_t count,
                              PGFluidCell* fine, float* signal,
                              const PGGasDetail* settings, int32_t plane);
 
+// Frames of baked smoke. A cell is 4 bytes: a half-float density, then an 8-bit temperature and an 8-bit flame.
+// Cells run along x first, then y, then z. A frame leaves out bricks of 8 x 8 x 8 cells that are empty.
+PGStatus pg_volume_pack(const void* cells, int32_t nx, int32_t ny, int32_t nz, void* out, size_t capacity, size_t* size);
+PGStatus pg_volume_check(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz);
+// Check a frame before unpacking it. A short one is refused, but its cells are not looked at again.
+PGStatus pg_volume_unpack(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz, void* cells);
+
 typedef enum PGDomain {
     PG_DOMAIN_VERTEX = 0,
     PG_DOMAIN_EDGE = 1,

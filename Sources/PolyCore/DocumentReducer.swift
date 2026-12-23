@@ -206,6 +206,10 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Turn an empty object into smoke, fire or fog, or change it. Nil makes it an ordinary empty again and drops its bake.
+    case setVolume(objectID: ObjectID, SceneVolume?)
+    /// Store baked smoke or fire, or clear it with nil.
+    case setVolumeBake(objectID: ObjectID, VolumeBake?)
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -314,6 +318,8 @@ public enum DocumentCommand: Sendable {
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
+        case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -574,9 +580,12 @@ public enum DocumentReducer {
                             var copy = physics
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
-                        }
+                        },
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
                     )
                     next.objects[newOID] = dupObj
+                    // A copy that no longer fits the project starts without its bake.
+                    if let bake = next.volumeBakes[src.id], next.volumeBytes + bake.byteCount <= VolumeBake.maximumBytes { next.volumeBakes[newOID] = bake }
                     next.objectOrder.append(newOID)
                     next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
                     createdObjectIDs.append(newOID)
@@ -2041,6 +2050,23 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setVolume(let objectID, let volume):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                // An object that was deleted may stay listed. A new reference to nothing is a mistake.
+                let known = Set(next.objects[objectID]?.volume?.sourceIDs ?? [])
+                if let missing = volume?.sourceIDs.first(where: { next.objects[$0] == nil && !known.contains($0) }) { throw PolyCoreError.objectNotFound(missing) }
+                next.objects[objectID]?.volume = volume
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
+            case .setVolumeBake(let objectID, let bake):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                next.volumeBakes[objectID] = bake
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
+
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
                 try next.replaceSurfaceWear(on: objectID, with: wear, materials: materials, images: images)
@@ -2149,6 +2175,10 @@ public enum DocumentReducer {
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
+            }
+            if next.usesVolumes {
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
             }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             try next.propertyAnimation?.validate(in: next)
@@ -2545,6 +2575,9 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.volumeBakes.keys).union(after.volumeBakes.keys) where before.volumeBakes[id] != after.volumeBakes[id] {
+            bytes += (before.volumeBakes[id]?.byteCount ?? 0) + (after.volumeBakes[id]?.byteCount ?? 0)
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256

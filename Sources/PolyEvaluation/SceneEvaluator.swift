@@ -379,7 +379,7 @@ public final class SceneEvaluator: Sendable {
             sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
             diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
             worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
-            realizedSources: packet.realizedSources)
+            realizedSources: packet.realizedSources, volumes: packet.volumes)
         result.sceneIdentity = packet.sceneIdentity
         return result
     }
@@ -972,7 +972,8 @@ public final class SceneEvaluator: Sendable {
             stats: stats,
             evaluatedPose: pose,
             worldMatrices: worldMatrices,
-            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources
+            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources,
+            volumes: EvaluatedVolume.all(in: snapshot, worlds: worldMatrices, clipID: clipID, tick: tick)
         )
     }
 

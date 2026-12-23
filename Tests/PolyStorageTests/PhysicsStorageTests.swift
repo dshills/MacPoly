@@ -51,7 +51,7 @@ final class PhysicsStorageTests: XCTestCase {
         let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
         XCTAssertEqual(manifest.requiredFeatures, ["physics.v1"])
         XCTAssertEqual(manifest.minimumReaderVersion, "1.15.0")
-        XCTAssertEqual(PolyStorageModule.currentReaderVersion, "1.15.0")
+        XCTAssertEqual(PolyStorageModule.currentReaderVersion, "1.16.0")
         XCTAssertEqual(manifest.inventory.filter { $0.path.hasPrefix("motions/") }.map(\.path), ["motions/\(cloth.uuidString).mpmotion"])
         let opened = try PackageReader().read(at: url).snapshot
         XCTAssertFalse(opened.isReadOnly)

@@ -1395,7 +1395,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1499,6 +1499,7 @@ public enum PackageCodec {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+            if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
             case .empty:
@@ -2157,6 +2158,11 @@ public enum PackageCodec {
             let physics = try oObj["physics"].map {
                 try decodePhysics(ObjectPhysics.self, from: $0, name: oName, member: member, lossless: &lossless, limits: limits)
             }
+            let volume = try oObj["volume"].map { value in
+                do { return try decodePhysics(SceneVolume.self, from: value, name: oName, member: member, lossless: &lossless, limits: limits) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed smoke, fire or fog settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2172,7 +2178,8 @@ public enum PackageCodec {
                 constraints: decodedConstraints,
                 gameAsset: gameAsset,
                 surfaceWear: surfaceWear,
-                physics: physics
+                physics: physics,
+                volume: volume
             )
             objectOrder.append(oid)
 
