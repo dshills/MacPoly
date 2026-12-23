@@ -19,6 +19,8 @@ All of them are in the Sculpt panel on the right. Every change is one undo step.
 
 Pose finds the joint from the shape around the limb. Turn on **Stay inside the face set** to bend a whole painted set where it meets the rest.
 
+With **Mirror left and right** and **Only the side facing me** both on, a stroke now reaches both halves alike. Earlier versions could leave out the far half when you looked from the side. Away from the middle this is exact for every brush except Cloth Fold. Clay Strips, Flatten and Scrape can differ slightly between the halves near the middle.
+
 ## Stamps
 
 A stamp is a grayscale picture that shapes the brush. Light parts have the most effect, black has none.
