@@ -29,7 +29,7 @@ struct GeometryCurveSet: Sendable {
     static func circle(radius: Double, thickness: Double, flat: Bool) throws -> Self {
         var source = CurveSource.circle(radius: radius)
         source.bevelRadius = thickness
-        if flat { source = try source.transformed(by: simd_double4x4(simd_quatd(angle: -.pi / 2, axis: SIMD3(1, 0, 0)))) }
+        if flat { source = try source.transformed(by: simd_double4x4(simd_quatd(angle: -.pi / 2, axis: SIMD3(1, 0, 0))), keepingTurn: false) }
         return try Self([source])
     }
 
