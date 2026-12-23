@@ -139,6 +139,10 @@ public extension EvaluatedPose {
                    let i = data.geometryGraph?.nodes.firstIndex(where: { $0.id.rawValue == path.element }) {
                     data.geometryGraph?.nodes[i].parameters[key] = .float(value)
                     doc.objects[object]?.kind = .mesh(data)
+                } else if var data = doc.objects[object]?.kind.meshData, let key = path.key,
+                          data.geometryGraph?.id.rawValue == path.element {
+                    data.geometryGraph?.animate(key, to: value)
+                    doc.objects[object]?.kind = .mesh(data)
                 }
             case .bevelWidth, .thickness, .deformFactor:
                 guard var data = doc.objects[object]?.kind.meshData,

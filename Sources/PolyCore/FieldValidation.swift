@@ -181,10 +181,54 @@ public extension GeometryFieldProgram {
                             try check(try input(socket.id) == socket.value.fieldType, "matching group socket '\(socket.id)'")
                         }
                     }
+                case .sine, .cosine, .floor, .absolute:
+                    try check(try input("value").numeric, "a number")
+                    type = .float
+                case .power, .modulo:
+                    try check(try input("a").numeric && input("b").numeric, "numeric a and b")
+                    type = .float
+                case .clamp, .mapRange, .combine:
+                    for port in node.op.scenePorts { try check(try input(port).numeric, "a number for \(port)") }
+                    if node.op == .mapRange {
+                        try check(node.key.map { FieldEasing(rawValue: $0) != nil } ?? true, "linear, smooth or smoother")
+                    }
+                    type = node.op == .combine ? .vec3 : .float
+                case .dot, .cross, .addVectors, .subtractVectors:
+                    try check(try input("a") == .vec3 && input("b") == .vec3, "3D vectors")
+                    type = node.op == .dot ? .float : .vec3
+                case .normalize:
+                    try check(try input("vector") == .vec3, "a 3D vector")
+                    type = .vec3
+                case .scaleVector:
+                    try check(try input("vector") == .vec3 && input("scale").numeric, "a 3D vector and a number")
+                    type = .vec3
+                case .noise, .voronoi:
+                    try check(try input("vector") == .vec3 && input("scale").numeric && input("seed") == .int,
+                              "a 3D vector, a number for scale and an integer seed")
+                    type = .float
+                case .curveParameter: type = .float
+                case .curveTangent: type = .vec3
+                case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest:
+                    try check(try input("vector") == .vec3, "a 3D vector")
+                    try check(node.key.map { UUID(uuidString: $0) != nil } ?? true, "an object ID")
+                    if node.op == .sampleNearest {
+                        let attribute = node.value?.stringValue.flatMap(FieldSurfaceAttribute.init(rawValue:))
+                        try check(attribute != nil, "one of \(FieldSurfaceAttribute.allCases.map(\.rawValue).joined(separator: ", "))")
+                        type = attribute!.type
+                    } else { type = node.op == .nearestDistance ? .float : .vec3 }
+                case .raycastPosition, .raycastNormal, .raycastDistance, .raycastHit:
+                    try check(try input("origin") == .vec3 && input("direction") == .vec3, "3D vectors")
+                    try check(node.key.map { UUID(uuidString: $0) != nil } ?? true, "an object ID")
+                    try check(node.value.map { ($0.floatValue ?? 0) > 0 } ?? true, "a positive longest distance")
+                    type = switch node.op {
+                    case .raycastHit: .bool
+                    case .raycastDistance: .float
+                    default: .vec3
+                    }
                 }
                 try check(used == Set(node.inputs.keys), "only declared input sockets. Check \(node.inputs.keys.sorted())")
                 if node.muted {
-                    let bypass = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"]
+                    let bypass = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] ?? node.inputs["vector"]
                     guard let bypass, try infer(bypass) == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
                 }
                 types[id] = type
@@ -220,9 +264,12 @@ public extension GeometryFieldProgram {
 public extension GeometryNodeKind {
     var inputSockets: [String: NodeSocketType] {
         switch self {
-        case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline: [:]
+        case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline,
+             .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo: [:]
+        case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints: ["Curve": .curve]
+        case .curveToMesh: ["Curve": .curve, "Profile": .curve]
         case .instanceOnPoints: ["Points": .points, "Instance": .geometry]
-        case .joinGeometry, .booleanOp: ["GeometryA": .geometry, "GeometryB": .geometry]
+        case .joinGeometry, .booleanOp, .switchGeometry: ["GeometryA": .geometry, "GeometryB": .geometry]
         default: ["Geometry": .geometry]
         }
     }
@@ -230,12 +277,16 @@ public extension GeometryNodeKind {
     var outputSockets: [String: NodeSocketType] {
         switch self {
         case .groupOutput: [:]
-        case .distributePointsOnFaces: ["Points": .points]
+        case .distributePointsOnFaces, .curveToPoints: ["Points": .points]
+        case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
+             .meshEdgesToCurve: ["Curve": .curve]
+        case .separateGeometry: ["Selected": .geometry, "Rest": .geometry]
         default: ["Geometry": .geometry]
         }
     }
 
     var bypassSocket: String? {
+        if outputSockets["Curve"] == .curve, inputSockets["Curve"] == .curve { return "Curve" }
         if outputSockets["Geometry"] != .geometry { return nil }
         if inputSockets["Geometry"] == .geometry { return "Geometry" }
         if inputSockets["GeometryA"] == .geometry { return "GeometryA" }
@@ -274,18 +325,31 @@ public extension GeometryNodeGraph {
                 }
             }
             if formatVersion == 1 {
-                guard node.fields == nil, !node.muted, node.kind != .realizeInstances else {
+                guard node.fields == nil, !node.muted, node.kind != .realizeInstances, !node.kind.needsSceneGraph else {
                     throw fieldFailure("Upgrade the graph to version 2 to use '\(node.name)'.")
                 }
                 continue
             }
             if node.muted, node.kind.bypassSocket == nil { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
             if let fields = node.fields {
-                guard [.distributePointsOnFaces, .instanceOnPoints].contains(node.kind) else {
+                let accepted = node.kind.fieldOutputs
+                guard !accepted.isEmpty else {
                     throw fieldFailure("Field program attached to unsupported node '\(node.name)'.")
                 }
-                try fields.validate()
+                let types = try fields.nodeTypes()
+                if ![.distributePointsOnFaces, .instanceOnPoints].contains(node.kind) {
+                    guard fields.outputs.keys.contains(where: { accepted[$0] != nil }) else {
+                        throw fieldFailure("The fields on '\(node.name)' need an output named \(accepted.keys.sorted().joined(separator: " or ")).")
+                    }
+                    for (port, source) in fields.outputs {
+                        guard let expected = accepted[port], let type = types[source] else { continue }
+                        guard type == expected || type.numeric && expected.numeric else {
+                            throw fieldFailure("The '\(port)' field on '\(node.name)' must be \(expected.rawValue), not \(type.rawValue).")
+                        }
+                    }
+                }
             }
+            try node.validateSettings()
             if node.kind == .realizeInstances {
                 for key in ["start", "count"] {
                     guard let value = node.parameters[key] else { continue }
@@ -293,6 +357,7 @@ public extension GeometryNodeGraph {
                 }
             }
         }
+        try validateInputs()
         if formatVersion == 1 { return }
         var incoming: [NodeID: Set<String>] = [:]
         for link in links {
@@ -318,7 +383,7 @@ public extension GeometryFieldNode {
         case .group: program.groups.first { $0.id == key }?.sockets.map(\.id) ?? []
         case .repeatZone, .simulationZone:
             ["initial"] + (program.groups.first { $0.id == key }?.sockets.map(\.id).filter { $0 != "state" && $0 != "step" } ?? [])
-        default: []
+        default: op.scenePorts
         }
     }
 }

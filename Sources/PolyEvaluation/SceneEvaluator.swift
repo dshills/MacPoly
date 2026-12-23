@@ -712,7 +712,8 @@ public final class SceneEvaluator: Sendable {
             }
 
             // 4d. Check material & texture resource health for relevant instances
-            for slot in meshData.materialSlots {
+            let materialSlots = stackResult.materialSlots ?? meshData.materialSlots
+            for slot in materialSlots {
                 guard let matID = slot else { continue }
                 guard let mat = snapshot.materials[matID] else {
                     let diag = DiagnosticItem(
@@ -846,7 +847,7 @@ public final class SceneEvaluator: Sendable {
                 let prototype = RenderInstance(
                     objectID: oid, pickID: nextPickID, name: obj.name, contentKey: key, worldMatrix: worldMatrix,
                     cameraRelativeModelMatrix: cameraRelModel, normalMatrix: normalMat, hasNegativeScale: hasNegativeScale,
-                    worldBounds: batchBounds, materialSlots: meshData.materialSlots, viewportVisible: viewportVisible,
+                    worldBounds: batchBounds, materialSlots: materialSlots, viewportVisible: viewportVisible,
                     renderVisible: renderVisible, locked: locked, isSelected: isSelected && selectedID == nil,
                     isActive: isActive, hasInvalidModifier: false, firstFailingModifierID: nil,
                     usedReducedViewportLevel: false, editCageContentKey: nil)
@@ -882,7 +883,7 @@ public final class SceneEvaluator: Sendable {
                 normalMatrix: normalMat,
                 hasNegativeScale: hasNegativeScale,
                 worldBounds: worldBounds,
-                materialSlots: meshData.materialSlots,
+                materialSlots: materialSlots,
                 viewportVisible: viewportVisible,
                 renderVisible: renderVisible,
                 locked: locked,
@@ -1068,7 +1069,8 @@ public final class SceneEvaluator: Sendable {
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
-        timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool
+        timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool,
+        sources: SourceBranches = SourceBranches()
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
@@ -1137,10 +1139,30 @@ public final class SceneEvaluator: Sendable {
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
         let baseMeshHash = positionKey ?? effectiveBaseMesh.contentHashHex
         let stackKeyBaseHash: String
+        // Other objects come first. Their finished results are part of this
+        // object's address, so any change to them is a different address.
+        var nodeScene: Result<GeometryNodeScene, PolyCoreError>?
         if let geoGraph = meshData.geometryGraph {
             let graphHash = GeometryNodeEvaluator.graphContentHash(geoGraph)
             let tickKey = geoGraph.nodes.contains(where: { $0.fields?.usesSimulation == true }) ? ":frame=\(frame)" : ""
-            stackKeyBaseHash = "\(baseMeshHash):geograph:\(graphHash)" + tickKey
+            var sceneKey = ""
+            if geoGraph.readsScene {
+                let resolved = resolveScene(geoGraph, host: oid, snapshot: snapshot, matrices: worldMatrices, scope: scope, epoch: epoch,
+                                            reference: reference,
+                                            sources: sources) { source in
+                    sources.branch(source) {
+                        prepareBranch(oid: source, snapshot: snapshot, pose: pose, quality: quality, worldMatrices: worldMatrices,
+                                      evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope,
+                                      maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
+                    }
+                }
+                nodeScene = resolved
+                switch resolved {
+                case .success(let scene): sceneKey = ":scene=" + scene.digest
+                case .failure(let problem): sceneKey = ":scene=unavailable:" + oid.uuidString + ":" + problem.localizedDescription
+                }
+            }
+            stackKeyBaseHash = "\(baseMeshHash):geograph:\(graphHash)" + tickKey + sceneKey
         } else {
             stackKeyBaseHash = baseMeshHash
         }
@@ -1183,8 +1205,10 @@ public final class SceneEvaluator: Sendable {
                                     evaluatedMeshHash: key, localBounds: result.mesh.bounds, epoch: epoch)
                 }, reused: { reusedStages = $0 })
             if let geoGraph = meshData.geometryGraph {
-                let nodeResult = GeometryNodeEvaluator.evaluate(graph: geoGraph, inputMesh: effectiveBaseMesh,
-                    maxTriangles: maxTriangles, frame: frame)
+                let nodeResult = (nodeScene.map { $0.map(Optional.some) } ?? .success(nil)).flatMap { scene in
+                    GeometryNodeEvaluator.evaluate(graph: geoGraph, inputMesh: effectiveBaseMesh,
+                        maxTriangles: maxTriangles, frame: frame, scene: scene)
+                }
                 switch nodeResult.flatMap({ result -> Result<GeometryGraphEvaluationResult, PolyCoreError> in
                     if (!result.instanceSets.isEmpty || !result.realizedSources.isEmpty) && meshData.modifiers.contains(where: \.enabled) {
                         return .failure(.invalidOperation("Apply mesh modifiers to the original prototype before scattering."))
@@ -1220,6 +1244,7 @@ public final class SceneEvaluator: Sendable {
                     }
                     evaluated.instanceSets = geoResult.instanceSets
                     evaluated.realizedSources = geoResult.realizedSources
+                    if case .success(let scene) = nodeScene { evaluated.materialSlots = scene.materialSlots }
                 case .failure(let geoErr):
                     let failDiag = DiagnosticItem(
                         code: "GEONODE_EVAL_FAILED",
@@ -1285,6 +1310,90 @@ public final class SceneEvaluator: Sendable {
         if stackLookup == nil && stackResult.mesh !== effectiveBaseMesh { allocatedBytes += stackResult.mesh.estimatedMemoryBytes }
         return Branch(deformation: deformation, key: stackKey, hash: evaluatedMeshHash, result: stackResult, bounds: localBounds,
                       hit: stackLookup != nil, allocatedBytes: allocatedBytes, reusedStages: reusedStages)
+    }
+
+    // MARK: - Other Objects Read by Geometry Nodes
+
+    /// Sources already prepared for one object. A source shared by several
+    /// others is then prepared once, however the references branch. Used on
+    /// the one thread that prepares that object.
+    private final class SourceBranches {
+        private var known: [ObjectID: Branch?] = [:]
+        var ordered = false
+
+        func branch(_ id: ObjectID, make: () -> Branch?) -> Branch? {
+            if let result = known[id] { return result }
+            let result = make()
+            known[id] = .some(result)
+            return result
+        }
+    }
+
+    /// Runs before the reading object takes its own cache address, so a chain of
+    /// objects never holds two addresses at once.
+    private func resolveScene(_ graph: GeometryNodeGraph, host: ObjectID, snapshot: DocumentSnapshot,
+                              matrices: [ObjectID: simd_double4x4], scope: String, epoch: UInt64, reference: Bool,
+                              sources: SourceBranches, branch: (ObjectID) -> Branch?) -> Result<GeometryNodeScene, PolyCoreError> {
+        do {
+            // The first reader prepares everything below it in order. The readers
+            // it prepares then find their own sources ready, however long the chain.
+            if !sources.ordered {
+                sources.ordered = true
+                for id in try GeometryNodeScene.order(graph: graph, host: host, snapshot: snapshot) {
+                    try Task.checkCancellation()
+                    _ = branch(id)
+                }
+            }
+            return .success(try GeometryNodeScene.resolve(graph: graph, host: host, snapshot: snapshot, matrices: matrices, finished: { id in
+                guard let source = branch(id), source.result.isValid, let data = snapshot.objects[id]?.kind.meshData else { return nil }
+                return .init(mesh: source.result.mesh, instanceSets: source.result.instanceSets,
+                             slots: source.result.materialSlots ?? data.materialSlots, key: source.key)
+            }, remap: { mesh, slots in
+                let key = scope + "slots:" + mesh.contentHashHex + ":" + slots.keys.sorted().map { "\($0)=\(slots[$0]!)" }.joined(separator: ",")
+                if !reference, let known = lookupStackCache(key: key) { return known.result.mesh }
+                var result = mesh
+                // Read every slot from the source, so that swapped slots do not run into each other.
+                for (slot, target) in slots.sorted(by: { $0.key < $1.key }) {
+                    let faces = mesh.faces.filter { Int($0.materialSlot) == slot }.map(\.id)
+                    result = try result.setFaceAttributes(faceIDs: faces, materialSlot: target).get().mesh
+                }
+                if !reference {
+                    storeStackCache(key: key, documentID: snapshot.documentID, result: .init(
+                        mesh: result, baseCage: result, isValid: true, triangleCount: result.faceCount, contentKey: key),
+                        evaluatedMeshHash: result.contentHashHex, localBounds: result.bounds, epoch: epoch)
+                }
+                return result
+            }))
+        } catch let error as PolyCoreError { return .failure(error) }
+        catch { return .failure(.invalidOperation(error.localizedDescription)) }
+    }
+
+    /// What a graph on `host` reads at one frame, for tools that run a graph on
+    /// their own. The base mesh includes shape keys and skinning.
+    public func geometryScene(for host: ObjectID, graph: GeometryNodeGraph, snapshot: DocumentSnapshot, clipID: ClipID? = nil,
+                              frame: Int = 0, quality: EvaluationQuality = .viewport,
+                              maxTriangles: Int = ModifierStackEvaluator.defaultMaxTriangles) throws -> GeometryNodeScene? {
+        guard graph.readsScene else { return nil }
+        let clip = clipID ?? snapshot.renderSettings.activeClipID
+        let tick = clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
+        let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip, tick: tick).pose
+        let projected = pose.projectedSnapshot(from: snapshot)
+        let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
+        var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
+        for (id, skeleton) in projected.skeletons {
+            skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices)
+        }
+        let epoch = state.withLock { $0.epoch }
+        let scope = snapshot.documentID.uuidString + ":"
+        let reference = mode == .reference
+        let sources = SourceBranches()
+        return try resolveScene(graph, host: host, snapshot: projected, matrices: matrices, scope: scope, epoch: epoch, reference: reference, sources: sources) { id in
+            sources.branch(id) {
+                prepareBranch(oid: id, snapshot: projected, pose: pose, quality: quality, worldMatrices: matrices,
+                              evaluatedSkeletonsByID: skeletons, timeSeconds: TimeClock.ticksToSeconds(tick), frame: frame, scope: scope,
+                              maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
+            }
+        }.get()
     }
 
     // MARK: - Internal Cache Operations

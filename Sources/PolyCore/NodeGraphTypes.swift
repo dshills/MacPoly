@@ -21,6 +21,7 @@ public enum NodeSocketType: String, CaseIterable, Codable, Sendable, Hashable {
     case points
     case int
     case string
+    case curve
 }
 
 public enum NodeValue: Sendable, Hashable, Codable {
@@ -126,6 +127,13 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case booleanOp
     case subdivide
     case setMaterial
+    // The kinds below need a version 2 graph. See GeometryNodeCatalog.swift.
+    case curveLine, curveCircle, objectCurve, resampleCurve, trimCurve, setCurveRadius
+    case curveToPoints, curveToMesh, meshEdgesToCurve
+    case objectInfo, collectionInfo
+    case setPosition, deleteGeometry, separateGeometry, switchGeometry
+    case translateInstances, rotateInstances, scaleInstances
+    case boundingBox, convexHull, triangulate, flipFaces, shadeSmooth
 }
 
 public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
@@ -172,19 +180,42 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var nodes: [GeometryNode]
     public var links: [NodeLink]
     public var formatVersion: Int
+    /// Settings this graph offers on every object that uses it.
+    public var inputs: [GeometryGraphInput]
+    /// What this object chose for those settings. A missing entry uses the default.
+    public var inputValues: [String: NodeValue]
+
+    private enum CodingKeys: String, CodingKey { case id, name, nodes, links, formatVersion, inputs, inputValues }
 
     public init(
         id: NodeGraphID = NodeGraphID(),
         name: String = "Geometry Nodes",
         nodes: [GeometryNode] = [],
         links: [NodeLink] = [],
-        formatVersion: Int = 2
+        formatVersion: Int = 2,
+        inputs: [GeometryGraphInput] = [],
+        inputValues: [String: NodeValue] = [:]
     ) {
         self.id = id
         self.name = name
         self.nodes = nodes
         self.links = links
         self.formatVersion = formatVersion
+        self.inputs = inputs
+        self.inputValues = inputValues
+    }
+
+    /// Graphs without exposed settings encode as they always have, so their
+    /// content hashes and every cache address built from them stay the same.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(nodes, forKey: .nodes)
+        try c.encode(links, forKey: .links)
+        try c.encode(formatVersion, forKey: .formatVersion)
+        if !inputs.isEmpty { try c.encode(inputs, forKey: .inputs) }
+        if !inputValues.isEmpty { try c.encode(inputValues, forKey: .inputValues) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -192,7 +223,13 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         self.init(id: try c.decode(NodeGraphID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
                   nodes: try c.decode([GeometryNode].self, forKey: .nodes),
                   links: try c.decode([NodeLink].self, forKey: .links),
-                  formatVersion: try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1)
+                  formatVersion: try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1,
+                  inputs: try c.decodeIfPresent([GeometryGraphInput].self, forKey: .inputs) ?? [],
+                  inputValues: try c.decodeIfPresent([String: NodeValue].self, forKey: .inputValues) ?? [:])
+        // References to objects are text inside node settings, so a library has to be followed by hand.
+        if let namespace = decoder.userInfo[LibraryCoding.namespaceKey] as? LibraryNamespace {
+            self = remappingReferences(object: { namespace.map($0) }, collection: { namespace.map($0) })
+        }
         try validateForEvaluation()
     }
 

@@ -41,9 +41,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
     case curveModifiers = "curve-modifiers.v1"
+    case geometryScene = "geometry-scene.v1"
 
     public var minimumReader: String {
         switch self {
+        case .geometryScene: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -72,6 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -231,11 +234,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if layers { features.append(.surfaceLayers) }
         if typedMaterials { features.append(.materialPrograms) }
-        var typedGraph = false, usesGeometrySockets = false
+        var typedGraph = false, usesGeometrySockets = false, readsScene = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
+                if graph.usesSceneFeatures { readsScene = true }
                 if graph.nodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
                         ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)
@@ -244,6 +248,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
+        if readsScene { features.append(.geometryScene) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

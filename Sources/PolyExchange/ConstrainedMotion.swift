@@ -89,6 +89,19 @@ public enum ConstrainedMotion {
             }
             return false
         }
+        let changed = Set(snapshot.clips.values.flatMap { $0.actionTargets(in: snapshot).map(\.objectID) })
+        /// A graph sees its own movement too, because sources are placed relative to it.
+        func readsChange(_ host: ObjectID, _ graph: GeometryNodeGraph) -> Bool {
+            var pending = [host], seen = Set<ObjectID>()
+            while let id = pending.popLast() {
+                guard seen.insert(id).inserted else { continue }
+                if canMove(id) || id != host && changed.contains(id) { return true }
+                if let own = id == host ? graph : snapshot.objects[id]?.kind.meshData?.geometryGraph {
+                    pending += snapshot.geometryDependencies(of: own)
+                }
+            }
+            return false
+        }
         return ids.sorted().compactMap { id in
             guard let obj = snapshot.objects[id], case .mesh(let mesh) = obj.kind else { return nil }
             let reason: String
@@ -105,6 +118,8 @@ public enum ConstrainedMotion {
                 return canMove(id) || canMove(target)
             }) {
                 reason = "changing target-dependent geometry"
+            } else if let graph = mesh.geometryGraph, graph.readsScene, readsChange(id, graph) {
+                reason = "geometry nodes that follow a moving object"
             } else { return nil }
             return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
                 message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",

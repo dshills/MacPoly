@@ -22,6 +22,7 @@ private enum NodeCardMetrics {
         switch type {
         case .geometry: return Color(red: 0.16, green: 0.82, blue: 0.96)   // Cyan
         case .points:   return Color(red: 0.72, green: 0.44, blue: 0.98)   // Purple
+        case .curve:    return Color(red: 0.98, green: 0.52, blue: 0.40)   // Coral
         case .color:    return Color(red: 0.98, green: 0.72, blue: 0.18)   // Amber
         case .float, .int: return Color(red: 0.20, green: 0.84, blue: 0.56) // Emerald
         case .vec3:     return Color(red: 0.46, green: 0.52, blue: 0.98)   // Indigo
@@ -51,7 +52,15 @@ private enum NodeCardMetrics {
                 NodeSocketDescriptor(name: "GeometryA", type: .geometry),
                 NodeSocketDescriptor(name: "GeometryB", type: .geometry)
             ]
+        default: return ordered(kind.inputSockets)
         }
+    }
+
+    /// Main sockets first, then the ones that add to them.
+    private static func ordered(_ sockets: [String: NodeSocketType]) -> [NodeSocketDescriptor] {
+        let order = ["Geometry", "GeometryA", "GeometryB", "Curve", "Profile", "Points", "Selected", "Rest"]
+        return sockets.map { NodeSocketDescriptor(name: $0.key, type: $0.value) }
+            .sorted { (order.firstIndex(of: $0.name) ?? order.count, $0.name) < (order.firstIndex(of: $1.name) ?? order.count, $1.name) }
     }
 
     static func geometryOutputs(for kind: GeometryNodeKind) -> [NodeSocketDescriptor] {
@@ -66,6 +75,7 @@ private enum NodeCardMetrics {
              .instanceOnPoints, .joinGeometry, .booleanOp,
              .subdivide, .setMaterial, .realizeInstances:
             return [NodeSocketDescriptor(name: "Geometry", type: .geometry)]
+        default: return ordered(kind.outputSockets)
         }
     }
 
@@ -79,6 +89,14 @@ private enum NodeCardMetrics {
             return Color(red: 0.48, green: 0.28, blue: 0.72)
         case .setPositionNoise, .transform, .subdivide, .joinGeometry, .booleanOp, .setMaterial, .realizeInstances, .extrudeMesh, .mergeByDistance:
             return Color(red: 0.14, green: 0.56, blue: 0.62)
+        default:
+            switch kind.category {
+            case .curves: return Color(red: 0.70, green: 0.34, blue: 0.26)
+            case .scene: return Color(red: 0.58, green: 0.44, blue: 0.14)
+            case .points: return Color(red: 0.48, green: 0.28, blue: 0.72)
+            case .select, .utility: return Color(red: 0.30, green: 0.40, blue: 0.66)
+            default: return Color(red: 0.14, green: 0.56, blue: 0.62)
+            }
         }
     }
 
@@ -193,6 +211,7 @@ public struct NodeGraphEditorView: View {
     // Shader MSL inspection popover
     @State private var showingMSLPopover: Bool = false
     @State private var fieldEditorNode: GeometryNode?
+    @State private var showingNodeMenu = false
 
     // Cached GeometryNodeEvaluator badge telemetry (refreshed only on revision/selection change, never during pan/zoom)
     @State private var livePlacementHashHex: String? = nil
@@ -457,38 +476,28 @@ public struct NodeGraphEditorView: View {
         .disabled(activeMeshObject == nil)
         .accessibilityIdentifier("macpoly.nodeEditor.preset.forest")
 
-        // + Add Node Menu
-        Menu {
-            Button("Transform") { addGeometryNode(kind: .transform) }
-            Button("Noise Displace") { addGeometryNode(kind: .setPositionNoise) }
-            Button("Subdivide") { addGeometryNode(kind: .subdivide) }
-            Button("Distribute Points") { addGeometryNode(kind: .distributePointsOnFaces) }
-            Button("Instance on Points") { addGeometryNode(kind: .instanceOnPoints) }
-            Button("Realize Instances") { addGeometryNode(kind: .realizeInstances) }
-            Button("Join Geometry") { addGeometryNode(kind: .joinGeometry) }
-            Button("Extrude / Spike Mesh") { addGeometryNode(kind: .extrudeMesh) }
-            Button("Merge by Distance") { addGeometryNode(kind: .mergeByDistance) }
-            Button("Hair / Fur Strands") { addGeometryNode(kind: .hairStrands) }
-            Divider()
-            Menu("Primitives & Curves") {
-                Button("Cube") { addGeometryNode(kind: .primitiveCube) }
-                Button("Sphere") { addGeometryNode(kind: .primitiveSphere) }
-                Button("Cone") { addGeometryNode(kind: .primitiveCone) }
-                Button("Cylinder") { addGeometryNode(kind: .primitiveCylinder) }
-                Button("Grid Plane") { addGeometryNode(kind: .primitiveGrid) }
-                Button("Torus") { addGeometryNode(kind: .primitiveTorus) }
-                Button("3D Helix Spline") { addGeometryNode(kind: .curveSpline) }
+        Menu("Starters") {
+            ForEach(GeometryStarter.allCases) { starter in
+                Button(starter.title) { editorState.applyGeometryStarter(starter); zoom = 0.58 }
+                    .help(starter.summary)
             }
-            Divider()
-            Button("Group Input") { addGeometryNode(kind: .groupInput) }
-            Button("Group Output") { addGeometryNode(kind: .groupOutput) }
-        } label: {
-            Label("Add Node", systemImage: "plus")
         }
-        .menuStyle(.borderedButton)
-        .controlSize(.small)
+        .controlSize(.small).fixedSize()
         .disabled(activeMeshObject == nil)
-        .accessibilityIdentifier("macpoly.nodeEditor.addGeometryNode")
+        .help(activeMeshObject == nil ? "Select an object with geometry first." : "Replace the graph with a ready one that uses curves or another object.")
+        .accessibilityIdentifier("macpoly.nodeEditor.starters")
+
+        Button("Add Node", systemImage: "plus") { showingNodeMenu = true }
+            .controlSize(.small)
+            .disabled(activeMeshObject == nil)
+            .help(activeMeshObject == nil ? "Select an object with geometry first." : "Browse or search every node.")
+            .popover(isPresented: $showingNodeMenu, arrowEdge: .bottom) {
+                GeometryNodeMenu { kind in
+                    showingNodeMenu = false
+                    addGeometryNode(kind: kind)
+                }
+            }
+            .accessibilityIdentifier("macpoly.nodeEditor.addGeometryNode")
 
         Button("Clear Graph") {
             attemptedCycleError = nil
@@ -1103,16 +1112,20 @@ public struct NodeGraphEditorView: View {
                 }
             },
             parametersBody: {
-                geometryNodeParametersView(node: node, graph: graph, objectID: objectID)
-                if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints {
+                // Settings shown on the object are read and changed there, so the card shows what is in use.
+                geometryNodeParametersView(node: graph.applyingInputs().nodes.first { $0.id == node.id } ?? node, graph: graph, objectID: objectID)
+                GeometryOfferMenu(node: node, graph: graph) { editorState.setGeometryGraph($0, for: objectID) }
+                    fail: { editorState.reportTransientError($0) }
+                if !node.kind.fieldOutputs.isEmpty {
                     Button {
                         fieldEditorNode = node
                     } label: {
                         Label("Fields & Spreadsheet", systemImage: "tablecells")
                     }
-                    .controlSize(.small)
+                    .controlSize(.small).environment(\.colorScheme, .dark)
                     .accessibilityIdentifier("macpoly.nodeEditor.openFields")
-                } else if node.kind.bypassSocket == "Geometry" {
+                }
+                if node.kind.bypassSocket == "Geometry" && node.kind != .instanceOnPoints || node.kind.bypassSocket == "Curve" {
                     Toggle("Mute", isOn: Binding(
                         get: { node.muted },
                         set: { enabled in
@@ -1421,6 +1434,11 @@ public struct NodeGraphEditorView: View {
 
         case .groupInput, .groupOutput, .joinGeometry, .setMaterial:
             EmptyView()
+
+        default:
+            GeometryNodeSettings(node: node, host: objectID, editor: editorState) { key, value, moving in
+                editorState.changeGeometryGraph(graph.setting(value, for: .init(node.id, key: key)), for: objectID, moving: moving)
+            }
         }
     }
 
@@ -1997,6 +2015,12 @@ public struct NodeGraphEditorView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+                HStack(spacing: 8) {
+                    ForEach(GeometryStarter.allCases) { starter in
+                        Button(starter.title) { editorState.applyGeometryStarter(starter); zoom = 0.58 }
+                            .buttonStyle(.bordered).controlSize(.small).help(starter.summary)
+                    }
+                }
             } else {
                 Text("Select a Mesh Object")
                     .font(.headline)
@@ -2059,15 +2083,15 @@ public struct NodeGraphEditorView: View {
         in graph: GeometryNodeGraph,
         objectID: ObjectID
     ) {
-        updateGeometryNode(nodeID: nodeID, in: graph, objectID: objectID) { node in
-            node.parameters[key] = value
-        }
+        attemptedCycleError = nil
+        editorState.setGeometryGraph(graph.setting(value, for: .init(nodeID, key: key)), for: objectID)
     }
 
     private func deleteGeometryNode(nodeID: NodeID, in graph: GeometryNodeGraph, objectID: ObjectID) {
         var copy = graph
         copy.nodes.removeAll { $0.id == nodeID }
         copy.links.removeAll { $0.fromNodeID == nodeID || $0.toNodeID == nodeID }
+        copy.pruneInputs()
         attemptedCycleError = nil
         if pendingWire?.nodeID == nodeID { pendingWire = nil }
         editorState.setGeometryGraph(copy, for: objectID)
@@ -2135,9 +2159,11 @@ public struct NodeGraphEditorView: View {
         let newPos = nextPlacementPosition(existing: graph.nodes.map(\.canvasPosition))
         let newNode = makeDefaultGeometryNode(kind: kind, position: newPos)
         graph.nodes.append(newNode)
+        if kind.needsSceneGraph { graph.formatVersion = 2 }
 
         // Convenience auto-splice for pass-through geometry modifiers into Group Output
-        let isPassThrough = (kind == .transform || kind == .setPositionNoise || kind == .subdivide)
+        let isPassThrough = (kind == .transform || kind == .setPositionNoise || kind == .subdivide
+            || kind.needsSceneGraph && kind.bypassSocket == "Geometry")
         if isPassThrough,
            let outNode = graph.nodes.first(where: { $0.kind == .groupOutput }),
            let linkIdx = graph.links.firstIndex(where: { $0.toNodeID == outNode.id && $0.toSocket == "Geometry" }) {
@@ -2212,6 +2238,7 @@ public struct NodeGraphEditorView: View {
             return GeometryNode(name: "Merge by Distance", kind: kind, canvasPosition: position, parameters: ["distance": .float(0.01)])
         case .hairStrands:
             return GeometryNode(name: "Hair / Fur Strands", kind: kind, canvasPosition: position, parameters: ["count": .int(160), "length": .float(0.35), "curl": .float(0.14)])
+        default: return .fresh(kind, at: position)
         }
     }
 
@@ -2357,6 +2384,15 @@ public struct NodeGraphEditorView: View {
               let baseMesh = editorState.snapshot.meshes[mData.meshID] else {
             livePlacementHashHex = nil
             liveEvaluatedPointCount = 0
+            liveEvaluatedTriangleCount = nil
+            return
+        }
+
+        // The scene has already worked these out, on its own thread and with everything the graph reads.
+        if graph.usesSceneFeatures {
+            livePlacementHashHex = String(GeometryNodeEvaluator.graphContentHash(graph).prefix(8)).uppercased()
+            liveEvaluatedPointCount = editorState.currentPacket?.instanceBatches
+                .filter { $0.prototype.objectID == obj.id }.reduce(0) { $0 + $1.placements.count } ?? 0
             liveEvaluatedTriangleCount = nil
             return
         }

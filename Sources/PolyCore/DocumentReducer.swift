@@ -518,6 +518,7 @@ public enum DocumentReducer {
 
                     if case .mesh(var data) = newKind {
                         for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
+                        data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
                         newKind = .mesh(data)
                     }
 

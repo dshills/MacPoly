@@ -11,6 +11,8 @@ struct FieldEditorView: View {
     let graph: GeometryNodeGraph
     let node: GeometryNode
     let mesh: MeshHandle
+    private let original: GeometryFieldProgram?
+    private let starter: GeometryFieldProgram
 
     @Environment(\.dismiss) private var dismiss
     @State private var program: GeometryFieldProgram
@@ -34,15 +36,18 @@ struct FieldEditorView: View {
         self.graph = graph
         self.node = node
         self.mesh = mesh
-        _program = State(initialValue: node.fields ?? .scatter(seed: node.parameters["seed"]?.intValue ?? 421,
-                                                               coverage: 1))
-        _domain = State(initialValue: node.kind == .instanceOnPoints ? .instance : .face)
+        // Show the values this object uses, not only the defaults inside the graph.
+        let shown = graph.applyingInputs().nodes.first { $0.id == node.id }?.fields
+        original = shown
+        starter = node.kind == .distributePointsOnFaces || node.kind.fieldStarters.isEmpty
+            ? .scatter(seed: node.parameters["seed"]?.intValue ?? 421, coverage: 1) : node.kind.fieldStarters[0].program
+        _program = State(initialValue: shown ?? starter)
+        _domain = State(initialValue: node.fieldDomain ?? .instance)
         _frame = State(initialValue: max(0, editor.currentFrame))
     }
 
     private var inspectingOriginal: Bool {
-        node.fields == program || (node.fields == nil &&
-            program == .scatter(seed: node.parameters["seed"]?.intValue ?? 421, coverage: 1))
+        original == program || (original == nil && node.kind == .distributePointsOnFaces && program == starter)
     }
 
     var body: some View {
@@ -51,11 +56,13 @@ struct FieldEditorView: View {
                 Label(node.name, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
                 Spacer()
                 Menu("Presets") {
-                    Button("Seeded Scatter") { program = .scatter(); groupID = nil }
+                    ForEach(node.kind.fieldStarters) { item in
+                        Button(item.title) { program = item.program; groupID = nil }
+                    }
                     if node.kind == .distributePointsOnFaces {
                         Button("Mask Capture, Repeat & Simulation") { program = .growingForest(); groupID = nil }
                     }
-                }.fixedSize()
+                }.fixedSize().disabled(node.kind.fieldStarters.isEmpty)
                 Button("Copy Fields") { copyFields() }
                 Button("Paste Fields") { pasteFields() }
             }.padding(14)
@@ -73,12 +80,13 @@ struct FieldEditorView: View {
                         if let groupID, let i = program.groups.firstIndex(where: { $0.id == groupID }) {
                             TextField("Name", text: $program.groups[i].name)
                             FieldScopeEditor(sockets: $program.groups[i].sockets, nodes: $program.groups[i].nodes,
-                                             program: program, group: groupID)
+                                             program: program, group: groupID, host: objectID, editor: editor)
                             Picker("Returns", selection: $program.groups[i].output) {
                                 ForEach(program.groups[i].nodes) { Text($0.id).tag($0.id) }
                             }
                         } else {
-                            FieldScopeEditor(sockets: $program.sockets, nodes: $program.nodes, program: program, group: nil)
+                            FieldScopeEditor(sockets: $program.sockets, nodes: $program.nodes, program: program, group: nil,
+                                             host: objectID, editor: editor)
                             outputs
                         }
                     }.padding(14)
@@ -89,7 +97,7 @@ struct FieldEditorView: View {
                         Spacer()
                         Picker("Domain", selection: $domain) {
                             ForEach(GeometryFieldDomain.allCases, id: \.self) { item in
-                                if node.kind == .distributePointsOnFaces || item == .instance || item == .point {
+                                if domains.contains(item) {
                                     Text(item.rawValue.capitalized).tag(item)
                                 }
                             }
@@ -159,9 +167,19 @@ struct FieldEditorView: View {
         .accessibilityIdentifier("macpoly.nodeEditor.fields")
     }
 
+    private var domains: Set<GeometryFieldDomain> {
+        var result: Set<GeometryFieldDomain> = [.instance]
+        if GeometrySpreadsheet.readsMesh(node) { result.formUnion([.vertex, .edge, .face, .corner]) }
+        if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints { result.insert(.point) }
+        return result
+    }
+
     private var outputs: some View {
         VStack(alignment: .leading) {
             Text("Outputs").font(.headline)
+            if node.kind != .distributePointsOnFaces {
+                StudioHint("This node uses " + node.kind.fieldOutputs.keys.sorted().map { "“\($0)”" }.formatted(.list(type: .and)) + ".")
+            }
             ForEach(program.outputs.keys.sorted(), id: \.self) { key in
                 HStack {
                     Picker(key, selection: Binding(get: { program.outputs[key] ?? "" },
@@ -233,15 +251,15 @@ struct FieldEditorView: View {
             let pinned = UInt64(stableID)
             guard stableID.isEmpty || pinned != nil else { throw PolyCoreError.invalidOperation("Enter a decimal stable ID.") }
             var draft = graph
-            if !inspectingOriginal || (domain != .point && domain != .instance) {
-                try draft.editNode(node.id) { $0.fields = program }
-            }
+            if !inspectingOriginal || (domain != .point && domain != .instance) { draft = try replacingFields(with: program) }
             let token = request
+            let evaluator = editor.evaluator, snapshot = editor.snapshot
             let directory = URL.cachesDirectory.appending(path: "MacPoly/Simulation/\(editor.snapshot.documentID)/zone-\(node.id)-\(domain.rawValue)")
-            let job = Task.detached(priority: .userInitiated) { [draft, mesh, node, domain, frame, offset, limit] in
+            let job = Task.detached(priority: .userInitiated) { [draft, mesh, node, domain, frame, offset, limit, objectID] in
                 let cache = bake ? try SimulationCache(directory: directory, diskQuotaBytes: 128 << 20) : nil
+                let scene = try evaluator.geometryScene(for: objectID, graph: draft, snapshot: snapshot, frame: frame)
                 return try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: node.id, domain: domain,
-                    frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned, simulationCache: cache)
+                    frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned, simulationCache: cache, scene: scene)
             }
             running = true
             inspection = Task {
@@ -258,13 +276,32 @@ struct FieldEditorView: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    /// Values that the object offers in the inspector stay the object's own.
+    private func replacingFields(with fields: GeometryFieldProgram?) throws -> GeometryNodeGraph {
+        var draft = graph
+        guard let i = draft.nodes.firstIndex(where: { $0.id == node.id }) else { throw PolyCoreError.invalidOperation("The node is gone. Reopen this sheet.") }
+        draft.nodes[i].fields = fields
+        draft.pruneInputs()
+        for input in draft.inputs {
+            for target in input.targets where target.nodeID == node.id {
+                let value: NodeValue? = switch target.place {
+                case .field: fields?.sockets.first { $0.id == target.key }?.value
+                case .lookup: fields?.nodes.first { $0.id == target.key }.map { .string($0.key ?? "") }
+                case .setting: nil
+                }
+                if let value, value != graph.value(of: input) { draft = draft.setting(value, for: target) }
+            }
+        }
+        try draft.validateForEvaluation()
+        return draft
+    }
+
     private func apply(_ fields: GeometryFieldProgram?) {
         do {
             guard editor.snapshot.objects[objectID]?.kind.meshData?.geometryGraph == graph else {
                 throw PolyCoreError.invalidOperation("The graph changed while editing. Reopen this sheet.")
             }
-            var draft = graph
-            try draft.editNode(node.id) { $0.fields = fields }
+            let draft = try replacingFields(with: fields)
             if editor.commit(.setGeometryGraph(objectID: objectID, graph: draft)) { dismiss() }
         } catch { self.error = error.localizedDescription }
     }
@@ -320,6 +357,8 @@ private struct FieldScopeEditor: View {
     @Binding var nodes: [GeometryFieldNode]
     let program: GeometryFieldProgram
     let group: String?
+    let host: ObjectID
+    let editor: DocumentEditorState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -350,21 +389,29 @@ private struct FieldScopeEditor: View {
                 Text("Nodes").font(.headline)
                 Spacer()
                 Menu("Add Operation") {
-                    ForEach(GeometryFieldOperation.allCases, id: \.self) { op in
-                        Button(op.rawValue) { add(op) }.disabled(group != nil && op == .simulationZone)
+                    ForEach(GeometryFieldOperation.allCases.filter { $0.category == nil }, id: \.self) { op in
+                        Button(op.title) { add(op) }.disabled(group != nil && op == .simulationZone)
+                    }
+                    Divider()
+                    ForEach(GeometryFieldOperation.Category.allCases, id: \.self) { category in
+                        Menu(category.rawValue) {
+                            ForEach(GeometryFieldOperation.allCases.filter { $0.category == category }, id: \.self) { op in
+                                Button(op.title) { add(op) }
+                            }
+                        }
                     }
                 }.fixedSize()
             }
             let types = try? program.nodeTypes(in: group)
             ForEach($nodes) { $item in
                 DisclosureGroup {
-                    FieldNodeControls(item: $item, program: program, scopeNodes: nodes, sockets: sockets)
+                    FieldNodeControls(item: $item, program: program, scopeNodes: nodes, sockets: sockets, host: host, editor: editor)
                     Button("Remove Node", role: .destructive) { nodes.removeAll { $0.id == item.id } }
                 } label: {
                     HStack {
                         Text(item.id).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Text(item.op.rawValue).foregroundStyle(.secondary)
+                        Text(item.op.title).foregroundStyle(.secondary)
                         if let type = types?[item.id] { Text(type.rawValue).foregroundStyle(.tint) }
                     }.font(.caption.monospaced())
                 }
@@ -382,6 +429,7 @@ private struct FieldScopeEditor: View {
             node.key = program.groups.first(where: { $0.id != group })?.id
             if op == .repeatZone { node.iterations = 1 }
         case .constant: node.value = .float(1)
+        case .sampleNearest: node.value = .string(FieldSurfaceAttribute.color.rawValue)
         case .attribute: node.key = nodes.first(where: { $0.op == .capture })?.key
         default: break
         }
@@ -394,10 +442,41 @@ private struct FieldNodeControls: View {
     let program: GeometryFieldProgram
     let scopeNodes: [GeometryFieldNode]
     let sockets: [GeometryFieldSocket]
+    let host: ObjectID
+    let editor: DocumentEditorState
 
     var body: some View {
         VStack(alignment: .leading) {
+            if item.op.looksUpObject {
+                GeometryValueControl(title: "Object", value: .string(item.key ?? ""), reference: .object, help: "The surface to read",
+                                     identifier: "macpoly.fields.lookupObject", labelWidth: 70, host: host, editor: editor) { value, _ in
+                    item.key = value.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+                }
+            }
             switch item.op {
+            case .mapRange:
+                Picker("Steps", selection: Binding(get: { item.key ?? FieldEasing.linear.rawValue },
+                                                   set: { item.key = $0 == FieldEasing.linear.rawValue ? nil : $0 })) {
+                    Text("Linear").tag(FieldEasing.linear.rawValue)
+                    Text("Smooth").tag(FieldEasing.smooth.rawValue)
+                    Text("Smoother").tag(FieldEasing.smoother.rawValue)
+                }.accessibilityIdentifier("macpoly.fields.easing")
+            case .sampleNearest:
+                Picker("Read", selection: Binding(get: { item.value?.stringValue ?? "" }, set: { item.value = .string($0) })) {
+                    Text("Position").tag(FieldSurfaceAttribute.position.rawValue)
+                    Text("Normal").tag(FieldSurfaceAttribute.normal.rawValue)
+                    Text("UV").tag(FieldSurfaceAttribute.uv.rawValue)
+                    Text("Mask").tag(FieldSurfaceAttribute.mask.rawValue)
+                    Text("Color").tag(FieldSurfaceAttribute.color.rawValue)
+                    Text("Material Slot").tag(FieldSurfaceAttribute.materialIndex.rawValue)
+                }.accessibilityIdentifier("macpoly.fields.attribute")
+            case .raycastPosition, .raycastNormal, .raycastDistance, .raycastHit:
+                HStack {
+                    Text("Longest")
+                    TextField("Longest distance", value: Binding(get: { item.value?.floatValue }, set: { item.value = $0.flatMap { $0 > 0 ? .float($0) : nil } }),
+                              format: .number, prompt: Text("No limit"))
+                        .help("How far the ray reaches in meters. Leave it empty for no limit.")
+                }
             case .input:
                 Picker("Socket", selection: $item.key) {
                     Text("Choose").tag(String?.none)
