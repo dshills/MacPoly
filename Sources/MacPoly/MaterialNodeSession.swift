@@ -10,13 +10,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class MaterialNodeSession {
-    enum Phase {
-        /// A slider or stop is held. Another change with `done` follows.
-        case moving
-        /// Changes arrive in a stream without an end, as from the color panel.
-        case streaming
-        case done
-    }
+    typealias Phase = NodeEditPhase
 
     /// Changes that are not in the document yet.
     struct Draft {

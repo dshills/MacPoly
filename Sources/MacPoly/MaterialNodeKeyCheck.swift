@@ -71,7 +71,7 @@ import SwiftUI
     }
 
     /// SwiftUI takes no clicks in an app that is not active, and this one stays in the background.
-    private static func pretendActive() {
+    static func pretendActive() {
         guard let real = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)),
               let stand = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActiveForKeyCheck)) else { return }
         method_exchangeImplementations(real, stand)

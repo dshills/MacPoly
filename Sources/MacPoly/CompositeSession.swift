@@ -1,0 +1,280 @@
+import CoreGraphics
+import Foundation
+import Observation
+import PolyCore
+import PolyMetal
+
+/// What the canvas needs from the document window.
+@MainActor protocol CompositeHost: AnyObject {
+    var compositeGraph: CompositeGraph? { get }
+    /// What a render of this moment would show. Nil while the project cannot be rendered.
+    var compositeShot: CompositeShot? { get }
+    /// Stores the graph as one step to undo.
+    func store(_ graph: CompositeGraph?) -> Bool
+    func reportTransientError(_ message: String)
+}
+
+/// Editing of the compositing graph. A slider changes a draft, which the picture follows at once. Letting go stores it as one step.
+@MainActor @Observable final class CompositeSession {
+    /// Why there is no picture, and what helps.
+    struct Problem: Equatable {
+        let message: String
+        /// Realistic can show it.
+        var needsRealistic = false
+    }
+
+    @ObservationIgnored weak var host: (any CompositeHost)?
+    @ObservationIgnored private(set) var worker: CompositeWorker
+    /// How long the controls rest before the picture is made in full size.
+    @ObservationIgnored var rest = Duration.milliseconds(350)
+
+    /// The graph while a change is on its way, and the stored one it began with.
+    private var draft: (graph: CompositeGraph, base: CompositeGraph?)?
+    /// The card whose result is shown instead of the finished picture.
+    private(set) var shown: NodeID?
+    private(set) var picture: CompositeMade?
+    private(set) var isSharp = false
+    private(set) var isWorking = false
+    private(set) var problem: Problem?
+    private(set) var pictures: [NodeID: CompositeMade] = [:]
+    private(set) var looks: [CompositeLook: Result<CompositeMade, any Error>] = [:]
+    /// The mask that takes the next clicks on the picture.
+    var picking: NodeID?
+    /// The person moved this card, which no file holds.
+    var outputPlace: SIMD2<Double>?
+    /// Where looks focus and haze starts.
+    private(set) var distance: Double?
+
+    @ObservationIgnored private var pending: CompositeJob?
+    @ObservationIgnored private var quick: Task<Void, Never>?
+    @ObservationIgnored private var full: Task<Void, Never>?
+    @ObservationIgnored private var small: Task<Void, Never>?
+    @ObservationIgnored private var looking: Task<Void, Never>?
+    @ObservationIgnored private var streaming: Task<Void, Never>?
+    @ObservationIgnored private var isOpen = false
+    /// What the present picture was made from. Moving a card or switching the graph on asks for the same picture again.
+    private struct Origin: Equatable {
+        let graph: CompositeGraph, scene: DocumentSnapshot, settings: RenderSettings
+        let clip: ClipID?, camera: ObjectID?, tick: Int64
+        let engine: RenderEngineKind, tracing: PathTracerSettings, isTransparent: Bool
+        let showing: NodeID?
+
+        init(_ job: CompositeJob) {
+            var graph = job.graph
+            (graph.layout, graph.isActive) = (nil, nil)
+            let shot = job.shot
+            (self.graph, scene, settings) = (graph, CompositeFilmShelf.scene(of: shot.snapshot), shot.snapshot.renderSettings)
+            (clip, camera, tick, engine, tracing, isTransparent, showing) = (shot.clip, shot.camera, shot.tick, shot.engine, shot.tracing, shot.isTransparent, job.showing)
+        }
+    }
+    @ObservationIgnored private var origin: Origin?
+    /// Pictures shown so far. Measurements wait for it.
+    @ObservationIgnored private(set) var shows = 0
+
+    /// - Parameter usesMetal: The processor gives the same pictures without it, only later.
+    init(films: any FrameFilmSource = TracedFilmSource(), usesMetal: Bool = true) { worker = CompositeWorker(films: films, usesMetal: usesMetal) }
+
+    /// Pictures of the interface use films that are quick to make.
+    func replaceFilms(_ films: any FrameFilmSource, usesMetal: Bool = true) { (worker, origin) = (CompositeWorker(films: films, usesMetal: usesMetal), nil) }
+
+    var graph: CompositeGraph? {
+        if let draft, draft.base == host?.compositeGraph { return draft.graph }
+        return host?.compositeGraph
+    }
+    var hasDraft: Bool { draft != nil && draft?.base == host?.compositeGraph }
+
+    // MARK: - Editing
+
+    /// - Parameter phase: While a control is held the change stays a draft.
+    @discardableResult
+    func edit(_ phase: NodeEditPhase = .done, _ change: (inout CompositeGraph) throws -> Void) -> Bool {
+        guard let host, var next = graph else { return false }
+        do {
+            try change(&next)
+            try next.validateStructure()
+        } catch {
+            host.reportTransientError(error.localizedDescription)
+            return false
+        }
+        streaming?.cancel()
+        draft = (next, host.compositeGraph)
+        refresh()
+        switch phase {
+        case .moving: break
+        case .streaming:
+            streaming = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { self?.finish() }
+            }
+        case .done: return finish()
+        }
+        return true
+    }
+
+    /// Stores a change that is still on its way. Call it before saving and closing.
+    @discardableResult func finish() -> Bool {
+        streaming?.cancel()
+        guard let host, let draft else { return true }
+        self.draft = nil
+        guard draft.base == host.compositeGraph, draft.graph != draft.base else { return true }
+        let isStored = host.store(draft.graph)
+        if !isStored { refresh() }
+        return isStored
+    }
+
+    /// Undo while a change is on its way takes only that back.
+    func stepBack() -> Bool {
+        guard hasDraft, draft?.graph != draft?.base else { return false }
+        streaming?.cancel()
+        draft = nil
+        refresh()
+        return true
+    }
+
+    /// Starts with the plain shot. A graph that the artist makes is used in renders, or it would seem to do nothing.
+    func begin() {
+        guard let host, let shot = host.compositeShot else { return }
+        var graph = CompositeGraph.starter(canvas: shot.canvas)
+        graph.isActive = true
+        graph.tidy(pictures: true)
+        replace(with: graph)
+    }
+
+    func use(_ look: CompositeLook, objects: [ObjectID]) {
+        guard let host, let shot = host.compositeShot else { return }
+        do {
+            var graph = try look.graph(canvas: shot.canvas, options: .init(distance: distance ?? 5, objects: objects))
+            graph.isActive = self.graph?.isActive ?? true
+            graph.tidy(pictures: true)
+            replace(with: graph)
+        } catch { host.reportTransientError(error.localizedDescription) }
+    }
+
+    func remove() { replace(with: nil) }
+
+    private func replace(with graph: CompositeGraph?) {
+        (draft, shown, picking, outputPlace) = (nil, nil, nil, nil)
+        if host?.store(graph) == true { refresh() }
+    }
+
+    func setActive(_ on: Bool) { edit { $0.isActive = on } }
+
+    // MARK: - Showing
+
+    func show(_ node: NodeID?) {
+        shown = node == CompositeGraph.outputCard ? nil : node
+        refresh()
+    }
+
+    func open() {
+        isOpen = true
+        refresh()
+    }
+
+    func close() {
+        finish()
+        isOpen = false
+        picking = nil
+        for task in [quick, full, small, looking] { task?.cancel() }
+        (quick, full, small, looking, pending, origin) = (nil, nil, nil, nil, nil, nil)
+        (picture, pictures, isWorking) = (nil, [:], false)
+    }
+
+    /// Makes the picture again after any change. A quick one follows the controls, the full one comes once they rest.
+    /// - Parameter again: Also when nothing changed, after something went wrong.
+    func refresh(again: Bool = false) {
+        guard isOpen, let host else { return }
+        guard let graph, let shot = host.compositeShot else {
+            full?.cancel()
+            (pending, origin, problem) = (nil, nil, nil)
+            (picture, pictures, isWorking) = (nil, [:], false)
+            return
+        }
+        if let shown, graph.node(shown) == nil { self.shown = nil }
+        if let picking, graph.node(picking) == nil { self.picking = nil }
+        let job = CompositeJob(graph: graph, shot: shot, showing: shown), wanted = Origin(job)
+        guard again || wanted != origin else { return }
+        origin = wanted
+        full?.cancel()
+        pending = job
+        isWorking = true
+        if quick == nil {
+            quick = Task { [weak self] in
+                while let self, let next = self.pending, !Task.isCancelled {
+                    self.pending = nil
+                    await self.make(next)
+                }
+                if !Task.isCancelled { self?.quick = nil }
+            }
+        }
+        full = Task { [weak self, rest] in
+            try? await Task.sleep(for: rest)
+            await self?.quick?.value
+            guard let self, !Task.isCancelled else { return }
+            guard self.problem == nil else { return self.isWorking = false }
+            self.drawCards(job)
+            var sharp = job
+            sharp.isDraft = false
+            await self.make(sharp)
+        }
+    }
+
+    private func make(_ job: CompositeJob) async {
+        let result: Result<CompositeMade, any Error>
+        do { result = .success(try await Task.detached(priority: .userInitiated) { [worker] in try await worker.render(job) }.cancellableValue) } catch { result = .failure(error) }
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let made):
+            (picture, problem, isSharp) = (made, nil, !job.isDraft)
+            shows += 1
+        case .failure(is CancellationError): return
+        case .failure(let error): problem = Self.problem(error, job)
+        }
+        if !job.isDraft || problem != nil { isWorking = false }
+    }
+
+    static func problem(_ error: any Error, _ job: CompositeJob) -> Problem {
+        let message = error.localizedDescription
+        return Problem(message: message, needsRealistic: job.shot.engine != .pathTracer && message.contains("Realistic"))
+    }
+
+    private func drawCards(_ job: CompositeJob) {
+        small?.cancel()
+        small = Task { [weak self, worker] in
+            let task = Task.detached(priority: .utility) { try await worker.pictures(job) }
+            let made = try? await task.cancellableValue
+            guard !Task.isCancelled, let made else { return }
+            self?.pictures = made
+        }
+    }
+
+    /// Draws every look on the present shot.
+    func drawLooks(objects: [ObjectID]) {
+        guard let shot = host?.compositeShot else { return }
+        looking?.cancel()
+        looking = Task { [weak self, worker] in
+            // The subject is what was chosen, or whatever is in the middle of the picture.
+            let distance = await worker.distance(to: objects, in: shot)
+            guard !Task.isCancelled else { return }
+            self?.distance = distance
+            await worker.looks(shot, options: .init(distance: distance ?? 5, objects: objects)) { look, result in self?.looks[look] = result }
+        }
+    }
+
+    // MARK: - Choosing by clicking the picture
+
+    func pick(at point: SIMD2<Double>) async {
+        guard let id = picking, let shot = host?.compositeShot, let graph, case .effect(let effect)? = graph.node(id)?.operation else { return }
+        guard let hit = await worker.pick(point, in: shot) else { host?.reportTransientError("There is nothing at that spot. Click an object in the picture."); return }
+        let target = effect.kind == .materialMask ? hit.material?.rawValue : hit.object.rawValue
+        guard let target else { host?.reportTransientError("That object has no material yet. Give it one first."); return }
+        edit { try $0.toggleTarget(target, on: id) }
+    }
+}
+
+private extension Task where Failure == any Error {
+    /// Waits for the work and passes a cancellation on to it.
+    var cancellableValue: Success {
+        get async throws { try await withTaskCancellationHandler { try await value } onCancel: { cancel() } }
+    }
+}

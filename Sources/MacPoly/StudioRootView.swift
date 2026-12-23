@@ -205,27 +205,33 @@ public struct StudioRootView: View {
 
     private var renderStudio: some View {
         HStack(spacing: 0) {
-            ViewportContainerView(editorState: editorState, chrome: chrome)
-                .overlay(alignment: .bottomLeading) {
-                    HStack(spacing: 10) {
-                        Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
-                        Text("Frame \(editorState.currentFrame)")
-                        if editorState.renderPreviewShading == .pathTraced {
-                            Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
-                        }
-                    }
-                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    .padding(.horizontal, 11).frame(height: 28)
-                    .studioGlassPanel(cornerRadius: 9)
-                    .padding(10)
-                }
-                .modifier(StudioCanvasCard())
-                .padding(.horizontal, AppleStudioMetrics.gutter)
+            Group {
+                if chrome.showsCompositing { CompositeEditor(editor: editorState) { chrome.showsCompositing = false } } else { renderShot }
+            }
+            .modifier(StudioCanvasCard())
+            .padding(.horizontal, AppleStudioMetrics.gutter)
             if !chrome.hidesRenderControls {
                 RenderWorkspaceView(editorState: editorState, jobManager: jobManager, chrome: chrome)
                     .frame(width: min(400, max(320, editorState.preferences.inspectorWidth)))
             }
         }
+    }
+
+    private var renderShot: some View {
+        ViewportContainerView(editorState: editorState, chrome: chrome)
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 10) {
+                    Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
+                    Text("Frame \(editorState.currentFrame)")
+                    if editorState.renderPreviewShading == .pathTraced {
+                        Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
+                    }
+                }
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .padding(.horizontal, 11).frame(height: 28)
+                .studioGlassPanel(cornerRadius: 9)
+                .padding(10)
+            }
     }
 
     @ViewBuilder

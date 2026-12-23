@@ -15,6 +15,8 @@ final class StudioChrome {
     var panel: StudioPanel?
     var hidesRenderControls = false
     var isComparing = false
+    /// The Render workspace shows the compositing canvas instead of the shot.
+    var showsCompositing = false
     /// The Render panel shows movie settings instead of image settings.
     var rendersMovie = false
     var surfaceTask = SurfaceTask.materials

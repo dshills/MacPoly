@@ -274,6 +274,7 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
     let materialNodes = MaterialNodeSession()
+    let compositing = CompositeSession()
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -396,13 +397,14 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        compositing.host = self
         reevaluateScene()
     }
 
     // MARK: - Computed Properties
 
     public var isDirty: Bool { history.isDirty }
-    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts) && !hasActivePreview }
+    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts || compositing.hasDraft) && !hasActivePreview }
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
@@ -579,6 +581,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         materialNodes.close()
+        compositing.close()
         rig.close()
         paint.close()
         previews.close()
@@ -1134,7 +1137,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
         }
-        if materialNodes.stepBack() { return }
+        if materialNodes.stepBack() || compositing.stepBack() { return }
         if let um = undoManager, um.canUndo {
             um.undo()
             return
@@ -1168,7 +1171,7 @@ public final class DocumentEditorState {
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
-        if materialNodes.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
+        if materialNodes.stepBack() || compositing.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
         guard history.canUndo else {
             throw PolyCoreError.invalidOperation("Nothing to undo.")
         }

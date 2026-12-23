@@ -1,0 +1,339 @@
+import CoreGraphics
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+import XCTest
+
+@MainActor private final class Host: CompositeHost {
+    var scene: DocumentSnapshot
+    private(set) var stored = 0
+    private(set) var errors: [String] = []
+    var width = 320, height = 180
+    var engine = RenderEngineKind.pathTracer
+
+    init() {
+        var scene = DocumentSnapshot.makeEmpty(name: "Test")
+        for name in ["Red", "Blue", "Gold"] {
+            let mesh = MeshHandle.cube(), material = MaterialResource(name: "\(name) Paint")
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            (scene.meshes[mesh.meshID], scene.materials[material.id], scene.objects[object.id]) = (mesh, material, object)
+            scene.objectOrder.append(object.id)
+        }
+        self.scene = scene
+    }
+
+    var compositeGraph: CompositeGraph? { scene.compositeGraph }
+    var compositeShot: CompositeShot? { CompositeShot(snapshot: scene, width: width, height: height, engine: engine) }
+    func store(_ graph: CompositeGraph?) -> Bool {
+        stored += 1
+        scene.compositeGraph = graph
+        scene.revision += 1
+        return true
+    }
+    func reportTransientError(_ message: String) { errors.append(message) }
+}
+
+/// The compositing canvas without a screen.
+@MainActor final class CompositeEditorTests: XCTestCase {
+    private var host = Host()
+    private var films = FixtureFilms()
+    private var session = CompositeSession()
+
+    override func setUp() async throws {
+        (host, films) = (Host(), FixtureFilms())
+        session = CompositeSession(films: films, usesMetal: false)
+        session.host = host
+        session.rest = .milliseconds(60)
+    }
+
+    override func tearDown() async throws { session.close() }
+
+    private func wait(_ what: String, _ isReady: () -> Bool) async throws {
+        let limit = ContinuousClock.now + .seconds(90)
+        while !isReady() {
+            guard ContinuousClock.now < limit else { throw CompositeError("Waited too long for \(what). Problem: \(session.problem?.message ?? "none")") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    private func settled() async throws { try await wait("the full picture") { session.isSharp && !session.isWorking } }
+
+    private func operation(_ name: String) throws -> CompositeOperation {
+        try XCTUnwrap(CompositeOperation.menu(canvas: .init(width: 320, height: 180)).first { $0.typeName == name }, name)
+    }
+
+    @discardableResult private func add(_ name: String, after: NodeID? = nil) throws -> NodeID {
+        let operation = try operation(name)
+        var id: NodeID?
+        XCTAssertTrue(session.edit(.done) { id = try $0.insert(operation, near: .zero, after: after, pictures: true) }, host.errors.last ?? "")
+        return try XCTUnwrap(id)
+    }
+
+    private func bytes(_ made: CompositeMade?) throws -> Data { try XCTUnwrap(made?.image.dataProvider?.data as Data?) }
+
+    // MARK: - Editing (COMP-02, COMP-03)
+
+    func testEveryOperationCanBeAddedShownAndUndoneInOneStep() async throws {
+        session.open()
+        session.begin()
+        XCTAssertEqual(host.stored, 1)
+        XCTAssertEqual(host.scene.compositeGraph?.isActive, true)
+        for item in CompositeOperation.menu(canvas: .init(width: 320, height: 180)) {
+            let before = host.stored, id = try add(item.typeName)
+            XCTAssertEqual(host.stored, before + 1, item.typeName)
+            let graph = try XCTUnwrap(session.graph)
+            try graph.validateStructure()
+            XCTAssertNotNil(graph.layout?[id])
+            // Every card has a way to change what the operation needs.
+            let layout = graph.cardLayout(try XCTUnwrap(graph.node(id)), pictures: true)
+            for port in item.ports { XCTAssertNotNil(layout.card(id, at: .zero).socket(port.name, output: false), "\(item.typeName) \(port.name)") }
+        }
+        XCTAssertEqual(host.errors, [])
+    }
+
+    func testCardsNeverOverlap() throws {
+        session.begin()
+        for name in ["glare", "vignette", "colorBalance", "defocus", "depthMask", "objectMask", "curves", "colorRamp"] { try add(name) }
+        func check(_ graph: CompositeGraph, _ name: String) {
+            let places = graph.places(pictures: true)
+            let frames = graph.nodes.map { CGRect(origin: CGPoint(x: places[$0.id]!.x, y: places[$0.id]!.y), size: graph.cardLayout($0, pictures: true).size) }
+            for i in frames.indices { for j in frames.indices where j > i { XCTAssertFalse(frames[i].intersects(frames[j]), "\(name): \(graph.nodes[i].name) and \(graph.nodes[j].name)") } }
+        }
+        check(try XCTUnwrap(session.graph), "added")
+        for look in CompositeLook.allCases {
+            var graph = try look.graph(canvas: .init(width: 320, height: 180), options: .init(distance: 5, objects: []))
+            graph.tidy(pictures: true)
+            check(graph, look.title)
+        }
+    }
+
+    func testAnAddedEffectWorksAtOnce() throws {
+        session.begin()
+        let end = try XCTUnwrap(session.graph?.outputs[0].node), glow = try add("glare")
+        XCTAssertEqual(session.graph?.outputs[0].node, glow)
+        XCTAssertTrue(session.graph?.links.contains { $0.fromNodeID == end && $0.toNodeID == glow } == true)
+        // Added after a card in the middle it goes between that card and the next.
+        let color = try add("colorBalance", after: end)
+        XCTAssertEqual(session.graph?.outputs[0].node, glow)
+        XCTAssertTrue(session.graph?.links.contains { $0.fromNodeID == color && $0.toNodeID == glow } == true)
+        // Focus needs distances, which come along.
+        let focus = try add("defocus")
+        let linked = try XCTUnwrap(session.graph?.linkedInputs(of: focus)), ports = try operation("defocus").ports.map(\.name)
+        XCTAssertEqual(linked, Set(ports.filter { $0 != "Mask" }))
+    }
+
+    func testAnAddedMaskLimitsTheChosenEffect() throws {
+        session.begin()
+        let start = try XCTUnwrap(session.graph?.original), color = try add("colorBalance"), key = try add("separateChannel", after: color)
+        let links = try XCTUnwrap(session.graph?.links)
+        XCTAssertTrue(links.contains { $0.fromNodeID == start && $0.toNodeID == key })
+        XCTAssertTrue(links.contains { $0.fromNodeID == key && $0.toNodeID == color && $0.toSocket == "Mask" })
+        XCTAssertEqual(session.graph?.outputs[0].node, color)
+    }
+
+    func testASliderIsOneStepAndUndoDropsOnlyTheDraft() async throws {
+        session.open()
+        session.begin()
+        let id = try add("exposure"), key = try XCTUnwrap(operation("exposure").info.settings.first?.key), before = host.stored, stored = host.scene.compositeGraph
+        for step in 1...20 { session.edit(.moving) { try $0.change(id) { try $0.set(key, .float(Double(step) / 20)) } } }
+        XCTAssertEqual(host.stored, before)
+        XCTAssertTrue(session.hasDraft)
+        XCTAssertTrue(session.stepBack())
+        XCTAssertEqual(session.graph, stored)
+        XCTAssertFalse(session.stepBack())
+        session.edit(.moving) { try $0.change(id) { try $0.set(key, .float(0.5)) } }
+        session.edit { try $0.change(id) { try $0.set(key, .float(0.75)) } }
+        XCTAssertEqual(host.stored, before + 1)
+        XCTAssertEqual(host.scene.compositeGraph?.node(id)?.operation.value(key), .float(0.75))
+        // Color panels never say that they are done.
+        session.edit(.streaming) { try $0.change(id) { try $0.set(key, .float(0.25)) } }
+        XCTAssertEqual(host.stored, before + 1)
+        try await wait("the stream to end") { host.stored == before + 2 }
+        // A save in the middle of a drag takes the draft along.
+        session.edit(.moving) { try $0.change(id) { try $0.set(key, .float(1)) } }
+        XCTAssertTrue(session.finish())
+        XCTAssertEqual(host.stored, before + 3)
+    }
+
+    func testARefusedEditSaysWhyAndChangesNothing() throws {
+        session.begin()
+        let id = try add("glare"), graph = session.graph, stored = host.stored
+        XCTAssertFalse(session.edit { try $0.connect(id, to: id, port: "Image") })
+        XCTAssertEqual(session.graph, graph)
+        XCTAssertEqual(host.stored, stored)
+        XCTAssertEqual(host.errors.count, 1)
+        let wire = try XCTUnwrap(graph?.wires().last)
+        XCTAssertFalse(session.edit { try $0.cut(wire) })
+        XCTAssertEqual(host.errors.count, 2)
+    }
+
+    // MARK: - Live result (COMP-04)
+
+    func testNothingIsRenderedAgainWhileSlidersCardsAndSwitchesMove() async throws {
+        session.open()
+        session.begin()
+        let id = try add("exposure"), key = try XCTUnwrap(operation("exposure").info.settings.first?.key)
+        try await settled()
+        try await wait("the cards") { session.pictures.count == 2 }
+        let asked = films.requests.count, dark = try bytes(session.picture)
+        for step in 1...10 { session.edit(step == 10 ? .done : .moving) { try $0.change(id) { try $0.set(key, .float(Double(step) / 5)) } } }
+        try await wait("a brighter picture") { (try? bytes(session.picture)) != dark }
+        try await settled()
+        XCTAssertEqual(films.requests.count, asked)
+        // Moving a card and switching the graph on or off do not even make a new picture.
+        let shows = session.shows
+        session.edit { $0.layout = [id: [900, 40]] }
+        session.setActive(false)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(session.shows, shows)
+        XCTAssertFalse(session.isWorking)
+        // Another scene does.
+        host.scene.objects[host.scene.objectOrder[0]]?.transform.translation = [1, 0, 0]
+        session.refresh()
+        try await wait("a new render") { films.requests.count > asked }
+    }
+
+    func testAnyCardCanBeShownIncludingDistancesAndMasks() async throws {
+        session.open()
+        session.begin()
+        let mask = try add("depthMask")
+        try await settled()
+        let finished = try bytes(session.picture)
+        session.show(mask)
+        try await settled()
+        XCTAssertNotEqual(try bytes(session.picture), finished)
+        let distance = try XCTUnwrap(session.graph?.nodes.first { if case .input(let read) = $0.operation { read.pass == "Depth" } else { false } }?.id)
+        session.show(distance)
+        try await settled()
+        XCTAssertNil(session.problem)
+        // A card that is gone gives way to the finished picture.
+        session.edit { try $0.remove([distance]) }
+        XCTAssertNil(session.shown)
+    }
+
+    func testTheFullPictureFollowsTheQuickOne() async throws {
+        (host.width, host.height) = (1200, 675)
+        session.open()
+        session.begin()
+        try await wait("the quick picture") { session.picture != nil }
+        XCTAssertEqual(session.picture?.canvas.width, 960)
+        try await settled()
+        XCTAssertEqual(session.picture?.canvas.width, 1200)
+        XCTAssertEqual(session.picture?.canvas.height, 675)
+    }
+
+    func testAFailureSaysWhatHelpsAndTryingAgainWorks() async throws {
+        host.engine = .raster
+        films.refusal = "This needs Realistic."
+        session.open()
+        session.begin()
+        try await wait("the problem") { session.problem != nil }
+        XCTAssertEqual(session.problem, .init(message: "This needs Realistic.", needsRealistic: true))
+        XCTAssertFalse(session.isWorking)
+        films.refusal = nil
+        session.refresh(again: true)
+        try await settled()
+        XCTAssertNil(session.problem)
+    }
+
+    // MARK: - Sources and masks (COMP-05)
+
+    func testClickingThePictureFillsAMask() async throws {
+        session.open()
+        session.begin()
+        let mask = try add("objectMask"), red = host.scene.objectOrder[0]
+        host.scene.objects[red]?.transform.translation = [0, 0, 0]
+        session.picking = mask
+        session.edit { try $0.toggleTarget(red.rawValue, on: mask) }
+        guard case .effect(let effect)? = session.graph?.node(mask)?.operation else { return XCTFail() }
+        XCTAssertEqual(effect.targets, [red.rawValue])
+        session.show(mask)
+        try await settled()
+        XCTAssertTrue(films.requests.contains { $0.masks.contains { $0.objects == [red] } })
+        // The name of the object does not matter, only the object.
+        let asked = films.requests.count
+        host.scene.objects[red]?.name = "Renamed"
+        session.edit { try $0.toggleTarget(red.rawValue, on: mask) }
+        guard case .effect(let empty)? = session.graph?.node(mask)?.operation else { return XCTFail() }
+        XCTAssertEqual(empty.targets, [])
+        XCTAssertGreaterThanOrEqual(films.requests.count, asked)
+    }
+
+    func testSourcesAreNamedOnceAndUnusedNamesAreForgotten() throws {
+        session.begin()
+        let id = try XCTUnwrap(session.graph?.original), camera = ObjectID(), other = CompositeSource.render(scene: nil, layer: nil, camera: camera)
+        XCTAssertTrue(session.edit { try $0.use(other, named: "Side Camera", on: id) })
+        XCTAssertEqual(session.graph?.sources, ["Side Camera": other])
+        XCTAssertTrue(session.edit { try $0.use(.shot, named: "This Shot", on: id) })
+        XCTAssertEqual(session.graph?.sources, ["Render": .shot])
+        // Nine cameras are one too many, and the ninth changes nothing.
+        for i in 0..<CompositeGraph.maximumRenderSources {
+            var added: NodeID?
+            let shot = try operation("input")
+            session.edit { added = try $0.insert(shot, near: .zero, after: nil, pictures: true) }
+            let source = CompositeSource.render(scene: nil, layer: nil, camera: ObjectID())
+            XCTAssertEqual(session.edit { try $0.use(source, named: "Camera", on: XCTUnwrap(added)) }, i < CompositeGraph.maximumRenderSources - 1)
+        }
+    }
+
+    func testAnotherPassTakesAwayWiresThatCannotCarryIt() throws {
+        session.begin()
+        let focus = try add("defocus")
+        let id = try XCTUnwrap(session.graph?.nodes.first { if case .input(let read) = $0.operation { read.pass == "Depth" } else { false } }?.id)
+        XCTAssertTrue(session.graph?.links.contains { $0.fromNodeID == id && $0.toNodeID == focus } == true)
+        let picture = try XCTUnwrap(CompositePass.all(custom: []).first { $0.pass == "Combined" })
+        session.edit { try $0.read(picture, on: id) }
+        XCTAssertFalse(session.graph?.links.contains { $0.fromNodeID == id && $0.toNodeID == focus } == true)
+        try XCTUnwrap(session.graph).validateStructure()
+    }
+
+    // MARK: - Looks (COMP-07)
+
+    func testEveryLookIsDrawnOnTheShotAndIsAnOrdinaryGraph() async throws {
+        (host.width, host.height) = (160, 90)
+        session.open()
+        session.drawLooks(objects: [host.scene.objectOrder[0]])
+        try await wait("the looks") { session.looks.count == CompositeLook.allCases.count }
+        var seen = Set<Data>()
+        for look in CompositeLook.allCases {
+            let made = try XCTUnwrap(session.looks[look]).get()
+            seen.insert(try bytes(made))
+            session.use(look, objects: [host.scene.objectOrder[0]])
+            XCTAssertEqual(session.graph?.isActive, true)
+            try await settled()
+            XCTAssertNil(session.problem, look.title)
+        }
+        XCTAssertEqual(seen.count, CompositeLook.allCases.count)
+        XCTAssertEqual(host.errors, [])
+    }
+
+    func testClosingStopsTheWork() async throws {
+        session.open()
+        session.begin()
+        session.close()
+        let shows = session.shows
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(session.shows, shows)
+        XCTAssertNil(session.picture)
+    }
+
+    func testSearchFindsStepsByWhatTheyDo() {
+        let menu = CompositeOperation.menu(canvas: .init(width: 320, height: 180))
+        XCTAssertEqual(menu.matching("").flatMap(\.operations).count, menu.count)
+        XCTAssertEqual(menu.matching("vign").flatMap(\.operations).first?.typeName, "vignette")
+        XCTAssertTrue(menu.matching("zzzz").isEmpty)
+    }
+
+    func testDisplayKeepsTheOrderOfBrightness() throws {
+        let canvas = CompositeCanvas(width: 64, height: 1)
+        var pixels = (0..<64).map { SIMD4<Float>(repeating: Float($0) / 32) }
+        for i in pixels.indices { pixels[i].w = 1 }
+        let tile = CompositeTile(region: .init(x: 0, y: 0, width: 64, height: 1), pixels: pixels)
+        let image = try XCTUnwrap(CompositeDisplay.image(tile, look: .init(host.scene)))
+        XCTAssertEqual(image.width, canvas.width)
+        let data = try XCTUnwrap(image.dataProvider?.data as Data?), step = image.bitsPerPixel / 8
+        let reds = (0..<64).map { data[$0 * step + 1] }
+        XCTAssertEqual(reds, reds.sorted())
+        XCTAssertGreaterThan(reds.last!, 200)
+    }
+}

@@ -21,7 +21,6 @@ struct RenderWorkspaceView: View {
     @State private var showTracking = false
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
-    @State private var showingCompositorStudio: Bool = false
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
@@ -54,6 +53,7 @@ struct RenderWorkspaceView: View {
                     activity
                     StudioSection("Shot", systemImage: "video", open: true) { shotControls }
                     StudioSection("Quality", systemImage: "sparkles", open: true) { qualityControls }
+                    StudioSection("Compositing", systemImage: "camera.filters", open: true) { CompositePanel(editor: editorState, chrome: chrome) }
                     StudioSection("Size and File", systemImage: "aspectratio", open: true) { fileControls }
                     StudioSection("More Options", systemImage: "slider.horizontal.3") { advancedControls }
                     StudioSection("Finish the Footage", systemImage: "wand.and.stars") { finishingControls }
@@ -74,7 +74,6 @@ struct RenderWorkspaceView: View {
             if let clip = editorState.activeClip { configureSequence(for: clip) }
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
-        .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
         .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
         .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
         .accessibilityElement(children: .contain)
@@ -230,6 +229,7 @@ struct RenderWorkspaceView: View {
                 StudioHint("Follows real light for true shadows, glass and reflections. Takes longer.")
                 pathSampling
             }
+            MotionBlurControl(editor: editorState)
         }
     }
 
@@ -360,10 +360,6 @@ struct RenderWorkspaceView: View {
 
     private var finishingControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if editorState.renderEngine == .pathTracer {
-                Button("Combine Render Layers…") { showingCompositorStudio = true }
-                    .accessibilityIdentifier("macpoly.render.openCompositorButton")
-            }
             Button("Track or Steady a Video…") { showTracking = true }
             DrawingStudioButton(editor: editorState)
             Button("Edit Video and Audio…") { showTimeline = true }

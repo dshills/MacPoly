@@ -118,9 +118,9 @@ public struct CompositeSetting: NodeSetting {
         func inside(_ x: Double) -> Bool {
             guard x.isFinite else { return false }
             guard let range else { return abs(x) <= 1e9 }
-            // Pixel lengths of a render may be larger than those anyone typed.
-            let room = stored || !isPixels ? 1 : Self.growth
-            return range.lowerBound * (range.lowerBound < 0 ? room : 1) <= x && x <= range.upperBound * room
+            // Pixel lengths of a render may be larger than those anyone typed, and shorter in a small preview.
+            guard isPixels, !stored else { return range.contains(x) }
+            return min(0, range.lowerBound * Self.growth) <= x && x <= range.upperBound * Self.growth
         }
         func short(_ x: Double) -> String { x == x.rounded() && abs(x) < 1e15 ? String(Int(x)) : String(x) }
         let limits = range.map { "goes from \(short($0.lowerBound)) to \(short($0.upperBound))." } ?? "is not a usable number."

@@ -27,7 +27,7 @@ import XCTest
 }
 
 final class MaterialNodeEditTests: XCTestCase {
-    func id(_ n: ShaderNode, _ s: String, _ o: Bool) -> MaterialSocketID { .init(node: n.id, socket: s, output: o) }
+    func id(_ n: ShaderNode, _ s: String, _ o: Bool) -> NodeSocketID { .init(node: n.id, socket: s, output: o) }
 
     func testReadyMaterialsSurviveTidyWithoutOverlap() throws {
         for starter in MaterialNodeStarter.allCases {

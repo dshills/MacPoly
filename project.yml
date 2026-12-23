@@ -377,6 +377,7 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/NodeBoardState.swift
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
@@ -408,6 +409,14 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMetalTests
+      - path: Sources/MacPoly/NodeBoardState.swift
+      - path: Sources/MacPoly/MaterialNodeLayout.swift
+      - path: Sources/MacPoly/CompositeCardLayout.swift
+      - path: Sources/MacPoly/CompositeBoardEdits.swift
+      - path: Sources/MacPoly/CompositeDisplay.swift
+      - path: Sources/MacPoly/CompositeWorker.swift
+      - path: Sources/MacPoly/CompositeSession.swift
+      - path: Sources/MacPoly/CompositeFixtures.swift
     dependencies:
       - target: PolyMetal
       - target: PolyEvaluation
