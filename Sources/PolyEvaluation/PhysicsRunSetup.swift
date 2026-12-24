@@ -14,6 +14,8 @@ struct PhysicsSetup {
     /// Enabled objects of the open scene, ordered by ID so that the outliner's order cannot change a result.
     let solids: [ObjectID]
     let deformables: [ObjectID]
+    /// Constraints whose influence follows time, such as a hold from a frame on. They count even while their own influence is 0.
+    private let timed: Set<UUID>
 
     init(_ snapshot: DocumentSnapshot, sourceClipID: ClipID?) {
         self.snapshot = snapshot
@@ -24,6 +26,8 @@ struct PhysicsSetup {
         }.sorted { $0.id < $1.id }
         solids = taking.filter { !$0.physics!.isDeformable }.map(\.id)
         deformables = taking.filter { $0.physics!.isDeformable }.map(\.id)
+        let paths = (snapshot.propertyAnimation?.curves.map(\.target) ?? []) + (snapshot.propertyAnimation?.drivers.map(\.target) ?? [])
+        timed = Set(paths.filter { $0.channel == .constraintInfluence }.compactMap(\.element))
     }
 
     /// The clip a new run starts from: the choice, else that of the last run, else the active clip.
@@ -74,7 +78,7 @@ struct PhysicsSetup {
     func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
-        for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
+        for constraint in object.constraints where constraint.enabled && (constraint.influence != 0 || timed.contains(constraint.id)) {
             if let bone = constraint.bone {
                 if let character = bone.characterID { result.append(character) }
                 result += snapshot.skeletons[bone.skeletonID]?.followedObjects ?? []

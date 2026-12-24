@@ -44,7 +44,7 @@ final class HeldEffectsTests: XCTestCase {
     func testParticlesAndBodiesNoticeWhatCarriesTheirEmitterAndForces() throws {
         let made = try held(), clip = made.clip
         var s = made.scene
-        let fan = SceneObject(name: "Fan", collectionID: s.doc.rootCollectionID, transform: Transform(translation: [2.3, 1.1, 0.2]), kind: .empty, forceField: ForceField(kind: .attraction, affects: [.bodies]))
+        let fan = SceneObject(name: "Fan", collectionID: s.doc.rootCollectionID, transform: Transform(translation: [2.3, 1.1, 0.2]), kind: .empty, forceField: ForceField(kind: .attraction, affects: [.rigid]))
         let mesh = MeshHandle.cube(size: .one), box = SceneObject(name: "Box", collectionID: s.doc.rootCollectionID, transform: Transform(translation: [0, 9, 0]), kind: .mesh(.init(meshID: mesh.meshID)), physics: .init(kind: .rigid))
         s.doc.meshes[mesh.meshID] = mesh
         for object in [fan, box] { s.doc.objects[object.id] = object; s.doc.objectOrder.append(object.id); s.doc.collections[s.doc.rootCollectionID]?.objectIDs.append(object.id) }
@@ -85,6 +85,38 @@ final class HeldEffectsTests: XCTestCase {
         var sampler = PhysicsSampler(setup.trimmed(to: setup.placing), clipID: clip)
         for frame in [0, 9, 20] {
             assertSamePlace(try XCTUnwrap(sampler.sample(TimeClock.frameToTicks(frame: frame, fps: 24)).worlds[fan.id]), try s.world(fan.id, clip: clip, frame: frame))
+        }
+    }
+
+    /// Before the hand takes it, the hold has no influence yet. What the hand does later still counts from the first frame.
+    func testParticlesAndBodiesNoticeAHandThatTakesTheirEmitterLater() throws {
+        var s = HeroScene()
+        let clip = swing(s, 120), sword = s.sword, hero = s.hero, rig = s.rig.id
+        s.doc.clips[clip.id] = clip
+        s.doc.renderSettings.activeClipID = clip.id
+        s.doc.objects[sword]?.particles = sparks
+        s.doc.objects[sword]?.physics = .init(kind: .obstacle)
+        let mesh = MeshHandle.cube(size: .one), box = SceneObject(name: "Box", collectionID: s.doc.rootCollectionID, transform: Transform(translation: [0, 9, 0]), kind: .mesh(.init(meshID: mesh.meshID)), physics: .init(kind: .rigid))
+        s.doc.meshes[mesh.meshID] = mesh
+        s.doc.objects[box.id] = box
+        s.doc.objectOrder.append(box.id)
+        s.doc.collections[s.doc.rootCollectionID]?.objectIDs.append(box.id)
+        try s.apply(.changeAttachments(BoneAttachmentMotion.pickUp([sword], with: s.link(s.hand), in: s.doc, at: .init(clipID: clip.id, frame: 8))))
+        XCTAssertEqual(s.doc.objects[sword]?.constraints.first?.influence, 0)
+
+        func digests(_ doc: DocumentSnapshot) throws -> [String] {
+            [try ParticleInputs(doc, clipID: clip.id, emitter: sword).digest(), try PhysicsSetup(doc, sourceClipID: clip.id).digest()]
+        }
+        let first = try digests(s.doc)
+        var moved = s.doc, bent = s.doc
+        moved.objects[hero]?.transform.translation = [1, 0, 0]
+        bent.skeletons[rig]?.poseOverrides[s.hips] = Transform(translation: [0, 2, 0])
+        for (name, doc) in [("the place of the character", moved), ("the pose of the hips", bent)] {
+            for (now, before) in zip(try digests(doc), first) { XCTAssertNotEqual(now, before, name) }
+        }
+        var sampler = try ParticleInputs(s.doc, clipID: clip.id, emitter: sword).places().sampler
+        for frame in [0, 7, 8, 9, 20] {
+            assertSamePlace(try XCTUnwrap(sampler.sample(TimeClock.frameToTicks(frame: frame, fps: 24)).worlds[sword]), try s.world(sword, clip: clip.id, frame: frame), 1e-9, "frame \(frame)")
         }
     }
 
