@@ -20,7 +20,8 @@ final class ShapeKeyAreaExchangeTests: XCTestCase {
 
         let evaluator = SceneEvaluator()
         func heights(_ scene: DocumentSnapshot) throws -> [UInt64: Double] {
-            let shown = try XCTUnwrap(evaluator.evaluate(snapshot: scene, clipID: nil, frame: 0, quality: .full).instances.first?.meshHandle)
+            let packet = evaluator.evaluate(snapshot: scene, clipID: nil, frame: 0, quality: .full)
+            let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id }), shown = try XCTUnwrap(packet.meshes[instance.contentKey]).meshHandle
             return Dictionary(uniqueKeysWithValues: shown.vertices.map { ($0.id, $0.position.y) })
         }
         let shown = try heights(doc)
@@ -31,13 +32,20 @@ final class ShapeKeyAreaExchangeTests: XCTestCase {
         let painted = try heights(DocumentReducer.apply(command: .setVertexGroups(objectID: id, groups: wider), to: doc, selection: .init()).get().snapshot)
         for vertex in mesh.vertices { XCTAssertEqual(painted[vertex.id]!, vertex.position.y + Double(wider[0].weights[vertex.id]), accuracy: 1e-6) }
 
-        for format in [ExchangeFormat.glb, .fbx, .blend] {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(format.rawValue)"), chosen = SelectionState(selectedObjectIDs: [id])
+        for format in ["glb", "fbx", "blend"] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(format)"), chosen = SelectionState(selectedObjectIDs: [id])
             defer { try? FileManager.default.removeItem(at: file) }
-            let report = ExchangeRegistry.preflight(format, snapshot: doc, selection: chosen)
-            XCTAssertEqual(report.errors.map(\.message), [], "\(format)")
-            try ExchangeRegistry.write(format, snapshot: doc, to: file, selection: chosen, approved: report.requiredLossCodes, overwrite: true)
-            let read = try XCTUnwrap(ExchangeRegistry.read(format, from: file).snapshot.objects.values.compactMap(\.kind.meshData).first { !$0.shapeKeys.isEmpty }, "\(format)")
+            let back: DocumentSnapshot
+            if let kind = ExchangeFormat(rawValue: format) {
+                let report = ExchangeRegistry.preflight(kind, snapshot: doc, selection: chosen)
+                XCTAssertEqual(report.errors.map(\.message), [], format)
+                try ExchangeRegistry.write(kind, snapshot: doc, to: file, selection: chosen, approved: report.requiredLossCodes, overwrite: true)
+                back = try ExchangeRegistry.read(kind, from: file).snapshot
+            } else {
+                _ = try BlendSave.write(snapshot: doc, to: file, acceptLosses: true)
+                back = try BlendProject(from: file).convert(acceptLosses: true)
+            }
+            let read = try XCTUnwrap(back.objects.values.compactMap(\.kind.meshData).first { !$0.shapeKeys.isEmpty }, format)
             let lifts = read.shapeKeys[0].vertexDeltas.values.map { simd_length($0) }
             XCTAssertEqual(lifts.max() ?? 0, 1, accuracy: 1e-4, "\(format)")
             XCTAssertTrue(lifts.contains { $0 > 0.01 && $0 < 0.99 }, "\(format) has a soft edge")
