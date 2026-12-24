@@ -1,0 +1,346 @@
+"""A slow breakfast at a window: a still life in low morning sun.
+
+One unit is ten centimeters. See parts_slowmorning.py."""
+from scenes.parts_slowmorning import *
+from kit import box
+
+SUN = unit((.82, .37, -.44))  # toward the sun
+
+
+def build(s):
+    rng = random.Random(11)
+    s.tool("scene_new", template="empty", name="Slow Morning")
+    steps = lambda *list_: s.tool("build_steps", label="Paint a surface", steps=list(list_))
+    folder = s._temp
+
+    # ---- Pictures -------------------------------------------------------
+    def picture(name, file): s.tool("image_add", name=name, path=str(folder / file))
+    tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
+    weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
+    stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
+    cup_glaze(folder / "cup.png"); picture("Poured Glaze", "cup.png")
+    crema(folder / "crema.png"); picture("Crema", "crema.png")
+    garden(folder / "garden.png"); picture("Garden Light", "garden.png")
+    steam(folder / "steam.png"); picture("Steam", "steam.png")
+
+    # ---- Materials ------------------------------------------------------
+    def mat(name, color=(1, 1, 1), rough=.5, metal=0.0, image=None, bumps=None, extra=None, **more):
+        s.material(name, color, rough, metal, **more)
+        todo = []
+        if extra: todo.append({"op": "material.set", "materialID": name, "settings": extra})
+        if image: todo.append({"op": "material.texture", "materialID": name, "channel": "baseColor", "imageID": image})
+        if bumps: todo.append({"op": "material.texture", "materialID": name, "channel": "normal", "imageID": bumps})
+        if todo: steps(*todo)
+        return name
+    C = "Breakfast Colors"
+    mat("Baked Crust", rough=.46, doubleSided=True, image=C, clearcoat=.18, clearcoatRoughness=.30)
+    mat("Fig Skin", rough=.48, image=C, clearcoat=.15, clearcoatRoughness=.35)
+    mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
+    mat("Blueberry Skin", rough=.55, image=C)
+    mat("Petals", rough=.62, image=C, subsurface=.40, subsurfaceColor=[1, .98, .92], doubleSided=True)
+    mat("Yellow Petals", rough=.35, image=C, doubleSided=True, clearcoat=.2)
+    mat("Blue Petals", rough=.62, image=C, subsurface=.2, subsurfaceColor=[.7, .75, 1], doubleSided=True)
+    mat("Stems and Leaves", rough=.5, image=C, subsurface=.25, subsurfaceColor=[.8, .95, .5], doubleSided=True)
+    mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
+    mat("Beech Wood", rough=.55, image=C)
+    mat("Butter", rough=.36, image=C, subsurface=.15, subsurfaceColor=[1, .96, .85])
+    mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
+        extra={"normalScale": .8, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
+    mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": .8})
+    mat("Speckled Stoneware", rough=.34, image="Speckled Glaze", clearcoat=.25, clearcoatRoughness=.18)
+    mat("Poured Glaze", rough=.32, image="Poured Glaze", clearcoat=.3, clearcoatRoughness=.12)
+    mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
+    glass = {"alphaMode": "blend"}
+    mat("Clear Glass", (.96, .985, .97, .16), .03, transmission=1.0, ior=1.5, extra=glass)
+    mat("Water", (.90, .97, .95, .22), .015, transmission=1.0, ior=1.33, extra=glass)
+    mat("Honey", (.92, .30, .015, .80), .05, transmission=.96, ior=1.49, emissive=[.20, .060, .003], extra=glass)
+    mat("Honey Drip", (.90, .38, .03), .06, transmission=.6, ior=1.49, emissive=[.12, .04, .002])
+    mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
+    mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
+    mat("Painted Window", (.72, .70, .64), .5)
+    mat("Sheer Curtain", (.95, .93, .88, .50), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[1, .96, .86], extra={"alphaMode": "blend"})
+    mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
+    steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
+    mat("Steam", rough=1.0, image="Steam", emissive=[.10, .10, .10], doubleSided=True, extra={"alphaMode": "blend"})
+
+    def put(name, mesh, mats, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), smooth=0):
+        s.mesh(name, mesh, mats, at, rot, scale)
+        if smooth: s.modifier(name, "subdivide", levels=smooth, viewportLevels=smooth)
+        return name
+
+    # ---- Table ----------------------------------------------------------
+    s.material("Old Oak", (.30, .19, .11), .6)
+    planks, x0, x1 = Sheet(), -7.0, 7.4
+    z, k = 4.1, 0
+    while z > -4.4:
+        w = rng.uniform(.92, 1.24)
+        lift, tip = rng.uniform(-.010, .006), rng.uniform(-.004, .004)
+        shift = rng.uniform(-.8, .8)
+        side = [(-.5, -.35), (-.5, -.034), (-.494, -.012), (-.476, 0), (-.30, .002), (0, 0), (.30, .002), (.476, 0), (.494, -.012), (.5, -.034), (.5, -.35)]
+        rows = []
+        for q, (a, h) in enumerate(side):
+            rows.append([(lerp(x0, x1, i / 15), h + lift + tip * a + (.006 * noise(i * 1.4, a * 3, k) if h > -.02 else 0),
+                          z - w / 2 - a * (w - .022) + (.010 * noise(i * .95, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for i in range(16)])
+        planks.rows(rows, lambda i, j, p, w=w, z=z, shift=shift: ((p[0] + shift * 9) / 7.0, (z - p[2]) / 3.4 + shift * 3.7))
+        z -= w; k += 1
+    put("Oak Table", planks, "Old Oak")
+    wood_nodes(s)
+
+    # ---- Linen ----------------------------------------------------------
+    cloth = linen_points()
+    put("Crumpled Linen", linen(), ["Linen", "Linen Stripe"], smooth=1)
+    def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
+
+    # ---- Plate and croissant ----------------------------------------------
+    px, pz = .45, .5
+    plate = [(0, .0), (.66, 0), (.69, .012), (.69, .040), (.80, .052), (1.02, .100), (1.17, .172), (1.215, .215), (1.222, .238), (1.205, .252), (1.180, .244),
+             (1.10, .200), (.96, .135), (.80, .088), (.62, .066), (.35, .060), (0, .060)]
+    put("Stoneware Plate", turned(plate, 46, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
+    put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .02), (0, 176, 0), (1.10, 1.06, 1.06), smooth=1)
+    s.modifier("Croissant", "displace", strength=.010, noiseScale=22, octaves=3, seed=7)
+
+    crumbs = []
+    while len(crumbs) < 26:
+        a, r = rng.uniform(0, tau), rng.uniform(.62, 1.02)
+        x, z_ = r * cos(a), r * sin(a)
+        if abs(x) > .86 and abs(z_) < .3: continue
+        crumbs.append((px + x, .030 + (.066 + .07 * smoothstep(.62, 1.02, r) + .01), pz + z_, rng.choice((.02, .03, .03, .045, .07))))
+    for _ in range(20):
+        x, z_ = rng.gauss(.7, .8), rng.gauss(1.75, .22)
+        if hypot(x - px, z_ - pz) > 1.27: crumbs.append((x, on_cloth(x, z_, .06), z_, rng.choice((.015, .02, .03, .05))))
+    put("Crumbs", flakes(crumbs), "Baked Crust")
+
+    # ---- Coffee -----------------------------------------------------------
+    cx, cz = -1.95, .05
+    cup = [(0, .0), (.27, 0), (.30, .012), (.312, .035), (.345, .075), (.395, .16), (.428, .29), (.440, .43), (.440, .57), (.446, .70), (.458, .775), (.457, .795), (.445, .802), (.430, .795),
+           (.420, .765), (.410, .66), (.404, .45), (.38, .26), (.30, .13), (0, .10)]
+    along = [0]
+    for a, b in zip(cup, cup[1:]): along.append(along[-1] + hypot(b[0] - a[0], b[1] - a[1]))
+    rim = along[12]
+    def cup_uv(i, j, p): return (j / 44, clamp((rim - along[i]) / (rim - along[2]) * .98 + .01) if i <= 12 else clamp((along[i] - rim) / 1.1 * .55 + .01))
+    def cup_shape(a, r, y, i):
+        r, y = pot_wobble(.022, 5)(a, r, y, i)
+        return r + (.0045 * sin(y * 62 + a) if 4 < i < 12 else 0), y
+    put("Coffee Cup", turned(cup, 44, cup_uv, cup_shape), "Poured Glaze", (cx, .004, cz), smooth=1)
+    ear = curve([(.42, .64, 0), (.56, .70, 0), (.70, .62, 0), (.715, .44, 0), (.61, .27, 0), (.41, .20, 0)], 4)
+    put("Cup Handle", pipe(ear, lambda t: .062 + .022 * (2 * t - 1) ** 4, 10, lambda t, k: (.1 + .3 * k, .22 + .25 * t), squash=.52, up=(0, 0, 1)), "Poured Glaze", (cx, .004, cz), (0, 158, 0), smooth=1)
+    surface = [(0, .700), (.2, .700), (.36, .700), (.398, .702), (.416, .714)]
+    put("Coffee", turned(surface[::-1], 40, lambda i, j, p: (.5 + p[0] / .83, .5 + p[2] / .83)), "Coffee", (cx, .004, cz))
+    card = Sheet()
+    card.rows([[((i / 6 - .5) * 1.0, v / 10 * 2.0, .10 * sin(i / 6 * pi)) for i in range(7)] for v in range(11)], lambda i, j, p: (j / 6, 1 - i / 10))
+    put("Steam", card, "Steam", (cx + .02, .70, cz), (0, 8, 0))
+
+    # ---- Honey --------------------------------------------------------------
+    hx, hz = 2.05, -1.55
+    hy = on_cloth(hx, hz, .38)
+    outside = [(0, 0), (.33, 0), (.385, .015), (.412, .055), (.420, .12), (.420, .74), (.408, .82), (.365, .88), (.345, .91), (.345, .935), (.372, .945), (.380, .965), (.372, .985), (.345, .992)]
+    inside = [(.322, .985), (.316, .94), (.322, .89), (.372, .82), (.388, .74), (.388, .12), (.372, .075), (.31, .06), (0, .058)]
+    put("Honey Jar", turned(outside + inside, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
+    honey = [(0, .066), (.30, .067), (.362, .082), (.379, .125), (.380, .40), (.380, .715), (.374, .728), (.34, .722), (0, .718)]
+    put("Honey", turned(honey, 32, lambda i, j, p: (j / 32, p[1])), "Honey", (hx, hy, hz), smooth=1)
+    head = [(0, 0), (.06, .004), (.10, .03)]
+    for k in range(6):
+        y, r = .045 + .062 * k, .10 + .045 * sin(pi * (k + .8) / 6.6)
+        head += [(r, y), (r, y + .034), (r * .60, y + .040), (r * .60, y + .056)]
+    head += [(.07, .43), (.038, .47), (.032, .60), (.030, 1.0), (.034, 1.30), (.046, 1.38), (.042, 1.43), (.02, 1.455), (0, 1.46)]
+    lean = (0, 35, -19)
+    put("Honey Dipper", turned(head, 20, lambda i, j, p: tone("beech", .5 + .35 * noise(j * .5, p[1] * 1.5) - .3 * (i % 4 == 3 and i < 26) - .2 * smoothstep(.75, .4, p[1]))), "Beech Wood",
+        (hx - .13, hy + .20, hz + .10), lean)
+    run = curve([(.372, .990, 0), (.394, .955, .003), (.372, .905, .005), (.418, .80, .004), (.432, .62, 0), (.430, .47, -.006)], 5)
+    put("Honey Drip", pipe(run, lambda t: .015 + .010 * sin(t * 9) ** 2 + .028 * smoothstep(.80, .97, t), 9, lambda t, k: (t, k)), "Honey Drip", (hx, hy, hz), (0, -112, 0), smooth=1)
+
+    # ---- Butter -----------------------------------------------------------
+    bx, bz = 1.02, -1.62
+    dish = [(0, 0), (.33, 0), (.35, .02), (.40, .035), (.50, .085), (.525, .12), (.515, .135), (.49, .125), (.40, .075), (.30, .058), (0, .055)]
+    put("Butter Dish", turned(dish, 40, lambda i, j, p: (.5 + p[0] / 1.07, .5 + p[2] / 1.07), pot_wobble(.02, 6)), "Speckled Stoneware", (bx, .003, bz), smooth=1)
+    put("Butter", butter(), "Butter", (bx, .062, bz), (0, 24, 0), smooth=1)
+
+    # ---- Figs and blueberries --------------------------------------------------
+    f1, f2, f3 = (2.06, .92), (1.66, 1.74), (2.50, .06)
+    put("Half Fig", half_fig(1), ["Fig Skin", "Fig Flesh"], (f1[0], on_cloth(*f1, .16) + .245, f1[1] + .22), (-62, 24, 0))
+    put("Fig", fig(), "Fig Skin", (f3[0], on_cloth(*f3, .22) - .012, f3[1]), (4, 40, -7), smooth=1)
+    s.instance("Half Fig", "Second Half Fig", (f2[0], on_cloth(*f2, .14) + .235, f2[1] + .12), (-64, -46, 0), (-.96, .96, .96))
+    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.12, 1.62), (1.18, 1.86)]
+    put("Blueberry", blueberry(), "Blueberry Skin", smooth=1)
+    for k, (x, z_) in enumerate(berries):
+        size, turn = rng.uniform(.90, 1.22), (rng.uniform(-75, 75), rng.uniform(0, 360), rng.uniform(-40, 40))
+        at = (x, on_cloth(x, z_, .05) + .070 * size, z_)
+        if k: s.instance("Blueberry", f"Blueberry {k + 1}", at, turn, size)
+        else: s.place("Blueberry", at, turn, size)
+
+    # ---- Knife ------------------------------------------------------------
+    knife(put)
+
+    # ---- Flowers -----------------------------------------------------------
+    flowers(s, put, steps, (-.72, -1.72))
+
+    # ---- Window and garden ---------------------------------------------------
+    wood = Sheet()
+    def bar(x, y, z, w, h, d):
+        b = box(w, h, d, min(w, h, d) * .18, 1)
+        base = len(wood.points)
+        wood.points += [add(p, (x, y, z)) for p in b.points]
+        for f, m in zip(b.faces, b.smooth): wood.poly([base + i for i in f], [(0, 0)] * len(f), 0, m)
+    for x, w in ((-9.6, .8), (-4.1, .34), (1.7, .75), (7.3, .34), (12.8, .8)): bar(x, -9, -15, w, 22, .5)
+    for x, w in ((-4.1, 10.6), (7.3, 10.6)):
+        for y, h in ((-9, .8), (-5.6, .3), (-1.9, .3), (3.0, .3), (8, .3), (12.6, .8)): bar(x, y, -15, w, h, .42)
+    put("Window Frame", wood, "Painted Window")
+    for name, left, right, phase in (("Left Curtain", -11.5, -3.3, 0), ("Right Curtain", 5.4, 13.5, 4)):
+        veil, n = Sheet(), 66
+        rows = []
+        for i in range(8):
+            y = lerp(-9, 11, i / 7)
+            rows.append([(lerp(left, right, j / n) + .05 * sin(j * 1.2 + phase + y * .12), y,
+                          -13.4 + (.24 + .10 * noise(j * .14, phase)) * sin(j * .85 + phase + .5 * noise(j * .2, y * .12)) + .10 * noise(j * .3, y * .3, phase)) for j in range(n + 1)])
+        veil.rows(rows, lambda i, j, p: (j / n, i / 7))
+        put(name, veil, "Sheer Curtain", smooth=1)
+    view = Sheet()
+    view.rows([[(-16, 10, -34), (17, 10, -34)], [(-16, -12, -34), (17, -12, -34)]], lambda i, j, p: (j, i), flip=True)
+    put("Garden", view, "Garden")
+
+    # ---- Light and camera ------------------------------------------------------
+    s.tool("environment_set", preset="daylight", ambientIntensity=.26, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
+    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(SUN, 20)), target=[0, 0, 0], intensity=11, color=[1, .73, .42], castsShadows=True)
+    s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=1.7, color=[1, .97, .90])
+    eye, target = (.3, 4.3, 14.0), (.12, 1.17, 0)
+    s.tool("object_add_camera", name="Breakfast Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
+    s.camera = "Breakfast Camera"
+    s.fstop, s.focus = .27, length(sub(eye, (.45, .45, .75)))
+    s.tool("camera_edit", action="set", camera="Breakfast Camera", blur=True, fStop=s.fstop, focusDistance=round(s.focus, 2))
+    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", vignetteIntensity=.16, bloomEnabled=True, bloomIntensity=.12, bloomThreshold=1.6, ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.25)
+    s.bounces, s.spp = 10, 300
+
+
+def wood_nodes(s):
+    """Old oak: long fibers, wide growth bands, dark cracks and pale worn patches."""
+    s.tool("material_nodes_set", material="Old Oak", resolution=1024, nodes=[
+        {"id": "uv", "kind": "texCoord"},
+        {"id": "wide", "kind": "mapping", "settings": {"scale": [1.4, 9.8, 1]}},
+        {"id": "fine", "kind": "mapping", "settings": {"scale": [4, 80, 1]}},
+        {"id": "crackmap", "kind": "mapping", "settings": {"scale": [1.0, 16.6, 1]}},
+        {"id": "bands", "kind": "noiseTexture", "settings": {"scale": 2.2, "detail": 5, "distortion": 1.2}},
+        {"id": "fibers", "kind": "noiseTexture", "settings": {"scale": 2.4, "detail": 4, "roughness": .62}},
+        {"id": "cracks", "kind": "noiseTexture", "settings": {"type": "ridged", "scale": 2.0, "detail": 3, "distortion": .4}},
+        {"id": "worn", "kind": "noiseTexture", "settings": {"scale": 5, "detail": 4}},
+        {"id": "bandcolor", "kind": "colorRamp", "ramp": [{"position": .25, "color": [.070, .032, .014]}, {"position": .45, "color": [.15, .075, .034]}, {"position": .60, "color": [.25, .135, .063]}, {"position": .80, "color": [.36, .215, .110]}]},
+        {"id": "fibercolor", "kind": "colorRamp", "ramp": [{"position": .30, "color": [.50, .46, .42]}, {"position": .62, "color": [1, 1, 1]}]},
+        {"id": "crackcolor", "kind": "colorRamp", "ramp": [{"position": .86, "color": [1, 1, 1]}, {"position": .96, "color": [.16, .13, .11]}]},
+        {"id": "m1", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .85}},
+        {"id": "m2", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .9}},
+        {"id": "wornramp", "kind": "mapRange", "settings": {"fromMin": .50, "fromMax": .74, "toMin": 0, "toMax": .22}},
+        {"id": "m3", "kind": "mixColor", "settings": {"mode": "mix", "colorB": [.44, .34, .24, 1]}},
+        {"id": "gray", "kind": "colorToValue"},
+        {"id": "h1", "kind": "math", "settings": {"operation": "multiply"}},
+        {"id": "crackgray", "kind": "colorToValue"},
+        {"id": "bump", "kind": "bump", "settings": {"strength": .75, "distance": .0032}},
+        {"id": "out", "kind": "principledOutput", "settings": {"roughness": .56}}],
+        links=[{"from": a, "to": b} for a, b in (
+            ("uv.UV", "wide.Vector"), ("uv.UV", "fine.Vector"), ("uv.UV", "crackmap.Vector"), ("uv.UV", "worn.Vector"),
+            ("wide.Vector", "bands.Vector"), ("fine.Vector", "fibers.Vector"), ("crackmap.Vector", "cracks.Vector"),
+            ("bands.Fac", "bandcolor.Fac"), ("fibers.Fac", "fibercolor.Fac"), ("cracks.Fac", "crackcolor.Fac"),
+            ("bandcolor.Color", "m1.ColorA"), ("fibercolor.Color", "m1.ColorB"), ("m1.Color", "m2.ColorA"), ("crackcolor.Color", "m2.ColorB"),
+            ("worn.Fac", "wornramp.Value"), ("wornramp.Value", "m3.Fac"), ("m2.Color", "m3.ColorA"), ("m3.Color", "out.BaseColor"),
+            ("fibercolor.Color", "gray.Color"), ("crackcolor.Color", "crackgray.Color"), ("gray.Value", "h1.ValueA"), ("crackgray.Value", "h1.ValueB"),
+            ("h1.Value", "bump.Height"), ("bump.Normal", "out.Normal"))])
+
+
+def butter():
+    """A block with one end sliced off and a curl left on top."""
+    m = Sheet()
+    outline = [(-.5, 0), (-.5, .06), (-.5, .5), (-.5, .94), (-.5, 1), (-.44, 1), (0, 1), (.44, 1), (.5, 1), (.5, .94), (.5, .5), (.5, .06), (.5, 0), (0, 0)]
+    xs = [-.27, -.262, -.24, -.12, 0, .12, .22, .245, .25]
+    rows = [[(-.27, .1, 0)] * len(outline)]
+    for i, x in enumerate(xs):
+        k = .93 if i in (0, len(xs) - 1) else 1
+        rows.append([(x + .03 * (a * .6) * (x > .1), .20 * lerp(.5, h, k) + .006 * noise(i * .9, a * 4), a * k * .29 + .006 * noise(i * .7, h * 4, 3)) for a, h in outline])
+    rows.append([(.25, .1, 0)] * len(outline))
+    m.rows(rows, lambda i, j, p: tone("butter", .45 + .25 * noise(i * .7, j * .9) + .2 * (i > 8)), True, flip=True)
+    curl = []
+    for i in range(20):
+        a = i / 19 * 2.6 * pi
+        r = .036 + .0105 * a
+        curl.append([(r * cos(a) - .05, r * sin(a) + .305, w * (1 + .1 * sin(i)) ) for w in (-.15, -.07, 0, .07, .15)])
+    m.rows(curl, lambda i, j, p: tone("butter", .5 + .35 * (j % 2) + .1 * noise(i * .5, j)), flip=True)
+    back = [[add(p, (0.009 * cos(i / 19 * 2.6 * pi), .009 * sin(i / 19 * 2.6 * pi), 0)) for p in r] for i, r in enumerate(curl)]
+    m.rows(back, lambda i, j, p: tone("butter", .6 + .3 * (j % 2)))
+    return m
+
+
+def knife(put):
+    blade = Sheet()
+    rows = []
+    for i in range(15):
+        t = i / 14
+        half = .034 + .050 * smoothstep(.06, .55, t) * (1 - .92 * smoothstep(.84, 1, t))
+        bend = .020 * sin(pi * t)
+        rows.append([(t * 1.05, y + bend, z + .018 * smoothstep(.2, 1, t)) for y, z in ((.009, -half), (.011, -half * .4), (.010, half * .5), (.0055, half), (.0015, half * .5), (0, -half * .4), (.0015, -half))])
+    blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: (0, 0), True, flip=True)
+    grip = pipe([(-.92, .03, 0), (-.88, .03, 0), (-.7, .032, 0), (-.45, .03, 0), (-.2, .028, 0), (-.03, .022, 0), (.02, .018, 0)], lambda t: .050 - .018 * smoothstep(.25, .9, t) - .020 * smoothstep(.06, 0, t), 12, lambda t, k: (0, 0), squash=.62, up=(0, 1, 0))
+    at, turn = (-1.86, .012, 1.22), (0, 16, 0)
+    put("Knife Blade", blade, "Brushed Steel", at, turn, smooth=1)
+    put("Knife Handle", grip, "Horn Handle", at, turn, smooth=1)
+
+
+WATER = .845
+
+
+def parts_of(path):
+    """The part of a stem under water, drawn a third wider, and the part above."""
+    k = next(i for i, p in enumerate(path) if p[1] > WATER)
+    a, b = path[k - 1], path[k]
+    x, _, z = mix(a, b, (WATER - a[1]) / (b[1] - a[1]))
+    return [(p[0] * 1.32, p[1], p[2] * 1.32) for p in path[:k] if p[1] < WATER - .03] + [(x * 1.32, WATER - .003, z * 1.32)], [(x, WATER - .001, z)] + [p for p in path[k:] if p[1] > WATER + .03]
+
+
+def flowers(s, put, steps, at):
+    x0, z0 = at
+    rng = random.Random(21)
+    glass_out = [(0, 0), (.34, 0), (.375, .015), (.385, .05), (.388, .20), (.384, .70), (.375, 1.05), (.385, 1.20), (.392, 1.225), (.388, 1.24), (.372, 1.236)]
+    glass_in = [(.360, 1.20), (.350, 1.05), (.358, .70), (.362, .20), (.35, .125), (.28, .105), (0, .100)]
+    put("Glass Vase", turned(glass_out + glass_in, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
+    water = [(0, .108), (.275, .112), (.342, .131), (.354, .20), (.351, .70), (.349, .852), (.342, .846), (.30, .842), (0, .842)]
+    put("Water", turned(water, 32, lambda i, j, p: (j / 32, p[1])), "Water", (x0, 0, z0), smooth=1)
+
+    kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", "Blue Petals"), "yellow": (buttercup(), "Buttercup", "Yellow Petals"),
+             "lace": (lace(), "Lace Flower", "Petals"), "oat": (oat(), "Wild Oat", "Dry Grass")}
+    # Head place from the middle of the vase, the way it faces, and its size.
+    heads = [("daisy", (-.22, 2.22, .42), (-.15, .62, .78), 1.12), ("daisy", (.42, 2.02, .34), (.35, .75, .6), 1.0), ("daisy", (-.72, 1.80, .30), (-.55, .55, .65), 1.0),
+             ("daisy", (.12, 2.72, -.05), (.1, .85, .5), .92), ("daisy", (.86, 1.72, .12), (.7, .6, .45), .9),
+             ("blue", (.12, 1.86, .52), (.1, .62, .8), 1.15), ("blue", (-.52, 2.38, .10), (-.4, .8, .5), 1.05), ("blue", (.62, 2.42, -.02), (.4, .85, .35), 1.1), ("blue", (-.98, 2.12, -.10), (-.6, .7, .3), .95),
+             ("lace", (-.18, 2.52, -.28), (-.15, .9, .25), 1.15), ("lace", (.36, 2.24, -.30), (.25, .9, .3), 1.05), ("lace", (-.62, 2.02, -.32), (-.5, .8, .3), 1.0),
+             ("yellow", (.62, 1.96, .42), (.4, .8, .5), 1.1), ("yellow", (-.40, 1.72, .50), (-.3, .7, .65), 1.0), ("yellow", (.98, 2.12, -.15), (.5, .8, .2), .95), ("yellow", (-.05, 2.98, -.2), (0, .95, .2), .9),
+             ("oat", (.72, 2.30, -.32), (.35, .92, 0), 1.1), ("oat", (-.92, 2.30, -.34), (-.35, .92, 0), 1.05), ("oat", (.30, 2.66, -.40), (.1, .99, 0), 1.0)]
+    stems, seen = Sheet(), {}
+    for k, (kind, p, face, size) in enumerate(heads):
+        p = (p[0], 1.2 + (p[1] - 1.2) * .86, p[2])
+        n = unit(face)
+        flat = unit((p[0], 0, p[2])) if hypot(p[0], p[2]) > .05 else (1, 0, 0)
+        turn = rng.uniform(-.7, .7)
+        side = (flat[0] * cos(turn) - flat[2] * sin(turn), 0, flat[0] * sin(turn) + flat[2] * cos(turn))
+        foot = add(mul(side, -rng.uniform(.10, .24)), (0, .135 + rng.uniform(0, .05), 0))
+        neck = add(mul(side, rng.uniform(.10, .30)), (0, 1.17, 0))
+        neck = (clamp(neck[0], -.29, .29), neck[1], clamp(neck[2], -.29, .29))
+        end = sub(p, mul(n, {"blue": .13, "lace": .0, "oat": .0}.get(kind, .02) * size))
+        before = sub(end, mul(n, .22))
+        mid = add(mix(neck, before, .5), (rng.uniform(-.04, .04), .05, rng.uniform(-.04, .04)))
+        path = curve([foot, mix(foot, neck, .5), neck, mid, before, end], 3)
+        # Water in a round vase shows what stands in it a third wider, with a break at the surface. Modeled, it also shows live.
+        wet, path = parts_of(path)
+        thick = {"daisy": .017, "blue": .016, "lace": .019, "yellow": .013, "oat": .010}[kind]
+        pipe(wet, lambda t: thick * 1.45, 4, lambda t, q, k=k: tone("leaf", .30 + .12 * t + .10 * sin(k * 2.3) + .14 * (q > .5)), into=stems)
+        pipe(path, lambda t: thick * (1.10 - .30 * t), 4, lambda t, q, k=k: tone("leaf", .34 + .22 * t + .10 * sin(k * 2.3) + .14 * (q > .5)), into=stems)
+        for _ in range({"daisy": 2, "blue": 2, "yellow": 1, "lace": 1}.get(kind, 0)):
+            t = rng.uniform(.50, .82)
+            i = next(q for q, at_ in enumerate(path) if at_[1] > 1.1) + int((t - .5) * 12)
+            a = rng.uniform(0, tau)
+            leaf(stems, path[i], (cos(a), rng.uniform(.5, 1.1), sin(a)), rng.uniform(.26, .52), rng.uniform(.045, .085), rng.uniform(.6, 1.5), k)
+        turn = (acos(clamp(n[1], -1, 1)) * 180 / pi, atan2(n[0], n[2]) * 180 / pi, 0)
+        mesh, title, material = kinds[kind]
+        place = add(p, (x0, 0, z0))
+        if kind not in seen:
+            seen[kind] = 1
+            put(title, mesh, material, place, turn, (size,) * 3, smooth=1 if kind in ("daisy", "blue", "yellow") else 0)
+        else:
+            seen[kind] += 1
+            s.instance(title, f"{title} {seen[kind]}", place, turn, size)
+    put("Stems and Leaves", stems, "Stems and Leaves", (x0, 0, z0), smooth=1)

@@ -1,0 +1,252 @@
+"""A humpback whale glides through a sea of clouds at sunrise, with a village and gardens on its back."""
+from pathlib import Path
+from scenes.parts_skywhale import *
+
+CAMERA, AIM, LENS = (0, 3.2, 44), (0, 2.6, 0), 34
+PLACE, TURN = (0, 2.0, 0), (9, -24, 13)
+FLIGHT = "Whale in Flight"
+CLOUDS = True
+LEVEL = (-TURN[0] * .6, 0, -TURN[2] * .62)      # turns houses and trees most of the way back to upright
+
+
+# ---- Clouds -----------------------------------------------------------------
+def smoke(s, name, shape, position, size, scale, cells, **look):
+    s.tool("objects_edit", objects=[shape], visible=False, renderVisible=False)
+    s.tool("scene_volume", action="add", kind="smoke", name=name, position=position, size=size, cells=cells, startFrame=-1, endFrame=0,
+           **{**dict(density=.55, color=[.985, .985, .99], anisotropy=.35), **look}, buoyancy=0, weight=0, swirl=0, turbulence=420, fade=0,
+           openSides=["left", "right", "bottom", "top", "back", "front"], emitters=[{"object": shape, "smoke": 24, "heat": 0, "speed": 0}])
+    s.tool("object_transform", object=name, scale=[scale] * 3)
+    s.tool("volume_bake", action="run", object=name)
+
+
+def cloud_sea(s):
+    def top(x, z):
+        y = 1.5 * fbm(x * .022 + 3, z * .026, 1, 3, 4) * 2
+        wx, wz = x + 3 * noise(x * .07, z * .07, 5, 9), z + 3 * noise(x * .07, z * .07, 9, 2)
+        big = heaps(wx, wz, 23, 3)
+        mid = heaps(wx, wz, 9.5, 8)
+        return -3.5 + y + 6.5 * big + 3.4 * mid * (.4 + .6 * big)
+    s.mesh("Cloud Sea Shape", layer(150, 150, top, 9, 60, 60), "Cloud", (0, -21, -34))
+    s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
+    smoke(s, "Cloud Sea", "Cloud Sea Shape", [0, -19, -34], [100, 17.4, 100], 1.5, 216)
+
+
+def cube_puffs(spots):
+    """Each ball is a cube that the subdivide modifier makes round."""
+    m = Mesh()
+    for i, (p, r) in enumerate(spots): m.join(box(1.45, 1.45, 1.45), add(p, (0, -.72 * r, 0)), (0, 41 * i % 90, 0), r)
+    return m
+
+
+def towers(s):
+    rng = random.Random(5)
+    spots = []
+    for x, z, r, h, n in ((-92, -30, 34, 58, 130), (-45, -45, 26, 26, 70), (80, -38, 30, 44, 110), (118, -10, 24, 24, 50), (25, -48, 24, 15, 50), (-125, 0, 26, 36, 60)):
+        spots += heap_of_puffs(rng, (x, -30, z), r, h, n)
+    s.mesh("Cloud Towers Shape", cube_puffs(spots), "Cloud", (0, 0, -190))
+    s.modifier("Cloud Towers Shape", "subdivide", levels=3, viewportLevels=3)
+    s.modifier("Cloud Towers Shape", "displace", strength=3.4, noiseScale=.16, octaves=5, seed=9)
+    smoke(s, "Cloud Towers", "Cloud Towers Shape", [0, 0, -190], [100, 26, 44], 3, 250)
+
+
+# ---- The whale ------------------------------------------------------------------
+def ride(s, name):
+    """Let an object fly along with the whale. Its place is measured from the whale."""
+    s.tool("object_reparent", object=name, parent=FLIGHT, preserveWorld=False)
+    return name
+
+
+def whale_body(s, folder):
+    color, bump, wet = skin_pictures(folder)
+    for name, path in (("Whale Skin", color), ("Whale Skin Bumps", bump), ("Whale Skin Wetness", wet)): s.tool("image_add", name=name, path=path)
+    s.material("Whale Skin", (1, 1, 1), 1.0, clearcoat=.55, clearcoatRoughness=.22)
+    s.tool("build_steps", label="Whale skin", steps=[{"op": "material.texture", "materialID": "Whale Skin", "channel": c, "imageID": i}
+           for c, i in (("baseColor", "Whale Skin"), ("normal", "Whale Skin Bumps"), ("metallicRoughness", "Whale Skin Wetness"))])
+    s.material("Dark Skin", (.034, .056, .080), .32, clearcoat=.5, clearcoatRoughness=.2)
+    s.material("Eye", (.010, .008, .007), .05, clearcoat=1, clearcoatRoughness=.02)
+    s.material("Iris", (.090, .045, .018), .10, clearcoat=1, clearcoatRoughness=.02)
+    s.material("Eye Light", (1, .95, .85), .2, emissive=[1.6, 1.35, 1.05])
+    s.material("Barnacle", (.56, .52, .45), .8)
+    s.material("Barnacle Inside", (.07, .055, .05), .9)
+    s.tool("object_add_empty", name=FLIGHT)
+    s.tool("object_transform", object=FLIGHT, translation=list(PLACE), rotationDegrees=list(TURN))
+    body = whale()
+    ride(s, s.mesh("Whale", body, "Whale Skin"))
+    for wave, name in enumerate(("Tail Up", "Tail Follows", "Fins Up")):
+        s.tool("shape_key_add", object="Whale", name=name, vertexDeltas=swim(body, wave), weight=0)
+        s.tool("shape_key_edit", object="Whale", shapeKey=name, action="range", minimum=-1, maximum=1)
+    s.modifier("Whale", "subdivide", levels=2, viewportLevels=2)
+    ride(s, s.mesh("Knobs on the Head", bumps(), "Dark Skin"))
+    for side, name in ((1, "Left"), (-1, "Right")):
+        p, n = on_skin(*EYE, side)
+        m = Mesh()
+        part = eye()
+        u = unit(sub((1, -.06, 0), mul(n, dot((1, -.06, 0), n))))
+        v = cross(u, n) if side < 0 else cross(u, n)
+        if v[1] > 0: v = mul(v, -1)                      # the +Z of the eye points down the cheek
+        flip = dot(cross(u, n), v) < 0
+        part.points = [add(p, add(add(mul(u, a), mul(n, b)), mul(v, c))) for a, b, c in part.points]
+        if flip: part.faces = [f[::-1] for f in part.faces]
+        ride(s, s.mesh(f"{name} Eye", part, ["Dark Skin", "Eye", "Iris", "Eye Light"]))
+    spots = [(.030, LOW - 6, 1, 1.0), (.045, LOW - 9.5, 1, .8), (.10, LOW - 2.0, 1, .8), (.075, LOW + 7, 1, .7), (.03, LOW - 6, -1, 1), (.16, LOW + 4.6, 1, .75), (.40, LOW - 1, 1, .9), (.80, LOW + 5, 1, .7), (.60, LOW + 3, -1, .9)]
+    for i, (t, row, side, k) in enumerate(spots):
+        p, n = on_skin(t, row, side)
+        # Euler angles that bring +Y onto the normal.
+        z = math.degrees(math.asin(clamp(-n[0], -1, 1)))
+        x = math.degrees(math.atan2(n[2], n[1]))
+        if i < 1: first = s.mesh("Barnacles 1", barnacles(), ["Barnacle", "Barnacle Inside"])
+        else: s.instance(first, f"Barnacles {i + 1}")
+        q = _euler(n, i * 50)
+        s.place(f"Barnacles {i + 1}", add(p, mul(n, -.02)), q, k)
+        ride(s, f"Barnacles {i + 1}")
+
+
+def _euler(n, spin=0.0):
+    """Angles (X first, then Y, then Z) that turn +Y toward n."""
+    # Tip about X by the angle from up, then about Y toward the heading of n.
+    return (math.degrees(math.acos(clamp(n[1], -1, 1))), math.degrees(math.atan2(n[0], n[2])), 0)
+
+
+# ---- The village -------------------------------------------------------------------
+def village(s, folder):
+    s.tool("image_add", name="Village Land", path=land_picture(folder))
+    s.material("Village Land", (1, 1, 1), .92)
+    s.tool("build_steps", label="Village land", steps=[{"op": "material.texture", "materialID": "Village Land", "channel": "baseColor", "imageID": "Village Land"}])
+    for name, color, rough in (("Plaster", (.86, .76, .62), .85), ("Rose Plaster", (.84, .55, .42), .85), ("Blue Plaster", (.46, .62, .74), .85),
+                               ("Terracotta", (.62, .19, .085), .75), ("Slate Blue Roof", (.10, .19, .29), .65), ("Ochre Roof", (.66, .36, .10), .75),
+                               ("Timber", (.18, .095, .05), .8), ("Stone", (.40, .35, .31), .9), ("Teal Door", (.05, .26, .29), .6), ("White Paint", (.88, .84, .78), .55),
+                               ("Coral Paint", (.78, .17, .10), .55), ("Dark Metal", (.05, .055, .065), .4), ("Rope", (.46, .33, .19), .9), ("Planks", (.40, .24, .13), .8), ("Bark", (.15, .09, .055), .9)):
+        s.material(name, color, rough)
+    s.material("Warm Window", (1, .72, .34), .4, emissive=[2.6, 1.25, .38])
+    s.material("Lighthouse Lamp", (1, .85, .5), .3, emissive=[9, 5.6, 2.2])
+    s.material("Leaf Shade", (.030, .070, .020), .9)
+    s.material("Leaves", (1, 1, 1), .6, subsurface=.35, subsurfaceColor=[.75, .85, .25], doubleSided=True)
+    s.material("Blossom Shade", (.40, .16, .15), .9)
+    s.material("Blossoms", (1, 1, 1), .6, subsurface=.4, subsurfaceColor=[1, .65, .5], doubleSided=True)
+    ride(s, s.mesh("Village Land", land(), "Village Land"))
+    s.modifier("Village Land", "subdivide", levels=1, viewportLevels=1)
+    walls, roofs = ("Plaster", "Rose Plaster", "Blue Plaster"), ("Terracotta", "Slate Blue Roof", "Ochre Roof")
+    first = {}
+    for i, (x, z, turn, k, kind, roof) in enumerate(HOMES):
+        name, at, rot = f"House {i + 1}", (x, ground(x, z) + .03, z), add(LEVEL, (0, turn + 14, 0))
+        kinds = [walls[(i * 2) % 3], roofs[roof], "Timber", "Warm Window", "Stone", "Teal Door"]
+        if kind not in first: first[kind] = s.mesh(name, home(kind), kinds, at, rot, k)
+        else:
+            s.instance(first[kind], name, at, rot, k)
+            for slot in (0, 1): s.tool("material_assign", object=name, material=kinds[slot], slot=slot)
+        ride(s, name)
+    x, z = 6.0, -.1
+    ride(s, s.mesh("Lighthouse", lighthouse(), ["White Paint", "Coral Paint", "Dark Metal", "Lighthouse Lamp", "Stone"], (x, ground(x, z) + .02, z), LEVEL, 1.12))
+    bridge = ground(GORGE + .70, .86), ground(GORGE - .70, .86)
+    ride(s, s.mesh("Rope Bridge", rope_bridge(1.3), ["Planks", "Rope", "Timber"], (stream(.86), sum(bridge) / 2 + .05, .86), (0, 0, math.degrees(math.atan2(bridge[0] - bridge[1], 1.4))), 1.15))
+    trees(s)
+    water_(s)
+
+
+def trees(s):
+    green, warm, rose = ((.075, .19, .035), (.26, .38, .06)), ((.42, .20, .03), (.78, .46, .08)), ((.86, .42, .38), (.95, .72, .62))
+    kinds = {"Oak": lambda n, *p: leafy(s, n, round_tree(3), 620, 3, *p, size=.075, tones=green),
+             "Golden Tree": lambda n, *p: leafy(s, n, round_tree(8, .85), 480, 5, *p, size=.07, tones=warm),
+             "Blossom Tree": lambda n, *p: leafy(s, n, round_tree(6, .8), 520, 7, *p, size=.062, leaf="Blossoms", shade="Blossom Shade", tones=rose),
+             "Cypress": lambda n, *p: leafy(s, n, cypress_tree(), 420, 9, *p, size=.07, tones=((.03, .10, .035), (.09, .20, .05))),
+             "Bush": lambda n, *p: leafy(s, n, (cylinder(.02, .06, 5), [((0, .07, 0), (.13, .10, .12)), ((.10, .05, .04), (.09, .07, .09))]), 170, 4, *p, size=.05, tones=green)}
+    places = [("Oak", -1.75, -.35, 1.45), ("Oak", -2.35, .62, .95), ("Golden Tree", -1.15, -.55, 1.0), ("Blossom Tree", -.95, 1.35, .75), ("Cypress", -2.75, -.35, 1.0), ("Golden Tree", -2.9, .9, .7),
+              ("Blossom Tree", 1.95, 1.32, .8), ("Cypress", 1.0, .10, 1.05), ("Cypress", 4.15, -.25, 1.15), ("Cypress", 4.42, -.5, .9), ("Oak", .55, -1.0, 1.05), ("Oak", 1.7, -1.35, 1.1),
+              ("Blossom Tree", 4.95, .25, .85), ("Golden Tree", 5.3, -.85, .85), ("Oak", 3.35, -1.5, 1.0), ("Blossom Tree", 3.05, .28, .62), ("Cypress", 2.95, 1.55, .7), ("Golden Tree", .55, .72, .75),
+              ("Cypress", 6.75, .35, .8), ("Oak", 6.55, -.75, .7), ("Golden Tree", 4.45, 1.55, .6), ("Cypress", -.98, .28, .9), ("Oak", 4.6, -1.2, .8), ("Blossom Tree", -3.2, .1, .6)]
+    rng = random.Random(3)
+    for i in range(46):
+        a = rng.uniform(0, tau)
+        k = rng.uniform(.80, .95)
+        x, z = LAND[0] + cos(a) * LAND[1] * k * .98, sin(a) * LAND[2] * k
+        if shore(x, z) < 1.0 and gorge(x, z) < .2: places.append(("Bush", x, z, rng.uniform(.6, 1.5)))
+    count, first = {}, {}
+    for kind, x, z, k in places:
+        n = count[kind] = count.get(kind, 0) + 1
+        name, at, rot = f"{kind} {n}", (x, ground(x, z) - .02, z), add(LEVEL, (0, rng.uniform(0, 360), 0))
+        if n == 1: first[kind] = kinds[kind](name, at, (LEVEL[0], 0, LEVEL[2]), k)
+        else: s.instance(first[kind], name, at, rot, k)
+        ride(s, name)
+
+
+def upright(points):
+    """World directions as seen from the whale."""
+    a, b, c = (rotate(e, TURN) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    return [(dot(p, a), dot(p, b), dot(p, c)) for p in points]
+
+
+def water_(s):
+    s.material("Falling Water", (.86, .92, .97), .35, emissive=[.05, .05, .055], subsurface=.5, subsurfaceColor=[1, .85, .7], doubleSided=True)
+    s.material("Stream", (.10, .24, .30), .06, clearcoat=1, clearcoatRoughness=.03)
+    m = Mesh()
+    rows = []
+    for j in range(26):
+        z = lerp(-1.1, FALL, j / 25)
+        w = lerp(.42, .30, smoothstep(-1.0, 0, z))
+        y = (back_height(stream(z), z) or 0) + .235 - .10 * smoothstep(1.5, 2.05, z)
+        rows.append([(stream(z) + w * q, y - .02 * abs(q), z) for q in (-1, -.5, 0, .5, 1)])
+    m.grid(rows, flip=True)
+    ride(s, s.mesh("Stream", m, "Stream"))
+    fall = waterfall()
+    fall.points = upright(fall.points)
+    z = FALL - .05
+    ride(s, s.mesh("Waterfall", fall, "Falling Water", (stream(z), (back_height(stream(z), z) or 0) + .16, z)))
+
+
+def visitors(s):
+    s.drifting = [("Balloon", (-8.5, 9.2, 4), .35, 1.0)]
+    for name, color, em in (("Coral Silk", (.80, .20, .12), 0), ("Cream Silk", (.90, .78, .58), 0), ("Gold Silk", (.88, .50, .10), 0)):
+        s.material(name, color, .55, subsurface=.5, subsurfaceColor=[1, .62, .35], doubleSided=True)
+    s.material("Wicker", (.36, .20, .09), .85)
+    s.material("Balloon Flame", (1, .7, .3), .5, emissive=[14, 6.5, 1.8])
+    s.material("Feathers", (.90, .90, .90), .6, subsurface=.3, subsurfaceColor=[1, .8, .6], doubleSided=True)
+    s.material("Gray Feathers", (.20, .23, .27), .6, doubleSided=True)
+    s.mesh("Balloon", balloon(), ["Coral Silk", "Cream Silk", "Gold Silk", "Wicker", "Rope", "Balloon Flame", "Timber"], (-8.5, 9.2, 4), (0, 10, 3), 1.05)
+    for i, (x, y, z, turn, bank, k, kind) in enumerate(((13.5, 10.5, 6, -14, 10, .42, 0), (14.9, 11.4, 5, -10, -6, .36, 1), (12.3, 11.7, 4, -20, 4, .34, 0), (16.2, 10.6, 3, -8, 8, .32, 1), (11.0, 10.4, 7, -16, -8, .30, 0),
+                                                       (2.5, -4.5, 9, -18, 14, .46, 1), (4.0, -5.4, 10, -12, -4, .40, 0))):
+        base = ("Bird 1", "Bird 2")[kind]
+        name = f"Bird {i + 1}"
+        if i < 2: s.mesh(name, bird((.40, -.12)[i]), ["Feathers", "Gray Feathers"], (x, y, z), (bank, turn, 6), k)
+        else: s.instance(base, name, (x, y, z), (bank, turn, 6), k)
+        s.drifting.append((name, (x, y, z), .55, i * 1.1))
+
+
+LOOP = 192                                   # eight seconds for one stroke of the tail
+
+
+def swimming(s, saved):
+    s.tool("clip_create", name="Gliding", startFrame=0, endFrame=LOOP - 1, fps=24, terminalKeyFrame=LOOP)
+    whale_ = next(o for o in saved["objects"] if o["name"] == "Whale")
+    keys = {k["name"]: k["id"] for k in (whale_["shapeKeys"]["keys"] if isinstance(whale_["shapeKeys"], dict) else whale_["shapeKeys"])}
+    def move(name, channel, value, step=16):
+        for f in range(0, LOOP + 1, step):
+            s.tool("keyframe_insert", object=name, channel=channel, frame=f, value=[round(v, 4) for v in value(tau * f / LOOP)], interpolation="linear" if channel == "rotation" else "cubicHermite", clip="Gliding")
+    for name, value in (("Tail Up", lambda a: cos(a)), ("Tail Follows", lambda a: sin(a)), ("Fins Up", lambda a: .55 * sin(a - .9))):
+        for f in range(0, LOOP + 1, 16):
+            s.tool("animation_edit", operation="insert", object="Whale", channel="shapeWeight", element=keys[name], frame=f, newValue=round(value(tau * f / LOOP), 4), interpolation="cubicHermite", clip="Gliding")
+    move(FLIGHT, "translation", lambda a: add(PLACE, (0, .38 * sin(a + .6), 0)))
+    move(FLIGHT, "rotation", lambda a: add(TURN, (.9 * sin(a + 2), 0, 1.1 * sin(a - .6))), 4)
+    for name, at, size, late in s.drifting:
+        move(name, "translation", lambda a: add(at, (size * .8 * sin(a + late), size * .5 * sin(2 * a + late), 0)), 24)
+
+
+def build(s):
+    folder = Path(s._temp)
+    s.material("Cloud", (.95, .95, .97), .9)
+    whale_body(s, folder)
+    saved = open_with_sky(s, folder, "SkyWhale")
+    if CLOUDS:
+        cloud_sea(s)
+        towers(s)
+    village(s, folder)
+    visitors(s)
+    d = toward(62, 13)
+    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=6, color=[1, .66, .36], castsShadows=True)
+    s.tool("environment_set", ambientIntensity=1.0, exposureStops=0, hdriVisibleInBackground=True)
+    s.tool("configure_post_process", ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.6, bloomEnabled=True, bloomIntensity=.35, bloomThreshold=1.1, fxaaEnabled=True, vignetteIntensity=.12, toneMapper="agx")
+    s.tool("object_add_camera", name="Whale Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True)
+    swimming(s, saved)
+    s.camera = "Whale Camera"
+    s.usdz_animation = False
+    s.spp, s.bounces, s.denoise = 256, 12, True

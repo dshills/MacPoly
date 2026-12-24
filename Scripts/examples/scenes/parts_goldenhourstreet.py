@@ -1,0 +1,971 @@
+"""Parts for the old street at golden hour. Metres, Y up. Walls stand in X and Y and face +Z.
+
+A Tinted mesh carries a linear colour for each point, so many houses can share a few white materials."""
+from kit import *
+from core import BINARY, b64
+import json
+import shutil
+import subprocess
+import uuid
+
+
+# ---- Colour on points ----------------------------------------------------
+class Tinted(Mesh):
+    def __init__(self, ink=(1, 1, 1)):
+        super().__init__()
+        self.ink, self.tint = tuple(ink), []
+
+    def point(self, p, ink=None):
+        self.tint.append(ink or self.ink)
+        return super().point(p)
+
+    def join(self, other, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0, slot=None, ink=None):
+        super().join(other, at, rot, scale, slot)
+        self.tint += [ink] * len(other.points) if ink else other.tint if isinstance(other, Tinted) else [self.ink] * len(other.points)
+        return self
+
+
+def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), colour=False, uv=None):
+    """Add a mesh, with its colours when `colour` is on. uv(point, normal) places pictures."""
+    if not isinstance(m, Tinted): m = Tinted().join(m)
+    if isinstance(materials, str): materials = [materials]
+    root = list(range(len(m.points)))
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    for f in m.faces:
+        for i, j in zip(f, f[1:] + f[:1]):
+            if i != j and length(sub(m.points[i], m.points[j])) < 1e-5: root[find(i)] = find(j)
+    faces, slots, smooth, seen = [], [], [], set()
+    for f, k, g in zip(m.faces, m.slots, m.smooth):
+        f = [find(i) for i in f]
+        f = tuple(i for i, j in zip(f, f[-1:] + f[:-1]) if i != j)
+        if len(f) < 3 or len(set(f)) < len(f): continue
+        o, area = m.points[f[0]], (0, 0, 0)
+        for a, b in zip(f[1:], f[2:]): area = add(area, cross(sub(m.points[a], o), sub(m.points[b], o)))
+        key = tuple(sorted(f))
+        if length(area) < 1e-9 or key in seen: continue
+        seen.add(key)
+        faces.append(f), slots.append(k), smooth.append(g)
+    # A point where two fans only touch becomes two points.
+    around_ = {}
+    for n, f in enumerate(faces):
+        for i in f: around_.setdefault(i, []).append(n)
+    faces = [list(f) for f in faces]
+    for i, near in around_.items():
+        if len(near) < 2: continue
+        links = {n: {faces[n][faces[n].index(i) - 1], faces[n][(faces[n].index(i) + 1) % len(faces[n])]} for n in near}
+        left, first = set(near), True
+        while left:
+            fan = [left.pop()]
+            for n in fan:
+                for o in [o for o in left if links[n] & links[o]]: left.discard(o), fan.append(o)
+            if not first:
+                m.points.append(m.points[i]), m.tint.append(m.tint[i])
+                for n in fan: faces[n][faces[n].index(i)] = len(m.points) - 1
+            first = False
+    faces = [tuple(f) for f in faces]
+    used = {}
+    for f in faces:
+        for i in f: used.setdefault(i, len(used))
+    points, tint = [m.points[i] for i in used], [m.tint[i] for i in used]
+    m.points, m.tint, m.faces, m.slots, m.smooth = points, tint, [tuple(used[i] for i in f) for f in faces], slots, smooth
+    if max(slots) >= len(materials): raise ValueError(f"{name}: {max(slots) + 1} slots, {len(materials)} materials")
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
+    add_ = {"op": "mesh.add", "id": key, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name,
+            "positions": b64("d", (round(v, 5) for p in points for v in p)), "counts": b64("I", (len(f) for f in m.faces)),
+            "indices": b64("I", (i for f in m.faces for i in f)), "uvs": b64("f", (v for f in m.faces for n in (m.normal(f),) for i in f for v in uv(m.points[i], n)) if uv else m.corner_uvs()), "materials": b64("I", slots)}
+    if colour:
+        add_["colors"] = b64("f", (v for f in m.faces for i in f for v in (*tint[i], 1.0)))
+    commands = [add_]
+    soft = [i for i, g in enumerate(smooth) if g]
+    if soft: commands.append({"op": "mesh.edit", "id": key, "operation": "shadeSmooth", **({"target": "all"} if len(soft) == len(faces) else {"faces": soft})})
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": commands}, separators=(",", ":")))
+    for slot, material in enumerate(materials): s.tool("material_assign", object=name, material=material, slot=slot)
+    s.place(name, at, rot, scale)
+    return name
+
+
+# ---- Small helpers -------------------------------------------------------
+def shade(c, k): return tuple(clamp(v * k, 0, 1) for v in c)
+
+
+def facing(m, points, n, slot=0, smooth=False, ink=None):
+    """A flat face through points that looks toward n."""
+    ids = [m.point(p, ink) if ink else m.point(p) for p in points]
+    seen = m.normal(ids)
+    m.face(ids if dot(seen, n) > 0 else ids[::-1], slot, smooth)
+
+
+def bar(a, b, w, h=None, slot=0, up=(0, 0, 1)):
+    """A square bar from a to b. w is its size across `up`, h its size along it."""
+    d = unit(sub(b, a))
+    if abs(dot(d, up)) > .95: up = (1, 0, 0)
+    u = unit(cross(up, d))
+    v = cross(d, u)
+    m, h = Mesh(), h or w
+    c = [m.point(add(p, add(mul(u, x * w / 2), mul(v, y * h / 2)))) for p in (a, b) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)): m.face([c[i] for i in f], slot)
+    return m
+
+
+def curve(points, steps=5):
+    """A smooth line through points."""
+    p = [points[0], *points, points[-1]]
+    out = []
+    for i in range(1, len(p) - 2):
+        a, b, c, d = p[i - 1:i + 3]
+        for k in range(steps):
+            t = k / steps
+            out.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in range(3)))
+    return out + [points[-1]]
+
+
+def cloth(rows, slot=0):
+    """One thin sheet. Its material is double-sided."""
+    m = Tinted()
+    m.grid(rows, slot=slot)
+    return m
+
+
+def _node(id_, kind, ramp=None, **settings):
+    return {"id": id_, "kind": kind, **({"ramp": ramp} if ramp else {}), **({"settings": settings} if settings else {})}
+
+
+# ---- Pictures made from nodes --------------------------------------------
+def plaster_nodes(s, material, size=2048):
+    """Ten metres of old lime plaster: blotches, rain streaks, cracks, damp at the foot, and flakes that fell off down to the bricks.
+    Its colours stay near white, because each house brings its own."""
+    n, l = [], []
+    def node(id_, kind, **settings):
+        n.append(_node(id_, kind, **settings))
+        return id_
+    def link(a, b): l.append({"from": a, "to": b})
+    def math(id_, op, a, b=None, **more):
+        values = {k: v for k, v in (("valueA", a), ("valueB", b)) if isinstance(v, (int, float))}
+        node(id_, "math", operation=op, **values, **more)
+        for v, socket in ((a, "ValueA"), (b, "ValueB")):
+            if isinstance(v, str): link(v, f"{id_}.{socket}")
+        return id_ + ".Value"
+    def noise_(id_, scale, detail=4, rough=.55, stretch=None, distortion=0):
+        node(id_, "noiseTexture", scale=scale if not stretch else 1, detail=detail, roughness=rough, distortion=distortion)
+        if stretch:
+            node(id_ + "Map", "mapping", scale=list(stretch))
+            link("uv.UV", id_ + "Map.Vector"), link(id_ + "Map.Vector", id_ + ".Vector")
+        else: link("uv.UV", id_ + ".Vector")
+        return id_ + ".Fac"
+    def step(id_, value, lo, hi, a=0, b=1):
+        node(id_, "mapRange", interpolation="smooth", fromMin=lo, fromMax=hi, toMin=a, toMax=b)
+        link(value, id_ + ".Value")
+        return id_ + ".Value"
+    def blend(id_, mode, fac, a, b):
+        node(id_, "mixColor", mode=mode, **({"fac": fac} if isinstance(fac, (int, float)) else {}), **({"colorA": a} if isinstance(a, list) else {}), **({"colorB": b} if isinstance(b, list) else {}))
+        for v, socket in ((fac, "Fac"), (a, "ColorA"), (b, "ColorB")):
+            if isinstance(v, str): link(v, f"{id_}.{socket}")
+        return id_ + ".Color"
+    node("uv", "texCoord")
+    node("place", "separateVector"), link("uv.UV", "place.Vector")
+    blot = noise_("blot", 4.5, 6, .6)
+    node("tone", "colorRamp", ramp=[{"position": .25, "color": [.52, .47, .41, 1]}, {"position": .45, "color": [.80, .76, .70, 1]}, {"position": .6, "color": [.95, .93, .89, 1]}, {"position": .8, "color": [1, 1, 1, 1]}])
+    link(blot, "tone.Fac")
+    fine = noise_("fine", 46, 5, .62)
+    c = blend("grain", "multiply", .55, "tone.Color", "fineTone.Color")
+    node("fineTone", "colorRamp", ramp=[{"position": .3, "color": [.55, .52, .48, 1]}, {"position": .62, "color": [1, 1, 1, 1]}])
+    link(fine, "fineTone.Fac")
+    # Rain.
+    runs = step("runs", noise_("rain", 1, 4, .6, (34, 1.1, 1)), .52, .86)
+    where = step("where", noise_("rainPlace", 3.2, 2), .42, .66)
+    c = blend("streaked", "multiply", math("rainFac", "multiply", math("rainBoth", "multiply", runs, where), .62), c, [.36, .31, .25, 1])
+    # Hair cracks.
+    node("warp", "mapping", scale=[1, 1, 1]), link("uv.UV", "warp.Vector")
+    node("cells", "voronoiTexture", feature="edge", scale=8.5, randomness=1)
+    node("bend", "vectorMath", operation="add"), node("bendBy", "vectorMath", operation="scale", scale=.05)
+    node("bendNoise", "noiseTexture", scale=14, detail=3), link("uv.UV", "bendNoise.Vector"), link("bendNoise.Color", "bendBy.VectorA")
+    link("uv.UV", "bend.VectorA"), link("bendBy.Vector", "bend.VectorB"), link("bend.Vector", "cells.Vector")
+    crack = math("crack", "multiply", step("hair", "cells.Distance", .0, .011, 1, 0), step("crackPlace", noise_("crackNoise", 3.7, 2), .5, .62))
+    c = blend("cracked", "mix", math("crackFac", "multiply", crack, .6), c, [.13, .10, .08, 1])
+    # Flakes: more of them near the ground.
+    low = step("low", "place.Y", .0, .24, .17, 0)
+    lost = math("lost", "add", math("lostNoise", "add", noise_("flake", 7.5, 7, .58), low), math("lostFine", "multiply", fine, .05))
+    bare, rim = step("bare", lost, .728, .736), step("rim", lost, .708, .728)
+    node("brick", "brickTexture", colorA=[.78, .42, .28, 1], colorB=[.55, .27, .17, 1], mortar=[.62, .55, .46, 1], scale=20, brickWidth=.5, rowHeight=.15, mortarSize=.05, mortarSmooth=.3)
+    link("uv.UV", "brick.Vector")
+    under = blend("underDirt", "multiply", .8, "brick.Color", "fineTone.Color")
+    c = blend("rimmed", "mix", math("rimFac", "multiply", rim, .5), c, [1, .97, .9, 1])
+    c = blend("flaked", "mix", bare, c, under)
+    # Damp and moss at the foot.
+    damp = step("damp", math("dampAt", "add", "place.Y", math("dampNoise", "multiply", noise_("dampClouds", 9, 5), -.16)), -.07, .05, .82, 0)
+    c = blend("damped", "multiply", damp, c, [.27, .25, .19, 1])
+    # Relief.
+    h = math("h1", "add", math("hFine", "multiply", fine, .22), math("hSoft", "multiply", noise_("soft", 15, 4), .55))
+    h = math("h2", "subtract", h, math("hBare", "multiply", bare, .42))
+    h = math("h3", "subtract", h, math("hBrick", "multiply", math("hMortar", "multiply", bare, "brick.Fac"), .25))
+    h = math("h4", "subtract", h, math("hCrack", "multiply", crack, .14))
+    node("relief", "bump", strength=.26, distance=.02), link(h, "relief.Height")
+    rough = math("rough", "subtract", .93, math("wet", "multiply", damp, .42))
+    node("out", "principledOutput")
+    link(c, "out.BaseColor"), link(rough, "out.Roughness"), link("relief.Normal", "out.Normal")
+    s.tool("material_nodes_set", material=material, nodes=n, links=l, resolution=size)
+
+
+def stone_nodes(s, material, size=512):
+    """A metre of worn granite, near white, so that each stone brings its own colour."""
+    n = [_node("uv", "texCoord"), _node("a", "noiseTexture", scale=9, detail=5, roughness=.6), _node("b", "noiseTexture", scale=70, detail=3),
+         _node("ramp", "colorRamp", ramp=[{"position": .3, "color": [.42, .41, .40, 1]}, {"position": .5, "color": [.74, .73, .71, 1]}, {"position": .7, "color": [1, 1, 1, 1]}]),
+         _node("sum", "math", operation="multiplyAdd", valueB=.35), _node("bump", "bump", strength=.6, distance=.012), _node("out", "principledOutput", roughness=.4)]
+    l = [("uv.UV", "a.Vector"), ("uv.UV", "b.Vector"), ("b.Fac", "sum.ValueA"), ("a.Fac", "sum.ValueC"), ("sum.Value", "bump.Height"), ("b.Fac", "ramp.Fac"), ("ramp.Color", "out.BaseColor"), ("bump.Normal", "out.Normal")]
+    s.tool("material_nodes_set", material=material, nodes=n, links=[{"from": a, "to": b} for a, b in l], resolution=size)
+
+
+def pictures(s):
+    """Bake both surfaces in a project of their own and bring them here as JPEG, an eighth of the size. Needs no graphics chip.
+    Returns {name: {channel: image name}}."""
+    side, out = s.__class__(s.name + "Pictures"), {}
+    folder = s._temp / "pictures"
+    folder.mkdir(exist_ok=True)
+    for name, make in (("Plaster", plaster_nodes), ("Granite", stone_nodes)):
+        side.material(name, (1, 1, 1)), make(side, name)
+        side.tool("material_assign", object="Cube", material=name)
+    package = folder / "bake.macpoly"
+    ask = [("initialize", {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}})]
+    ask += [("tools/call", {"name": n, "arguments": a}) for n, a in [*side.calls, ("scene_save", {"path": str(package)})]]
+    lines = "\n".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) for i, (m, p) in enumerate(ask, 1)) + "\n"
+    done = subprocess.run([BINARY, "mcp"], input=lines, text=True, capture_output=True, timeout=600)
+    if not package.exists(): raise RuntimeError("The pictures were not made: " + done.stdout[-600:])
+    scene = json.loads((package / "scene.json").read_text())
+    for image in scene["resources"]["imageResources"]:
+        name, _, kind = image["displayName"].removesuffix(".png").partition(" ")
+        if name not in ("Plaster", "Granite") or kind not in ("Color", "Bumps"): continue
+        label, quality = f"{name} {kind}", 52 if kind == "Color" else 48
+        subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(next(package.glob(f"images/{image['sha256']}*"))), "--out", str(folder / f"{label}.jpg")], check=True, capture_output=True)
+        s.tool("image_add", name=label, path=str(folder / f"{label}.jpg"))
+        out.setdefault(name, {})["baseColor" if kind == "Color" else "normal"] = label
+    shutil.rmtree(package, ignore_errors=True)
+    return out
+
+
+def dress(s, material, images):
+    """Put baked pictures on a material."""
+    s.tool("build_steps", label=f"Surface of {material}", steps=[{"op": "material.texture", "materialID": material, "channel": c, "imageID": i} for c, i in images.items()])
+
+
+# ---- Walls ---------------------------------------------------------------
+def wall(w, h, openings, colour, seed=1, depth=7.0, reveal=.24, step=1.1, gable=True):
+    """A house front with real openings [(x0, x1, y0, y1)], x from the middle and y from the foot, and the mass behind it.
+    One picture of old plaster covers it all, so the mesh stays light and carries only the colour. Slots: 0 plaster, 1 trim."""
+    m = Tinted()
+    def lines(a, b, cuts):
+        cuts, out = sorted({a, b, *(c for c in cuts if a < c < b)}), []
+        for p, q in zip(cuts, cuts[1:]):
+            n = max(1, round((q - p) / step))
+            out += [p + (q - p) * i / n for i in range(n)]
+        return out + [b]
+    xs = lines(-w / 2, w / 2, [v for o in openings for v in o[:2]])
+    ys = lines(0, h, [h - .8, *(v for o in openings for v in o[2:])])
+    def look(x, y):
+        c = mix(colour, (.62, .52, .38), clamp(.16 + .5 * noise(x * .45 + 7, y * .4, seed)))
+        return shade(c, (1 + .22 * noise(x * .6, y * .5, seed + 9)) * (1 - .38 * smoothstep(h - .8, h, y)))
+    ids = {}
+    def at(i, j):
+        if (i, j) not in ids: ids[i, j] = m.point((xs[i], ys[j], 0), look(xs[i], ys[j]))
+        return ids[i, j]
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+            if not any(o[0] < cx < o[1] and o[2] < cy < o[3] for o in openings): m.face((at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)), 0)
+    side, b = shade(colour, .8), -reveal
+    for x0, x1, y0, y1 in openings:
+        facing(m, [(x0, y1, 0), (x1, y1, 0), (x1, y1, b), (x0, y1, b)], (0, -1, 0), 0, ink=side)
+        facing(m, [(x0, y0, 0), (x1, y0, 0), (x1, y0, b), (x0, y0, b)], (0, 1, 0), 0, ink=side)
+        for x, n in ((x0, 1), (x1, -1)): facing(m, [(x, y0, 0), (x, y1, 0), (x, y1, b), (x, y0, b)], (n, 0, 0), 0, ink=side)
+    body = Tinted(shade(colour, .8))
+    body.join(box(w, h, depth - reveal), (0, 0, b - (depth - reveal) / 2))
+    m.join(body)
+    for e in (-1, 1):
+        facing(m, [(e * w / 2, 0, 0), (e * w / 2, h, 0), (e * w / 2, h, b), (e * w / 2, 0, b)], (e, 0, 0), 0, ink=side)
+        if gable: facing(m, [(e * w / 2, h, 0), (e * w / 2, h, -depth), (e * w / 2, h + depth * .16, -depth / 2)], (e, 0, 0), 0, ink=side)
+    if gable:
+        for y, k, d in ((h - .34, .13, .10), (h - .21, .10, .18), (h - .11, .11, .27)): m.join(box(w, k, d), (0, y, d / 2 - .02), slot=1, ink=shade(mix(colour, (.62, .54, .42), .55), 1.05))
+    return m
+
+
+def plaster_uv(w, seed):
+    """Places the ten-metre plaster picture so that its damp foot meets the ground. Each house gets another part of it."""
+    slide, turn = (10 - w) / 10 * ((seed * .37) % 1), seed % 2
+    def at(p, n):
+        along = p[2] + 7.2 if abs(n[0]) > .7 else p[0] + w / 2
+        u = clamp(along / 10 + slide, 0, 1)
+        return (1 - u if turn else u, clamp(p[1] / 10.6, .002, .998))
+    return at
+
+
+def shutter_leaf(m, hinge, h, w, angle, side, slot):
+    """One louvred leaf. angle 0 closes the window and 175 lies on the wall. side -1 hinges at the left."""
+    leaf, t = Mesh(), .034
+    for x in (.03, w - .03): leaf.join(box(.06, h, t), (x, 0, 0))
+    for y, k in ((0, .11), (h * .47, .07), (h - .07, .07)): leaf.join(box(w - .12, k, t * .9), (w / 2, y, 0))
+    n = round((h - .25) / .05)
+    for i in range(n):
+        y = .125 + (h - .21) * i / n
+        if abs(y - h * .47 - .035) < .055: continue
+        leaf.face([leaf.point(p) for p in ((.06, y - .022, .015), (w - .06, y - .022, .015), (w - .06, y + .022, -.015), (.06, y + .022, -.015))])
+    a, base = angle * pi / 180, len(m.points)
+    for p in leaf.points: m.point((hinge[0] - side * (p[0] * cos(a) + p[2] * sin(a)), hinge[1] + p[1], hinge[2] + p[0] * sin(a) - p[2] * cos(a)))
+    for f in leaf.faces:
+        f = tuple(base + i for i in f)
+        m.face(f[::-1] if side < 0 else f, slot)
+
+
+def window(w=.95, h=1.5, open_=(172, 168), head=True, sill=True, seed=1):
+    """A window with everything around it, its opening standing on Y = 0. Slots: 0 stone, 1 shutter paint, 2 wood, 3 glass, 4 lace."""
+    m, f, z, t = Tinted(), .13, -.15, .05
+    for x in (-1, 1): m.join(box(f, h, .07), (x * (w + f) / 2, 0, .012), slot=0)
+    m.join(box(w + 2 * f, f, .08), (0, h, .014), slot=0)
+    if head: m.join(box(w + 2 * f + .1, .055, .19, .014, 1), (0, h + f, .05), slot=0)
+    if sill: m.join(box(w + 2 * f + .12, .075, .30, .018, 1), (0, -.075, .03), slot=0)
+    for x in (-(w - t) / 2, 0, (w - t) / 2): m.join(box(t if x else .075, h, .05), (x, 0, z), slot=2)
+    for y in (0, h - t): m.join(box(w, t, .05), (0, y, z), slot=2)
+    panes = 3 if h > 1.3 else 2
+    for k in range(1, panes): m.join(box(w - .1, .022, .03), (0, h * k / panes, z), slot=2)
+    drape = .24 + .12 * (seed % 3) / 2
+    for a, b in ((0, drape), (drape, 1 - drape), (1 - drape, 1)):
+        facing(m, [(w * (a - .5), 0, z - .01), (w * (b - .5), 0, z - .01), (w * (b - .5), h, z - .01), (w * (a - .5), h, z - .01)], (0, 0, 1), 3 if a == drape else 4)
+    for e, angle in zip((-1, 1), open_): shutter_leaf(m, (e * w / 2, .012, .075), h - .02, w / 2, angle, e, 1)
+    return m
+
+
+def door(w=1.15, h=2.6):
+    """A panelled double door under a round stone head with a lit fanlight, standing on Y = 0.
+    Slots: 0 stone, 1 paint, 2 iron, 3 lit glass."""
+    m, r = Tinted(), w / 2
+    spring, z = h - r, -.15
+    n = 11
+    for i in range(n):
+        a, b = pi * i / n + .012, pi * (i + 1) / n - .012
+        g = .52 if i == n // 2 else .44
+        m.join(prism([((r + k) * cos(q), (r + k) * sin(q)) for k, q in ((-.012, a), (g, a), (g, b), (-.012, b))], .15 if i != n // 2 else .2), (0, spring, 0), slot=0)
+    y, k = 0, 0
+    while y < spring - .02:
+        hh = .39 if spring - y > .6 else spring - y
+        for e in (-1, 1):
+            wide = .30 if k % 2 else .42
+            m.join(box(wide, hh - .012, .14, .014, 1), (e * (r + wide / 2 - .012), y, 0), slot=0)
+        y, k = y + hh, k + 1
+    m.join(box(w, spring, .04), (0, 0, z), slot=1)
+    for e in (-1, 1):
+        for a, b in ((.08, .30), (.36, .66), (.71, .94)):
+            m.join(box(r * .74, spring * (b - a), .03), (e * r / 2, spring * a, z + .022), slot=1)
+            m.join(box(r * .50, spring * (b - a) - .13, .03, .014, 1), (e * r / 2, spring * a + .065, z + .042), slot=1)
+        m.join(torus(.042, .008, 12, 5), (e * .09, spring * .5, z + .07), (90, 0, 0), slot=2)
+    m.join(box(.05, spring, .05), (0, 0, z + .02), slot=1).join(box(w, .07, .07), (0, spring - .035, z + .01), slot=1)
+    m.join(prism([(r * cos(pi * i / 14), r * sin(pi * i / 14)) for i in range(15)], .01), (0, spring, z), slot=3)
+    for i in range(1, 6):
+        a = pi * i / 6
+        m.join(bar((0, spring, z + .02), (r * cos(a), spring + r * sin(a), z + .02), .024), slot=2)
+    return m
+
+
+def iron_balcony(w=2.0, d=.72, h=.98, seed=1):
+    """A stone slab on brackets with a pot-bellied iron rail. The wall is at Z = 0 and the floor at Y = 0. Slots: 0 stone, 1 iron."""
+    m = Tinted()
+    m.join(box(w, .085, d, .025, 2), (0, -.085, d / 2), slot=0, ink=(.50, .45, .37)).join(box(w - .12, .05, d - .06, .012, 1), (0, -.135, (d - .06) / 2), slot=0, ink=(.42, .37, .30))
+    bracket = [(0, -.42), (.07, -.40), (.12, -.30), (.2, -.2), (d * .55, -.13), (d * .8, -.09), (d * .82, 0), (0, 0)]
+    for x in (-w * .36, w * .36): m.join(prism(bracket, .12, smooth=False), (x, -.135, 0), (0, -90, 0), slot=0, ink=(.44, .39, .31))
+    e = d - .05
+    def belly(t): return .13 * sin(pi * min(1, t * 1.35)) ** 1.3 if t < .74 else .0
+    def post(x, z, out):
+        path = [(x + out[0] * belly(t), .03 + (h - .03) * t, z + out[1] * belly(t)) for t in (0, .15, .3, .45, .6, .76, 1)]
+        m.join(tube(path, .008, 3, caps=False), slot=1)
+    n = round((w - .1) / .105)
+    for i in range(n + 1): post(-w / 2 + .05 + (w - .1) * i / n, e, (0, 1))
+    k = round((d - .1) / .105)
+    for i in range(k):
+        for x in (-1, 1): post(x * (w / 2 - .05), .03 + (d - .1) * i / k, (x, 0))
+    for y, r in ((.035, .014), (h * .76, .009)):
+        m.join(tube([(-w / 2 + .05, y, 0), (-w / 2 + .05, y, e), (w / 2 - .05, y, e), (w / 2 - .05, y, 0)], r, 5), slot=1)
+    for a, b in (((-w / 2 + .05, h, 0), (-w / 2 + .05, h, e + .02)), ((-w / 2 + .03, h, e), (w / 2 - .03, h, e)), ((w / 2 - .05, h, e + .02), (w / 2 - .05, h, 0))):
+        m.join(bar(a, b, .045, .016, up=(0, 1, 0)), slot=1)
+    for i in range(0, n, 2):
+        x = -w / 2 + .05 + (w - .1) * (i + 1) / n
+        if x < w / 2 - .1: m.join(torus(.043, .0055, 10, 3), (x, h * .88, e), (90, 0, 0), slot=1)
+    for x in (-1, 1): m.join(sphere(.032, 8, 5), (x * (w / 2 - .05), h + .045, e), slot=1)
+    return m
+
+
+# ---- Roofs ---------------------------------------------------------------
+def roof_strip(width=2.0, slope=4.3, columns=8, courses=10, seed=3):
+    """Clay tiles down toward +Z over rafters, starting at the ridge. Turn about X for the pitch. Slots: 0 clay, 1 wood."""
+    rng, m = random.Random(seed), Tinted()
+    w, l = width / columns, slope / courses
+    for c in range(courses):
+        for k in range(columns):
+            x = -width / 2 + (k + .5) * w + rng.uniform(-.006, .006)
+            z0, z1 = c * l, (c + 1.14) * l
+            ink = shade(mix((.42, .155, .07), (.50, .30, .17), rng.random() ** 1.6), rng.uniform(.6, 1.1))
+            if rng.random() < .12: ink = mix(ink, (.17, .16, .07), .6)
+            m.ink = ink
+            rows = [[(x + w * .54 * f * cos(pi - pi * i / 4), lift + w * .44 * f * sin(pi * i / 4), z) for i in range(5)] for z, lift, f in ((z0, 0, .84), (z1, .028, 1))]
+            m.grid(rows, slot=0, flip=True)
+            outer = [m.point(p) for p in rows[1]]
+            m.face(outer, 0)
+    m.join(box(width, .045, slope - .03), (0, -.045, slope / 2), slot=0, ink=(.20, .085, .045))
+    for i in range(4): m.join(box(.085, .11, 1.2), (-width / 2 + (i + .5) * width / 4, -.155, slope - .68), slot=1, ink=(.11, .065, .038))
+    return m
+
+
+def gutter(length_x, drop, x=0.0):
+    """A half-round copper gutter with a downpipe at x. Its rim is at Y = 0 and the wall at Z = -0.62."""
+    m = Mesh()
+    r = .075
+    rows = [[(-length_x / 2 + length_x * t, -r * sin(pi * i / 8), r * cos(pi * i / 8)) for t in (0, .25, .5, .75, 1)] for i in range(9)]
+    m.grid(rows)
+    m.grid([[(p[0], p[1] * .9, p[2] * .9) for p in row] for row in rows], flip=True)
+    path = [(x, -.06, 0), (x, -.15, -.02), (x, -.22, -.12), (x, -.40, -.42), (x, -.49, -.52), (x, -.62, -.55), (x, -drop, -.55)]
+    m.join(tube(path, .042, 9))
+    for i in range(1, int(drop / 1.7)): m.join(cylinder(.052, .035, 10), (x, -.9 - i * 1.7, -.55))
+    return m
+
+
+# ---- Flowers -------------------------------------------------------------
+def geranium(m, p, seed, size=1.0, bloom=None, leaf=1, flower=2, leaves=24, heads=4, hang=0.0):
+    """One bushy plant that starts at p."""
+    rng = random.Random(seed)
+    for _ in range(leaves):
+        a, out = rng.uniform(0, tau), rng.uniform(.02, .17) * size
+        y = rng.uniform(.02, .2) * size * (1.25 - out / size * 3) - hang * out * 1.6
+        c = add(p, (out * cos(a), y, out * sin(a)))
+        r = rng.uniform(.028, .048) * size
+        n = unit((cos(a) * rng.uniform(.2, .9), rng.uniform(.4, 1), sin(a) * rng.uniform(.2, .9)))
+        u, v = frame(n)
+        ink = shade(mix((.045, .13, .022), (.13, .24, .045), rng.random()), rng.uniform(.8, 1.2))
+        m.face([m.point(add(c, add(mul(u, r * cos(t)), add(mul(v, r * sin(t)), mul(n, r * .22 * cos(2 * t)))))) for t in (tau * k / 6 for k in range(6))], leaf, True)
+    red = bloom or (.62, .018, .02)
+    for _ in range(heads):
+        a, out = rng.uniform(0, tau), rng.uniform(.03, .17) * size
+        y = rng.uniform(.17, .29) * size - hang * out * 1.7
+        c = add(p, (out * cos(a), y, out * sin(a)))
+        m.join(tube([add(p, (out * .4 * cos(a), .06, out * .4 * sin(a))), c], .0028, 3, caps=False), slot=leaf, ink=(.10, .2, .05))
+        r = rng.uniform(.026, .042) * size
+        tone = shade(red, rng.uniform(.75, 1.25))
+        for k in range(9):
+            f = (k + .5) / 9
+            th, ph = acos(1 - 1.55 * f), k * 2.4
+            n = (sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+            u, v = frame(n)
+            q, t = add(c, mul(n, r)), rng.uniform(0, tau)
+            s_ = r * .8
+            ring = [m.point(add(q, add(mul(u, s_ * cos(t + j * tau / 4)), mul(v, s_ * sin(t + j * tau / 4))))) for j in range(4)]
+            m.face(ring, flower, True)
+
+
+def flower_box(w=1.0, seed=1, bloom=None):
+    """A clay trough of geraniums that hangs over its front. The wall is at Z = 0. Slots: 0 clay, 1 leaves, 2 flowers."""
+    m = Tinted()
+    m.join(box(w, .17, .19, .018, 1), (0, 0, .11), slot=0, ink=(.42, .16, .08)).join(box(w + .03, .035, .22, .01, 1), (0, .145, .11), slot=0, ink=(.48, .20, .10))
+    n = max(3, round(w / .16))
+    for i in range(n): geranium(m, (-w / 2 + .09 + (w - .18) * i / (n - 1), .15, .13 + .03 * (i % 2)), seed * 31 + i, 1.12, bloom, hang=.5)
+    return m
+
+
+def flower_pot(h=.32, r=.17, seed=1, bloom=None, plants=4, size=1.5):
+    """Slots: 0 clay, 1 leaves, 2 flowers."""
+    m = Tinted()
+    m.join(lathe([(0, 0), (r * .68, 0), (r * .72, .01), (r * .94, h * .78), (r * 1.08, h * .8), (r * 1.08, h * .98), (r * 1.0, h), (r * .92, h * .97), (r * .88, h * .9), (0, h * .9)], 28, crease=40), slot=0, ink=(.44, .17, .085))
+    for i in range(plants):
+        a = tau * i / plants + seed
+        geranium(m, (r * .42 * cos(a), h * .9, r * .42 * sin(a)), seed * 17 + i, size, bloom, hang=.35)
+    return m
+
+
+def vine(path, seed=1):
+    """The bare stems of a climber along a line."""
+    m, line = Mesh(), curve(path, 4)
+    for k in range(2): m.join(tube([add(p, (.05 * sin(i * .9 + k * 2), .05 * cos(i * .8 + k * 2), .02 * k)) for i, p in enumerate(line)], [lerp(.032, .010, i / len(line)) for i in range(len(line))], 5, caps=False))
+    return m
+
+
+def sprig(seed=1, size=.42, leaves=75, blooms=48):
+    """A cushion of bougainvillea that hangs away from a wall at Z = 0. Slots: 0 leaves, 1 papery flowers."""
+    rng, m = random.Random(seed), Mesh()
+    def spot():
+        a, r_ = rng.uniform(0, tau), size * rng.random() ** .6
+        return (r_ * cos(a), r_ * sin(a) * .8, .04 + size * .75 * sqrt(max(0, 1 - (r_ / size) ** 2)) * rng.uniform(.5, 1))
+    def blade(p, r_, wide, slot, d):
+        u, v = frame(d)
+        m.face([m.point(x) for x in (p, add(add(p, mul(d, r_)), mul(u, r_ * wide)), add(p, mul(d, r_ * 2)), add(add(p, mul(d, r_)), mul(u, -r_ * wide)))], slot, True)
+    for _ in range(leaves): blade(spot(), rng.uniform(.03, .05), .62, 0, unit((rng.uniform(-1, 1), rng.uniform(-1, .3), rng.uniform(.1, 1))))
+    for _ in range(blooms):
+        p = add(spot(), (0, 0, .03))
+        for k in range(3): blade(p, rng.uniform(.021, .033), .8, 1, unit((cos(tau * k / 3 + p[0] * 50), sin(tau * k / 3 + p[0] * 50), rng.uniform(.3, 1.1))))
+    return m
+
+
+# ---- Ground --------------------------------------------------------------
+def camber(x): return .075 * smoothstep(0, 2.9, abs(x))
+
+
+def cobbles(width=2.6, length=1.5, seed=1, tones=5):
+    """Small granite setts laid in arcs. Plain blocks: a live bevel rounds the ones near the camera.
+    This is the right half of the street, from X = 0. The top is near camber(x) and it repeats along Z every `length`. One slot for each tone."""
+    rng, m = random.Random(seed), Mesh()
+    lanes, pitch = 2, .118
+    lane, rows = width / lanes, round(length / pitch)
+    d = length / rows
+    for g in range(lanes):
+        n = 11
+        for r in range(rows):
+            for k in range(n):
+                f = (k + .5) / n * 2 - 1
+                x = (g + .5) * lane + f * lane / 2
+                z = -length / 2 + ((r + .5) * d + .30 * (1 - f * f)) % length
+                a = -atan2(.30 * 2 * f, lane / 2) + rng.gauss(0, .05)
+                sx, sz = lane / n * .5 * rng.uniform(.93, .985), d * .5 * rng.uniform(.92, .98)
+                y, tx, tz = camber(x) + rng.gauss(0, .0055), rng.gauss(0, .028), rng.gauss(0, .028)
+                ca, sa = cos(a), sin(a)
+                def at(px, py, pz): return m.point((x + px * ca + pz * sa, y + py + px * tx + pz * tz, z - px * sa + pz * ca))
+                j = [rng.uniform(.93, 1.0) for _ in range(8)]
+                c = ((1, 1), (-1, 1), (-1, -1), (1, -1))
+                top = [at(p * sx * j[i], 0, q * sz * j[i + 4]) for i, (p, q) in enumerate(c)]
+                low = [at(p * sx, -.055, q * sz) for p, q in c]
+                slot = rng.choice((0, 0, 1, 1, 2, 2, 3, 4)) % tones
+                m.face(top[::-1], slot, True)
+                for i in range(4): m.face((low[i], top[i], top[(i + 1) % 4], low[(i + 1) % 4]), slot, True)
+    return m
+
+
+def kerb_slabs(width=.75, length=3.0, seed=1):
+    """Worn paving slabs beside a house."""
+    rng, m = random.Random(seed), Tinted()
+    z = -length / 2
+    while z < length / 2 - .01:
+        d = rng.uniform(.42, .72)
+        if length / 2 - z - d < .3: d = length / 2 - z
+        c = shade(mix((.20, .175, .145), (.27, .245, .21), rng.random()), rng.uniform(.8, 1.1))
+        m.join(box(width - .012, .1, d - .014, .014, 1), (0, -.1 + rng.uniform(-.005, .005), z + d / 2), (rng.uniform(-.5, .5), 0, rng.uniform(-.4, .4)), ink=c)
+        z += d
+    return m
+
+
+def puddles(width, z0, z1, slope, seed=4, step=.2):
+    """Rain that lies between and over the stones, in shallow pools along the middle."""
+    m = Tinted()
+    nx, nz = round(width / step), round((z1 - z0) / step)
+    def level(x, z):
+        n = .8 * fbm(x * .75 + seed, z * .5, 0, 3, seed) + .30 * fbm(x * 2.6, z * 2.2, 5, 3, seed)
+        middle = smoothstep(2.4, .2, abs(x - .25 + .55 * sin(z * .42)))
+        return camber(x) - .020 + .030 * smoothstep(-.10, .30, n + .17 * middle - .08)
+    ids = {}
+    def at(i, j):
+        if (i, j) not in ids:
+            x, z = -width / 2 + width * i / nx, z0 + (z1 - z0) * j / nz
+            ids[i, j] = m.point((x, level(x, z) - slope * z, z))
+        return ids[i, j]
+    for j in range(nz):
+        for i in range(nx):
+            x, z = -width / 2 + width * (i + .5) / nx, z0 + (z1 - z0) * (j + .5) / nz
+            if level(x, z) - camber(x) > -.016: m.face((at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)), 0, True)
+    return m
+
+
+# ---- Cafe ----------------------------------------------------------------
+def awning(w=4.6, reach=1.5, drop=.52, stripes=16):
+    """A striped canvas awning with a scalloped edge. The wall is at Z = 0 and its top at Y = 0. Slots: 0 cream, 1 stripe, 2 iron."""
+    m = Tinted()
+    def y(t, x): return -drop * t - .045 * sin(pi * t) * (1 + .25 * sin(x * 5))
+    for k in range(stripes):
+        a, b = -w / 2 + w * k / stripes, -w / 2 + w * (k + 1) / stripes
+        m.grid([[(lerp(a, b, u), y(t, lerp(a, b, u)), .03 + reach * t) for u in (0, .5, 1)] for t in (i / 8 for i in range(9))], slot=k % 2, flip=True)
+        rows = []
+        for t in (0, .4, .75, 1):
+            rows.append([(lerp(a, b, u), y(1, lerp(a, b, u)) - t * (.13 + .075 * sin(pi * u) ** .6), .03 + reach + .012 * t * sin(k * 1.7 + u * 3)) for u in (0, .15, .35, .5, .65, .85, 1)])
+        m.grid(rows, slot=k % 2, flip=True)
+    for x in (-w / 2 + .03, w / 2 - .03):
+        m.join(tube([(x, -drop - .02, .03), (x, -drop - .01, reach)], .014, 7), slot=2).join(tube([(x, 0, .03), (x, -drop, reach)], .012, 7), slot=2)
+    m.join(tube([(-w / 2, -drop - .01, reach + .02), (w / 2, -drop - .01, reach + .02)], .016, 8), slot=2)
+    m.join(tube([(-w / 2, 0, .04), (w / 2, 0, .04)], .035, 10), slot=2)
+    return m
+
+
+def shopfront(w=4.6, h=2.85):
+    """A glazed wooden cafe front with a warm room behind, standing on Y = 0. Slots: 0 paint, 1 paler paint, 2 lit room."""
+    m, z, n = Tinted(), -.10, 5
+    facing(m, [(-w / 2, 0, z - .06), (w / 2, 0, z - .06), (w / 2, h, z - .06), (-w / 2, h, z - .06)], (0, 0, 1), 2)
+    m.join(box(w, .55, .07), (0, 0, z), slot=0)
+    for i in range(n + 1): m.join(box(.075, h, .11, .01, 1), (-w / 2 + .0375 + (w - .075) * i / n, 0, z + .02), slot=0)
+    for y, k in ((.52, .08), (h - .62, .06), (h - .1, .1)): m.join(box(w, k, .10), (0, y, z + .02), slot=1)
+    for i in range(n):
+        a = -w / 2 + .0375 + (w - .075) * (i + .5) / n
+        m.join(box(w / n - .19, .36, .03), (a, .1, z + .04), slot=1).join(box(.022, .5, .03), (a, h - .6, z), slot=0)
+    # Shapes against the light: a shelf of bottles and three hanging lamps.
+    rng = random.Random(5)
+    m.join(box(w - .1, .03, .05), (0, 1.42, z - .03), slot=0)
+    x = -w / 2 + .16
+    while x < w / 2 - .15:
+        tall, r_ = rng.uniform(.17, .34), rng.uniform(.026, .042)
+        if rng.random() < .82: m.join(lathe([(r_, 0), (r_, tall * .58), (r_ * .36, tall * .76), (r_ * .36, tall)], 4), (x, 1.45, z - .03), slot=rng.randrange(2))
+        x += rng.uniform(.085, .15)
+    for k in (-1, 0, 1):
+        m.join(lathe([(.17, 0), (.05, .11), (.02, .16), (0, .17)], 12), (k * w / 3.2, 1.98, z - .03), slot=0).join(box(.012, .62, .012), (k * w / 3.2, 2.14, z - .03), slot=0).join(sphere(.06, 10, 6), (k * w / 3.2, 1.965, z - .03), slot=3)
+    return m.join(box(w + .5, .13, .2, .02, 1), (0, h + .3, .05), slot=0).join(box(w + .36, .32, .07), (0, h, .03), slot=1)
+
+
+def bistro_table(h=.73, r=.32):
+    """A marble top on a cast-iron foot. Slots: 0 marble, 1 iron, 2 brass."""
+    m = Mesh()
+    m.join(cylinder(r, .022, 26, bevel=.007), (0, h - .022, 0), slot=0).join(torus(r, .0075, 26, 4), (0, h - .012, 0), slot=2)
+    m.join(lathe([(.03, .16), (.045, .18), (.03, .22), (.02, .30), (.024, .42), (.034, .46), (.02, .5), (.019, h - .08), (.05, h - .04), (.13, h - .022), (0, h - .022)], 14, crease=60), slot=1)
+    for k in range(3):
+        a = tau * k / 3 + .3
+        path = ((.02, .25), (.07, .255), (.13, .21), (.18, .13), (.22, .06), (.265, .022), (.30, .013))
+        m.join(tube([(p * cos(a), q, p * sin(a)) for p, q in path], [.02, .02, .018, .016, .015, .017, .02], 6), slot=1)
+    return m
+
+
+def bistro_chair():
+    """A folding chair with slats. It faces +Z. Slots: 0 painted slats, 1 iron."""
+    m = Mesh()
+    w, seat = .40, .455
+    for x in (-w / 2, w / 2):
+        m.join(bar((x, 0, .24), (x, .86, -.27), .008, .026, up=(0, .5, .86)), slot=1)
+        m.join(bar((x * .92, 0, -.25), (x * .92, seat - .01, .20), .008, .026, up=(0, .6, -.8)), slot=1)
+        m.join(bar((x * .92, seat - .012, -.19), (x * .92, seat - .012, .21), .008, .024, up=(0, 1, 0)), slot=1)
+    for y, z in ((.10, .18), (.12, -.13)): m.join(tube([(-w / 2, y, z), (w / 2, y, z)], .006, 6), slot=1)
+    for i in range(6): m.join(box(w + .02, .015, .052, .005, 1), (0, seat, -.165 + i * .069), slot=0)
+    for t in (.80, .94):
+        c = (0, .86 * t, .24 - .51 * t)
+        rows = []
+        for y, z in ((-.032, .0), (.032, .0)):
+            rows.append([(-w / 2 - .01 + (w + .02) * i / 8, c[1] + y, c[2] - y * .59 - .035 * sin(pi * i / 8) + .012) for i in range(9)])
+        m.grid(rows, slot=0)
+        m.grid([[add(p, (0, .004, -.014)) for p in row] for row in rows], slot=0, flip=True)
+        m.grid([rows[1], [add(p, (0, .004, -.014)) for p in rows[1]]], slot=0)
+        m.grid([[add(p, (0, .004, -.014)) for p in rows[0]], rows[0]], slot=0)
+    return m
+
+
+def cup(steam=False):
+    """A small cup of coffee on a saucer with a spoon. Slots: 0 china, 1 coffee, 2 steel."""
+    m = Mesh()
+    m.join(lathe([(0, 0), (.042, 0), (.045, .003), (.072, .012), (.074, .0145), (.045, .007), (0, .006)], 16, crease=60), slot=0)
+    m.join(lathe([(0, .007), (.02, .007), (.024, .012), (.034, .028), (.038, .052), (.039, .062), (.0365, .062), (.035, .05), (0, .05)], 16, crease=60), slot=0)
+    m.join(lathe([(.0355, .0525), (0, .0525)], 24), slot=1)
+    m.join(tube([(.036, .052, 0), (.054, .052, 0), (.058, .038, 0), (.048, .026, 0), (.034, .026, 0)], .0036, 7), slot=0)
+    m.join(tube([(-.03, .016, .055), (.03, .017, .062)], .0022, 5), slot=2).join(sphere(1, 12, 6), (.04, .017, .063), scale=(.013, .003, .008), slot=2)
+    return m
+
+
+def tumbler():
+    m = Mesh()
+    m.join(lathe([(0, 0), (.026, 0), (.028, .003), (.033, .10), (.0315, .10), (.027, .008), (0, .008)], 24, crease=50), slot=0)
+    return m
+
+
+def little_vase(seed=3):
+    """Slots: 0 glass, 1 leaves, 2 flowers."""
+    m = Tinted()
+    m.join(lathe([(0, 0), (.028, 0), (.038, .02), (.036, .05), (.018, .085), (.016, .11), (.021, .12), (.017, .12), (.012, .1), (0, .1)], 24, crease=60), slot=0, ink=(.10, .28, .27))
+    geranium(m, (0, .10, 0), seed, .62, (.85, .30, .03), leaves=10, heads=5)
+    return m
+
+
+def chalkboard(seed=1):
+    """A folding menu board that faces +Z. Slots: 0 wood, 1 slate, 2 chalk."""
+    m, h, w = Tinted(), 1.02, .58
+    face = Tinted()
+    for x in (-1, 1): face.join(box(.045, h, .024, .005, 1), (x * (w / 2 - .022), 0, 0), slot=0, ink=(.24, .12, .055))
+    for y in (.13, h - .045): face.join(box(w - .09, .045, .022, .005, 1), (0, y, 0), slot=0, ink=(.24, .12, .055))
+    face.join(box(w - .08, h - .2, .010), (0, .16, -.002), slot=1, ink=(.022, .026, .025))
+    slate = len(face.faces)
+    def chalk(points, t=.0045, c=(.75, .73, .66)):
+        for a, b in zip(points, points[1:]):
+            d = unit((b[0] - a[0], b[1] - a[1], 0))
+            n = (-d[1] * t / 2, d[0] * t / 2, 0)
+            facing(face, [add((*a, .005), n), sub((*a, .005), n), sub((*b, .005), n), add((*b, .005), n)], (0, 0, 1), 2)
+    rng = random.Random(seed)
+    # A steaming cup, then handwriting too small to read, with prices.
+    bowl = [(-.075 + .15 * i / 12, .72 - .085 * sin(pi * i / 12) ** .7) for i in range(13)]
+    chalk(bowl), chalk([(-.08, .72), (.08, .72)]), chalk([(-.105, .625), (.105, .625)])
+    chalk([(.072 + .045 * sin(pi * i / 8), .71 - .05 * i / 8) for i in range(9)])
+    for k in (-.035, 0, .035): chalk([(k + .010 * sin(i * 1.2), .75 + i * .012) for i in range(8)], .0035)
+    for r in range(6):
+        y, x = .55 - r * .058, -.20
+        for word in range(rng.choice((1, 2, 2))):
+            n = rng.randint(5, 9)
+            chalk([(x + i * .0085, y + (.011 if i % 2 else -.003) * rng.uniform(.5, 1.5) + (.014 if rng.random() < .15 else 0)) for i in range(n)], .003, (.72, .70, .62) if r % 3 else (.80, .55, .20))
+            x += n * .0085 + .018
+        chalk([(.14, y), (.15, y + .016), (.158, y), (.15, y - .004), (.141, y + .006)], .003), chalk([(.175, y + .014), (.19, y + .014), (.178, y - .004)], .003)
+    back = Tinted().join(face)
+    back.faces, back.slots, back.smooth = back.faces[:slate], back.slots[:slate], back.smooth[:slate]
+    m.join(face, (0, 0, .19), (-10.5, 0, 0)).join(back, (0, 0, -.19), (0, 180, 0))
+    # The rear board leans the other way.
+    n = len(face.points)
+    for i in range(len(m.points) - n, len(m.points)):
+        x, y, z = m.points[i]
+        m.points[i] = (x, y * cos(.183), z + y * sin(.183))
+    return m
+
+
+# ---- Street things -------------------------------------------------------
+def wall_lamp(glass=1):
+    """A lantern on a scrolled iron arm. The wall is at Z = 0. Slots: 0 iron, 1 lit glass."""
+    m = Mesh()
+    m.join(box(.09, .5, .02, .006, 1), (0, -.22, .01)).join(tube(curve([(0, .16, .01), (0, .2, .2), (0, .2, .45), (0, .17, .6)], 5), .013, 7))
+    m.join(tube(curve([(0, -.16, .015), (0, -.10, .18), (0, .06, .31), (0, .16, .33), (0, .15, .23), (0, .08, .22), (0, .085, .27)], 5), .009, 6))
+    y, z = -.36, .6
+    k = 4
+    def ring(r, h): return [(r * cos(tau * (i + .5) / k), h, r * sin(tau * (i + .5) / k)) for i in range(k)]
+    low, high = ring(.10, .04), ring(.165, .33)
+    for i in range(k):
+        j = (i + 1) % k
+        m.join(bar(low[i], high[i], .013), (0, y, z)).join(bar(high[i], high[j], .018), (0, y, z)).join(bar(low[i], low[j], .016), (0, y, z))
+        c = tuple((a + b) / 4 for a, b in zip(add(low[i], low[j]), add(high[i], high[j])))
+        facing(m, [add(p, (0, y, z)) for p in ([(q[0] * .96, q[1], q[2] * .96) for q in (low[j], low[i], high[i], high[j])])], (c[0], 0, c[2]), 1)
+    m.join(lathe([(0, .33), (.185, .33), (.18, .35), (.09, .42), (.085, .45), (.095, .455), (.03, .5), (.012, .515), (.016, .54), (0, .56)], 4, smooth=False), (0, y, z), (0, 45, 0))
+    m.join(cylinder(.085, .03, 12), (0, y + .015, z)).join(sphere(.02, 8, 6), (0, y, z))
+    m.join(tube([(0, y + .54, z), (0, .175, z)], .007, 5))
+    return m
+
+
+def garment(kind, seed=1):
+    """Washing that hangs from Y = 0 along X. One double-sided slot."""
+    rng = random.Random(seed)
+    f = rng.uniform(0, 9)
+    if kind in ("sheet", "towel"):
+        w, h = (1.65, 1.35) if kind == "sheet" else (.52, .86)
+        def at(u, v): return (w * (u - .5) * (1 - .025 * v), -h * v - .035 * sin(pi * u) * (1 - v) - .02 * sin(u * 3 + f) * v, (.02 + .075 * v) * sin(u * (17 if kind == "sheet" else 9) + f + v * 1.1) * (1 - .3 * v) + .10 * v * v)
+        nx = 26 if kind == "sheet" else 10
+        return cloth([[at(i / nx, 1 - j / 5) for i in range(nx + 1)] for j in range(6)])
+    m = Tinted()
+    if kind == "shirt":
+        # Upside down from its hem: body, then two hanging sleeves.
+        def body(v): return .255 + .02 * sin(v * 3) - .10 * smoothstep(.86, 1, v)
+        m.join(cloth([[((u * 2 - 1) * body(v), -.70 * v, .05 * sin(u * 8 + f) * (.3 + v) + .05 * v * v + bulge) for u in (i / 12 for i in range(13))] for v, bulge in ((1 - j / 7, .0) for j in range(8))]))
+        for e in (-1, 1):
+            rows = []
+            for j in range(6):
+                t = 1 - j / 5
+                y, x = -.60 - .46 * t, e * (.215 + .09 * sin(pi * min(1, t * 1.2)) * .5 + .05 * t)
+                half = lerp(.095, .062, t)
+                rows.append([(x + (u * 2 - 1) * half, y + (u - .5) * .1 * e * (1 - t), .03 + .035 * sin(u * 6 + t * 4 + f) + .05 * t) for u in (i / 4 for i in range(5))])
+            m.join(cloth(rows))
+    if kind == "sock":
+        rows = []
+        for j in range(12):
+            t = 1 - j / 11
+            y, x, half = -.30 * min(1, t * 1.25), .085 * max(0, t * 5 - 4) + .01 * sin(t * 5), .043 - .006 * sin(pi * t)
+            rows.append([(x + (u * 2 - 1) * half, y + (.05 * (u - .3) * max(0, t * 5 - 4)), .012 * sin(u * 4 + f)) for u in (i / 4 for i in range(5))])
+        m.join(cloth(rows))
+    return m
+
+
+def peg():
+    m = Mesh()
+    for z in (-1, 1): m.join(box(.012, .075, .006), (0, -.045, z * .006), (z * 4, 0, 0))
+    return m
+
+
+def bicycle(frame_ink=(.05, .19, .19)):
+    """A town bicycle that rolls toward +X, with mudguards, a basket and a leather saddle.
+    Slots: 0 paint, 1 rubber, 2 bright steel, 3 leather, 4 wicker."""
+    m = Tinted()
+    R, rear, front = .335, (-.53, .345, 0), (.54, .345, 0)
+    crank, seat, head, low = (-.09, .285, 0), (-.235, .80, 0), (.335, .855, 0), (.385, .66, 0)
+    def t(a, b, r, slot=0, sides=7, ink=None): m.join(tube([a, b], r, sides), slot=slot, ink=ink or frame_ink)
+    for c in (rear, front):
+        m.join(torus(R - .012, .0165, 36, 5), c, (90, 0, 0), slot=1, ink=(.02, .019, .018))
+        m.join(torus(R - .034, .0095, 36, 3), c, (90, 0, 0), slot=2, ink=(.62, .60, .56))
+        m.join(cylinder(.017, .075, 12), add(c, (0, 0, -.0375)), (90, 0, 0), slot=2, ink=(.6, .6, .58))
+        for i in range(28):
+            a, e = tau * i / 28, 1 if i % 2 else -1
+            b = a + (.42 if i % 4 < 2 else -.42)
+            m.join(tube([add(c, (.016 * cos(b), .016 * sin(b), e * .026)), add(c, ((R - .036) * cos(a), (R - .036) * sin(a), 0))], .0013, 3, caps=False), slot=2, ink=(.7, .68, .64))
+        lo, hi = (-10, 178) if c == rear else (18, 176)
+        rows = [[add(c, ((R + .022 - .012 * (u * u)) * cos(a), (R + .022 - .012 * u * u) * sin(a), .026 * u)) for a in (radians_(lo + (hi - lo) * i / 13) for i in range(14))] for u in (-1, 0, 1)]
+        guard = Tinted(shade(frame_ink, 1.1))
+        guard.grid(rows, slot=0)
+        guard.grid([[add(c, mul(sub(p, c), .993)) for p in row] for row in rows], slot=0, flip=True)
+        m.join(guard)
+    # A step-through frame: two curved top tubes.
+    m.join(tube(curve([low, (.22, .47, 0), (.02, .315, 0), crank], 4), .0165, 7), slot=0, ink=frame_ink)
+    m.join(tube(curve([(.355, .775, 0), (.20, .60, 0), (.0, .50, 0), (-.165, .52, 0)], 3), .0145, 7), slot=0, ink=frame_ink)
+    t(crank, seat, .0155), t(low, head, .0205)
+    for z in (-1, 1):
+        t(add(crank, (0, 0, z * .02)), add(rear, (0, 0, z * .052)), .009), t(add(seat, (.012, -.05, z * .012)), add(rear, (0, 0, z * .052)), .0075)
+        m.join(tube(curve([(.392, .63, z * .02), (.43, .54, z * .045), (.50, .40, z * .05), (.54, .345, z * .05)], 3), .0095, 6), slot=0, ink=frame_ink)
+    t((.39, .645, -.045), (.39, .645, .045), .016)
+    t(seat, (-.262, .90, 0), .0125, 2, ink=(.6, .58, .55))
+    # Handlebars that sweep back.
+    t(head, (.318, .955, 0), .0125, 2, ink=(.6, .58, .55))
+    for z in (-1, 1):
+        m.join(tube(curve([(.318, .955, 0), (.375, .965, z * .10), (.36, .985, z * .22), (.25, .99, z * .275), (.15, .975, z * .285)], 3), .0105, 6), slot=2, ink=(.62, .6, .57))
+        m.join(tube([(.245, .989, z * .277), (.125, .972, z * .286)],   .0155, 8), slot=3, ink=(.20, .085, .035))
+        m.join(tube(curve([(.30, .975, z * .25), (.24, .955, z * .30), (.16, .945, z * .305)], 4), .0045, 6), slot=2, ink=(.6, .6, .58))
+    # Saddle.
+    rows = []
+    for i in range(9):
+        u = i / 8
+        x, half = lerp(-.40, -.115, u), lerp(.098, .018, smoothstep(.1, .85, u)) * min(1, .45 + u * 4)
+        top = .945 + .012 * cos(u * pi) + .010 * (1 - u) ** 3
+        rows.append([(x, top - .035 * (1 - cos(a)) - .004, half * sin(a) * 1.05) for a in (lerp(-2.0, 2.0, k / 6) for k in range(7))])
+    sad = Tinted((.22, .085, .03))
+    sad.grid(rows, slot=3, flip=False)
+    if sad.normal(sad.faces[len(sad.faces) // 2 + 2])[1] < 0: sad.faces = [f[::-1] for f in sad.faces]
+    under = Tinted((.05, .03, .02))
+    under.grid([[add(p, (0, -.006, 0)) for p in r] for r in rows], slot=3)
+    if under.normal(under.faces[len(under.faces) // 2 + 2])[1] > 0: under.faces = [f[::-1] for f in under.faces]
+    m.join(sad).join(under)
+    for z in (-.05, .05): m.join(torus(.017, .0035, 8, 3), (-.35, .905, z), slot=2, ink=(.5, .5, .5)).join(tube([(-.35, .87, z), (-.35, .925, z)], .012, 7), slot=2, ink=(.4, .4, .4))
+    # Crank, chain guard, pedals, stand.
+    m.join(cylinder(.085, .006, 18), add(crank, (0, 0, .045)), (90, 0, 0), slot=2, ink=(.55, .54, .5))
+    guard = [(-.60, .40), (-.60, .30), (-.40, .262), (-.05, .175), (.02, .21), (.025, .33), (-.05, .39), (-.35, .395)]
+    m.join(prism(guard, .006), (0, 0, .058), slot=0, ink=frame_ink)
+    for e in (-1, 1):
+        d = (.155 * e * .5, -.155 * e * .86, 0)
+        t(add(crank, (0, 0, e * .07)), add(add(crank, d), (0, 0, e * .08)), .009, 2, 7, (.6, .6, .57))
+        m.join(box(.085, .02, .065, .004, 1), add(add(crank, d), (0, -.01, e * .12)), slot=1, ink=(.03, .03, .03))
+    t(add(crank, (-.02, .0, -.02)), (-.20, .02, -.17), .008, 2, 6, (.5, .5, .48))
+    # Rack, lamps and basket.
+    for z in (-.055, .055):
+        t((-.28, .735, z), (-.74, .735, z), .005, 2, 6, (.5, .5, .48)), t((-.70, .735, z), add(rear, (0, 0, z)), .004, 2, 5, (.5, .5, .48))
+    for i in range(5): t((-.36 - .09 * i, .735, -.055), (-.36 - .09 * i, .735, .055), .004, 2, 5, (.5, .5, .48))
+    m.join(lathe([(0, 0), (.018, .004), (.034, .03), (.040, .06), (.043, .065), (.036, .066), (0, .055)], 12, crease=60), (.41, .79, 0), (0, 0, -90), slot=2, ink=(.75, .72, .62))
+    basket = Tinted((.36, .22, .10))
+    def side(v, a):
+        p = .55
+        co, si = cos(a), sin(a)
+        return (.56 + lerp(.10, .135, v) * abs(co) ** p * (1 if co > 0 else -1), .81 + .235 * v, lerp(.135, .175, v) * abs(si) ** p * (1 if si > 0 else -1))
+    for k in range(7):
+        v = k / 6
+        basket.join(tube([add(side(v, tau * i / 16), mul(unit((cos(tau * i / 16), 0, sin(tau * i / 16))), .004 * (1 if (i + k) % 2 else -1))) for i in range(16)], .013 if k < 6 else .016, 3, closed=True), slot=4, ink=shade((.36, .22, .10), .8 + .35 * (k % 3) / 2))
+    for i in range(16): basket.join(tube([side(0, tau * i / 16), side(1, tau * i / 16)], .006, 3), slot=4, ink=(.28, .165, .075))
+    basket.join(box(.2, .012, .27), (.56, .81, 0), slot=4, ink=(.25, .15, .07))
+    m.join(basket)
+    return m
+
+
+def radians_(d): return d * pi / 180
+
+
+def swallow(flap=.5, bank=0):
+    """A swallow that flies toward +X. One slot."""
+    m = Mesh()
+    body = [(-.085, .0), (-.06, .009), (-.02, .017), (.025, .019), (.055, .014), (.075, .010), (.088, .002)]
+    m.join(tube([(x, 0, 0) for x, _ in body], [max(.001, r) for _, r in body], 8))
+    for e in (-1, 1):
+        def wing(t, back): return (.03 - .02 * t - .15 * t ** 2.2 - back * (.052 * (1 - t) ** .6 + .004), .01 + .12 * flap * sin(t * 2.2), e * (.012 + .165 * t))
+        rows = [[wing(i / 7, 0) for i in range(8)], [wing(i / 7, 1) for i in range(8)]]
+        m.grid(rows)
+        m.grid([[add(p, (0, -.002, 0)) for p in r] for r in rows], flip=True)
+        tail = [(-.07, .001, e * .003), (-.10, .001, e * .014), (-.185, .001, e * .045), (-.105, .001, e * .002)]
+        facing(m, tail, (0, 1, 0)), facing(m, [add(p, (0, -.002, 0)) for p in tail], (0, -1, 0))
+    return m
+
+
+# ---- The cat: one smooth skin around blended shapes ----------------------
+def skin(shapes, low, high, cell):
+    """Surface nets around a smooth union of capsules [(a, b, ra, rb, blend)]."""
+    nx, ny, nz = (int(ceil((high[i] - low[i]) / cell)) for i in range(3))
+    def capsule(p, a, b, ra, rb):
+        ab, ap = sub(b, a), sub(p, a)
+        t = clamp(dot(ap, ab) / max(1e-9, dot(ab, ab)))
+        return length(sub(ap, mul(ab, t))) - lerp(ra, rb, t)
+    def field(p):
+        d = 9.0
+        for a, b, ra, rb, k in shapes:
+            e = capsule(p, a, b, ra, rb)
+            h = max(k - abs(d - e), 0) / k
+            d = min(d, e) - h * h * k * .25
+        return d
+    v = [[[field((low[0] + i * cell, low[1] + j * cell, low[2] + k * cell)) for k in range(nz + 1)] for j in range(ny + 1)] for i in range(nx + 1)]
+    m, ids = Mesh(), {}
+    corners = [(a, b, c) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
+    edges = [(p, q) for p in corners for q in corners if p < q and sum(abs(x - y) for x, y in zip(p, q)) == 1]
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                w = {c: v[i + c[0]][j + c[1]][k + c[2]] for c in corners}
+                if min(w.values()) >= 0 or max(w.values()) < 0: continue
+                total, n = (0, 0, 0), 0
+                for p, q in edges:
+                    if (w[p] < 0) != (w[q] < 0):
+                        t = clamp(w[p] / (w[p] - w[q]), .1, .9)
+                        total, n = add(total, mix(p, q, t)), n + 1
+                ids[i, j, k] = m.point(add(low, mul(add((i, j, k), mul(total, 1 / n)), cell)))
+    for (i, j, k) in list(ids):
+        for axis in range(3):
+            d = [0, 0, 0]
+            d[axis] = 1
+            a, b = v[i][j][k], v[i + d[0]][j + d[1]][k + d[2]]
+            if (a < 0) == (b < 0): continue
+            o1, o2 = [(0, 1, 0), (0, 0, 1), (1, 0, 0)][axis], [(0, 0, 1), (1, 0, 0), (0, 1, 0)][axis]
+            q = [ids.get((i - x * o1[0] - y * o2[0], j - x * o1[1] - y * o2[1], k - x * o1[2] - y * o2[2])) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+            if None in q: continue
+            m.face(q if a < 0 else q[::-1], 0, True)
+    # Where four faces meet on one edge, two of them get points of their own.
+    users = {}
+    for n, f in enumerate(m.faces):
+        for a, b in zip(f, f[1:] + f[:1]): users.setdefault((min(a, b), max(a, b)), []).append(n)
+    for n in {n for u in users.values() if len(u) > 2 for n in u[2:]}: m.faces[n] = tuple(m.point(m.points[i]) for i in m.faces[n])
+    return m
+
+
+def cat():
+    """A ginger cat that sits and looks along +X with its head turned toward +Z. Slots: 0 fur, 1 eye, 2 nose."""
+    c = lambda a, b, ra, rb, k=.03: (a, b, ra, rb, k)
+    head = (.115, .300, .012)
+    shapes = [c((-.075, .075, 0), (-.03, .10, 0), .078, .080, .05), c((-.03, .10, 0), (.055, .205, 0), .076, .056, .05), c((.055, .205, 0), (.095, .265, .004), .050, .040, .04),
+              c((-.045, .055, .055), (.02, .045, .062), .046, .034), c((-.045, .055, -.055), (.02, .045, -.062), .046, .034),
+              c((.0, .014, .066), (.055, .013, .066), .016, .014, .02), c((.0, .014, -.066), (.055, .013, -.066), .016, .014, .02),
+              c((.075, .17, .026), (.088, .02, .026), .026, .014, .03), c((.075, .17, -.026), (.088, .02, -.026), .026, .014, .03),
+              c((.088, .014, .026), (.108, .012, .027), .0155, .013, .015), c((.088, .014, -.026), (.108, .012, -.027), .0155, .013, .015),
+              c(head, add(head, (.012, .004, .012)), .046, .044, .02), c(add(head, (.034, -.014, .030)), add(head, (.040, -.016, .036)), .019, .016, .025),
+              c(add(head, (.022, -.012, .038)), add(head, (.040, -.012, .020)), .020, .020, .025)]
+    f, r = unit((.72, 0, .69)), unit((-.69, 0, .72))
+    for e in (-1, 1):
+        base = add(head, add(mul(r, e * .027), (0, .030, 0)))
+        shapes.append(c(base, add(base, add(mul(r, e * .010), (0, .036, 0))), .018, .003, .012))
+    tail = curve([(-.13, .04, 0), (-.165, .022, .05), (-.12, .018, .115), (-.02, .017, .13), (.05, .017, .115)], 3)
+    for a, b in zip(tail, tail[1:]): shapes.append(c(a, b, .019, .018, .012))
+    body = skin(shapes, (-.21, -.012, -.14), (.21, .41, .18), .0185)
+    m = Tinted()
+    for p in body.points:
+        band = smoothstep(.1, .55, sin(p[1] * 95 + 26 * p[0] + 2.2 * noise(p[0] * 20, p[1] * 20, p[2] * 20)))
+        fur = mix((.50, .20, .055), (.27, .085, .02), band * .75)
+        pale = smoothstep(.03, .0, p[1]) + smoothstep(.055, .085, p[0]) * smoothstep(.26, .20, p[1]) * smoothstep(.04, .015, abs(p[2]))
+        h = sub(p, head)
+        pale += smoothstep(.036, .052, dot(h, f)) * smoothstep(.0, -.012, h[1])
+        m.point(p, mix(fur, (.66, .56, .44), clamp(pale)))
+    for g, k in zip(body.faces, body.smooth): m.face(g, 0, k)
+    for e in (-1, 1): m.join(sphere(.0085, 12, 8), add(head, add(add(mul(f, .046), mul(r, e * .0195)), (0, .006, 0))), slot=1, ink=(.35, .40, .06))
+    m.join(sphere(.0055, 10, 6), add(head, add(mul(f, .069), (0, -.007, 0))), slot=2, ink=(.45, .15, .12))
+    return m
+
+
+# ---- Far away ------------------------------------------------------------
+def bell_tower(h=22.0, w=4.2):
+    """A country church tower with an open belfry and a tiled cap. Slots: 0 plaster, 1 stone, 2 clay, 3 bronze."""
+    m = Tinted()
+    y, shaft = 0, h * .60
+    m.join(box(w, shaft, w), slot=0, ink=(.42, .33, .22))
+    for t in (.33, .66, 1.0): m.join(box(w + .35, .28, w + .35), (0, shaft * t - .28, 0), slot=1, ink=(.48, .42, .33))
+    for x in (-1, 1):
+        for z in (-1, 1): m.join(box(.55, shaft, .55), (x * (w / 2 - .2), 0, z * (w / 2 - .2)), slot=1, ink=(.44, .38, .29))
+    y, b = shaft, h * .17
+    for x in (-1, 1):
+        for z in (-1, 1): m.join(box(w * .27, b, w * .27), (x * w * .365, y, z * w * .365), slot=0, ink=(.42, .33, .22))
+    for yaw in range(0, 360, 90):
+        a = arch(w * .46, b * .98, w * .13, w * .27, 6)
+        m.join(a, rotate((0, y, w * .365), (0, yaw, 0)), (0, yaw, 0), slot=1, ink=(.46, .39, .30))
+    m.join(box(w, h * .035, w), (0, y + b, 0), slot=0, ink=(.42, .33, .22)).join(box(w + .6, .3, w + .6), (0, y + b + h * .035, 0), slot=1, ink=(.48, .42, .33))
+    m.join(lathe([(0, 0), (.62, 0), (.55, .12), (.36, .55), (.26, .95), (.1, 1.1), (0, 1.12)], 18), (0, y + b * .32, 0), slot=3, ink=(.12, .09, .05))
+    m.join(tube([(-w * .4, y + b * .74, 0), (w * .4, y + b * .74, 0)], .08, 6), slot=3, ink=(.07, .05, .04))
+    y += b + h * .035 + .3
+    m.join(box(w * .74, h * .05, w * .74), (0, y, 0), slot=0, ink=(.42, .33, .22))
+    y += h * .05
+    cap = lathe([(w * .60, 0), (w * .56, .05), (w * .40, h * .035), (w * .22, h * .085), (w * .07, h * .125), (0, h * .135)], 8, smooth=False)
+    m.join(cap, (0, y, 0), (0, 22.5, 0), slot=2, ink=(.33, .13, .07))
+    y += h * .135
+    m.join(sphere(.17, 12, 8), (0, y + .1, 0), slot=3, ink=(.35, .25, .1)).join(bar((0, y, 0), (0, y + 1.5, 0), .06), slot=3, ink=(.07, .05, .04)).join(bar((-.4, y + 1.05, 0), (.4, y + 1.05, 0), .06), slot=3, ink=(.07, .05, .04))
+    return m

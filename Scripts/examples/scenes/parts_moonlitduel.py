@@ -1,0 +1,1219 @@
+"""Figures, clothes, swords, sky and ridge for MoonlitDuel.
+
+The clothes are shaped around the two bodies as they stand in the clash. Every point then goes back through the bones
+to the rest pose, so the figures wear them in every frame.
+"""
+from kit import *
+import hashlib, json, struct, uuid, zlib
+from array import array
+from pathlib import Path
+from core import Scene, b64
+
+FPS = 30
+WHO = {
+    "Red": dict(name="Crimson Fighter", build="tall", height=1.80, at=(-1.08, 0, .12), turn=90, moves=["twoHandReady", "twoHandChop"], clash=("Two Hand Chop", 16.0), guard="Two Hand Ready",
+                colors=dict(skin="#d9a27c", hair="#120d10", top="#5a0f14", bottom="#1b1216", shoes="#1a1213", eyes="#2a1710", lips="#a8624f", belt="#1a1213")),
+    "Blue": dict(name="Indigo Fighter", build="tall", height=1.80, at=(1.06, 0, -.138), turn=-90, moves=["swordReady", "swordSlash"], clash=("Sword Slash", 13.0), guard="Sword Ready",
+                 colors=dict(skin="#e3b591", hair="#0f1016", top="#1a2350", bottom="#10131f", shoes="#12131a", eyes="#1a1d2c", lips="#ad6a5c", belt="#12131a")),
+}
+
+
+# ---- Matrices, stored column by column as MacPoly writes them ---------------
+def m_mul(a, b): return [sum(a[k * 4 + r] * b[c * 4 + k] for k in range(4)) for c in range(4) for r in range(4)]
+def m_at(m, p): return tuple(m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] for r in range(3))
+def m_dir(m, p): return tuple(m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] for r in range(3))
+
+
+def m_inv(m):
+    a, b, c, d, e, f, g, h, i = m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]
+    A, B, C = e * i - f * h, c * h - b * i, b * f - c * e
+    D, E, F = f * g - d * i, a * i - c * g, c * d - a * f
+    G, H, I = d * h - e * g, b * g - a * h, a * e - b * d
+    k = 1 / (a * A + b * D + c * G)
+    out = [A * k, D * k, G * k, 0, B * k, E * k, H * k, 0, C * k, F * k, I * k, 0, 0, 0, 0, 1]
+    t = m_dir(out, (m[12], m[13], m[14]))
+    out[12:15] = [-x for x in t]
+    return out
+
+
+def flat(m):
+    return [x for row in m for x in row] if isinstance(m[0], (list, tuple)) else list(m)
+
+
+def cast(s, detail):
+    for who, w in WHO.items():
+        s.tool("character_add", name=w["name"], detail=detail, build=w["build"], height=w["height"], moves=w["moves"], translation=list(w["at"]), turnDegrees=w["turn"], colors=w["colors"])
+
+
+# ---- Projects on disk ---------------------------------------------------------
+def patch(package, change):
+    """Rewrite scene.json of a saved project. change(scene, files) may add files by path."""
+    package = Path(package)
+    scene, manifest = json.loads((package / "scene.json").read_text()), json.loads((package / "manifest.json").read_text())
+    files = {}
+    gone = change(scene, files)
+    files["scene.json"] = json.dumps(scene, sort_keys=True, separators=(",", ":")).encode()
+    stock = {x["path"]: x for x in manifest["inventory"]}
+    for path, data in files.items():
+        (package / path).parent.mkdir(exist_ok=True)
+        (package / path).write_bytes(data)
+        stock[path] = {"bytes": len(data), "path": path, "sha256": hashlib.sha256(data).hexdigest()}
+    for path in [k for k in stock if k == gone or k.startswith("clips/") and k[6:-5] not in scene["resources"]["clipIDs"]]:
+        (package / path).unlink()
+        del stock[path]
+    manifest["inventory"] = [stock[k] for k in sorted(stock)]
+    (package / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")))
+
+
+def objects(scene):
+    o = scene["objects"]
+    return {x["name"]: x for x in (o.values() if isinstance(o, dict) else o)}
+
+
+def weigh(scene, name, weights):
+    """weights: for each point a list of (joint, share)."""
+    out = {}
+    for i, w in enumerate(weights):
+        w = sorted(w, key=lambda x: -x[1])[:4]
+        total = sum(x[1] for x in w)
+        parts = [round(64 * k / total) for _, k in w]  # sixty-fourths keep the project small
+        parts[0] += 64 - sum(parts)
+        w = [(j, k / 64) for (j, _), k in zip(w, parts) if k] + [(0, 0)] * 4
+        out[str(i + 1)] = {"jointIndices": [j for j, _ in w[:4]], "weights": [k for _, k in w[:4]]}
+    objects(scene)[name]["skinBinding"]["vertexWeights"] = out
+
+
+def posed_points(package, clip, frame, temp):
+    """Points of every mesh as they stand in a frame: {object: [((u, v), world place), ...]}"""
+    import subprocess, core
+    out = Path(temp) / "pose.glb"
+    done = subprocess.run([core.BINARY, "export", str(package), "--format", "glb", "--current-pose", str(frame), "--clip", clip, "--output", str(out), "--overwrite",
+                           *(x for k in ("lighting", "optics", "materials", "animation", "hierarchy") for x in ("--allow-loss", k))], capture_output=True, text=True)
+    if done.returncode: raise RuntimeError(done.stdout + done.stderr)
+    data = out.read_bytes()
+    n = struct.unpack("<I", data[12:16])[0]
+    doc, body = json.loads(data[20:20 + n]), data[28 + n:]
+    def read(i, parts):
+        a = doc["accessors"][i]; v = doc["bufferViews"][a["bufferView"]]
+        q = array("f", body[v.get("byteOffset", 0) + a.get("byteOffset", 0):][:4 * parts * a["count"]])
+        return [tuple(q[k:k + parts]) for k in range(0, len(q), parts)]
+    found = {}
+    def walk(i, parent):
+        node = doc["nodes"][i]
+        m = node.get("matrix")
+        if not m:
+            x, y, z, w = node.get("rotation", (0, 0, 0, 1)); t, k = node.get("translation", (0, 0, 0)), node.get("scale", (1, 1, 1))
+            m = [k[0] * (1 - 2 * (y * y + z * z)), k[0] * 2 * (x * y + z * w), k[0] * 2 * (x * z - y * w), 0, k[1] * 2 * (x * y - z * w), k[1] * (1 - 2 * (x * x + z * z)), k[1] * 2 * (y * z + x * w), 0,
+                 k[2] * 2 * (x * z + y * w), k[2] * 2 * (y * z - x * w), k[2] * (1 - 2 * (x * x + y * y)), 0, *t, 1]
+        m = m_mul(parent, m)
+        if "mesh" in node:
+            found[node["name"]] = [(uv, m_at(m, p)) for q in doc["meshes"][node["mesh"]]["primitives"] for uv, p in zip(read(q["attributes"]["TEXCOORD_0"], 2), read(q["attributes"]["POSITION"], 3))]
+        for c in node.get("children", ()): walk(c, m)
+    for i in doc["scenes"][0]["nodes"]: walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    return found
+
+
+def tidy(points, faces, slots):
+    """Cut quads that fold over themselves into triangles and leave out faces without area."""
+    def area(a, b, c): return cross(sub(points[b], points[a]), sub(points[c], points[a]))
+    out, kinds = [], []
+    for f, k in zip(faces, slots):
+        if len(f) == 4:
+            pairs = [((f[0], f[1], f[2]), (f[0], f[2], f[3])), ((f[1], f[2], f[3]), (f[1], f[3], f[0]))]
+            flatness = [dot(unit(area(*a)), unit(area(*b))) if min(length(area(*a)), length(area(*b))) > 1e-9 else -1 for a, b in pairs]
+            if min(flatness) > .5: out.append(f); kinds.append(k); continue
+            for q in pairs[0 if flatness[0] >= flatness[1] else 1]:
+                if length(area(*q)) > 1e-10: out.append(q); kinds.append(k)
+        elif len(f) > 3 or length(area(*f)) > 1e-10: out.append(f); kinds.append(k)
+    return out, kinds
+
+
+def add_mesh(s, name, points, faces, uvs, materials, slots=None, colors=None, smooth=True):
+    """Points keep their order, so that point i is vertex i + 1. uvs and colors are given for each point."""
+    faces, slots = tidy(points, faces, slots or [0] * len(faces))
+    ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"MoonlitDuel/{name}"))
+    add_ = {"op": "mesh.add", "id": ident, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"MoonlitDuel/{name}/mesh")), "name": name,
+            "positions": b64("d", (v for p in points for v in p)), "counts": b64("I", map(len, faces)), "indices": b64("I", (i for f in faces for i in f)),
+            "uvs": b64("f", (v for f in faces for i in f for v in uvs[i])), "materials": b64("I", slots)}
+    if colors and any(c != colors[0] for c in colors): add_["colors"] = b64("f", (x for f in faces for i in f for x in (*colors[i], 1.0)[:4]))
+    commands = [add_]
+    if smooth: commands.append({"op": "mesh.edit", "id": ident, "operation": "shadeSmooth", "target": "all"})
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": commands}, separators=(",", ":")))
+    for slot, m in enumerate([materials] if isinstance(materials, str) else materials): s.tool("material_assign", object=name, material=m, slot=slot)
+    return name
+
+
+JOINTS = 29
+
+
+def marker_project(temp, extra=None):
+    """The two figures and, for each, one small tetrahedron on every bone, which shows exactly how that bone moves the skin."""
+    s = Scene("Duel Markers")
+    s.tool("scene_new", template="empty", name="Markers")
+    cast(s, "medium")
+    s.material("Marker", (1, 1, 1))
+    corner = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1))
+    for who, w in WHO.items():
+        pts, faces, uvs = [], [], []
+        for j in range(JOINTS):
+            b = len(pts)
+            pts += [add((w["at"][0], 1, 0), c) for c in corner]
+            uvs += [(j, k) for k in range(4)]
+            faces += [(b, b + 2, b + 1), (b, b + 1, b + 3), (b, b + 3, b + 2), (b + 1, b + 2, b + 3)]
+        add_mesh(s, f"Marker {who}", pts, faces, uvs, "Marker", smooth=False)
+        s.tool("rig_bind_automatic_weights", object=f"Marker {who}", skeleton=w["name"] + " Rig")
+    if extra: extra(s)
+    package = Path(temp) / "markers.macpoly"
+    replies = s._run(s.calls + [("scene_save", {"path": str(package)})], 900, "check")
+    def change(scene, files):
+        for who in WHO: weigh(scene, f"Marker {who}", [[(j, 1.0)] for j in range(JOINTS) for _ in range(4)])
+        duel_clip(package, scene, files)
+    patch(package, change)
+    return package, [r for r in replies if isinstance(r, dict) and "skeleton" in r and "clips" in r]
+
+
+def bone_moves(package, clip, frame, temp):
+    """{who: [matrix for each joint]} from the rest pose to this frame, in world space."""
+    seen, out = posed_points(package, clip, frame, temp), {}
+    for who, w in WHO.items():
+        if f"Marker {who}" not in seen: continue
+        at = {}
+        for uv, p in seen[f"Marker {who}"]: at[(round(uv[0]), round(uv[1]) % 4 if uv[1] >= 0 else 0)] = p
+        base, moves = (w["at"][0], 1, 0), []
+        for j in range(JOINTS):
+            o = at[(j, 0)]
+            x, y, z = (sub(at[(j, k)], o) for k in (1, 2, 3))
+            m = [*x, 0, *y, 0, *z, 0, 0, 0, 0, 1]
+            m[12:15] = sub(o, m_dir(m, base))
+            moves.append(m)
+        out[who] = moves
+    return out
+
+
+def read_mesh(package, name):
+    """(points, faces, material slot of each face, weights) of a saved object."""
+    import subprocess, core
+    from base64 import b64decode
+    scene = json.loads((Path(package) / "scene.json").read_text())
+    o = objects(scene)[name]
+    ask = json.dumps({"version": 1, "label": "Read", "commands": [{"op": "mesh.read", "id": o["id"], "include": ["materials"]}]})
+    done = subprocess.run([core.BINARY, "automate", str(package), "--request", "-", "--json"], input=ask, capture_output=True, text=True)
+    if done.returncode: raise RuntimeError(done.stdout[-500:] + done.stderr[-500:])
+    reply = json.loads(done.stdout)
+    def find(x):
+        if isinstance(x, dict):
+            if "positions" in x and "counts" in x: return x
+            x = list(x.values())
+        if isinstance(x, list):
+            for y in x:
+                hit = find(y)
+                if hit: return hit
+    m = find(reply)
+    def nums(code, key):
+        v = m[key]
+        return list(array(code, b64decode(v))) if isinstance(v, str) else list(v)
+    p, counts, idx, slots = nums("d", "positions"), nums("I", "counts"), nums("I", "indices"), nums("I", "materials")
+    points, faces, k = [tuple(p[i:i + 3]) for i in range(0, len(p), 3)], [], 0
+    for c in counts: faces.append(tuple(idx[k:k + c])); k += c
+    held = o.get("skinBinding", {}).get("vertexWeights", {})
+    weights = [[(j, q) for j, q in zip(w["jointIndices"], w["weights"]) if q > 0] for w in (held[str(i + 1)] for i in range(len(points)))] if held else None
+    return points, faces, slots, weights
+
+
+# ---- The duel as one clip -------------------------------------------------------
+RECOIL, GUARD, STRIKE = 36, 54, 16
+LOOP = RECOIL + GUARD + STRIKE  # frames until the blades meet again
+
+
+def duel_clip(package, scene, files):
+    """Frame 0 is the clash. The blades spring apart, both stand on guard, wind up and strike again."""
+    clips = {}
+    for i in scene["resources"]["clipIDs"]:
+        c = json.loads((package / f"clips/{i}.json").read_text())
+        clips[c["name"]] = c
+    step = 27720000 // FPS
+    def sample(keys, frame):
+        n = len(keys) - 1
+        frame = clamp(frame, 0, n)
+        i = min(int(frame), n - 1)
+        a, b, k = keys[i]["value"], keys[i + 1]["value"], frame - i
+        if not isinstance(a, list): return lerp(a, b, k)
+        if len(a) == 4:
+            if sum(x * y for x, y in zip(a, b)) < 0: b = [-x for x in b]
+            q = [lerp(x, y, k) for x, y in zip(a, b)]
+            d = sqrt(sum(x * x for x in q))
+            return [x / d for x in q]
+        return [lerp(x, y, k) for x, y in zip(a, b)]
+    made = dict(next(iter(clips.values())))
+    made.update(id=str(uuid.uuid5(uuid.NAMESPACE_URL, "MoonlitDuel/clip")), name="Moonlit Duel", startFrame=0, endFrame=LOOP - 1, terminalFrame=LOOP, loop=True, channels=[])
+    for who, w in WHO.items():
+        strike, hit = clips[f"{w['name']} {w['clash'][0]}"], w["clash"][1]
+        guard = clips[f"{w['name']} {w['guard']}"]
+        same = lambda c: json.dumps({k: v for k, v in c.items() if k not in ("id", "keys")}, sort_keys=True)
+        calm = {same(c): c["keys"] for c in guard["channels"]}
+        for c in strike["channels"]:
+            rest, keys, wait = calm.get(same(c)), [], LOOP - RECOIL - hit
+            for f in range(LOOP + 1):
+                if RECOIL < f < LOOP - hit and f % 9: continue
+                if f <= RECOIL and f % 2: continue
+                if f <= RECOIL:
+                    t = f / RECOIL
+                    v = sample(c["keys"], hit * (1 - smoothstep(0, 1, t)))
+                elif f >= LOOP - hit: v = sample(c["keys"], f - (LOOP - hit))
+                else: v = sample(rest, (f - RECOIL) / wait * (len(rest) - 1)) if rest else c["keys"][0]["value"]
+                keys.append({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{who}/{c['id']}/{f}")), "interpolation": "linear", "tick": str(f * step), "value": [round(x, 5) for x in v] if isinstance(v, list) else v})
+            made["channels"].append({**c, "keys": keys})
+    files[f"clips/{made['id']}.json"] = json.dumps(made, sort_keys=True, separators=(",", ":")).encode()
+    scene["resources"]["clipIDs"] = [made["id"]]
+    scene["activeClipID"] = made["id"]
+
+
+# ---- Shapes that know their bones -------------------------------------------------
+def spline(points, n):
+    """n + 1 points on a smooth curve through the given ones."""
+    p = [points[0], *points, points[-1]]
+    out = []
+    for i in range(n + 1):
+        t = i / n * (len(points) - 1)
+        k = min(int(t), len(points) - 2)
+        t -= k
+        a, b, c, d = p[k:k + 4]
+        out.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in range(len(b))))
+    return out
+
+
+class Wear:
+    """A garment: points in the clash pose with bone weights, uvs, colors and material slots."""
+    def __init__(self):
+        self.p, self.w, self.uv, self.c, self.f, self.s = [], [], [], [], [], []
+
+    def point(self, p, w, uv=(0, 0), c=(1, 1, 1)):
+        self.p.append(tuple(p)); self.w.append(w); self.uv.append(uv); self.c.append(c)
+        return len(self.p) - 1
+
+    def sheet(self, rows, weight, slot=0, around=False, flip=False, color=None, uv=None):
+        """rows of points. weight(i, j) gives bone shares, color(i, j) a tint, uv(i, j) a place in the pattern."""
+        n, ids = len(rows[0]), []
+        for i, row in enumerate(rows):
+            ids.append([self.point(p, weight(i, j), uv(i, j) if uv else (j / 8, i / 8), color(i, j) if color else (1, 1, 1)) for j, p in enumerate(row)])
+        for i in range(len(rows) - 1):
+            for j in range(n if around else n - 1):
+                k = (j + 1) % n
+                q = (ids[i][j], ids[i][k], ids[i + 1][k], ids[i + 1][j])
+                self.f.append(q[::-1] if flip else q)
+                self.s.append(slot(i, j) if callable(slot) else slot)
+        return ids
+
+    def solid(self, rows, weight, thick, slots=(0, 1), color=None, uv=None, flip=False):
+        """A cloth panel with two faces and closed edges. thick may be a function of (i, j)."""
+        a, b = [], []
+        m, n = len(rows), len(rows[0])
+        for i in range(m):
+            for j in range(n):
+                du = sub(rows[i][min(n - 1, j + 1)], rows[i][max(0, j - 1)])
+                dv = sub(rows[min(m - 1, i + 1)][j], rows[max(0, i - 1)][j])
+                nn = unit(cross(du, dv))
+                h = (thick(i, j) if callable(thick) else thick) / 2
+                a.append(add(rows[i][j], mul(nn, h))); b.append(sub(rows[i][j], mul(nn, h)))
+        cut = lambda q: [q[i * n:(i + 1) * n] for i in range(m)]
+        front = self.sheet(cut(a), weight, slots[0], flip=flip, color=color, uv=uv)
+        back = self.sheet(cut(b), weight, slots[1], flip=not flip, color=color, uv=uv)
+        edge = [(i, 0) for i in range(m)] + [(m - 1, j) for j in range(1, n)] + [(i, n - 1) for i in range(m - 2, -1, -1)] + [(0, j) for j in range(n - 2, 0, -1)]
+        for (i, j), (k, l) in zip(edge, edge[1:] + edge[:1]):
+            q = (front[i][j], front[k][l], back[k][l], back[i][j])
+            self.f.append(q[::-1] if flip else q); self.s.append(slots[2] if len(slots) > 2 else (slots[0] if not callable(slots[0]) else 0))
+
+    def tube(self, path, radius, weight, sides=6, slot=0, color=None, squash=None):
+        """A strand along a path. radius(t), and squash(t) flattens it across its own second axis."""
+        u, rows, n = None, [], len(path) - 1
+        for i, p in enumerate(path):
+            d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+            u = frame(d)[0] if u is None else unit(sub(u, mul(d, dot(u, d))))
+            v, r = cross(d, u), radius(i / n)
+            k = squash(i / n) if squash else 1
+            rows.append([add(p, add(mul(u, r * cos(tau * q / sides)), mul(v, r * k * sin(tau * q / sides)))) for q in range(sides)])
+        ids = self.sheet(rows, lambda i, j: weight(i / n) if callable(weight) else weight, slot, True, color=(lambda i, j: color(i / n)) if color else None, uv=lambda i, j: (j / sides, i / n))
+        self.f.append(tuple(ids[0][::-1])); self.f.append(tuple(ids[-1])); self.s += [slot, slot]
+
+
+class Figure:
+    def __init__(self, who, package, bones, moves, rest):
+        self.who, self.w, self.bones, self.m = who, WHO[who], bones, moves
+        self.n = {b: i for i, b in enumerate(bones)}
+        self.local = read_mesh(package, self.w["name"])
+        a = self.w["turn"] * pi / 180
+        self.turn = lambda p: (p[0] * cos(a) + p[2] * sin(a), p[1], -p[0] * sin(a) + p[2] * cos(a))
+        self.rest = [add(self.w["at"], self.turn(p)) for p in self.local[0]]
+        self.weights = self.local[3]
+        self.stand = [self.pose(p, w) for p, w in zip(self.rest, self.weights)]
+        self.joint = {b: m_at(moves[i], rest[i]) for b, i in self.n.items()}
+        self.forward, self.right = self.turn((0, 0, 1)), self.turn((-1, 0, 0))
+        self.torso = sorted({i for f, k in zip(self.local[1], self.local[2]) if k in (2, 7) for i in f})
+
+    def blend(self, w):
+        total = sum(k for _, k in w)
+        return [sum(self.m[j][i] * k for j, k in w) / total for i in range(16)]
+
+    def pose(self, p, w): return m_at(self.blend(w), p)
+    def b(self, *pairs): return [(self.n[k], v) for k, v in pairs if v > 1e-4]
+
+    def world(self, x, y, z):
+        """A place at rest: x to the figure's left, y up, z ahead."""
+        return add(self.w["at"], self.turn((x, y, z)))
+
+    def near(self, p, count=5, among=None):
+        """Bone shares of the skin around a place at rest."""
+        best = sorted((dot(sub(self.rest[i], p), sub(self.rest[i], p)), i) for i in (among or self.torso))[:count]
+        out = {}
+        for d, i in best:
+            for j, k in self.weights[i]: out[j] = out.get(j, 0) + k / (sqrt(d) + .008)
+        return list(out.items())
+
+    def chest(self, x, y, front=True):
+        """How far the body reaches ahead (or behind) at a height, seen from the front."""
+        hits = []
+        for i in self.torso:
+            q = self.local[0][i]
+            if (q[2] > 0) != front: continue
+            d = hypot(q[0] - x, q[1] - y)
+            if d < .055: hits.append((d, q[2]))
+        if not hits: return .05 if front else -.05
+        total = sum(1 / (d + .006) for d, _ in hits)
+        return sum(z / (d + .006) for d, z in hits) / total
+
+    def save(self, s, name, g, materials, smooth=True, weave=7):
+        """Take the garment out of the clash pose and give it to the scene. Its weights are written into the project afterwards."""
+        rest = [m_at(m_inv(self.blend(w)), p) for p, w in zip(g.p, g.w)]
+        add_mesh(s, name, rest, g.f, [(u * weave, v * weave) for u, v in g.uv], materials, g.s, g.c, smooth)
+        s.tool("rig_bind_automatic_weights", object=name, skeleton=self.w["name"] + " Rig")
+        LATER[name] = g.w
+        return name
+
+    def pin(self, s, name, g, materials, bone, smooth=True):
+        """Things that ride on one bone keep the place they have in the clash."""
+        add_mesh(s, name, g.p, g.f, g.uv, materials, g.s, g.c, smooth)
+        s.tool("object_attach_to_bone", action="attach", object=name, bone=bone, character=self.w["name"] + " Rig", clip="Moonlit Duel", frame=0)
+        return name
+
+
+LATER = {}
+
+
+def ribbon(g, path, side, width, weight, thick=.004, slots=(0, 0), color=None, across=4):
+    """A band of cloth along a path. side(i) is the direction across it."""
+    n, rows = len(path) - 1, []
+    for i, p in enumerate(path):
+        d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+        a = side(i / n) if callable(side) else side
+        a = unit(sub(a, mul(d, dot(a, d))))
+        w = width(i / n) if callable(width) else width
+        rows.append([add(p, mul(a, w * (k / across - .5))) for k in range(across + 1)])
+    g.solid(rows, lambda i, j: weight(i / n) if callable(weight) else weight, thick, slots, color=(lambda i, j: color(i / n, j / across)) if color else None, uv=lambda i, j: (j / across, i / n))
+
+
+def body(s, fig):
+    """The visible parts of the ready body: head, arms and boots, with the shirt widened into the under-robe."""
+    pts, faces, slots, weights = fig.local
+    m = Mesh(); m.points, m.faces = list(pts), faces
+    normal = [(0, 0, 0)] * len(pts)
+    for f in faces:
+        n = m.normal(f)
+        for i in f: normal[i] = add(normal[i], n)
+    shirt = {i for f, k in zip(faces, slots) if k in (2, 7) for i in f}
+    skin = {i for f, k in zip(faces, slots) if k == 0 for i in f}
+    moved = [add(p, mul(unit(normal[i]), .012 if i not in skin else .004)) if i in shirt else p for i, p in enumerate(pts)]
+    main = [max(w, key=lambda x: x[1])[0] for w in weights]
+    arms = {fig.n["Upper Arm.L"], fig.n["Upper Arm.R"]}
+    def hidden(f, q):  # by the trousers and sleeves
+        return q == 3 or (q in (0, 2) and all(main[i] in arms for i in f)) or q in (4,)
+    keep = [k for k, q in enumerate(slots) if not hidden(faces[k], q)]
+    used = sorted({i for k in keep for i in faces[k]})
+    at = {i: n for n, i in enumerate(used)}
+    name = fig.w["name"]
+    ident = fig.ident
+    points = [moved[i] for i in used]
+    fs = [tuple(at[i] for i in faces[k]) for k in keep]
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": [
+        {"op": "mesh.replace", "id": ident, "positions": b64("d", (v for p in points for v in p)), "counts": b64("I", map(len, fs)), "indices": b64("I", (i for f in fs for i in f)),
+         "uvs": b64("f", (v for f in fs for i in f for v in (points[i][0] * 8, points[i][1] * 8))), "materials": b64("I", [slots[k] for k in keep])},
+        {"op": "mesh.edit", "id": ident, "operation": "shadeSmooth", "target": "all"}]}))
+    s.tool("rig_bind_automatic_weights", object=name, skeleton=name + " Rig")
+    LATER[name] = [fig.weights[i] for i in used]
+
+
+def robe(s, fig, look):
+    """Jacket details: crossed collar, wide sleeves, layered sash with a knot."""
+    g, back = Wear(), mul(fig.forward, -1)
+    # Collars: a pale one inside, the broad one outside. Left over right.
+    for lift, width, slot, inward in ((.017, .034, 2, .016), (.023, .046, 1, 0)):
+        for k in (1, -1):
+            if k == 1: ends = [(0, 1.515, None), (.055, 1.512, None), (.080, 1.488, .035), (.072, 1.43, 1), (.035, 1.33, 1), (-.020, 1.22, 1), (-.075, 1.11, 1), (-.10, 1.03, 1)]
+            else: ends = [(0, 1.515, None), (-.055, 1.512, None), (-.080, 1.488, .035), (-.072, 1.43, 1), (-.035, 1.33, 1), (.020, 1.22, 1), (.060, 1.13, 1)]
+            y0 = fig.w["height"] / 1.8
+            path = []
+            for x, y, z in ends:
+                x -= k * inward * (1 if y < 1.46 else .6)
+                y *= y0
+                if z is None: z = -.066 + (.030 if x else 0)
+                elif z == 1: z = fig.chest(x, y) + lift + (.005 if k == 1 else 0)
+                path.append((x, y, z))
+            path = spline(path, 18)
+            n = len(path) - 1
+            rows, share = [], []
+            for i, p in enumerate(path):
+                d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+                out = unit((p[0] * .9, .35 if i < 5 else .1, p[2] + (.02 if i > 4 else 0)))
+                a = unit(cross(d, out))
+                rows.append([add(p, add(mul(a, width * (q / 2 - .5)), mul(out, -.010 * (q - 1) ** 2))) for q in range(3)])
+                share.append([fig.near(fig.world(*q)) for q in rows[-1]])
+            posed = [[fig.pose(fig.world(*q), w) for q, w in zip(r, ws)] for r, ws in zip(rows, share)]
+            g.sheet(posed, lambda i, j: share[i][j], slot, flip=k < 0, uv=lambda i, j: (j / 4 * .2, i / 8))
+    # Sleeves hang from the arm and trail behind the blow.
+    for side in ("L", "R"):
+        A, E, H = (fig.joint[f"{b}.{side}"] for b in ("Upper Arm", "Forearm", "Hand"))
+        S = fig.joint[f"Shoulder.{side}"]
+        path = spline([mix(A, S, .42), mix(A, E, .12), mix(A, E, .55), E, mix(E, H, .40), mix(E, H, .72)], 15)
+        n, rows, lining = 15, [], []
+        sagdir = unit(add((0, -1, 0), mul(back, look["trail"] * (1.0 if side == "R" else .8))))
+        for i, p in enumerate(path):
+            t = i / n
+            d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+            u = unit(sub(sagdir, mul(d, dot(sagdir, d))))
+            v = cross(d, u)
+            r0 = lerp(.078, .066, smoothstep(0, .35, t)) + .008 * smoothstep(.6, 1, t)
+            sag = look["sleeve"] * smoothstep(.22, 1, t) ** 1.25
+            row = []
+            for j in range(18):
+                a = tau * j / 18
+                c = max(0, cos(a))
+                fold = 1 + .075 * sin(5 * a + 9 * t + (0 if side == "L" else 2)) * smoothstep(.1, .5, t) + .045 * sin(26 * t + 2.2 * sin(a)) * (1 - .4 * t)
+                r = r0 * fold
+                q = add(p, add(mul(u, r * cos(a) + sag * c ** 1.7), mul(v, r * sin(a) * (1 - .35 * c * smoothstep(.4, 1, t)))))
+                q = add(q, mul(d, -.05 * c ** 2 * smoothstep(.8, 1, t) + .012 * sin(4 * a) * t))
+                row.append(add(q, mul(back, .035 * sin(8 * t + 2 * c) * c * t)))
+            rows.append(row)
+        def share(i, j, L=len(path) - 1):
+            t = i / L
+            e, sh = smoothstep(.42, .66, t), 1 - smoothstep(0, .16, t)
+            return fig.b((f"Shoulder.{side}", .6 * sh), (f"Upper Arm.{side}", (1 - e) * (1 - .6 * sh)), (f"Forearm.{side}", e))
+        g.sheet(rows, share, lambda i, j: 1 if i > n - 2 else 0, True, uv=lambda i, j: (j / 9, i / 8))
+        inside = []
+        for i in range(n, n - 8, -1):
+            c = tuple(sum(q[k] for q in rows[i]) / 18 for k in range(3))
+            inside.append([mix(q, c, .05 if i < n else 0) for q in rows[i]])
+        g.sheet(inside, lambda i, j: share(n - i, j), 2, True)
+    # Sash, wrapped three times, and its knot.
+    y0 = 1.035 * fig.w["height"] / 1.8
+    ring = []
+    for j in range(20):
+        a = tau * j / 20
+        reach = max((dot((fig.local[0][i][0], fig.local[0][i][2]) + (0,), (sin(a), cos(a), 0)) for i in fig.torso if abs(fig.local[0][i][1] - y0) < .07), default=.14)
+        ring.append((sin(a) * (reach + .020), cos(a) * (reach + .020)))
+    for k in range(3): ring = [mul(add(add((*ring[j - 1], 0), mul((*ring[j], 0), 2)), (*ring[(j + 1) % 20], 0)), .25)[:2] for j in range(20)]
+    prof = [(-.072, -.010), (-.062, .007), (-.030, .006), (-.024, -.002), (-.016, .010), (.016, .010), (.024, -.002), (.030, .006), (.062, .007), (.072, -.010)]
+    rows = [[(x * (1 + o / .15), y0 + y + .010 * sin(tau * j / 20 + .6) + .005 * sin(tau * j / 10 * 3 + y * 60), z * (1 + o / .15)) for j, (x, z) in enumerate(ring)] for y, o in prof]
+    hips = lambda i, j: fig.b(("Hips", .55), ("Spine", .45))
+    g.sheet([[fig.pose(fig.world(*q), hips(0, 0)) for q in r] for r in rows], hips, lambda i, j: 1 if 3 <= i <= 5 else 3, True, uv=lambda i, j: (j / 6, i / 12))
+    fig.waist = lambda a, drop=0.0, out=0.0: fig.pose(fig.world(*(lambda q: (q[0] * (1 + out / .15), y0 + drop, q[1] * (1 + out / .15)))(tuple(lerp(ring[int(a / tau * 20) % 20][k], ring[(int(a / tau * 20) + 1) % 20][k], a / tau * 20 % 1) for k in (0, 1)))), fig.b(("Hips", .55), ("Spine", .45)))
+    fig.save(s, look["robe"], g, look["cloth"])
+
+
+def hakama(s, fig, look):
+    """Wide pleated trousers, one tube for each leg, pressed against the front of the leg and streaming behind it."""
+    g, back = Wear(), mul(fig.forward, -1)
+    up = unit(sub(fig.joint["Spine"], fig.joint["Hips"]))
+    for side, k in (("L", 1), ("R", -1)):
+        H, K, A = (fig.joint[f"{b}.{side}"] for b in ("Thigh", "Shin", "Foot"))
+        rest_side = mul(fig.right, -k)
+        top = add(add(fig.joint["Hips"], mul(up, .115)), mul(rest_side, .052))
+        end = add(A, mul(unit(sub(A, K)), .010))
+        path = spline([top, add(mix(H, fig.joint["Hips"], .25), mul(up, .02)), mix(H, K, .35), mix(H, K, .75), K, mix(K, A, .45), end], 15)
+        n, m, rows = 15, 36, []
+        for i, p in enumerate(path):
+            t = i / n
+            d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+            d = unit(add(d, (0, -.8 * smoothstep(.55, 1, t), 0)))
+            u = unit(sub(back, mul(d, dot(back, d))))  # behind the leg
+            v = cross(d, u)
+            r = lerp(.112, .150, smoothstep(0, .30, t)) + look["wide"] * smoothstep(.25, 1, t)
+            stream = look["stream"] * smoothstep(.35, 1, t) ** 1.4
+            row = []
+            for j in range(m):
+                a = tau * j / m
+                b = (1 + cos(a)) / 2
+                pleat = (abs((j * 9 / m + .125) % 1 - .5) * 2 - .5) * 2
+                depth = lerp(.05, .105, smoothstep(.0, .8, t)) * (.55 + .45 * b)
+                rr = r * (1 + depth * pleat + .05 * sin(2 * a + 7 * t + k) * t)
+                q = add(p, add(mul(u, rr * cos(a) + stream * b ** 1.6), mul(v, rr * sin(a) * .92)))
+                q = add(q, mul(d, .030 * sin(3 * a + k) * smoothstep(.75, 1, t) - .10 * stream * b))
+                q = (q[0], q[1] + stream * .42 * b ** 2 * smoothstep(.5, 1, t), q[2] + .03 * sin(6 * t + a) * b * t)
+                row.append((q[0], max(q[1], .035), q[2]))
+            rows.append(row)
+        def share(i, j):
+            t = i / n
+            h, kn = 1 - smoothstep(.02, .30, t), smoothstep(.56, .80, t)
+            return fig.b(("Hips", h), (f"Thigh.{side}", (1 - h) * (1 - kn)), (f"Shin.{side}", (1 - h) * kn))
+        g.sheet(rows, share, lambda i, j: 1 if i >= n - 1 else 0, True, uv=lambda i, j: (j / 8, i / 8))
+        inside = [[mix(q, tuple(sum(z[c] for z in rows[i]) / m for c in range(3)), .035 if i < n else 0) for q in rows[i]] for i in range(n, n - 4, -1)]
+        g.sheet(inside, lambda i, j: share(n - i, j), 2, True)
+    for side, k in (("L", 1), ("R", -1)):
+        x0 = k * .098
+        def share(p):
+            z = p[2]
+            t = smoothstep(.085, .125, z)
+            return fig.b((f"Foot.{side}", 1 - t), (f"Toes.{side}", t))
+        def lay(rows, slot, around=True, flip=False):
+            ws = [[share(q) for q in r] for r in rows]
+            g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], slot, around, flip)
+        def foot(z, wide, tall, y): return [(x0 + wide * cos(tau * j / 8) * (1 + .10 * k * cos(tau * j / 8) * (z > .08)), y + tall * sin(tau * j / 8), z) for j in range(8)]
+        lay([foot(*q) for q in ((-.074, .004, .004, .050), (-.070, .024, .026, .050), (-.050, .034, .040, .058), (-.01, .038, .052, .068), (.05, .041, .040, .056), (.11, .045, .026, .044), (.16, .042, .021, .039), (.188, .030, .015, .034), (.198, .006, .004, .030))], 3, flip=True)
+        lay([[(x0 + r * cos(tau * j / 8), y, -.012 + r * 1.1 * sin(tau * j / 8)) for j in range(8)] for y, r in ((.07, .042), (.13, .039), (.22, .047))], 3, flip=True)
+        sole = lambda r, y: [(x0 + r * cos(a) * (.040 + .010 * sin(a)), y, .062 + r * .142 * sin(a)) for a in (tau * j / 12 for j in range(12))]
+        lay([sole(1.0, 0), sole(1.0, .017), sole(.05, .018)], 4, flip=True)
+        for z in (.045, .105): lay([[(x0 + cos(a) * .047, .030 + sin(a) * (.062 if z < .1 else .046), z + d + .02 * sin(a)) for d in (-.008, .008)] for a in (pi * j / 6 for j in range(7))], 2, False)
+    fig.save(s, look["hakama"], g, look["trousers"])
+
+
+def tails(s, fig, look):
+    """The long skirts of the coat, split behind and at both sides, thrown back by the charge."""
+    g, back, side = Wear(), mul(fig.forward, -1), mul(fig.right, -1)
+    for p, (a0, a1, long, lift, spread, phase) in enumerate(look["tails"]):
+        n, m, rows = 17, 9, []
+        for j in range(m + 1):
+            u = j / m
+            a = lerp(a0, a1, u) % tau
+            q = fig.waist(a, -.03, .012)
+            out = unit(add(mul(side, sin(a)), mul(fig.forward, cos(a))))
+            col, reach = [q], long * (1 + .10 * sin(u * 5 + phase)) / n
+            for i in range(1, n + 1):
+                t = i / n
+                fly = smoothstep(.06, .75, t)
+                d = add(mul((0, -1, 0), lerp(1.0, .15, fly)), add(mul(back, lerp(.10, 1.0, fly)), mul(out, lerp(.42, spread, fly))))
+                d = add(d, (0, lift * fly + .62 * sin(8.0 * t + phase + 1.7 * u) * smoothstep(.15, .8, t), 0))
+                d = add(d, mul(fig.right, .55 * sin(6.2 * t + phase * 1.7 + 4 * u) * smoothstep(.2, 1, t)))
+                q = add(q, mul(unit(d), reach))
+                q = add(q, mul(out, .010 * sin(u * tau * 2.5 + phase) * smoothstep(0, .4, t)))
+                col.append(q)
+            rows.append(col)
+        grid = [[rows[j][i] for j in range(m + 1)] for i in range(n + 1)]
+        hem = lambda i, j: 2 if i >= n - 1 or j == 0 or j == m - 1 else 0
+        lining = lambda i, j: 2 if i >= n - 1 or j == 0 or j == m - 1 else 1
+        share = lambda i, j: fig.b(("Hips", lerp(.55, 1, smoothstep(0, .2, i / n))), ("Spine", lerp(.45, 0, smoothstep(0, .2, i / n))))
+        g.solid(grid, share, .008, (hem, lining, 2), uv=lambda i, j: (lerp(0, .9, j / m), 1 - i / n), flip=look.get("flip", False))
+    fig.save(s, look["coat"], g, look["coats"], weave=1)
+
+
+def streamers(s, fig, look):
+    """Sash ends, scarf or headband ends: long narrow cloth that shows the wind."""
+    back, side = mul(fig.forward, -1), mul(fig.right, -1)
+    parts = {bone: Wear() for bone, *_ in look["streams"]}
+    for bone, start, long, width, slot, lift, drift, waves, phase in look["streams"]:
+        q = start(fig) if callable(start) else start
+        g = parts[bone]
+        path, n = [q], 20
+        for i in range(1, n + 1):
+            t = i / n
+            d = add(mul(back, 1), add(mul(side, drift + .55 * sin(waves * t * 1.1 + phase * 1.3) * smoothstep(0, .3, t)), (0, lift + .75 * sin(waves * t + phase) * smoothstep(0, .25, t) - .35 * (1 - t), 0)))
+            q = add(q, mul(unit(d), long / n))
+            path.append(q)
+        turn = lambda t: unit(add(mul(side, cos(2.6 * t + phase)), (0, sin(2.6 * t + phase) + .35, 0)))
+        ribbon(g, path, turn, lambda t: width * (.55 + .45 * smoothstep(0, .18, t)) * (1 + .12 * sin(9 * t)), fig.b((bone, 1)), .005, (slot, slot), across=2)
+    for bone, m in look.get("knots", ()): m(parts[bone], fig)
+    for bone, g in parts.items():
+        fig.pin(s, look["names"][bone], g, look["ribbons"], bone)
+        s.modifier(look["names"][bone], "subdivide", levels=1)
+        s.tool("modifier_shape", object=look["names"][bone], kind="waves", settings={"shape": "rows", "height": .016 if bone != "Head" else .007, "length": .55 if bone != "Head" else .3, "speed": 1.6, "angle": 0, "up": "y"})
+
+
+def ball(g, at, size, weight, slot=0, turn=(0, 0, 0), sides=8):
+    m = sphere(1, sides, sides // 2 + 2)
+    base = len(g.p)
+    for p in m.points: g.point(add(at, rotate((p[0] * size[0], p[1] * size[1], p[2] * size[2]), turn)), weight, (p[0], p[1]))
+    for f in m.faces: g.f.append(tuple(base + i for i in f)); g.s.append(slot)
+
+
+def hair(s, fig, look):
+    """A high tail that streams behind, a tied root, and loose locks around the face."""
+    g, back, side = Wear(), mul(fig.forward, -1), mul(fig.right, -1)
+    rng = random.Random(look["seed"])
+    H = fig.n["Head"]
+    head = lambda x, y, z: m_at(fig.m[H], fig.world(x, y * fig.w["height"] / 1.8, z))
+    w = [(H, 1.0)]
+    out = lambda *v: m_dir(fig.m[H], fig.turn(v))
+    root, axis = head(0, 1.782, -.112), unit(out(0, .50, -.86))
+    tie = add(root, mul(axis, .026))
+    g.tube([sub(root, mul(axis, .035)), root, tie, add(tie, mul(axis, .035))], lambda t: .038 - .008 * sin(pi * min(1, t * 1.4)), w, 14, 0)
+    for k in range(3): g.tube([add(tie, add(mul(axis, .009 * (k - 1)), rotate_about((.0285, 0, 0), axis, tau * q / 10))) for q in range(11)], lambda t: .0062, w, 4, 1)
+    top = add(tie, mul(axis, .035))
+    for k in range(look["strands"]):
+        a, r = rng.uniform(0, tau), .020 * sqrt(rng.random())
+        off = rotate_about((r, 0, 0), axis, a)
+        long, phase = look["tail"] * rng.uniform(.62, 1.05), look["phase"] + rng.uniform(-.35, .35)
+        q, path, n = add(sub(top, mul(axis, .02)), off), [], 8
+        spread = (rng.gauss(0, .10), rng.gauss(0, .13))
+        for i in range(n + 1):
+            t = i / n
+            path.append(q)
+            fly = smoothstep(0, .30, t)
+            d = add(mul(axis, 1.1 * (1 - fly)), mul(add(mul(back, 1), add(mul(side, spread[0] * 1.4 + .30 * sin(4.2 * t + phase)), (0, look["rise"] + spread[1] + .52 * sin(5.6 * t + phase) - .15 * t, 0))), fly))
+            q = add(q, mul(unit(d), long / n))
+        fat = rng.uniform(.013, .024)
+        g.tube(path, lambda t: fat * (.75 + .5 * sin(pi * min(1, t * 1.5))) * (1 - .97 * smoothstep(.45, 1, t)) + .0004, w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .55)
+    # Hair swept back over the skull to the tie, so that the ready cap turns into real strands.
+    for k in range(34):
+        a = lerp(-2.75, 2.75, k / 33) + rng.uniform(-.04, .04)
+        low = lerp(.62, -.12, smoothstep(.5, 1.5, abs(a))) + rng.uniform(-.02, .02)
+        pts = []
+        for i in range(6):
+            t = i / 5
+            e = lerp(low, 1.25, t ** .9)
+            x, y, z = sin(a) * cos(e), sin(e), cos(a) * cos(e)
+            p = (x * .1085, 1.695 + y * .128, -.018 + z * (.126 if z > 0 else .134))
+            pts.append(mix(p, (0, 1.775, -.115), smoothstep(.45, 1, t)))
+        g.tube([head(*p) for p in pts], lambda t: .0150 * (.35 + .65 * sin(pi * min(1, .12 + t))) , w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .6)
+    # Loose locks: forehead and temples, blown back.
+    for x, y, z, dx, dy, dz, long, fat in look["locks"]:
+        q, path = head(x, y, z), []
+        d0 = unit(out(dx, dy, dz))
+        ph = rng.uniform(0, 3)
+        for i in range(7):
+            t = i / 6
+            path.append(q)
+            d = add(mul(d0, 1 - .75 * t), add(mul(back, look["blow"] * t * 1.5), (0, .28 * sin(5 * t + ph), 0)))
+            q = add(q, mul(unit(d), long / 6))
+        g.tube(path, lambda t: fat * (.6 + .4 * sin(pi * min(1, t * 2))) * (1 - .95 * smoothstep(.35, 1, t)) + .0004, w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .45)
+    fig.pin(s, look["mane"], g, ["Hair", look["tie"], "Hair Shine"], "Head")
+    s.modifier(look["mane"], "subdivide", levels=1)
+    s.tool("modifier_shape", object=look["mane"], kind="waves", settings={"shape": "rows", "height": .007, "length": .5, "speed": 1.4, "angle": 0, "up": "y"})
+
+
+def rotate_about(p, axis, a):
+    """Turn a point that lies across the axis: its x runs along one side of the axis."""
+    u, v = frame(axis)
+    return mul(add(mul(u, cos(a)), mul(v, sin(a))), p[0])
+
+
+def sword(length_=.80, wrap=0):
+    """Along +Y from the middle of the right hand, edge toward +X. Slots: 0 steel, 1 polished edge, 2 fittings, 3 wrap, 4 ray skin."""
+    m = Mesh()
+    # Blade: ridge line, tempered edge, soft curve toward the back and a clean point.
+    rows, n = [], 32
+    y0 = .072
+    for i in range(n + 1):
+        t = i / n
+        tip = clamp((t - .925) / .075)
+        w = lerp(.0335, .0240, t)
+        bend = -.026 * (1 - (2 * t - 1.0) ** 2) + .0
+        x_edge, x_back = w * .52 + bend, -w * .48 + bend
+        x_edge = lerp(x_edge, x_back + .0008, tip ** 1.7)
+        h = lerp(.0040, .0029, t) * (1 - .92 * tip ** 1.4)
+        ridge = lerp(x_back, x_edge, .30)
+        temper = lerp(x_back, x_edge, .70 + .035 * sin(i * 1.7) + .02 * sin(i * 3.1))
+        k = (x_edge - temper) / max(1e-6, x_edge - ridge)
+        y = y0 + length_ * t
+        rows.append([(x_edge, y, 0), (temper, y, h * k), (ridge, y, h), (x_back + .0004, y, h * .62), (x_back, y, 0), (x_back + .0004, y, -h * .62), (ridge, y, -h), (temper, y, -h * k)])
+    for a, b in zip(rows, rows[1:]):
+        for j in range(8):
+            q = [a[j], a[(j + 1) % 8], b[(j + 1) % 8], b[j]]
+            m.face([m.point(p) for p in q][::-1], 1 if j in (0, 7) else 0, False)
+    m.face([m.point(p) for p in rows[-1]], 0)
+    # Collar, guard with a rounded square outline, spacers.
+    oval = lambda rx, rz, y, k=24, p=1.0: [(abs(cos(tau * i / k)) ** p * (1 if cos(tau * i / k) > 0 else -1) * rx, y, abs(sin(tau * i / k)) ** p * (1 if sin(tau * i / k) > 0 else -1) * rz) for i in range(k)]
+    def stack(rings, slot):
+        ids = m.grid(rings, True, slot, True, flip=True)
+        m.face(ids[0], slot); m.face(ids[-1][::-1], slot)
+    stack([oval(.0185, .0062, .070), oval(.0190, .0066, .073), oval(.0178, .0056, .098), oval(.0170, .0048, .100)], 2)
+    stack([oval(.036, .034, .0600, 24, .72), oval(.0385, .0365, .0615, 24, .72), oval(.0390, .0370, .0635, 24, .72), oval(.0385, .0365, .0655, 24, .72), oval(.036, .034, .0670, 24, .72)], 2)
+    stack([oval(.0225, .0155, .0670), oval(.0225, .0155, .0695)], 2)
+    stack([oval(.0225, .0155, .0575), oval(.0225, .0155, .0600)], 2)
+    # Handle with a slight waist, wrapped in crossing bands over ray skin.
+    grip = lambda y: 1 - .10 * sin(pi * clamp((y + .215) / .27))
+    lo, hi = -.205, .056
+    ys = [lerp(lo, hi, i / 16) for i in range(17)]
+    stack([oval(.0185 * grip(y), .0130 * grip(y), y, 20) for y in ys], 4)
+    turns = 8
+    for sgn in (1, -1):
+        for start in (0, pi):
+            path, rows = [], []
+            steps = turns * 5
+            for i in range(steps + 1):
+                t = i / steps
+                y, a = lerp(lo + .006, hi - .006, t), start + sgn * pi * turns * t
+                e = .0018 + .0012 * (cos(a * 1.0 + (0 if sgn > 0 else pi)) > 0)
+                c = (cos(a) * (.0185 * grip(y) + e), y, sin(a) * (.0130 * grip(y) + e))
+                rows.append([(cos(a) * (.0185 * grip(y) + e * k), y + d, sin(a) * (.0130 * grip(y) + e * k)) for d, k in ((-.0052, .4), (-.0030, 1.2), (.0030, 1.2), (.0052, .4))])
+            m.grid(rows, False, 3, True, flip=sgn > 0)
+    stack([oval(.0212, .0157, y, 24) if k else oval(.018, .0125, y, 24) for y, k in ((-.226, 0), (-.223, 1), (-.206, 1), (-.203, 0))], 2)
+    stack([oval(.0208, .0152, y, 24) for y in (.047, .049, .056, .058)], 2)
+    return m
+
+
+# ---- Painted sky -----------------------------------------------------------------
+def png(path, w, h, pixel, alpha=False):
+    """pixel(x, y) gives linear color, 0 to 1. Color is stored as sRGB."""
+    curve = [int(255 * (12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055) + .5) for c in (i / 1023 for i in range(1024))]
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            c = pixel(x, y)
+            for k in range(3): row.append(curve[max(0, min(1023, int(c[k] * 1023)))])
+            if alpha: row.append(max(0, min(255, int(c[3] * 255))))
+        rows.append(bytes(row))
+    part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if alpha else 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(rows), 9)) + part(b"IEND", b""))
+
+
+MOON = unit((.03, .105, -1.0))
+
+
+def sky_color(d):
+    """Night from teal at the rim to deep blue-green above, warm around the moon."""
+    y = d[1]
+    low, mid, high = (.030, .125, .140), (.009, .052, .068), (.0025, .014, .024)
+    c = mix(low, mid, smoothstep(-.02, .22, y)) if y < .22 else mix(mid, high, smoothstep(.22, .85, y))
+    if y < 0: c = mix(low, (.010, .030, .034), smoothstep(0, -.5, y))
+    q = acos(clamp(dot(d, MOON), -1, 1))
+    glow = .34 * exp(-(q / .185) ** 1.7) + .035 * exp(-(q / .42) ** 1.5)
+    return add(c, mul((1.0, .56, .16), glow))
+
+
+def hdr(w=512, h=256):
+    """A Radiance picture of the whole sky, packed row by row."""
+    out = [b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n", f"-Y {h} +X {w}\n".encode()]
+    from math import frexp
+    for j in range(h):
+        el = pi / 2 - pi * (j + .5) / h
+        planes = [bytearray(), bytearray(), bytearray(), bytearray()]
+        for i in range(w):
+            az = tau * ((i + .5) / w - .5)
+            d = (cos(el) * cos(az), sin(el), cos(el) * sin(az))
+            c = sky_color(d)
+            m, e = frexp(max(c))
+            k = m * 256 / max(c)
+            for q in range(3): planes[q].append(min(255, int(c[q] * k)))
+            planes[3].append(e + 128)
+        out.append(bytes((2, 2, w >> 8, w & 255)))
+        for q in planes:
+            i = 0
+            while i < w:
+                run = 1
+                while i + run < w and run < 127 and q[i + run] == q[i]: run += 1
+                if run >= 4: out.append(bytes((128 + run, q[i]))); i += run; continue
+                k = i
+                while k < w and k - i < 128 and not (k + 3 < w and q[k] == q[k + 1] == q[k + 2] == q[k + 3]): k += 1
+                out.append(bytes((k - i,)) + bytes(q[i:k])); i = k
+    return b"".join(out)
+
+
+from kit import _hash
+
+
+def picture(s, name, w, h, pixel, alpha=False):
+    path = s._temp / f"{name}.png"
+    png(path, w, h, pixel, alpha)
+    s.tool("image_add", path=str(path), name=name)
+
+
+def glowing(s, name, image, power=(1, 1, 1), blend=False):
+    """A painted surface that shines by itself and needs no light."""
+    ident = str(uuid.uuid5(uuid.NAMESPACE_URL, "MoonlitDuel/material/" + name))
+    s.tool("build_steps", label=name, steps=[
+        {"op": "material.add", "materialID": ident, "name": name, "settings": {"baseColor": [0, 0, 0, 1], "roughness": 1, "emissive": list(power), "doubleSided": True, **({"alphaMode": "blend"} if blend else {})}},
+        {"op": "material.texture", "materialID": ident, "channel": "emissive", "imageID": image},
+        *([{"op": "material.texture", "materialID": ident, "channel": "baseColor", "imageID": image}] if blend else [])])
+
+
+def card(s, name, material, center, u, v, nu=1, nv=1):
+    """A flat painted card. u and v are half its sides."""
+    pts, uvs, faces = [], [], []
+    for j in range(nv + 1):
+        for i in range(nu + 1):
+            a, b = i / nu, j / nv
+            pts.append(add(center, add(mul(u, 2 * a - 1), mul(v, 2 * b - 1)))); uvs.append((a, 1 - b))
+    for j in range(nv):
+        for i in range(nu):
+            k = j * (nu + 1) + i
+            faces.append((k, k + 1, k + nu + 2, k + nu + 1))
+    add_mesh(s, name, pts, faces, uvs, material)
+
+
+def heavens(s, eye):
+    far = 300
+    center = add(eye, mul(MOON, far))
+    r = far * .158
+    u, v = unit(cross(MOON, (0, 1, 0))), None
+    v = cross(u, MOON)
+    N = 512
+    craters = []
+    rng = random.Random(4)
+    while len(craters) < 70:
+        x, y = rng.uniform(-1, 1), rng.uniform(-1, 1)
+        if x * x + y * y < .9: craters.append((x, y, .012 + .05 * rng.random() ** 3))
+    def moon(i, j):
+        x, y = 2 * (i + .5) / N - 1, 2 * (j + .5) / N - 1
+        q = x * x + y * y
+        rr = sqrt(q)
+        if rr > 1.0: return (1, .72, .30, 0)
+        z = sqrt(1 - min(1, q))
+        k = 1 / (.55 + .45 * z)
+        a, b = x * k, y * k
+        sea = smoothstep(-.02, .34, fbm(a * 1.5 + 3.1, b * 1.5 + .4, 0, 5, 11) + .30 * exp(-((a + .28) ** 2 + (b + .30) ** 2) / .16) + .16 * exp(-((a - .42) ** 2 + (b + .05) ** 2) / .06) - .20)
+        fine = fbm(a * 9, b * 9, 0, 4, 23)
+        t = .95 - .52 * sea + .13 * fine
+        for cx, cy, cr in craters:
+            d = hypot(a - cx, b - cy) / cr
+            if d < 2.6: t += .13 * exp(-((d - 1) / .22) ** 2) - .08 * exp(-(d / .7) ** 2) + .05 * exp(-d)
+        t *= .62 + .38 * z ** .55
+        warm = mix((1.0, .60, .16), (1.0, .83, .46), clamp(t * .9))
+        low = smoothstep(-.1, 1, y)
+        warm = mix(warm, (1.0, .46, .10), .55 * low)
+        c = mul(warm, clamp(t))
+        return (*c, smoothstep(1.0, .992, rr))
+    picture(s, "Moon Face", N, N, moon, True)
+    glowing(s, "Golden Moon", "Moon Face", (1.45, 1.22, .92), True)
+    pts, uvs, faces = [center], [(.5, .5)], []
+    for i in range(96):
+        a = tau * i / 96
+        pts.append(add(center, add(mul(u, r * cos(a)), mul(v, r * sin(a))))); uvs.append((.5 + .5 * cos(a), .5 - .5 * sin(a)))
+        faces.append((0, 1 + i, 1 + (i + 1) % 96))
+    add_mesh(s, "Golden Moon", pts, faces, uvs, "Golden Moon")
+    # Stars as tiny bright cards, away from the moon.
+    pts, uvs, faces = [], [], []
+    while len(faces) < 150:
+        d = unit((rng.uniform(-1, 1), rng.uniform(.10, 1), rng.uniform(-1, 1)))
+        if acos(clamp(dot(d, MOON), -1, 1)) < .30: continue
+        a, b = frame(d); q = add(eye, mul(d, 340)); k = .10 + .30 * rng.random() ** 5
+        o = len(pts); pts += [add(q, mul(a, k)), add(q, mul(b, k)), sub(q, mul(a, k)), sub(q, mul(b, k))]; uvs += [(0, 0)] * 4; faces.append((o, o + 1, o + 2, o + 3))
+    s.material("Starlight", (0, 0, 0), 1, emissive=[1.3, 1.6, 1.7], doubleSided=True)
+    add_mesh(s, "Stars", pts, faces, uvs, "Starlight", smooth=False)
+    # Cloud bands, torn at their edges and lit gold where they cross the moon.
+    for n, (seed, thin) in enumerate(((3, 1.0), (8, .8), (15, 1.15))):
+        W, Hh = 512, 128
+        def cloud(i, j):
+            x, y = i / W, 2 * (j + .5) / Hh - 1
+            body = 1 - abs(y - .18 * noise(x * 5, seed, 0, seed)) ** 1.4 * (1.5 + .8 * noise(x * 7, 2, 0, seed))
+            f = fbm(x * 9 + seed, y * 1.6 + 2.0 * noise(x * 6, y, 0, seed + 3) * .35, 0, 6, seed + 20, .56)
+            a = smoothstep(.12, .85, body * .72 + .85 * f) * smoothstep(0, .22, x) * smoothstep(1, .78, x) * smoothstep(1, .75, abs(y))
+            thick = clamp(a * 1.1 + .4 * f)
+            rim = (1 - thick) ** 1.3
+            top = smoothstep(.6, -.7, y)
+            c = mix((.016, .052, .060), (.85, .42, .11), clamp(.16 + .75 * rim * (.55 + .45 * top)))
+            return (*c, clamp(a * .96 * thin))
+        picture(s, f"Cloud Band {n + 1}", W, Hh, cloud, True)
+        glowing(s, f"Cloud {n + 1}", f"Cloud Band {n + 1}", (1, 1, 1), True)
+    for n, (kind, x, y, w, h) in enumerate(((1, -.05, .125, .30, .021), (2, .15, .200, .24, .016), (3, -.24, .185, .26, .022), (1, .36, .115, .26, .020), (2, -.42, .10, .30, .018), (3, .10, .030, .34, .016), (1, -.62, .25, .34, .03), (2, .70, .27, .36, .03))):
+        d = unit((x, y, -1))
+        q = add(eye, mul(d, 262 - 5 * n))
+        a = unit(cross(d, (0, 1, 0)))
+        card(s, f"Cloud {n + 1}", f"Cloud {kind}", q, mul(a, 262 * w * (1 if n % 2 else -1)), mul(cross(a, d), 262 * h))
+    # Mountain layers with valleys full of mist.
+    layers = [(-235, 24, 3, .030, (.105, .215, .215), (.42, .36, .20)), (-190, 20, 9, .036, (.060, .145, .152), (.27, .30, .22)), (-145, 15, 14, .045, (.032, .092, .102), (.155, .235, .215)), (-100, 9.5, 21, .06, (.016, .054, .064), (.085, .175, .175)), (-62, 5.0, 33, .09, (.0075, .028, .036), (.045, .115, .122))]
+    for n, (z, tall, seed, f, dark, mist) in enumerate(layers):
+        W, Hh = 8, 128
+        def tone(i, j, dark=dark, mist=mist):
+            t = 1 - (j + .5) / Hh
+            return mix(mist, dark, smoothstep(.10, .86, t))
+        picture(s, f"Mist {n + 1}", W, Hh, tone)
+        glowing(s, f"Mountain Haze {n + 1}", f"Mist {n + 1}")
+        pts, uvs, faces, K = [], [], [], 160
+        wide, base = -z * 1.7, -tall * .9 - 2
+        reach = lambda q: (abs(q) * .42 + .58 * abs(q) ** 3) * (1 if q > 0 else -1)
+        for i in range(K + 1):
+            x = wide * reach(2 * i / K - 1)
+            gap = 1 - .52 * exp(-((x / -z - .03) / .16) ** 2)  # a lower saddle in front of the moon
+            y = (tall * (1.35 * ridged(x * f * .75 + seed, seed * 1.3, 0, 7, seed, .55) - .28) + tall * .25 * noise(x * f * .3, 5, 0, seed)) * gap - (.16 * tall if n > 2 else 0)
+            back = z - .25 * abs(x) * 0
+            for k in range(2):
+                v_ = k
+                pts.append((x, lerp(base, y, v_), back)); uvs.append((i / K, 1 - clamp((lerp(base, y, v_) - base) / (tall * 1.25 - base))))
+        for i in range(K):
+            for k in range(1):
+                a = i * 2
+                faces.append((a, a + 2, a + 3, a + 1))
+        add_mesh(s, f"Mountains {n + 1}", pts, faces, uvs, f"Mountain Haze {n + 1}")
+
+
+# ---- The ridge --------------------------------------------------------------------
+def ground(x, z):
+    flat = smoothstep(2.6, 1.2, hypot(x * .75, z * 1.4))
+    y = .14 * fbm(x * .5, z * .5, 0, 4, 3) - .05
+    y += -.030 * max(0, z) ** 1.5 - .32 * max(0, -z - 2.2) ** 1.6 - .012 * max(0, abs(x) - 3) ** 2
+    y += .35 * smoothstep(3.0, 5.2, x) * smoothstep(1.5, -.5, z)
+    return lerp(y, -.004, flat)
+
+
+def ridge():
+    m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 34, 21)
+    return m.bend(lambda x, y, z: (x, y, z - 1.0))
+
+
+def blades(m, rng, count, radius, tall, lean, segs=4, width=.007, col=None):
+    for _ in range(count):
+        a, r = rng.uniform(0, tau), radius * sqrt(rng.random())
+        x, z = r * cos(a), r * sin(a)
+        h, w = tall * rng.uniform(.55, 1.1), width * rng.uniform(.7, 1.3)
+        b = lean * rng.uniform(.7, 1.35)
+        dz, tw = rng.uniform(-.25, .25), rng.uniform(-.9, .9)
+        pts, q, ang = [], (x, -.03, z), rng.uniform(-.05, .25)
+        for i in range(segs + 1):
+            t = i / segs
+            pts.append((q, w * (1 - t ** 2.2)))
+            ang += b / segs * (.5 + t)
+            q = add(q, mul((sin(ang), cos(ang), dz * t), h / segs))
+        rows = [(add(p, (0, 0, k * cos(tw))), add(p, (0, 0, -k * cos(tw)))) if i < segs else (p, p) for i, (p, k) in enumerate(pts)]
+        rows = [((p[0] + k * sin(tw), p[1], p[2] + k * cos(tw)), (p[0] - k * sin(tw), p[1], p[2] - k * cos(tw))) for p, k in pts]
+        ids = []
+        for i, (l, rr) in enumerate(rows):
+            if col: m.now = col(i / segs, rng)
+            ids.append((m.point(l), m.point(rr)))
+        for (l, rr), (l2, r2) in zip(ids, ids[1:]): m.face((l, rr, r2, l2), 0, True)
+
+
+class Tint(Mesh):
+    """A Mesh whose points carry a linear color. Set .now before adding points."""
+    def __init__(self, now=(1, 1, 1)):
+        super().__init__()
+        self.now, self.colors = now, []
+
+    def point(self, p):
+        self.colors.append(self.now)
+        return super().point(p)
+
+
+def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), uv=lambda p: (p[0], p[2]), smooth=True):
+    add_mesh(s, name, m.points, m.faces, [uv(p) for p in m.points], materials, m.slots, getattr(m, "colors", None), smooth)
+    s.place(name, at, rot, scale)
+
+
+def silver_grass(seed, plumes=7):
+    """A clump of susuki: arching leaves and feathery heads that the wind lays toward +X. Slots: 0 leaf, 1 plume."""
+    rng = random.Random(seed)
+    m = Tint()
+    leaf = lambda t, r: mix((.012, .036, .034), (.115, .185, .165), t)
+    blades(m, rng, 40, .16, .80, 1.55, 4, .0065, leaf)
+    for _ in range(plumes):
+        a, r = rng.uniform(0, tau), .10 * sqrt(rng.random())
+        h, lean, dz = rng.uniform(.85, 1.22), rng.uniform(.55, .95), rng.uniform(-.22, .22)
+        q, path, ang, n = (r * cos(a), -.02, r * sin(a)), [], rng.uniform(0, .15), 9
+        for i in range(n + 1):
+            path.append(q); ang += lean / n * (.4 + 1.5 * i / n)
+            q = add(q, mul((sin(ang), cos(ang), dz * i / n), h / n))
+        m.now = (.22, .24, .17)
+        w = .0022
+        ids = [(m.point(add(p, (0, 0, w))), m.point(sub(p, (0, 0, w)))) for p in path]
+        for (l, k), (l2, k2) in zip(ids, ids[1:]): m.face((l, k, k2, l2), 0, True)
+        for k in range(22):  # feathers of the head
+            t = lerp(.68, 1.0, k / 21)
+            i = min(int(t * n), n - 1)
+            p, d = mix(path[i], path[i + 1], t * n - i), unit(sub(path[i + 1], path[i]))
+            a = k * 2.4
+            u, v = frame(d)
+            out = add(mul(u, cos(a)), mul(v, sin(a)))
+            long = .115 * (1 - .62 * (t - .68) / .32) * rng.uniform(.8, 1.2)
+            g, ang2 = p, 0
+            pts = [p]
+            for e in range(3):
+                f = add(add(mul(d, .9), mul(out, .55 - .16 * e)), (.55 + .25 * e, -.12 * e, 0))
+                g = add(g, mul(unit(f), long / 3)); pts.append(g)
+            side = unit(cross(d, out))
+            wd = (.0025, .0068, .0055, .0006)
+            ids = []
+            for e, g in enumerate(pts):
+                m.now = mix((.40, .42, .38), (.82, .86, .82), e / 3)
+                ids.append((m.point(add(g, mul(side, wd[e]))), m.point(sub(g, mul(side, wd[e])))))
+            for (l, r_), (l2, r2) in zip(ids, ids[1:]): m.face((l, r_, r2, l2), 1, True)
+    return m
+
+
+def short_grass(seed):
+    rng = random.Random(seed)
+    m = Tint()
+    blades(m, rng, 170, .36, .27, 1.35, 3, .0060, lambda t, r: mix((.008, .026, .025), (.095, .160, .140), t))
+    return m
+
+
+def maple_leaf():
+    """Seven slender lobes, cupped, about one unit wide."""
+    line = []
+    for k in range(7):
+        a = (k - 3) * .66
+        long = (1.0, .92, .70, .42)[abs(k - 3)]
+        line += [(a - .31, long * .34), (a - .10, long * .70), (a, long)]
+    line += [(3 * .66 + .34, .16)]
+    pts = [(0, 0, 0)] + [(sin(a) * r * .5, .10 * r * r + .03 * cos(3 * a), cos(a) * r * .5) for a, r in line]
+    pts += [(.006, .0, -.42), (-.006, .0, -.42), (0, .001, 0)]
+    n = len(line)
+    faces = [(0, i + 1, i + 2) for i in range(n - 1)] + [(0, n, 1)] + [(n + 3, n + 1, n + 2)]
+    return pts, faces
+
+
+def leaves(rng, places):
+    """places: (x, y, z, size)."""
+    lp, lf = maple_leaf()
+    m = Tint()
+    for x, y, z, k in places:
+        turn = [rng.uniform(0, 360) for _ in range(3)]
+        curl = rng.uniform(.6, 2.6)
+        m.now = mix((.42, .012, .008), (.86, .085, .020), rng.random())
+        base = len(m.points)
+        for p in lp: m.point(add((x, y, z), rotate(mul((p[0], p[1] * curl, p[2]), k), turn)))
+        for f in lf: m.face([base + i for i in f], 0, False)
+    return m
+
+
+def old_pine():
+    """A wind-bent pine. Slots: 0 bark, 1 needles."""
+    m, pads = Tint(), []
+    def limb(path, radii, sides):
+        n = len(path) - 1
+        u, rows = None, []
+        for i, p in enumerate(path):
+            d = unit(sub(path[min(n, i + 1)], path[max(0, i - 1)]))
+            u = frame(d)[0] if u is None else unit(sub(u, mul(d, dot(u, d))))
+            v = cross(d, u)
+            row = []
+            for k in range(sides):
+                a = tau * k / sides
+                r = radii(i / n) * (1 + .16 * noise(cos(a) * 2.3 + p[0] * 2, sin(a) * 2.3, p[1] * 4 + p[2], 3) + .10 * sin(3 * a + 5 * i / n))
+                row.append(add(p, add(mul(u, r * cos(a)), mul(v, r * sin(a)))))
+            rows.append(row)
+        ids = []
+        for i, row in enumerate(rows):
+            r_ = []
+            for k, p in enumerate(row):
+                m.now = mul((.105, .066, .046), .65 + .6 * clamp(.5 + .9 * noise(p[0] * 14, p[1] * 7, p[2] * 14, 8)))
+                r_.append(m.point(p))
+            ids.append(r_)
+        for a, b in zip(ids, ids[1:]):
+            for k in range(sides): m.face((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]), 0, True)
+        m.face(ids[-1], 0, True)
+    trunk = spline([(0, -.3, 0), (.05, .25, .02), (-.22, .85, .05), (-.52, 1.45, .0), (-.30, 2.05, -.12), (-.42, 2.60, -.05), (-.95, 2.95, .05), (-1.45, 3.05, .10)], 40)
+    limb(trunk, lambda t: lerp(.20, .035, t ** .8) + .12 * max(0, .12 - t) / .12, 9)
+    arms = [(13, (-1.0, .30, .45), 1.05), (17, (.75, .38, -.35), 1.0), (22, (-1.0, .25, -.3), 1.15), (25, (.9, .32, .3), .95), (29, (-.6, .22, .7), .9), (32, (.35, .5, -.6), .8), (35, (-1, .15, -.35), .8), (38, (-.8, .4, .5), .6), (40, (-1, .05, 0), .45)]
+    for i, d, long in arms:
+        p0, d = trunk[i], unit(d)
+        bend = [add(p0, add(mul(d, long * t), (0, -.16 * sin(pi * t) * long + .10 * t * t, .07 * sin(5 * t + i)))) for t in (0, .25, .5, .75, 1)]
+        path = spline(bend, 12)
+        limb(path[::2], lambda t: lerp(.040, .010, t), 5)
+        for j, k in ((4, .62), (8, 1.0), (12, .85)): pads.append((path[j], atan2(-d[2], d[0]) * 180 / pi, k * (.75 + .35 * long)))
+    return m, pads
+
+
+def pine_pad(seed):
+    """A flat cloud of needles on a forked twig, about half a meter wide. Slots: 0 bark, 1 needles."""
+    rng = random.Random(seed)
+    m = Tint()
+    for _ in range(46):
+        a, r = rng.uniform(0, tau), .30 * sqrt(rng.random())
+        p = (r * cos(a) * 1.15, .085 * (1 - (r / .30) ** 2) + rng.uniform(-.02, .02), r * sin(a) * .9)
+        d = unit((cos(a) * r * 3, .85, sin(a) * r * 3))
+        u, v = frame(d)
+        for k in range(8):
+            b = tau * k / 8 + rng.uniform(-.3, .3)
+            e = unit(add(mul(d, rng.uniform(.3, 1.1)), add(mul(u, cos(b)), mul(v, sin(b)))))
+            side = unit(cross(e, (rng.uniform(-1, 1), .3, rng.uniform(-1, 1))))
+            m.now = (.010, .036, .026); a_, b_ = m.point(add(p, mul(side, .0055))), m.point(sub(p, mul(side, .0055)))
+            m.now = (.050, .125, .070); c_ = m.point(add(p, mul(e, rng.uniform(.10, .16))))
+            m.face((a_, b_, c_), 1, False)
+    return m
+
+
+def sparks():
+    """Hot steel thrown off where the blades meet: thin streaks and a small star."""
+    rng = random.Random(12)
+    m = Mesh()
+    for k in range(44):
+        d = unit((rng.gauss(0, 1), rng.gauss(.35, .9), rng.gauss(0, .7)))
+        a = .035 + .34 * rng.random() ** 1.8
+        long, w = rng.uniform(.018, .085), rng.uniform(.0009, .0021)
+        u, v = frame(d)
+        drop = lambda r: add(mul(d, r), (0, -.55 * r * r, 0))
+        p, q, e = drop(a), drop(a + long * .7), drop(a + long)
+        ring = [m.point(add(q, add(mul(u, w * cos(tau * i / 3)), mul(v, w * sin(tau * i / 3))))) for i in range(3)]
+        tip, tail = m.point(e), m.point(p)
+        for i in range(3):
+            m.face((ring[i], ring[(i + 1) % 3], tip), 0); m.face((ring[(i + 1) % 3], ring[i], tail), 0)
+    for k in range(10):
+        a = pi * k / 5 + .2
+        r = (.105, .045)[k % 2] * rng.uniform(.8, 1.2)
+        c, s_ = cos(a), sin(a)
+        ids = [m.point(q) for q in ((c * r, s_ * r, 0), (-s_ * .0032, c * .0032, 0), (s_ * .0032, -c * .0032, 0), (0, 0, .0032), (0, 0, -.0032))]
+        for i, j in ((1, 3), (3, 2), (2, 4), (4, 1)): m.face((ids[0], ids[i], ids[j]), 0)
+    return m
+
+
+def share_body(package, scene, files):
+    """Both fighters have the same build, so the second one uses the mesh of the first."""
+    a, b = (objects(scene)[w["name"]] for w in WHO.values())
+    old = b["meshID"]
+    b["meshID"] = a["meshID"]
+    scene["resources"]["meshIDs"].remove(old)
+    scene["resources"].get("meshNames", {}).pop(old, None)
+    return f"meshes/{old}.mpmesh"
+
+
+# ---- Cloth pictures ---------------------------------------------------------------
+def leaf_shape(x, y):
+    """How deep inside a maple leaf of radius 1 a place is; below 0 is outside."""
+    r, a = hypot(x, y), atan2(x, y)
+    edge = 0
+    for k in range(7):
+        c = (k - 3) * .66
+        long = (1.0, .92, .70, .42)[abs(k - 3)]
+        edge = max(edge, long * max(0, 1 - abs(a - c) / .36) ** .8, .30 * long)
+    if abs(x) < .035 and -.62 < y < 0: return .1
+    return edge - r
+
+
+def cloth_pictures(s):
+    rng = random.Random(3)
+    W, H = 320, 512
+    falls = [(rng.random() * W, H * (1 - .74 * rng.random() ** 1.7), rng.uniform(16, 34), rng.uniform(0, tau)) for _ in range(34)]
+    near = [[] for _ in range(H)]
+    for f in falls:
+        for y in range(max(0, int(f[1] - f[2])), min(H, int(f[1] + f[2]) + 1)): near[y].append(f)
+    def red(x, y):
+        t = y / H
+        c = mix((.40, .010, .012), (.10, .004, .010), smoothstep(.45, 1, t))
+        c = mul(c, .90 + .10 * sin(x * pi) * sin(y * pi) + .10 * noise(x / 24, y / 40, 0, 4))
+        for fx, fy, r, a in near[y]:
+            dx, dy = x - fx, y - fy
+            if abs(dx) > r: continue
+            d = leaf_shape((dx * cos(a) + dy * sin(a)) / r, (-dx * sin(a) + dy * cos(a)) / r)
+            if d > 0: c = mix((.80, .42, .09), (.95, .62, .20), smoothstep(0, .5, d)); break
+        return c
+    def blue(x, y):
+        t = y / H
+        c = mix((.020, .050, .23), (.006, .022, .075), smoothstep(.4, 1, t))
+        c = mul(c, .92 + .10 * noise(x / 24, y / 40, 0, 6))
+        show = smoothstep(.30, .80, t + .10 * noise(x / 60, 3, 0, 8))
+        if show > 0:  # overlapping arcs, like waves
+            R = 32
+            best = None
+            for row in range(int(y / (R / 2)) + 3, int(y / (R / 2)) - 1, -1):
+                off = R if row % 2 else 0
+                cx = round((x - off) / (2 * R)) * 2 * R + off
+                d = hypot(x - cx, y - row * R / 2)
+                if d < R: best = d / R; break
+            if best is not None:
+                line = max(exp(-((best - k) / .045) ** 2) for k in (.95, .70, .45, .20))
+                c = mix(c, (.50, .62, .68), .85 * line * show)
+        return c
+    picture(s, "Falling Leaves Pattern", W, H, red)
+    picture(s, "Silver Waves Pattern", W, H, blue)
+    def weave(x, y):
+        a, b = x / 128 * tau * 16, y / 128 * tau * 16
+        over = sin((a + b) / 2) > 0
+        nx, ny = (.0, .30 * cos(b)) if over else (.30 * cos(a), .0)
+        n = unit((nx + .06 * _hash(x, y, 0, 3), ny + .06 * _hash(x, y, 1, 3), 1))
+        inv = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+        return tuple(inv(.5 + .5 * k) for k in n)
+    picture(s, "Fine Weave", 128, 128, weave)
+
+
+def dress(s, material, picture_=None, repeat=None):
+    steps = []
+    if picture_: steps += [{"op": "material.texture", "materialID": material, "channel": "baseColor", "imageID": picture_}, {"op": "material.set", "materialID": material, "settings": {"baseColor": [1, 1, 1, 1]}}]
+    else: steps += [{"op": "material.texture", "materialID": material, "channel": "normal", "imageID": "Fine Weave", **({"settings": {"scale": [repeat, repeat]}} if repeat else {})}, {"op": "material.set", "materialID": material, "settings": {"normalScale": .8}}]
+    s.tool("build_steps", label=f"Pattern of {material}", steps=steps)

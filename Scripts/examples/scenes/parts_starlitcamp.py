@@ -1,0 +1,1160 @@
+"""Shapes and painted pictures for StarlitCamp: the Milky Way, the ridge, the tent and everything around the fire.
+
+The lake is a sheet you can see through, and the world below it is a mirror image of the world above.
+So the reflection is the same in the live view and in a realistic picture.
+"""
+import hashlib, inspect, json, multiprocessing, struct, subprocess, sys, tempfile, uuid, zlib
+from pathlib import Path
+from kit import *
+from kit import _hash
+from core import b64
+from scenes.parts_mountain import eroded, sampler, spruce, normals
+
+
+# ---- Images --------------------------------------------------------------
+def srgb(x): return 12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055
+
+
+def png(path, width, height, rows):
+    """rows are bytes, three for each pixel, from top to bottom."""
+    raw = b"".join(b"\0" + bytes(r) for r in rows)
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def picture(path, width, height, pixel, quality=88):
+    """pixel(x, y) gives linear light from 0 to 1."""
+    jpeg(path, width, height, [[int(srgb(clamp(c)) * 255 + .5) for x in range(width) for c in pixel(x, y)] for y in range(height)], quality)
+
+
+def jpeg(path, width, height, rows, quality=86):
+    flat = Path(str(path) + ".png")
+    png(flat, width, height, rows)
+    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(flat), "--out", str(path)], check=True, capture_output=True)
+    flat.unlink()
+
+
+def painted(path, width, height, line, quality=86, top=1.0):
+    """line(y) gives a row of linear values. Rows are painted side by side on several cores."""
+    rng = random.Random(1)
+    with multiprocessing.get_context("fork").Pool(8) as pool:
+        rows = [[min(255, int(srgb(clamp(v / top)) * 255 + rng.random())) for v in row] for row in pool.imap(line, range(height), 4)]
+    jpeg(path, width, height, rows, quality)
+
+
+# ---- The sky -------------------------------------------------------------
+# Angles: azimuth 0 looks along -Z and grows to the right. Pixels are finer in front of the camera and near the horizon.
+SKY_W, SKY_H, SKY_TOP = 4096, 1280, .62
+KNOTS_U, KNOTS_V = 84, 20
+def _knots(n, f): return [f(i / n) for i in range(n + 1)]
+AZ = _knots(KNOTS_U, lambda u: pi * (.45 * (2 * u - 1) + .55 * (2 * u - 1) ** 3))
+ALT = _knots(KNOTS_V, lambda v: pi / 2 * (.7 * v + .3 * v * v))
+def between(table, q):
+    n = len(table) - 1
+    i = min(n - 1, max(0, int(q * n)))
+    return lerp(table[i], table[i + 1], q * n - i)
+def azimuth(u): return between(AZ, u)
+def altitude(v): return between(ALT, v)              # v is 0 at the horizon and 1 overhead
+def toward(az, alt): return (sin(az) * cos(alt), sin(alt), -cos(az) * cos(alt))
+
+
+def solve(f, y):
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        m = (lo + hi) / 2
+        if f(m) < y: lo = m
+        else: hi = m
+    return (lo + hi) / 2
+
+
+RAD = pi / 180
+CORE = toward(-19 * RAD, 7 * RAD)
+POLE = unit(cross(CORE, toward(9 * RAD, 52 * RAD)))
+ALONG = cross(POLE, CORE)
+CLOUDS = [(-6, 2.0, .55, (1, .20, .30)), (4, -2.6, .42, (1, .24, .34)), (13, 2.8, .6, (1, .18, .30)), (21, -1.6, .45, (.9, .22, .4)),
+          (29, 3.4, .7, (1, .2, .32)), (9, 5.8, .3, (.35, .6, 1))]
+
+
+def galaxy(d):
+    """Latitude and longitude in degrees from the middle of the Milky Way."""
+    return asin_(dot(d, POLE)) / RAD, atan2(dot(d, ALONG), dot(d, CORE)) / RAD
+
+
+def asin_(x): return pi / 2 - acos(clamp(x, -1, 1))
+
+
+def band(b, l):
+    wide = 6.0 + 5.5 * exp(-(l / 24) ** 2)
+    return exp(-(b / wide) ** 2), exp(-(l / 30) ** 2)
+
+
+def sky(d):
+    """Light from one direction, linear."""
+    x, y, z = d
+    b, l = galaxy(d)
+    up = max(y, 0)
+    low = exp(-up / .16)
+    base = mix((.0032, .0072, .024), (.013, .044, .066), low)
+    base = add(base, mul((.005, .013, .009), exp(-((up - .13) / .09) ** 2) * (.6 + .6 * noise(x * 4, y * 14, z * 4, 77))))   # airglow
+    halo = exp(-(b / 21) ** 2)
+    if halo < .012: return base
+    wx, wy = fbm(x * 4, y * 4, z * 4, 3, 11), fbm(x * 4 + 9, y * 4, z * 4 - 5, 3, 23)
+    p = (x + .10 * wx, y + .10 * wy, z + .08 * (wx - wy))
+    bb = b + 3.4 * wx
+    body, heart = band(bb, l)
+    puff = .5 + .9 * fbm(p[0] * 10, p[1] * 10, p[2] * 10, 6, 31, .56)
+    light = body * (.26 + 1.05 * clamp(puff, 0, 1.4) ** 1.6) * (.42 + 1.0 * heart) + .040 * halo
+    # The dark rift with threads of dust that leave it at an angle.
+    rift = 1.0 + 2.0 * sin(l * .085 + .6) + 1.5 * wy
+    field = fbm(p[0] * 8.5, p[1] * 8.5, p[2] * 8.5, 7, 41, .58)
+    thread = ridged(p[0] * 7 + .4 * wy, p[1] * 7, p[2] * 7, 5, 59, .55)
+    fine = fbm(p[0] * 31, p[1] * 31, p[2] * 31, 4, 67, .6)
+    dust = .92 * exp(-((bb - rift) / 2.9) ** 2) + 1.75 * field + 1.0 * (thread - .50) + .45 * fine - .16
+    dust = smoothstep(-.05, 1.35, dust) * exp(-(b / 13) ** 2) * (1.05 + .5 * fine)
+    warm = heart * exp(-(b / 10.5) ** 2)
+    tint = mix((.50, .66, 1.0), (1.0, .70, .42), clamp(warm * 1.15))
+    tint = mix(tint, (1.0, .84, .66), .35 * body)
+    out = tuple(.36 * light * t * exp(-q * dust) for t, q in zip(tint, (2.5, 3.0, 3.5)))
+    out = add(out, mul((.020, .010, .008), dust * body * (.25 + heart)))
+    for cl, cb, size, color in CLOUDS:
+        r = ((l - cl) ** 2 + (b - cb) ** 2) / (size * size)
+        if r < 14: out = add(out, mul(color, .16 * exp(-r * .8) * clamp(.75 + 1.1 * field, .1, 1.6)))
+    fade = smoothstep(-.01, .16, up)                      # air dims what stands low
+    return add(base, mul(out, .40 + .60 * fade))
+
+
+def _sky_row(y):
+    alt = altitude(1 - (y + .5) / SKY_H)
+    row = []
+    for x in range(SKY_W): row += sky(toward(azimuth((x + .5) / SKY_W), alt))
+    return array_("f", row).tobytes()
+
+
+def array_(code, values):
+    from array import array
+    return array(code, values)
+
+
+STAR_TINTS = ((.62, .76, 1.0), (.86, .92, 1.0), (1.0, .93, .80), (1.0, .74, .46))
+
+
+def star_place(rng, share):
+    """A random direction above the horizon. `share` of the stars crowd into the Milky Way."""
+    while True:
+        d = unit((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))
+        if d[1] < .004: continue
+        b, l = galaxy(d)
+        body, heart = band(b, l)
+        if rng.random() < (1 - share) + share * body * (.45 + .55 * heart): return d, body
+
+
+def paint_sky(path):
+    with multiprocessing.get_context("fork").Pool(8) as pool:
+        rows = [array_("f", []) for _ in range(SKY_H)]
+        for y, data in enumerate(pool.imap(_sky_row, range(SKY_H), 8)): rows[y].frombytes(data)
+    rng = random.Random(3)
+    for i in range(30000):
+        d, body = star_place(rng, .93)
+        alt, az = asin_(d[1]), atan2(d[0], -d[2])
+        cx, cy = solve(azimuth, az) * SKY_W - .5, (1 - solve(altitude, alt)) * SKY_H - .5
+        power = min(.55, .035 / max(.02, rng.random()) ** .62) * (.35 + .65 * smoothstep(0, .2, d[1]))
+        color, wide = rng.choice(STAR_TINTS), .72 / max(.2, cos(alt))
+        for y in range(max(0, int(cy - 2)), min(SKY_H, int(cy + 3))):
+            for x in range(int(cx - 3 * wide), int(cx + 3 * wide) + 2):
+                q = power * exp(-.5 * (((x - cx) / wide) ** 2 + ((y - cy) / .72) ** 2))
+                k = (x % SKY_W) * 3
+                for c in range(3): rows[y][k + c] += q * color[c]
+    table = [srgb(i / 8191) * 255 for i in range(8192)]
+    def line(row): return [int(table[min(8191, int(max(0, v) / SKY_TOP * 8191))] + rng.random()) if v < SKY_TOP else 255 for v in row]
+    jpeg(path, SKY_W, SKY_H, (line(r) for r in rows), 86)
+
+
+def dome(radius):
+    m = Mesh()
+    m.grid([[mul(toward(a, h), radius) for a in AZ] for h in ALT])
+    return m
+
+
+def dome_uv(p, n, c, slot):
+    r = length(p)
+    alt = asin_(abs(p[1]) / r)
+    az = atan2(p[0], -p[2]) if hypot(p[0], p[2]) > r * 1e-5 else atan2(c[0], -c[2])
+    middle = atan2(c[0], -c[2])
+    if az - middle > pi: az -= tau
+    if az - middle < -pi: az += tau
+    return lerp(.5 / SKY_W, 1 - .5 / SKY_W, solve(azimuth, az)), 1 - .5 / SKY_H - solve(altitude, alt) * (1 - 1 / SKY_H)
+
+
+def star_field(radius):
+    """Places for stars around the sky. The first number of a place in the picture says how crowded it is there."""
+    m = Mesh()
+    m.grid([[mul(toward(tau * i / 60, pi / 2 * (.01 + .99 * j / 14)), radius) for i in range(61)] for j in range(15)])
+    return m
+
+
+def star_uv(p, n, c, slot):
+    if slot != 8: return .5, .5
+    body, heart = band(*galaxy(unit(c)))
+    return .16 + body * (.55 + .5 * heart), 0
+
+
+def star_disc(degrees, radius, sides, soft=False):
+    """A flat disc across Y. A soft one has a point in the middle."""
+    r, m = radius * RAD * degrees, Mesh()
+    ring = [m.point((r * cos(tau * k / sides), 0, -r * sin(tau * k / sides))) for k in range(sides)]
+    if soft:
+        c = m.point((0, 0, 0))
+        for k in range(sides): m.face((c, ring[k], ring[(k + 1) % sides]), 0, True)
+    else: m.face(ring, 0)
+    return m
+
+
+# ---- Meshes with colors and picture places ---------------------------------
+def unpinch(m):
+    """Give every fan of faces its own point where two of them only touch in one."""
+    at = {}
+    for i, f in enumerate(m.faces):
+        for k, c in enumerate(f): at.setdefault(c, []).append((i, f[k - 1], f[(k + 1) % len(f)]))
+    change = {}
+    for c, around_ in at.items():
+        if len(around_) < 2: continue
+        root = list(range(len(around_)))
+        def find(i):
+            while root[i] != i: i = root[i]
+            return i
+        seen = {}
+        for i, (_, a, b) in enumerate(around_):
+            for e in (a, b):
+                if e in seen: root[find(i)] = find(seen[e])
+                else: seen[e] = i
+        fans = sorted({find(i) for i in range(len(around_))})
+        for fan in fans[1:]:
+            new = m.point(m.points[c])
+            for i, (face, _, _) in enumerate(around_):
+                if find(i) == fan: change[face, c] = new
+    if change: m.faces = [tuple(change.get((i, c), c) for c in f) for i, f in enumerate(m.faces)]
+    return m
+
+
+def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), color=None, uv=None):
+    """Like Scene.mesh. color(point, normal) gives linear red, green, blue and opacity for each point,
+    and uv(point, face normal, face middle, slot) a place in a picture."""
+    if isinstance(materials, str): materials = [materials]
+    unpinch(m.clean(5e-5))
+    ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
+    if uv:
+        places = []
+        for f, k in zip(m.faces, m.slots):
+            n, c = m.normal(f), mul([sum(m.points[i][a] for i in f) for a in range(3)], 1 / len(f))
+            for i in f: places += uv(m.points[i], n, c, k)
+    else: places = m.corner_uvs()
+    add_ = {"op": "mesh.add", "id": ident, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name,
+            "positions": b64("d", (round(v, 5) for p in m.points for v in p)), "counts": b64("I", map(len, m.faces)),
+            "indices": b64("I", (i for f in m.faces for i in f)), "uvs": b64("f", places), "materials": b64("I", m.slots)}
+    if color:
+        tones = [(*color(p, n), 1.0)[:4] for p, n in zip(m.points, normals(m))]
+        add_["colors"] = b64("f", (x for f in m.faces for i in f for x in tones[i]))
+    commands = [add_]
+    if len(m.faces) > 900: print(f"  {name}: {len(m.faces):,} faces")
+    smooth = [i for i, q in enumerate(m.smooth) if q]
+    if smooth: commands.append({"op": "mesh.edit", "id": ident, "operation": "shadeSmooth", **({"target": "all"} if len(smooth) == len(m.faces) else {"faces": smooth})})
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": commands}, separators=(",", ":")))
+    for slot, material in enumerate(materials): s.tool("material_assign", object=name, material=material, slot=slot)
+    s.place(name, at, rot, scale)
+    return name
+
+
+def value(v):
+    if isinstance(v, bool): return {"bool": {"_0": v}}
+    if isinstance(v, int): return {"int": {"_0": v}}
+    if isinstance(v, float): return {"float": {"_0": v}}
+    return {"vec3": {"_0": list(map(float, v))}}
+
+
+def program(nodes, **outputs):
+    """nodes: name -> (operation, {input: name}, constant)."""
+    items = []
+    for name, spec in nodes.items():
+        op, inputs, constant = spec + ({}, None)[len(spec) - 1:]
+        item = {"id": name, "op": op, "inputs": inputs or {}, "muted": False}
+        if constant is not None: item["value"] = value(constant)
+        items.append(item)
+    return json.dumps({"version": 1, "sockets": [], "groups": [], "nodes": items, "outputs": outputs})
+
+
+def slots_between(a, b):
+    return program({"slot": ("materialIndex",), "a": ("constant", {}, a - 1), "b": ("constant", {}, b + 1), "low": ("greaterThan", {"a": "slot", "b": "a"}),
+                    "high": ("lessThan", {"a": "slot", "b": "b"}), "in": ("and", {"a": "low", "b": "high"})}, selection="in")
+
+
+def wire(s, name, steps, fields):
+    s.tool("geo_nodes_edit_graph", object=name, steps=steps)
+    for node, text in fields: s.tool("geo_nodes_edit_fields", object=name, node=node, programJSON=text)
+
+
+def scatter(s, name, kinds, carrier, rough=5.0):
+    """Grow copies on a mesh made by put(). kinds: (first slot, last slot, how many, smallest, largest, follow the surface).
+    The faces in slot `carrier` carry the copies and are not shown. uv x says how thick they stand.
+    Most copies are small: `rough` is how rare the large ones are."""
+    link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
+    steps, fields, last = [{"do": "add", "kind": "separateGeometry", "name": "Ground", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Ground", "Geometry")], [("Ground", slots_between(carrier, carrier))], None
+    for k, (a, b, count, small, large, follow) in enumerate(kinds, 1):
+        shape, spots, copies = f"Shape {k}", f"Places {k}", f"Copies {k}"
+        steps += [{"do": "add", "kind": "separateGeometry", "name": shape, "settings": {"domain": "face"}}, link("Ground", "Rest", shape, "Geometry"),
+                  {"do": "add", "kind": "distributePointsOnFaces", "name": spots, "settings": {"count": count, "seed": 7 * k + 3, "minScale": 1.0, "maxScale": 1.0}}, link("Ground", "Selected", spots, "Geometry"),
+                  {"do": "add", "kind": "instanceOnPoints", "name": copies, "settings": {"alignNormal": follow}}, link(spots, "Points", copies, "Points"), link(shape, "Selected", copies, "Instance")]
+        fields += [(shape, slots_between(a, b)), (spots, program({"uv": ("uv",), "thick": ("x", {"vector": "uv"})}, density="thick")),
+                   (copies, program({"seed": ("constant", {}, 30 + k), "luck": ("random", {"seed": "seed"}), "power": ("constant", {}, float(rough)), "rare": ("power", {"a": "luck", "b": "power"}),
+                                     "span": ("constant", {}, float(large - small)), "small": ("constant", {}, float(small)), "more": ("multiply", {"a": "rare", "b": "span"}), "size": ("add", {"a": "more", "b": "small"})}, scale="size"))]
+        if last is None: last = copies
+        else:
+            steps += [{"do": "add", "kind": "joinGeometry", "name": f"All {k}"}, link(last, "Geometry", f"All {k}", "GeometryA"), link(copies, "Geometry", f"All {k}", "GeometryB")]
+            last = f"All {k}"
+    wire(s, name, steps + [link(last, "Geometry", "Group Output", "Geometry")], fields)
+
+
+def flipped(m):
+    m.faces = [f[::-1] for f in m.faces]
+    return m
+
+
+def clip_low(m, y0=0.0):
+    """Cut away what is below y0, exactly along the waterline."""
+    faces, slots, smooth, cuts = m.faces, m.slots, m.smooth, {}
+    m.faces, m.slots, m.smooth = [], [], []
+    def cut(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in cuts:
+            p, q = m.points[key[0]], m.points[key[1]]
+            r = mix(p, q, (y0 - p[1]) / (q[1] - p[1]))
+            cuts[key] = m.point((r[0], y0, r[2]))
+        return cuts[key]
+    for f, k, s in zip(faces, slots, smooth):
+        part = []
+        for a, b in zip(f, f[1:] + f[:1]):
+            ia, ib = m.points[a][1] > y0, m.points[b][1] > y0
+            if ia: part.append(a)
+            if ia != ib: part.append(cut(a, b))
+        if len(part) > 2: m.face(part, k, s)
+    return m
+
+
+# ---- Land ----------------------------------------------------------------
+def camp_shore(x, z):
+    q = abs((x - 6.6) / 9.9) ** 2.6 + abs((z + 9.4) / 4.9) ** 2.6
+    return (1 - q ** .55) * 4.2
+
+
+def near_shore(x, z): return z + 1.55 + 2.2 * smoothstep(1.5, 4.6, x) + .5 * smoothstep(-1.0, -3.2, x)
+
+
+def shore(x, z):
+    """Meters inland, about. Below 0 is water."""
+    a, b = camp_shore(x, z), near_shore(x, z)
+    c = x - 8.6 + .12 * (z + 6)
+    return max(a, b, c) + .55 * fbm(x * .55, z * .55, 0, 3, 5) + .16 * fbm(x * 2.3, z * 2.3, 0, 2, 9)
+
+
+def path_at(x, z):
+    """0 to 1 on the footpath: from the canoe past the fire and the tent into the trees."""
+    line = [(-1.5, -6.7), (-.3, -7.25), (1.3, -7.35), (2.0, -8.7), (4.2, -10.2), (7.5, -10.4), (12, -8)]
+    best = 9.0
+    for (ax, az), (bx, bz) in zip(line, line[1:]):
+        t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2))
+        best = min(best, hypot(x - lerp(ax, bx, t), z - lerp(az, bz, t)))
+    return smoothstep(.42, .14, best + .10 * noise(x * 2.5, z * 2.5, 0, 14))
+
+
+def ground(x, z):
+    d = shore(x, z)
+    if d < 0: return max(-.4, d * .35)
+    y = .30 * smoothstep(-.15, 2.0, d) + .03 * smoothstep(0, .12, d)
+    y += .10 * smoothstep(.6, 3, d) * fbm(x * .5, z * .5, 0, 3, 2) + .018 * fbm(x * 3, z * 3, 0, 3, 6) * smoothstep(0, .5, d)
+    y -= .035 * path_at(x, z)
+    far = max(0, z - 4, x - 13)
+    return y + (.05 * far + .8 * max(0, fbm(x * .07, z * .07, 0, 3, 12)) * smoothstep(3, 14, far))
+
+
+def land():
+    """The ground, fine around the camp and coarse far behind."""
+    def spread(t, middle, near, far): s = 2 * t - 1; return middle + near * s + far * s ** 5
+    nx, nz = 74, 66
+    m = Mesh()
+    xs, zs = [spread(i / nx, 1.6, 9.5, 56) for i in range(nx + 1)], [spread(j / nz, -6.4, 7.5, 50) for j in range(nz + 1)]
+    m.grid([[(x, ground(x, z), z) for x in xs] for z in zs if z > -16], flip=True)
+    return clip_low(m)
+
+
+# The painted ground covers the camp. Beyond it the color at its edge goes on.
+X0, X1, Z0, Z1, EARTH = -5.2, 9.2, -13.8, .6, 1536
+def earth_uv(p, n, c, slot): return clamp((p[0] - X0) / (X1 - X0), .001, .999), clamp((p[2] - Z0) / (Z1 - Z0), .001, .999)
+def earth_at(x, y): return lerp(X0, X1, (x + .5) / EARTH), lerp(Z0, Z1, (y + .5) / EARTH)
+
+
+DARK = [(.92, -6.0, .62, .50), (3.3, -8.0, 1.75, .38), (2.42, -6.05, .55, .40), (1.9, -5.85, .45, .3), (-1.55, -6.45, .85, .35), (4.45, -6.55, .55, .45)]
+def earth_color(x, z):
+    d = shore(x, z)
+    c = mix((.085, .060, .037), (.044, .058, .024), smoothstep(-.15, .35, fbm(x * .9, z * .9, 0, 3, 33)))
+    c = mix(c, (.118, .106, .094), smoothstep(1.35, .5, d + .3 * noise(x * 2, z * 2, 0, 3)))
+    c = mix(c, (.20, .150, .102), path_at(x, z) * .85)
+    c = mul(c, .80 + .30 * fbm(x * 6, z * 6, 0, 3, 8) + .42 * fbm(x * 26, z * 26, 0, 3, 4))
+    speck = noise(x * 48, z * 48, 0, 61)                                # needles and grit
+    c = mix(c, (.20, .13, .075), .5 * smoothstep(.45, .8, speck)) if speck > 0 else mix(c, (.018, .015, .012), .6 * smoothstep(.45, .8, -speck))
+    c = mix(c, (.016, .020, .023), smoothstep(.75, .10, d) * .74)
+    c = mix(c, (.022, .020, .019), smoothstep(1.05, .32, hypot(x - FIRE[0], z - FIRE[1])) * .85)
+    for a, b, r, k in DARK: c = mul(c, 1 - k * smoothstep(r * 1.25, r * .5, hypot(x - a, z - b)))
+    edge = min(x - X0, X1 - x, z - Z0, Z1 - z)
+    return mix((.050, .046, .030), c, smoothstep(0, 1.6, edge))
+
+
+def _earth_row(y):
+    row = []
+    for x in range(EARTH): row += earth_color(*earth_at(x, y))
+    return row
+
+
+def grit(x, z): return .5 * abs(fbm(x * 9, z * 9, 0, 3, 71)) + .32 * fbm(x * 30, z * 30, 0, 2, 73) + .20 * noise(x * 60, z * 60, 0, 75)
+
+
+def _bump_row(y):
+    row = []
+    h = [grit(*earth_at(x, y)) for x in range(EARTH + 1)]
+    low = [grit(*earth_at(x, y + 1)) for x in range(EARTH)]
+    for x in range(EARTH):
+        n = unit(((h[x] - h[x + 1]) * 1.5, (low[x] - h[x]) * 1.5, 1))
+        row += [int((v * .5 + .5) * 255 + .5) for v in n]
+    return row
+
+
+def paint_earth(path): painted(path, EARTH, EARTH, _earth_row, 78)
+
+
+def paint_bumps(path):
+    with multiprocessing.get_context("fork").Pool(8) as pool: rows = pool.map(_bump_row, range(EARTH), 8)
+    jpeg(path, EARTH, EARTH, rows, 66)
+
+
+FIRE = (.92, -6.0)
+
+
+def shore_places(low, high, x0, x1, z0, z1, cell=.34, dry=0.0):
+    """Ground between two distances from the water, as faces that carry copies, in slot 4. uv x is how thick they stand."""
+    m = Mesh()
+    nx, nz = round((x1 - x0) / cell), round((z1 - z0) / cell)
+    for i in range(nx):
+        for j in range(nz):
+            x, z = x0 + (i + .5) * cell, z0 + (j + .5) * cell
+            d = shore(x, z)
+            if not low < d < high: continue
+            c = [(x + a * cell / 2, z + b * cell / 2) for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+            m.face([m.point((a, max(ground(a, b), .004), b)) for a, b in c], 4)
+    return m
+
+
+def thick_uv(p, n, c, slot):
+    if slot != 4: return p[0], p[2]
+    return smoothstep(-.10, .12, d := shore(c[0], c[2])) * smoothstep(1.7, .25, d) * (.55 + .6 * abs(noise(c[0] * 1.3, c[2] * 1.3, 0, 19))) + .02, 0
+
+
+def meadow_uv(p, n, c, slot):
+    if slot != 4: return p[0], p[2]
+    x, z = c[0], c[2]
+    clear = 1 - path_at(x, z)
+    for a, b, r in ((FIRE[0], FIRE[1], 1.5), (3.3, -8.0, 1.8), (2.4, -6.0, .9), (1.6, -6.0, .8), (4.45, -6.55, .6), (-1.5, -6.4, 1.0)): clear *= smoothstep(r * .85, r * 1.2, hypot(x - a, z - b))
+    return max(.0, clear * smoothstep(-.25, .4, noise(x * .8, z * .8, 0, 27))) + .001, 0
+
+
+def pebble(seed):
+    r = random.Random(seed)
+    o = r.uniform(0, 9)
+    m = sphere(1, 9, 5).bend(lambda x, y, z: (x * (1 + .25 * noise(x + o, y, z, 3)), y * .52 + .10, z * .76 * (1 + .3 * noise(x, y + o, z, 5))))
+    return m.set(slot=seed)
+
+
+def boulder(seed, r=.4):
+    m = rock(r, seed, 9, .5, .62)
+    m.smooth = [True] * len(m.faces)
+    return m
+
+
+# ---- The far side: ridge, forest and mist --------------------------------
+def light_picture(path):
+    """Color of the far forest, from dark on the left to misty and moonlit on the right."""
+    picture(path, 64, 16, lambda x, y: mul(mix((.0008, .0030, .0052), (.016, .050, .068), (x / 63) ** 1.5), 1 / FAR_TOP), 95)
+
+
+MOON = unit((-.80, .42, .30))
+FAR_TOP = .62
+RIDGE_W, RIDGE_H, RIDGE_AZ, RIDGE_ALT = 4096, 620, 72 * RAD, 23 * RAD
+_ridge = {}
+
+
+def ridge_height(x, z):
+    """Height of the peaks behind the lake, for a viewer at the origin."""
+    if not _ridge:
+        W, D = 760, 230
+        def lift(a, b):
+            def h(x0, z0, rx, rz, k): return k * max(0, 1 - hypot((a - x0) / rx, (b - z0) / rz)) ** .85
+            return max(h(78, 6, 130, 100, 1.0), h(-22, -30, 80, 80, .50), h(-150, 0, 105, 95, .66), h(190, 0, 120, 100, .74), h(-275, 20, 100, 90, .70), h(290, 25, 90, 90, .62), h(0, 10, 420, 80, .2))
+        _ridge["y"], _ridge["size"] = sampler(eroded(W, D, 122, lift, 21, 128, 60, 2.6), W, D), (W, D)
+    W, D = _ridge["size"]
+    z += 300
+    if abs(x) > W / 2 or abs(z) > D / 2: return 0.0
+    h = _ridge["y"](x, z)
+    k = smoothstep(2, 34, h)
+    if k == 0: return h
+    return h + k * (15 * (ridged(x / 31, z / 31, 0, 6, 4, .56) - .5) + 4.5 * (ridged(x / 8, z / 8, 0, 4, 14, .6) - .5) + 1.0 * fbm(x * .5, z * .5, 0, 3, 8, .6))
+
+
+def _ridge_column(i):
+    """One upright line of the picture, from the foot up, and the height of the skyline."""
+    az = RIDGE_AZ * (2 * (i + .5) / RIDGE_W - 1)
+    sx, sz = sin(az), -cos(az)
+    line, top, t, last = [], 0.0, 175.0, (0.0, 175.0)
+    step = RIDGE_ALT / RIDGE_H
+    e = .7
+    while t < 420:
+        h = ridge_height(sx * t, sz * t)
+        a = atan2(h, t)
+        if a > top:
+            while top < a and len(line) < RIDGE_H:
+                q = clamp((top - last[0]) / max(1e-9, a - last[0]))
+                r = lerp(last[1], t, q)
+                x, z = sx * r, sz * r
+                y = ridge_height(x, z)
+                n = unit((ridge_height(x - e, z) - ridge_height(x + e, z), 2 * e, ridge_height(x, z - e) - ridge_height(x, z + e)))
+                dark = 0.0
+                for j in range(1, 13):
+                    g = 2.4 * j ** 1.36
+                    dark = max(dark, (ridge_height(x + MOON[0] * g, z + MOON[2] * g) - y - MOON[1] * g - .3) / (.8 + g * .10))
+                lit = max(0, dot(n, MOON)) * (1 - clamp(dark))
+                white = smoothstep(-.10, .14, (y - 26) / 122 + .62 * (n[1] - .50) + .20 * fbm(x * .07, z * .07, 0, 4, 17) + .10 * noise(x * .5, z * .5, 0, 18))
+                snow = add(mul((.24, .37, .56), lit), mul((.018, .038, .076), .55 + .6 * n[1]))
+                stone = add(mul((.050, .072, .105), lit), mul((.0050, .0105, .0205), .6 + .6 * n[1]))
+                c = mix(stone, snow, white)
+                c = mix(c, (.018, .050, .068), .72 * smoothstep(52, 4, y) + .10)          # cold air low down
+                line.append(c)
+                top += step
+        last = (max(top, a) if a > last[0] else last[0], t)
+        t += .85
+    height = len(line)
+    c = line[-1] if line else (.018, .050, .068)
+    return height, array_("f", [v for p in line + [c] * (RIDGE_H - height) for v in p]).tobytes()
+
+
+def paint_ridge(path):
+    ridge_height(0, -300)
+    with multiprocessing.get_context("fork").Pool(8) as pool: done = pool.map(_ridge_column, range(RIDGE_W), 16)
+    columns = []
+    for _, data in done:
+        a = array_("f", []); a.frombytes(data); columns.append(a)
+    rng = random.Random(2)
+    rows = [[min(255, int(srgb(clamp(columns[x][3 * (RIDGE_H - 1 - y) + k] / FAR_TOP)) * 255 + rng.random())) for x in range(RIDGE_W) for k in range(3)] for y in range(RIDGE_H)]
+    jpeg(path, RIDGE_W, RIDGE_H, rows, 84)
+    Path(str(path) + ".json").write_text(json.dumps([h for h, _ in done]))
+
+
+def ridge(path, radius=330.0, cols=900):
+    """A curtain cut along the skyline."""
+    tops = json.loads(Path(str(path) + ".json").read_text())
+    m = Mesh()
+    low, high = [], []
+    for i in range(cols + 1):
+        u = i / cols
+        az, at = RIDGE_AZ * (2 * u - 1), clamp(u * RIDGE_W, 0, RIDGE_W - 1)
+        alt = max(1.0, tops[int(at)] - 1.2) / RIDGE_H * RIDGE_ALT
+        low.append(m.point((sin(az) * radius, 0, -cos(az) * radius)))
+        high.append(m.point((sin(az) * radius, tan_(alt) * radius, -cos(az) * radius)))
+    for i in range(cols): m.face((low[i], low[i + 1], high[i + 1], high[i]), 0, True)
+    def uv(p, n, c, slot):
+        az, alt = atan2(p[0], -p[2]), atan2(p[1], radius)
+        return (az / RIDGE_AZ + 1) / 2, 1 - alt / RIDGE_ALT
+    return m, uv
+
+
+def tan_(a): return sin(a) / cos(a)
+
+
+def bank(a): return 112 + 20 * noise(a * 1.7, 0, 0, 5) + 8 * noise(a * 6, 1, 0, 6)
+
+
+def far_forest():
+    """Low banks around the lake and three firs that are copied onto them. Slots: 0 bank, 1 to 3 firs, 4 places."""
+    m = Mesh()
+    cols = 100
+    at = lambda a, out, h: (sin(a) * (bank(a) + out), h, -cos(a) * (bank(a) + out))
+    m.grid([[at(tau * i / cols, out, h * (1 + .7 * noise(tau * i / cols * 5, k, 0, 9))) for i in range(cols)] for k, (out, h) in enumerate(((0, 0), (4, 1.3), (30, 3.0), (60, 4.0)))], True, 0, True)
+    places = Mesh()
+    places.grid([[at(tau * i / 80, out, h) for i in range(80)] for out, h in ((1.0, .1), (9, .9), (34, 2.0))], True, 4, True)
+    m.join(places)
+    rng = random.Random(12)
+    for k in range(3):
+        tiers, sides, wide = 15, 6, (.15, .19, .13)[k]
+        for t in range(tiers):
+            q = t / tiers
+            y, w = .05 + .95 * q, wide * (1 - q) ** .85 * rng.uniform(.75, 1.15) + .004
+            turn = rng.random() * tau
+            top = m.point((0, y + .085, 0))
+            ring = [m.point((cos(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42) * rng.uniform(.8, 1.2), y - .07 * (1.25 - q) * (1 if j % 2 else .3), sin(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42))) for j in range(sides * 2)]
+            for j in range(sides): m.face((top, ring[(2 * j + 2) % (sides * 2)], ring[2 * j + 1], ring[2 * j]), k + 1)
+    return m
+
+
+def forest_uv(p, n, c, slot):
+    if slot == 4: return .3 + .7 * clamp(1 - 2.2 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60) , 0
+    lit = max(0, dot(n, MOON))
+    if slot: return clamp(.10 + .30 * lit + .45 * smoothstep(.75, .0, p[1]), .02, .98), .5
+    return .55, .5
+
+
+def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
+    """One ring of boughs that is copied up a trunk by fir_graph. Slots: 0 bark, 1 needles, 2 lighter tips."""
+    rng, m = random.Random(seed), Mesh()
+    trunk = tube([(.06 * noise(i * .4, seed, 0, 2), height * i / 9 - .1, .06 * noise(i * .4, seed, 5, 2)) for i in range(10)], [height * .0165 * (1 - .93 * i / 9) for i in range(10)], 8)
+    m.join(trunk)
+    reach = height * wide
+    for b in range(boughs):
+        a = tau * (b + rng.uniform(-.28, .28)) / boughs
+        long, tilt = reach * rng.uniform(.72, 1.12), rng.uniform(-.10, .14) + lift
+        out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
+        up0 = rng.uniform(-.14, .14)
+        def at(q): return add((0, up0 + long * (tilt * q - .46 * q * q + .20 * q ** 4), 0), mul(out, long * q))
+        m.join(tube([at(0), at(.35), at(.7), at(1)], [.022, .015, .009, .003], 3, 0, caps=False))
+        n = 9
+        for i in range(n):
+            q = .10 + .88 * i / n
+            w = long * (.36 * (1 - q) ** .7 + .045) * rng.uniform(.8, 1.2)
+            for sgn in (-1, 1):
+                d = unit(add(add(mul(side, sgn), mul(out, rng.uniform(.55, .95))), (0, rng.uniform(-.55, -.12), 0)))
+                p0, p1 = at(q), add(at(q), mul(d, w))
+                flat = unit(cross(d, (0, 1, 0)))
+                h = w * .13 + .012
+                # Each twig is a comb: a blade with a ragged edge, folded along its middle.
+                mid = add(mix(p0, p1, .55), (0, .02, 0))
+                ids = [m.point(v) for v in (p0, add(mid, add(mul(flat, h), (0, -h * .7, 0))), p1, add(mid, add(mul(flat, -h), (0, -h * .7, 0))))]
+                m.face(ids if sgn < 0 else ids[::-1], 1 if q < .62 else 2)
+    return m
+
+
+def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
+    link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
+    steps = [{"do": "add", "kind": "separateGeometry", "name": "Bough Ring", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Bough Ring", "Geometry"),
+             {"do": "add", "kind": "curveLine", "name": "Trunk Line", "settings": {"start": [0, height * bare, 0], "end": [0, height * .985, 0]}},
+             {"do": "add", "kind": "curveToPoints", "name": "Tiers", "settings": {"count": tiers}}, link("Trunk Line", "Curve", "Tiers", "Curve"),
+             {"do": "add", "kind": "instanceOnPoints", "name": "Boughs", "settings": {"alignNormal": False}}, link("Tiers", "Points", "Boughs", "Points"), link("Bough Ring", "Selected", "Boughs", "Instance"),
+             {"do": "add", "kind": "rotateInstances", "name": "Turn", "settings": {"local": True}}, link("Boughs", "Geometry", "Turn", "Geometry"),
+             {"do": "add", "kind": "joinGeometry", "name": "Whole Fir"}, link("Bough Ring", "Rest", "Whole Fir", "GeometryA"), link("Turn", "Geometry", "Whole Fir", "GeometryB"),
+             link("Whole Fir", "Geometry", "Group Output", "Geometry")]
+    wire(s, name, steps, [("Bough Ring", slots_between(1, 2)),
+        ("Boughs", program({"t": ("curveParameter",), "one": ("constant", {}, 1.0), "left": ("subtract", {"a": "one", "b": "t"}), "bend": ("constant", {}, .82), "size": ("power", {"a": "left", "b": "bend"}),
+                            "seed": ("constant", {}, 5), "luck": ("random", {"seed": "seed"}), "k": ("constant", {}, .30), "some": ("multiply", {"a": "luck", "b": "k"}), "base": ("constant", {}, .84), "vary": ("add", {"a": "some", "b": "base"}),
+                            "wild": ("multiply", {"a": "size", "b": "vary"}), "tip": ("constant", {}, .035), "all": ("add", {"a": "wild", "b": "tip"})}, scale="all")),
+        ("Turn", program({"seed": ("constant", {}, 9), "luck": ("random", {"seed": "seed"}), "full": ("constant", {}, 360.0), "turn": ("multiply", {"a": "luck", "b": "full"}), "zero": ("constant", {}, 0.0),
+                          "way": ("combine", {"x": "zero", "y": "turn", "z": "zero"})}, rotation="way"))])
+
+
+def mist(radius, height, strength, seed):
+    m = Mesh()
+    cols = 56
+    m.grid([[(sin(a) * radius, height * q, -cos(a) * radius) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
+    def color(p, n):
+        a, q = atan2(p[0], -p[2]), p[1] / height
+        ragged = clamp(.55 + .9 * fbm(sin(a) * 5, cos(a) * 5, seed + q, 4, seed))
+        return 1, 1, 1, strength * ragged * (1 - q) ** 1.6 * (1 if q else .85)
+    return m, color
+
+
+def lake():
+    m = Mesh()
+    rings, cols = 19, 44
+    radii = [0] + [1.2 * 1.33 ** i for i in range(rings)]
+    radii = [r for r in radii if r < 150] + [175]
+    m.grid([[(sin(tau * i / cols) * r, 0, -cos(tau * i / cols) * r) for i in range(cols)] for r in radii], True, 0, True)
+    if m.normal(m.faces[-1])[1] < 0: flipped(m)
+    return m
+
+
+def lake_color(p, n):
+    r = hypot(p[0], p[2])
+    a = lerp(.50, .17, smoothstep(2.2, 26, r))
+    breeze = smoothstep(.12, .55, fbm(p[0] * .02, p[2] * .11, 0, 3, 44)) * smoothstep(14, 40, r)
+    return 1, 1, 1, clamp(a + .20 * breeze)
+
+
+# ---- Tent ------------------------------------------------------------------
+TW, TH, TL = 1.22, 1.72, 2.55       # half width, height, length; the door looks along +Z
+
+
+def tent():
+    """An old canvas tent on crossed poles. Slots: 0 canvas sides, 1 canvas ends, 2 wood, 3 rope, 4 floor, 5 quilt, 6 pillow, 7 lantern glass, 8 lantern metal."""
+    m = Mesh()
+    nu, nv = 11, 24
+    def side(s, t, v):
+        z = TL * (.5 - v)
+        x, y = TW * t, TH * (1 - t)
+        inward = .085 * sin(pi * t) ** .9 * (.55 + .45 * sin(pi * v))
+        nx, ny = TH / hypot(TW, TH), TW / hypot(TW, TH)
+        x, y = x - nx * inward, y - ny * inward
+        y -= .055 * sin(pi * v) * (1 - t)
+        pull = abs(sin(4 * pi * v))                                    # the hem lifts between the pegs
+        y += .05 * pull * t ** 6
+        x -= .045 * pull * t ** 4
+        fold = .012 * sin(v * 8 * pi * (1 + .15 * t) + 2.2 * sin(7 * t)) * t ** 2 + .006 * noise(v * 14, t * 5, s, 3)
+        return (s * (x + fold * nx), max(.004, y + fold * ny), z)
+    for s in (-1, 1):
+        m.grid([[side(s, i / nu, j / nv) for i in range(nu + 1)] for j in range(nv + 1)], slot=0, flip=s > 0)
+    def end(z, x0, x1, bulge):
+        """A curtain between two places on the ground that hangs from the peak."""
+        rows, n = [], 10
+        for j in range(n + 1):
+            t = j / n
+            row = []
+            for i in range(15):
+                q = lerp(x0, x1, i / 14)
+                folds = .022 * sin(q * 24 + 3 * t) * t ** .8 * bulge
+                row.append((q * TW * t * .995, max(.006, TH * (1 - t) - .03 * (1 - t)), z + folds + .03 * bulge * sin(pi * t) * (1 - abs(q))))
+            rows.append(row)
+        m.grid(rows, slot=1)
+    end(-TL / 2 + .01, 1, -1, -.6)
+    end(TL / 2 - .012, -1, .08, 1)
+    # The other half of the door is rolled aside and tied.
+    path = [(lerp(.055, TW - .06, t) , TH * (1 - t) - .10 + .02 * sin(9 * t), TL / 2 + .035) for t in (.05 + .93 * i / 18 for i in range(19))]
+    roll = tube(path, [.018 + .040 * sin(pi * min(1, .12 + .9 * i / 18)) ** .6 * (.86 + .14 * cos(i * 2.0)) for i in range(19)], 8)
+    m.join(roll, slot=1)
+    for i in (6, 12): m.join(torus(.062, .007, 10, 4), path[i], (0, 0, 50), slot=3)
+    for z in (TL / 2 + .02, -TL / 2 - .02):
+        for s in (-1, 1):
+            a, b = (s * (TW + .05), -.05, z + s * .028), (-s * .20, TH * 1.17, z + s * .028)
+            m.join(tube([mix(a, b, t) if 0 < t < 1 else (a, b)[int(t)] for t in (0, .25, .5, .75, 1)], [.031, .029, .028, .026, .023], 10, 2))
+        m.join(tube([(.045 * cos(i * .8) * (1 + .1 * sin(i)), TH - .02 + .004 * i, z + .055 * sin(i * .8)) for i in range(24)], .008, 6, 3))
+    m.join(tube([(0, TH + .01, TL / 2 + .28), (.0, TH - .035, 0), (0, TH + .01, -TL / 2 - .28)], .026, 10, 2))
+    for s in (-1, 1):                                                 # pegs and guy lines
+        for k in range(5):
+            z = TL * (.5 - k / 4)
+            x = s * (TW + .10)
+            m.join(tube([(x + s * .05, -.06, z), (x - s * .02, .11, z)], [.012, .016], 7, 2))
+            m.join(tube([(s * (TW - .01), .02, z), (x, .06, z)], .005, 5, 3))
+        for e in (-1, 1):
+            m.join(tube([(0, TH - .02, e * (TL / 2 + .02)), (s * .55, TH * .42, e * (TL / 2 + .62)), (s * .98, .05, e * (TL / 2 + 1.1))], .0055, 6, 3))
+            m.join(tube([(s * 1.03, -.05, e * (TL / 2 + 1.16)), (s * .97, .12, e * (TL / 2 + 1.08))], [.012, .017], 7, 2))
+    m.join(box(TW * 1.86, .012, TL * .98, .004, 1, 4), (0, .012, 0))
+    # A made bed and a lantern that hangs from the ridge.
+    bed = Mesh()
+    bed.grid([[(lerp(-.36, .36, i / 8), .02 + .15 * (1 - abs(2 * i / 8 - 1) ** 5) * (1 - abs(2 * j / 12 - 1) ** 9) * (1 + .12 * noise(i * .5, j * .4, 0, 4)) , lerp(1.0, -1.0, j / 12)) for i in range(9)] for j in range(13)], slot=5)
+    m.join(bed, (.48, .01, -.12))
+    m.join(sphere(1, 12, 7, 6), (.48, .22, -1.0), (0, 0, 0), (.27, .085, .17))
+    m.join(lathe([(.0, 0), (.055, 0), (.058, .03), (.045, .04)], 20), (0, 1.02, -.10), slot=8)
+    m.join(lathe([(.042, .04), (.052, .08), (.050, .13), (.040, .16)], 20), (0, 1.02, -.10), slot=7)
+    m.join(lathe([(.045, .16), (.05, .17), (.03, .21), (.012, .22), (0, .22)], 20), (0, 1.02, -.10), slot=8)
+    m.join(tube([(0, 1.24, -.10), (0, TH - .07, -.10)], .004, 5, 8))
+    return m
+
+
+def tent_uv(p, n, c, slot):
+    if slot == 0: return clamp(.5 - p[2] / TL) * .496 + .002, clamp(abs(p[0]) / TW) * .99 + .005
+    if slot == 1: return .504 + .492 * clamp(p[0] / TW * .5 + .5), clamp(1 - p[1] / TH) * .99 + .005
+    return p[0] * 4, p[2] * 4 + p[1] * 4
+
+
+def canvas_picture(path, glow):
+    """The canvas: its own color, or the lantern light that comes through it. Left half sides, right half ends."""
+    W, H = 1024, 512
+    def pixel(x, y):
+        left, t = x < W / 2, (y + .5) / H
+        q = (x + .5) / (W / 2) if left else (x + .5) / (W / 2) - 1
+        weave = 1 + .05 * sin(x * 2.1) * sin(y * 2.1) + .10 * fbm(x * .02, y * .02, 0, 4, 4)
+        fibre = 1 + .06 * noise(x * .45, y * .05, 0, 6) + .06 * noise(x * .05, y * .45, 0, 7)
+        seam = 0
+        if left:
+            for k in (.25, .5, .75): seam = max(seam, exp(-((q - k) / .0042) ** 2), .8 * exp(-((q - k - .022) / .003) ** 2))
+            seam = max(seam, smoothstep(.022, .012, min(q, 1 - q)))
+        seam = max(seam, smoothstep(.965, .985, t), .8 * exp(-((t - .955) / .004) ** 2))
+        if not glow:
+            stain = smoothstep(.80, 1.0, t + .10 * fbm(x * .02, y * .02, 0, 3, 9))
+            return mul(mix((.50, .40, .25), (.20, .15, .09), .55 * stain), weave * fibre * (1 - .30 * seam))
+        if left: hot = exp(-(((q - .54) / .30) ** 2 + ((t - .38) / .36) ** 2))
+        else: hot = .85 * exp(-(((q - .5) / .34) ** 2 + ((t - .46) / .34) ** 2))
+        shade = 1.0
+        if left:                                                      # shapes of the bed and a pack against the light
+            shade -= .52 * smoothstep(.0, .05, t - (.845 + .02 * sin(q * 9))) * smoothstep(.10, .16, q) * smoothstep(.93, .88, q)
+            shade -= .45 * smoothstep(1.06, .92, hypot((q - .80) / .085, (t - .86) / .17))
+        power = (.13 + .87 * hot) * weave * fibre * shade * (1 - .50 * seam) * lerp(1, .55, smoothstep(.75, 1, t))
+        return mul(mix((1.0, .36, .085), (1.0, .62, .27), clamp(hot * 1.1)), clamp(power))
+    picture(path, W, H, pixel)
+
+
+def plaid_picture(path):
+    """A wool blanket in teal and ember."""
+    def stripe(q):
+        q %= 1
+        if q < .34: return (.018, .085, .095)
+        if q < .38: return (.62, .50, .30)
+        if q < .70: return (.52, .085, .020)
+        if q < .74: return (.62, .50, .30)
+        return (.012, .030, .040) if q > .84 else (.018, .085, .095)
+    def pixel(x, y):
+        a, b = stripe(x / 128), stripe(y / 128)
+        twill = .62 if (x + y) % 4 < 2 else .38
+        return mul(mix(a, b, twill), .92 + .16 * noise(x * .8, y * .8, 0, 2))
+    picture(path, 256, 256, pixel)
+
+
+# ---- Around the fire -----------------------------------------------------
+def fire_ring(seed=4):
+    """Slots: 0 stone, 1 darker stone."""
+    rng, m = random.Random(seed), Mesh()
+    n = 13
+    for i in range(n):
+        a = tau * (i + rng.uniform(-.12, .12)) / n
+        r = rng.uniform(.115, .165)
+        one = rock(r, seed + i, 5, .4, .72).set(smooth=True)
+        m.join(one, (cos(a) * .50, r * .42, sin(a) * .50), (rng.uniform(-14, 14), rng.uniform(0, 360), rng.uniform(-14, 14)), (1, 1, .85), slot=i % 2)
+    return m
+
+
+def fire_logs():
+    """Burning wood. Slots: 0 charred bark, 1 cut wood, 2 embers, 3 deep red embers."""
+    rng, m = random.Random(5), Mesh()
+    for i in range(6):
+        a = tau * i / 6 + rng.uniform(-.2, .2)
+        low, high = (cos(a) * .40, .055, sin(a) * .40), (cos(a + .3) * -.03, .30 + .05 * (i % 2), sin(a + .3) * -.03)
+        path = [mix(low, high, t / 7) for t in range(8)]
+        r = rng.uniform(.034, .048)
+        w = tube(path, [r * (1 + .10 * noise(i, t, 0, 3)) for t in range(8)], 11, 0)
+        m.join(w)
+        d = unit(sub(high, low))
+        for t in (.45, .6, .75, .88):                               # glowing cracks near the top
+            c = mix(low, high, t)
+            u, v = frame(d)
+            for k in range(3):
+                e = rng.random() * tau
+                o = add(mul(u, cos(e)), mul(v, sin(e)))
+                q = add(c, mul(o, r * 1.03))
+                w_ = cross(d, o)
+                m.face([m.point(add(q, add(mul(d, x * .05), mul(w_, y * .010)))) for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1))], 2)
+                m.face([m.point(add(q, add(mul(d, x * .05), mul(w_, y * .010)))) for x, y in ((0, 1), (1, 0), (0, -1), (-1, 0))], 2)
+    for i in range(64):
+        a, r = rng.random() * tau, .36 * sqrt(rng.random())
+        size = rng.uniform(.016, .036)
+        m.join(rock(size, i % 9, 3, .6, .8), (cos(a) * r, .012 + .075 * (1 - r / .36) * rng.random(), sin(a) * r), (rng.uniform(0, 360),) * 3, slot=rng.choices((0, 2, 3), (4, 3, 4))[0])
+    return m
+
+
+def tripod():
+    """Slots: 0 wood, 1 rope, 2 iron."""
+    m = Mesh()
+    top = (0, 1.42, 0)
+    for i, a in enumerate((.4, .4 + tau / 3, .4 + 2 * tau / 3)):
+        foot = (cos(a) * .72, -.03, sin(a) * .72)
+        far = add(top, mul(sub(top, foot), .13))
+        u, v = frame(sub(far, foot))
+        off = mul(u, .018)
+        m.join(tube([add(add(mix(foot, far, t / 9), off), mul(v, .012 * noise(t * .8, i, 0, 2))) for t in range(10)], [lerp(.024, .017, t / 9) for t in range(10)], 9))
+    m.join(tube([(.042 * cos(i * .75), 1.375 + .0036 * i, .042 * sin(i * .75)) for i in range(28)], .007, 6, 1))
+    for i in range(16):                                                 # chain
+        ring = [(.0105 * cos(e), .019 * sin(e), 0) for e in (tau * k / 12 for k in range(8))]
+        m.join(tube(ring, .0032, 4, 2, True), (0, 1.36 - .031 * i, 0), (0, 90 * (i % 2), 0))
+    return m
+
+
+def kettle():
+    """Slots: 0 enamel, 1 worn edge, 2 soot. Hangs from the top of its handle at about y = .33."""
+    m = Mesh()
+    m.join(lathe([(0, 0), (.098, 0), (.112, .010), (.118, .035), (.114, .080), (.098, .118), (.074, .138), (.070, .142)], 24), slot=0)
+    m.join(lathe([(.0, -.001), (.100, -.001), (.1145, .010), (.1192, .028)], 24), slot=2)
+    m.join(lathe([(.073, .139), (.075, .145), (.069, .149), (.045, .160), (.012, .166), (.0, .166)], 24), slot=0)
+    m.join(torus(.0735, .003, 24, 5), (0, .143, 0), slot=1)
+    m.join(lathe([(0, .164), (.007, .166), (.006, .174), (.012, .182), (.009, .190), (0, .192)], 16), slot=1)
+    m.join(tube([(.095, .045, 0), (.135, .070, 0), (.158, .108, 0), (.178, .140, 0), (.192, .148, 0)], [.024, .020, .015, .012, .012], 14, caps=False), slot=0)
+    m.join(tube([(-.088, .118, 0), *[(.112 * cos(e), .135 + .185 * sin(e), 0) for e in (pi * (1 - k / 16) for k in range(17))], (.088, .118, 0)], .0048, 8, 1))
+    return m
+
+
+def log_seat(long=1.75, r=.185):
+    """A felled trunk along X. Slots: 0 bark, 1 cut wood."""
+    m = Mesh()
+    n, k = 18, 26
+    rows = []
+    for j in range(n + 1):
+        t = j / n
+        row = []
+        for i in range(k):
+            a = tau * i / k
+            groove = abs(noise(a * 6.5 + 1.2 * noise(t * 9, a, 0, 4), t * 5, 0, 7))
+            q = r * (1 + .07 * noise(cos(a) * 1.3, t * 2.5, sin(a) * 1.3, 3)) - .030 * (1 - groove) ** 3 + .006
+            row.append((long * (t - .5), q * cos(a), q * sin(a)))
+        rows.append(row)
+    m.grid(rows, True, 0, True)
+    if dot(m.normal(m.faces[k * 3]), (0, m.points[m.faces[k * 3][0]][1], m.points[m.faces[k * 3][0]][2])) < 0: flipped(m)
+    for s, row in ((-1, rows[0]), (1, rows[-1])):
+        rings = [[(p[0] + s * .012 * (1 - q) , p[1] * q, p[2] * q) for p in row] for q in (.965, .8, .6, .4, .2, .03)]
+        cap = Mesh()
+        cap.grid([[(p[0], p[1], p[2]) for p in row]] + rings, True, 1, True)
+        if cap.normal(cap.faces[0])[0] * s < 0: flipped(cap)
+        m.join(cap)
+    for x, a in ((-.35, 1.9), (.55, 2.6)):                              # stubs of branches
+        d = (0, sin(a), cos(a))
+        m.join(tube([mul(d, r * .8), add((.02, 0, 0), mul(d, r * 1.35))], [.036, .027], 10, 0))
+    return m
+
+
+def blanket(r=.205, wide=.74):
+    """Lies over a trunk that runs along X. Texture places come from blanket_uv."""
+    m, n, k = Mesh(), 16, 30
+    rows = []
+    for j in range(k + 1):
+        t = lerp(-.62, .50, j / k)                                      # meters across, 0 on top
+        row = []
+        for i in range(n + 1):
+            x = wide * (i / n - .5)
+            fold = .016 * sin(x * 21 + 3 * t) + .010 * sin(x * 47 + 1.3)
+            a = t / r
+            low, high = -1.75, 1.75
+            if a > high: y, z = r * cos(high) - (t - high * r), r * sin(high) + .02 * (a - high)
+            elif a < low: y, z = r * cos(low) - (low * r - t), r * sin(low) + .04 * (a - low)
+            else: y, z = r * cos(a), r * sin(a)
+            hang = smoothstep(.8, 2.2, abs(a))
+            o = unit((0, cos(clamp(a, low, high)), sin(clamp(a, low, high))))
+            p = add((x * (1 + .05 * hang * (.5 if t > 0 else -.3)) + .03 * hang * sin(t * 9), y, z), mul(o, .008 + fold * (.25 + hang)))
+            row.append((p[0], max(p[1], -.165 + .012 * noise(x * 9, t * 9, 0, 3)), p[2]))
+        rows.append(row)
+    m.grid(rows)
+    return m
+
+
+def fringe(rows):
+    m, rng = Mesh(), random.Random(3)
+    for p in rows: m.join(tube([p, (p[0] + rng.uniform(-.008, .008), p[1] - .022, p[2] + rng.uniform(.0, .01)), (p[0] + rng.uniform(-.012, .012), p[1] - .045, p[2] + rng.uniform(.0, .02))], .0032, 4))
+    return m
+
+
+def guitar():
+    """Stands on Y = 0, strings toward +Z. Slots: 0 spruce top, 1 sides and back, 2 dark wood, 3 ivory, 4 steel, 5 hole, 6 neck."""
+    m, side = Mesh(), []
+    def half(y):                                                        # half width along the body
+        lower = .192 * sqrt(max(0, 1 - ((y - .178) / .178) ** 2))
+        upper = .142 * sqrt(max(0, 1 - ((y - .372) / .118) ** 2))
+        waist = .116
+        k = .035
+        a, b = lower, upper
+        h = clamp(.5 + .5 * (b - a) / k)
+        w = lerp(a, b, h) + k * h * (1 - h)
+        if .23 < y < .36: w = max(w, waist * smoothstep(.36, .33, y) * smoothstep(.23, .26, y))
+        return w
+    ys = [.49 * (1 - cos(pi * i / 26)) / 2 for i in range(27)]
+    right = [(half(y), y) for y in ys]
+    outline = right + [(-x, y) for x, y in reversed(right[1:-1])]
+    deep = .098
+    def band_(z0, q0, z1, q1, slot):
+        def ring(z, q): return [m.point((x * q, .245 + (y - .245) * q, z)) for x, y in outline]
+        a, b, n = ring(z0, q0), ring(z1, q1), len(outline)
+        for i in range(n): m.face((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]), slot, True)
+    band_(-deep / 2, .985, -deep / 2 + .004, 1, 3); band_(-deep / 2 + .004, 1, deep / 2 - .004, 1, 1); band_(deep / 2 - .004, 1, deep / 2, .985, 3)
+    n = len(outline)
+    for z, slot, flip in ((deep / 2, 0, False), (-deep / 2, 1, True)):
+        rings = [[(x * q, .245 + (y - .245) * q, z + (.003 if not flip else -.008) * (1 - q * q)) for x, y in outline] for q in (.985, .7, .35, .02)]
+        m.grid(rings, True, slot, True, flip=flip)
+    front = deep / 2 + .0035
+    m.join(cylinder(.049, .0012, 40), (0, .318, front), (90, 0, 0), slot=5)
+    for r, w, k in ((.053, .0016, 3), (.058, .0024, 2), (.0625, .0012, 3)): m.join(torus(r, w, 26, 4), (0, .318, front), (90, 0, 0), (1, .5, 1), slot=k)
+    m.join(box(.150, .026, .010, .004), (0, .122, front + .004), slot=2)
+    m.join(box(.074, .004, .006, .001, 1), (0, .136, front + .011), slot=3)
+    neck = Mesh()
+    neck.join(box(.052, .36, .016, .006), (0, .485, front - .006))
+    m.join(neck, slot=6)
+    m.join(box(.054, .455, .007, .002, 1), (0, .385, front + .003), slot=2)
+    for i in range(19):
+        y = .84 - .655 * (1 - 2 ** (-(i + 1) / 12))
+        if y > .39: m.join(box(.053, .0018, .002), (0, y, front + .0073), slot=4)
+    for y in (.735, .672, .616, .565): m.join(cylinder(.0035, .0008, 10), (0, y, front + .0072), (90, 0, 0), slot=3)
+    m.join(prism([(-.026, 0), (.026, 0), (.036, .035), (.034, .150), (.018, .160), (0, .154), (-.018, .160), (-.034, .150), (-.036, .035)], .014), (0, .842, front - .010), (-11, 0, 0), slot=1)
+    m.join(box(.052, .005, .007), (0, .838, front + .004), slot=3)
+    for s in (-1, 1):
+        for i in range(3):
+            y = .885 + .036 * i
+            m.join(tube([(s * .030, y, front - .020 - .19 * (y - .842)), (s * .052, y, front - .020 - .19 * (y - .842))], .0032, 7, 4))
+            m.join(sphere(1, 6, 4), (s * .060, y, front - .020 - .19 * (y - .842)), (0, 0, 0), (.010, .007, .0045), slot=3)
+    for i in range(6):
+        x = -.0185 + .0074 * i
+        m.join(tube([(x * 1.35, .136, front + .0135), (x, .842, front + .0095), (x * 1.3, .885 + .012 * i, front - .008)], .00075 + .00018 * (5 - i), 4, 4))
+    return m
+
+
+def mug():
+    """Slots: 0 enamel, 1 dark rim, 2 coffee."""
+    m = Mesh()
+    m.join(lathe([(0, 0), (.036, 0), (.040, .004), (.042, .012), (.042, .080)], 22), slot=0)
+    m.join(torus(.0418, .0022, 22, 5), (0, .081, 0), slot=1)
+    m.join(lathe([(.0395, .080), (.0390, .012)], 22), slot=0)
+    m.join(cylinder(.0392, .001, 30), (0, .066, 0), slot=2)
+    m.join(tube([(.040, .066, 0), (.060, .067, 0), (.070, .052, 0), (.067, .032, 0), (.054, .020, 0), (.040, .019, 0)], .0044, 8, 0))
+    return m
+
+
+def boot():
+    """A worn leather boot with its toe along +Z. Slots: 0 leather, 1 sole, 2 lace, 3 lining."""
+    m, k = Mesh(), 16
+    # Rings follow a bent spine from the toe, up over the instep, to the top of the shaft.
+    spine = [((0, .036, .176), (0, 0, 1), .012, .010), ((0, .040, .170), (0, .05, 1), .030, .024), ((0, .046, .150), (0, .08, 1), .043, .036), ((0, .052, .110), (0, .18, 1), .050, .044),
+             ((0, .062, .068), (0, .38, 1), .050, .054), ((0, .078, .030), (0, .75, 1), .046, .066), ((0, .100, .004), (0, 1.2, .8), .043, .068), ((0, .134, -.012), (0, 1, .28), .043, .060),
+             ((0, .175, -.018), (0, 1, .05), .046, .056), ((0, .225, -.020), (0, 1, 0), .051, .060), ((0, .265, -.021), (0, 1, 0), .054, .064)]
+    rows = []
+    for c, d, a, b in spine:
+        w = unit(cross((1, 0, 0), d) if d[2] >= 0 else d)
+        d = unit(d)
+        w = unit(cross((1, 0, 0), d))
+        rows.append([(c[0] + a * cos(e), max(.018, c[1] + b * sin(e) * w[1]), c[2] + b * sin(e) * w[2]) for e in (tau * i / k for i in range(k))])
+    m.grid(rows, True, 0, True)
+    if dot(m.normal(m.faces[k * 8]), (m.points[m.faces[k * 8][0]][0], 0, 0)) < 0 : flipped(m)
+    top = rows[-1]
+    m.join(tube(top, .0055, 6, 0, True))
+    inner = Mesh()
+    inner.grid([[(x * .93, y, -.021 + (z + .021) * .93) for x, y, z in top], [(x * .85, y - .12, -.021 + (z + .021) * .85) for x, y, z in top]], True, 3, True, flip=False)
+    m.join(inner)
+    m.join(sphere(1, 12, 7), (0, .052, -.040), (0, 0, 0), (.042, .050, .044), slot=0)
+    sole = [(.036 * (1 + .30 * smoothstep(.0, .11, z) - .12 * smoothstep(-.02, .04, z) * smoothstep(.09, .04, z)) * sqrt(max(0, 1 - abs((z - .048) / .140) ** 5)), z) for z in (lerp(-.0919, .1879, i / 12) for i in range(13))]
+    shape = [(x, -z) for x, z in sole] + [(-x, -z) for x, z in reversed(sole)]
+    shape = [p for i, p in enumerate(shape) if hypot(p[0] - shape[i - 1][0], p[1] - shape[i - 1][1]) > 1e-5]
+    area = sum(a[0] * b[1] - a[1] * b[0] for a, b in zip(shape, shape[1:] + shape[:1]))
+    m.join(prism(shape if area > 0 else shape[::-1], .022), (0, .012, 0), (-90, 0, 0), slot=1)
+    for i in range(6):
+        t = i / 5
+        y, z = lerp(.108, .235, t), lerp(.088, .044, min(1, t * 1.7))
+        m.join(tube([(-.024, y, z - .010), (0, y + .006, z + .002), (.024, y, z - .010)], .0028, 5, 2))
+    return m
+
+
+def canoe(length_=4.5):
+    """A cedar canoe along Z, bow at +Z, and what is in it.
+    Slots of the hull: 0 and 3 strips outside, 1 and 4 strips inside, 2 rails. Of the rest: 0 ash, 1 ribs, 2 painted blade."""
+    from scenes.parts_coast import hull
+    def ends(t): return abs(2 * t - 1)
+    def beam(t): return .435 * max(0, 1 - ends(t) ** 2.35) ** .74
+    def keel(t): return .018 * ends(t) ** 2 + .26 * smoothstep(.93, 1.0, ends(t)) ** 1.5
+    def sheer(t): return .345 + .235 * ends(t) ** 3.4
+    m = hull(length_, beam, keel, sheer, .014, 26, 12, fine=.62, full=1.5, floor=.004)
+    shell = 26 * 12
+    for i in range(shell * 2): m.slots[i] = (0 if i < shell else 1) if (i % 12) % 2 else (3 if i < shell else 4)
+    fit = Mesh()
+    def inside(t, q):
+        b = max(0, beam(t) - .018)
+        a = q * pi / 2
+        return (b * (1 if a > 0 else -1) * abs(sin(a)) ** .62, max(keel(t) + .02 + (sheer(t) - keel(t)) * (1 - cos(a) ** 1.5), keel(t) + .021), length_ * (t - .5))
+    for i in range(17):
+        t = lerp(.09, .91, i / 16)
+        fit.join(tube([inside(t, q) for q in (lerp(-.97, .97, k / 8) for k in range(9))], .009, 4, 1))
+    for t, wide in ((.27, .20), (.73, .17), (.5, .06)):
+        b, y = beam(t) - .012, sheer(t) - .055
+        fit.join(box(b * 2, .018, wide, .007), (0, y, length_ * (t - .5)), slot=0)
+    for e in (.028, .972):                                              # small decks at both ends
+        t1 = .115 if e < .5 else .885
+        t0 = .006 if e < .5 else .994
+        rows = [[(beam(t) * q, sheer(t) + .010 + .012 * (1 - q * q), length_ * (t - .5)) for q in (-1, -.5, 0, .5, 1)] for t in (lerp(t0, t1, k / 5) for k in range(6))]
+        d = Mesh(); d.grid(rows, slot=0)
+        if d.normal(d.faces[8])[1] < 0: flipped(d)
+        fit.join(d)
+    fit.join(paddle(), (.12, .315, -.95), (90, 0, 0), 1.0)
+    return m, fit
+
+
+def paddle(long=1.5):
+    """Along Y. Slots: 0 wood, 2 painted blade."""
+    m = Mesh()
+    m.join(tube([(0, .42, 0), (0, long - .06, 0)], [.016, .0145], 12))
+    m.join(tube([(-.05, long - .045, 0), (0, long - .035, 0), (.05, long - .045, 0)], [.013, .017, .013], 10))
+    rows = []
+    for j in range(9):
+        t = j / 8
+        w = .078 * sin(pi * min(1, .20 + .62 * (1 - t))) ** .8 * (1 if t < .9 else 1) + .004
+        th = lerp(.005, .013, t)
+        if j == 0: w *= .55
+        rows.append([(w * cos(e), t * .50, th * sin(e)) for e in (tau * i / 12 for i in range(12))])
+    b = Mesh(); b.grid(rows, True, 0, True, flip=True); b.face([b.point(p) for p in rows[0]], 0)
+    for i, f in enumerate(b.faces): b.slots[i] = 2 if sum(b.points[c][1] for c in f) / len(f) < .24 else 0
+    return m.join(b)
+
+
+def firewood(seed=2):
+    """A small stack of split wood along Z. Slots: 0 bark, 1 split face."""
+    rng, m = random.Random(seed), Mesh()
+    for row, n in enumerate((6, 5, 4, 2)):
+        for i in range(n):
+            r, l = rng.uniform(.058, .075), rng.uniform(.40, .47)
+            k = rng.choice((3, 4, 5))
+            arc = [(r * cos(e), r * sin(e)) for e in (lerp(-.8, .8 + .15 * k, q / 6) for q in range(7))] + [(-.35 * r, -.15 * r)]
+            piece = prism(arc, l, 1)
+            for q in range(6): piece.slots[q] = 0
+            m.join(piece, ((i - (n - 1) / 2) * .142 + rng.uniform(-.008, .008), .062 + row * .108, rng.uniform(-.03, .03)), (0, rng.uniform(-3, 3), rng.uniform(0, 360)))
+    return m
+
+
+def reeds(seed, count=46, tall=.85, spread=.34):
+    """Slots: 0 blade, 1 dry blade, 2 seed head."""
+    rng, m = random.Random(seed), Mesh()
+    for i in range(count):
+        a, r = rng.random() * tau, spread * sqrt(rng.random())
+        x, z, h = cos(a) * r, sin(a) * r, tall * rng.uniform(.45, 1.1)
+        bend, e, w = h * rng.uniform(.10, .55), a + rng.uniform(-.8, .8), rng.uniform(.0030, .0062)
+        sx, sz = -sin(e) * w, cos(e) * w
+        row = []
+        for j in range(6):
+            t = j / 5
+            q = (1 - t ** 2.2) + .04
+            c = (x + cos(e) * bend * t ** 2.2, h * t * (1 - .22 * t * bend / h), z + sin(e) * bend * t ** 2.2)
+            row.append(((c[0] - sx * q, c[1], c[2] - sz * q), (c[0] + sx * q, c[1], c[2] + sz * q)))
+        m.grid(row, slot=0 if rng.random() < .65 else 1)
+        if rng.random() < .16: m.join(lathe([(0, 0), (.007, .01), (.0085, .05), (.006, .09), (0, .10)], 6), row[-1][1], (0, 0, 0), 1, 2)
+    return m
+
+
+def tuft(seed, count=34, tall=1.0, spread=.8):
+    rng, m = random.Random(seed), Mesh()
+    for i in range(count):
+        a, r = rng.random() * tau, spread * sqrt(rng.random())
+        x, z, h = cos(a) * r, sin(a) * r, tall * rng.uniform(.4, 1.15)
+        bend, e, w = h * rng.uniform(.2, .8), a + rng.uniform(-.9, .9), rng.uniform(.016, .030)
+        sx, sz = -sin(e) * w, cos(e) * w
+        pts = [((x + cos(e) * bend * t * t), h * t * (1 - .25 * t), z + sin(e) * bend * t * t) for t in (0, .4, .75, 1)]
+        ids = [(m.point((p[0] - sx * q, p[1] - (.10 if not k else 0), p[2] - sz * q)), m.point((p[0] + sx * q, p[1] - (.10 if not k else 0), p[2] + sz * q))) for k, (p, q) in enumerate(zip(pts, (1, .85, .5, .08)))]
+        for p, q in zip(ids, ids[1:]): m.face((p[0], p[1], q[1], q[0]), 0 if rng.random() < .6 else 1, True)
+    return m
+
+
+def sparks(count=70, seed=6):
+    """Embers that rise from the fire, as small bright slivers. Slots: 0 hot, 1 red."""
+    rng, m = random.Random(seed), Mesh()
+    for i in range(count):
+        t = rng.random() ** 1.5
+        a = rng.random() * tau
+        r = .05 + .55 * t * rng.random()
+        c = (cos(a) * r + .35 * t * t, .35 + 2.3 * t, sin(a) * r)
+        d = unit((rng.uniform(-.7, .7) + .2, rng.uniform(.3, 1), rng.uniform(-.7, .7)))
+        l, w = rng.uniform(.006, .022) * (1.2 - .5 * t), rng.uniform(.0022, .0042)
+        u, v = frame(d)
+        ends = m.point(add(c, mul(d, l))), m.point(sub(c, mul(d, l)))
+        ring = [m.point(add(c, add(mul(u, w * cos(e)), mul(v, w * sin(e))))) for e in (0, tau / 3, 2 * tau / 3)]
+        for k in range(3):
+            n = (k + 1) % 3
+            m.face((ring[k], ring[n], ends[0]), int(t > .45)); m.face((ring[n], ring[k], ends[1]), int(t > .45))
+    return m
+
+
+# ---- Finished pictures wait in the temporary folder until their code changes ----
+def pictures(s):
+    """Add every painted picture. Returns the path of the ridge."""
+    source = Path(__file__).read_text()
+    cut_ = lambda a, b: source[source.index(a):source.index(b)]
+    land_ = cut_("# ---- Land", "def land(") + cut_("# The painted ground", "def shore_places(")
+    parts = {"Milky Way": (cut_("# ---- Images", "def dome("), paint_sky), "Ridge": (cut_("MOON = ", "def ridge("), paint_ridge),
+             "Far Light": (inspect.getsource(light_picture), light_picture), "Camp Ground": (land_, paint_earth), "Ground Bumps": (inspect.getsource(grit) + inspect.getsource(_bump_row), paint_bumps),
+             "Canvas": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, False)), "Canvas Glow": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, True)),
+             "Plaid": (inspect.getsource(plaid_picture), plaid_picture)}
+    folder = Path(tempfile.gettempdir()) / "macpoly-starlitcamp"
+    folder.mkdir(exist_ok=True)
+    places = {}
+    for name, (code, make) in parts.items():
+        path = places[name] = folder / f"{name.replace(' ', '')}-{hashlib.sha1(code.encode()).hexdigest()[:10]}.jpg"
+        if not path.exists(): make(path)
+        s.tool("image_add", name=name, path=str(path))
+    return places["Ridge"]
