@@ -352,6 +352,167 @@ struct InterfacePicture {
         }
     }
 
+    /// The Shared Textures section beside ten props, each with a material of its own.
+    private static func textureSet(_ name: String, _ mode: TextureSetSection.Mode, light: Bool = false,
+                                   _ prepare: @escaping @MainActor (DocumentEditorState) async throws -> Void = { _ in }) -> InterfacePicture {
+        InterfacePicture("texture-set-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
+            let state = editor(controller)
+            try props(state)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.textureSet")
+            try await prepare(state)
+            if mode == .detail {
+                for (i, id) in state.snapshot.objectOrder.filter({ state.snapshot.objects[$0]?.kind.meshData != nil }).prefix(6).enumerated() {
+                    _ = state.commit(.renameObject(objectID: id, newName: ["Barrel", "Crate", "Lantern"][i / 2] + (i % 2 == 0 ? "_high" : "_low")))
+                }
+            }
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { TextureSetSection(editor: state, showMaterial: { _ in }, mode: mode).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 560)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 560), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    /// Ten small shapes with drawn textures, all selected.
+    private static func props(_ state: DocumentEditorState) throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        var ids = [ObjectID]()
+        let shapes: [MeshHandle] = [.cube(size: [1, 1, 1]), .cylinder(radius: 0.5, height: 1), .torus(majorRadius: 0.4, minorRadius: 0.17), .cone(radiusBottom: 0.55, height: 1.1)]
+        for i in 0..<10 {
+            var pixels = Data(capacity: 128 * 128 * 4)
+            let hue = Double(i) / 10 * 2 * .pi
+            let color = SIMD3(0.55 + 0.4 * cos(hue), 0.55 + 0.4 * cos(hue - 2.1), 0.55 + 0.4 * cos(hue + 2.1))
+            for y in 0..<128 { for x in 0..<128 {
+                let on = switch i % 4 {
+                case 0: (x / 16 + y / 16) % 2 == 0
+                case 1: (y + x) % 32 < 14
+                case 2: (x % 32 - 16) * (x % 32 - 16) + (y % 32 - 16) * (y % 32 - 16) < 90
+                default: y % 24 < 10
+                }
+                let c = on ? color : color * 0.25 + 0.6
+                for v in [c.x, c.y, c.z] { pixels.append(UInt8(max(0, min(1, v)) * 255)) }
+                pixels.append(255)
+            } }
+            let image = PolyCore.ImageResource(name: "Prop \(i + 1).png", format: .png, width: 128, height: 128,
+                                               encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: 128, height: 128).get())
+            var material = MaterialResource(name: "Prop \(i + 1)", metallicFactor: i % 5 == 0 ? 0.8 : 0, roughnessFactor: 0.25 + Double(i) * 0.07)
+            material.baseColorTexture = TextureBinding(imageID: image.id)
+            let mesh = try shapes[i % 4].uvSmartUnwrap().get().mesh
+            let own = try mesh.applyTransform(Transform(scale: SIMD3(repeating: 0.85 + Double(i % 3) * 0.1)).matrix).get().mesh
+            var object = SceneObject(name: "Prop \(i + 1)", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: own.meshID, materialSlots: [material.id])))
+            object.transform = Transform(translation: [Double(i % 5) * 1.5 - 3, 0.6, Double(i / 5) * 1.7 - 0.8], rotation: Quatd(axis: [0, 1, 0], angleRadians: Double(i) * 0.5))
+            commands += [.addImage(image: image), .createMaterial(material: material), .addObject(object: object, mesh: own)]
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameVisibleScene()
+    }
+
+    /// Eight shapes with surface patterns, some of them stretched. Nothing is selected, so no outline covers them.
+    private static func patternProps(_ state: DocumentEditorState, combined: Bool) async throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        var ids = [ObjectID]()
+        let shapes: [MeshHandle] = [.cube(size: [1, 1, 1]), .cylinder(radius: 0.5, height: 1), .torus(majorRadius: 0.4, minorRadius: 0.17), .cone(radiusBottom: 0.55, height: 1.1)]
+        let looks: [(ProceduralSurfacePattern, SIMD4<Double>, Double)] = [
+            (.woodGrain, [0.55, 0.33, 0.16, 1], 0), (.brick, [0.6, 0.25, 0.18, 1], 0), (.marble, [0.85, 0.84, 0.8, 1], 0), (.obsidianLava, [0.3, 0.28, 0.27, 1], 0),
+            (.cobblestone, [0.45, 0.45, 0.48, 1], 0), (.hammeredMetal, [0.8, 0.6, 0.35, 1], 1), (.patinaCopper, [0.7, 0.4, 0.25, 1], 0.7), (.quiltedLeather, [0.4, 0.16, 0.12, 1], 0)]
+        for (i, look) in looks.enumerated() {
+            var material = MaterialResource(name: look.0.displayName, baseColorFactor: look.1, metallicFactor: look.2, roughnessFactor: 0.55)
+            material.surfacePattern = look.0
+            material.patternScale = 1.5
+            let mesh = try shapes[i % 4].uvSmartUnwrap().get().mesh
+            var object = SceneObject(name: "Prop \(i + 1)", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            object.transform = Transform(translation: [Double(i % 4) * 1.5 - 2.25, 0.6, Double(i / 4) * 1.7 - 0.8], rotation: Quatd(axis: [0, 1, 0], angleRadians: Double(i) * 0.5),
+                                         scale: i % 3 == 1 ? [1.2, 0.8, 1] : [1, 1, 1])
+            commands += [.createMaterial(material: material), .addObject(object: object, mesh: mesh)]
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameSelection()
+        if combined {
+            var settings = TextureSetSettings()
+            settings.size = 4096
+            state.textureSets.run(.combine(ids, settings), in: state)
+            while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+            try expect(Set(ids.compactMap { state.snapshot.objects[$0]?.kind.meshData?.materialSlots.first }).count == 1, "The props do not share a material.")
+        }
+        state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
+    }
+
+    /// Two copies of a selected prop that are not selected.
+    private static func leaveOutCopies(_ state: DocumentEditorState) async throws {
+        guard let id = state.selection.selectedObjectIDs.first else { return }
+        let chosen = state.selection
+        for i in 0..<2 {
+            guard var copy = state.snapshot.objects[id] else { return }
+            copy = SceneObject(name: "Prop 1 Copy \(i + 1)", collectionID: copy.collectionID, kind: copy.kind)
+            copy.transform = Transform(translation: [Double(i) * 1.5 - 3, 0.6, 3])
+            _ = state.commit(.addObject(object: copy, mesh: nil))
+        }
+        state.updateSelection { $0 = chosen }
+    }
+
+    /// Clear coat, glass and a lock among the props.
+    private static func mixCoats(_ state: DocumentEditorState) async throws {
+        let ids = state.selection.selectedObjectIDs
+        for (i, name) in [(1, "Bronze Bowl"), (4, "Lacquered Vase"), (6, "Glass Bottle"), (8, "Locked Stand")] {
+            guard let slot = state.snapshot.objects[ids[i]]?.kind.meshData?.materialSlots.first ?? nil, var material = state.snapshot.materials[slot] else { return }
+            if i == 6 { material.alphaMode = .blend; material.transmissionFactor = 0.9 } else if i != 8 { material.clearcoatFactor = i == 1 ? 0.4 : 1 }
+            _ = state.commit(.updateMaterial(material: material))
+            _ = state.commit(.renameObject(objectID: ids[i], newName: name))
+            if i == 8 { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
+        }
+        state.updateSelection { $0.selectedObjectIDs = ids; $0.activeObjectID = ids.last }
+    }
+
+    /// The props lie side by side, and only two of them belong together.
+    private static func moveDetailAside(_ state: DocumentEditorState) async throws {
+        state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
+    }
+
+    /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
+    private static func redCube(_ state: DocumentEditorState, baked: Bool) async throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        let red = MaterialResource(name: "Red Paint", baseColorFactor: [0.7, 0.05, 0.04, 1], metallicFactor: 0, roughnessFactor: 0.35)
+        commands.append(.createMaterial(material: red))
+        var ids = [ObjectID]()
+        for name in ["Cube_high", "Cube_low"] {
+            let mesh = try MeshHandle.cube(size: [1, 1, 1]).uvSmartUnwrap().get().mesh
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [red.id])))
+            commands.append(.addObject(object: object, mesh: mesh))
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameSelection()
+        if baked {
+            // Without events in between, the window's undo manager would take both steps back at once.
+            state.undoManager = nil
+            state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], DetailBakeSettings()), in: state)
+            while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+            func isBaked() -> Bool { state.snapshot.objects[ids[1]]?.kind.meshData?.materialSlots.first != red.id }
+            try expect(isBaked() && state.statusBannerMessage != nil, "The bake did not say that it is done.")
+            state.performUndo()
+            try expect(!isBaked() && state.statusBannerMessage == nil, "The message stays after an undo.")
+            state.performRedo()
+            try expect(isBaked() && state.statusBannerMessage == nil, "The message is wrong after a redo.")
+        }
+        _ = state.commit(.deleteObjects(objectIDs: [ids[0]], keepChildren: true))
+        state.updateSelection { $0.selectedObjectIDs = [ids[1]]; $0.activeObjectID = ids[1] }
+    }
+
+    private static func combineProps(_ state: DocumentEditorState) async throws {
+        state.textureSets.run(.combine(state.selection.selectedObjectIDs, TextureSetSettings()), in: state)
+        while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
     private static func openWear(_ controller: StudioWindowController) async throws {
         let state = editor(controller), defaults = UserPreferences.shared.defaults
         defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.wear")
@@ -554,7 +715,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -581,6 +742,21 @@ struct InterfacePicture {
         },
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
+        textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
+        textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
+        textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
+        textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
+        textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
+        textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
+        InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
+        InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
+        InterfacePicture("texture-set-baked-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
+        InterfacePicture("texture-set-before", settle: 9000, stage: .uvMaterials) { try props(editor($0)) },
+        InterfacePicture("texture-set-after", settle: 9000, stage: .uvMaterials) { try props(editor($0)); try await combineProps(editor($0)) },
+        InterfacePicture("texture-set-patterns-before", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
+        InterfacePicture("texture-set-patterns-after", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
+        InterfacePicture("texture-set-patterns-before-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
+        InterfacePicture("texture-set-patterns-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),

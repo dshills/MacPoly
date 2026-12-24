@@ -1993,6 +1993,16 @@
             "$ref": "#/$defs/nullableUUID"
           }
         },
+        "vertexGroups": {
+          "description": "Named areas of a mesh. Each lists its vertices by persistent ID, written as decimal text, with one weight each. A vertex that is not listed weighs nothing. Requires the vertex-groups.v1 package feature.",
+          "type": "array",
+          "items": { "type": "object", "required": ["id", "name", "vertices", "weights"], "additionalProperties": false, "properties": {
+            "id": { "$ref": "#/$defs/uuid" },
+            "name": { "description": "Different from the other groups of the object.", "type": "string", "minLength": 1, "maxLength": 127 },
+            "vertices": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[0-9]+$" } },
+            "weights": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 } }
+          } }
+        },
         "modifiers": {
           "description": "Ordered object-space modifier stack evaluated against the shared base mesh (GEO-03; used when kind == 'mesh').",
           "type": "array",
@@ -2172,6 +2182,20 @@
           "description": "Solidify: generate rim faces bridging open sheet boundaries.",
           "type": "boolean"
         },
+        "reach": {
+          "description": "Limits the modifier to a part of the mesh: inverted, and exactly one of the others. Without it the modifier works everywhere. Requires the vertex-groups.v1 package feature.",
+          "type": "object", "required": ["inverted"], "minProperties": 2, "maxProperties": 2, "additionalProperties": false,
+          "properties": {
+            "inverted": { "description": "Works on what is outside the area instead.", "type": "boolean" },
+            "group": { "description": "The id of a vertex group of this object.", "$ref": "#/$defs/uuid" },
+            "bone": { "description": "The points that a bone moves, by its skin weights.", "$ref": "#/$defs/uuid" },
+            "mask": { "description": "The painted sculpt mask.", "const": true },
+            "height": { "description": "From where the area begins to where it is full, in meters along one of the object's own axes.", "type": "object", "required": ["axis", "from", "to"], "additionalProperties": false, "properties": { "axis": { "enum": ["x", "y", "z"] }, "from": { "type": "number" }, "to": { "type": "number" } } },
+            "near": { "description": "Near another object: full up to one distance in meters, and gone at the other.", "type": "object", "required": ["object", "full", "end"], "additionalProperties": false, "properties": { "object": { "$ref": "#/$defs/uuid" }, "full": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 } } },
+            "picture": { "description": "The bright part of an image on the mesh.", "type": "object", "required": ["image", "uvLayer"], "additionalProperties": false, "properties": { "image": { "$ref": "#/$defs/uuid" }, "uvLayer": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295 } } }
+          }
+        },
+        "hiddenIn": { "description": "Where the modifier is left out, as a sum: 1 the 3D view, 2 Edit mode, 4 final renders. Requires the vertex-groups.v1 package feature.", "type": "integer", "minimum": 0, "maximum": 7 },
         "surface": {
           "type": "object",
           "minProperties": 1,
@@ -2184,7 +2208,22 @@
             "weld": { "type": "object", "required": ["_0"] },
             "lattice": { "type": "object", "required": ["_0"] },
             "curve": { "type": "object", "required": ["_0"] },
-            "curveArray": { "type": "object", "required": ["_0"] }
+            "curveArray": { "type": "object", "required": ["_0"] },
+            "shape": {
+              "description": "Requires the vertex-groups.v1 package feature. Each holds its settings in _0, except hide and triangulate, which have none.",
+              "type": "object", "required": ["_0"], "additionalProperties": false,
+              "properties": { "_0": { "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false, "properties": {
+                "relief": { "type": "object", "required": ["_0"] },
+                "waves": { "type": "object", "required": ["_0"] },
+                "hide": { "type": "object", "maxProperties": 0 },
+                "triangulate": { "type": "object", "maxProperties": 0 },
+                "span": { "type": "object", "required": ["_0"] },
+                "build": { "type": "object", "required": ["_0"] },
+                "follow": { "type": "object", "required": ["_0"] },
+                "body": { "type": "object", "required": ["_0"] },
+                "project": { "type": "object", "required": ["_0"] }
+              } } }
+            }
           }
         },
         "levels": {

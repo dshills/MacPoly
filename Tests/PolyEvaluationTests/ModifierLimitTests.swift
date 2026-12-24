@@ -1,0 +1,112 @@
+import PolyCore
+@testable import PolyEvaluation
+import simd
+import XCTest
+
+/// Limits by bone and sculpt mask, on the modifiers that move points, and where modifiers are left out.
+final class ModifierLimitTests: XCTestCase {
+    private func points(_ mesh: MeshHandle) -> [SIMD3<Double>] { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+
+    private func world(_ mesh: MeshHandle, _ edit: (inout MeshObjectData, inout DocumentSnapshot) throws -> Void) throws -> (DocumentSnapshot, ObjectID) {
+        var scene = DocumentSnapshot.makeEmpty()
+        let object = SceneObject(name: "Part", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.objects[object.id] = object
+        scene.objectOrder = [object.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = [object.id]
+        guard var data = object.kind.meshData else { throw PolyCoreError.objectNotFound(object.id) }
+        try edit(&data, &scene)
+        scene.objects[object.id]?.kind = .mesh(data)
+        return (scene, object.id)
+    }
+
+    private func shown(_ scene: DocumentSnapshot, _ id: ObjectID, quality: EvaluationQuality = .viewport, selection: SelectionState = .init()) throws -> MeshHandle {
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: quality, selection: selection)
+        return try XCTUnwrap(packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey] }).meshHandle
+    }
+
+    private func ball() throws -> MeshHandle { try PrimitiveKind.uvSphere().makeMesh(id: MeshID()) }
+
+    func testBoneAndMaskLimitTheTwist() throws {
+        let twist = ModifierKind.simpleDeform(mode: .twist, axis: .y, angleDegrees: 90, factor: 0)
+        let ball = try ball(), upper = points(ball).map { Float($0.y > 0.1 ? 1 : 0) }
+        // By mask.
+        let masked = try XCTUnwrap(ball.withMask(upper))
+        let (byMask, a) = try world(masked) { data, _ in data.modifiers = [ModifierSpec(kind: twist, reach: .init(.mask))] }
+        // By a bone that owns the upper half.
+        let rig = SkeletonResource.makeTwoBoneRig()
+        let (byBone, b) = try world(ball) { data, scene in
+            scene.skeletons[rig.id] = rig
+            data.skinBinding = MeshSkinBinding(skeletonID: rig.id, vertexWeights: Dictionary(uniqueKeysWithValues: zip(ball.vertices.map(\.id), upper).map {
+                ($0, VertexSkinInfluence(jointIndices: SIMD4($1 == 1 ? 1 : 0, 0, 0, 0)))
+            }))
+            data.modifiers = [ModifierSpec(kind: twist, reach: .init(.bone(rig.joints[1].id)))]
+        }
+        for (scene, id) in [(byMask, a), (byBone, b)] {
+            var moved = 0
+            for (before, after) in zip(points(ball), points(try shown(scene, id))) {
+                if before.y > 0.1 { moved += simd_distance(before, after) > 1e-3 ? 1 : 0 } else { XCTAssertLessThan(simd_distance(before, after), 1e-6) }
+            }
+            XCTAssertGreaterThan(moved, 50)
+        }
+    }
+
+    func testLimitedShrinkwrapPullsOnlyTheArea() throws {
+        let ball = try ball(), target = SceneObject(name: "Wall", collectionID: CollectionID(), kind: .mesh(.init(meshID: MeshID())))
+        let big = MeshHandle.cube(size: [6, 6, 6])
+        let (scene, id) = try world(ball) { data, scene in
+            var wall = target
+            wall.collectionID = scene.rootCollectionID
+            wall.kind = .mesh(.init(meshID: big.meshID))
+            scene.meshes[big.meshID] = big
+            scene.objects[wall.id] = wall
+            scene.objectOrder.append(wall.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(wall.id)
+            data.modifiers = [ModifierSpec(kind: .surface(.shrinkwrap(.init(target: wall.id))), reach: .init(.height(.init(from: 0, to: 0))))]
+        }
+        for (before, after) in zip(points(ball), points(try shown(scene, id))) {
+            if before.y >= 0 { XCTAssertEqual(simd_reduce_max(abs(after)), 3, accuracy: 1e-4) } else { XCTAssertLessThan(simd_distance(before, after), 1e-6) }
+        }
+    }
+
+    func testLeftOutOfEditModeOnlyThere() throws {
+        let (scene, id) = try world(.cube()) { data, _ in
+            data.modifiers = [ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true), hiddenIn: .editMode)]
+        }
+        let edit = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [id], activeObjectID: id)
+        XCTAssertGreaterThan(try shown(scene, id).faceCount, 50)
+        XCTAssertLessThan(try shown(scene, id, selection: edit).faceCount, 13)
+    }
+
+    func testAPictureFallsFromTheCamera() throws {
+        let sheet = MeshHandle.plane(width: 0.2, depth: 0.2), camera = SceneObject(name: "Camera", collectionID: CollectionID(),
+            transform: Transform(translation: [0, 5, 0], rotation: Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2)), kind: .camera(CameraData()))
+        let (scene, id) = try world(sheet) { data, scene in
+            var eye = camera
+            eye.collectionID = scene.rootCollectionID
+            scene.objects[eye.id] = eye
+            scene.objectOrder.append(eye.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(eye.id)
+            data.modifiers = [ModifierSpec(kind: .shape(.project(.init(source: eye.id))))]
+        }
+        let mesh = try shown(scene, id), uv = try XCTUnwrap(mesh.uvCoordinates()), places = points(mesh)
+        for (corner, at) in zip(mesh.corners, uv) {
+            let p = places[try XCTUnwrap(mesh.index(ofVertex: corner.vertexID))]
+            // The middle of the view is the middle of the picture, right is right and away from the viewer is up.
+            XCTAssertEqual(Double(at.x) > 0.5, p.x > 0)
+            XCTAssertEqual(Double(at.y) > 0.5, p.z < 0)
+            XCTAssertEqual(Double(at.x), 0.5, accuracy: 0.2)
+        }
+    }
+
+    func testAGroupInUseCannotBeRemovedOnItsOwn() throws {
+        let group = VertexGroup(name: "Top")
+        let (scene, id) = try world(.cube()) { data, _ in
+            data.vertexGroups = [group]
+            data.modifiers = [ModifierSpec(kind: .bevel(width: 0.1, segments: 1, filter: .angle, angleDegrees: 30), reach: .init(.group(group.id)))]
+        }
+        let result = DocumentReducer.apply(command: .setVertexGroups(objectID: id, groups: [], label: "Remove"), to: scene, selection: .init())
+        guard case .failure(let error) = result else { return XCTFail("the bevel lost its area in silence") }
+        XCTAssertTrue(error.localizedDescription.contains("works on this vertex group"), error.localizedDescription)
+    }
+}

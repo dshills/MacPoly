@@ -77,7 +77,8 @@ public extension DocumentSnapshot {
                 throw LibraryError("The material on \(object.name) was removed. Keep its local copy or reassign it.")
             }
             for modifier in data.modifiers {
-                if let target = modifier.kind.targetObjectID, objects[target]?.kind.meshData == nil {
+                if modifier.targetObjectIDs.contains(where: { objects[$0] == nil }) || modifier.imageIDs.contains(where: { images[$0] == nil })
+                    || (modifier.kind.shaping == nil && modifier.kind.targetObjectID.map { objects[$0]?.kind.meshData == nil } == true) {
                     throw LibraryError("Missing modifier target for \(object.name).")
                 }
             }

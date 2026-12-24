@@ -5,9 +5,9 @@ enum ConfinedTools {
     static let allowed = Set("""
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
         character_add character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
-        constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit environment_set fcurve_apply_easing fcurve_set_extrapolation
-        game_asset_check game_asset_palette game_asset_set
-        edge_set_values mesh_open mesh_reshape mesh_simplify object_set_shape surface_edit
+        constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake environment_set fcurve_apply_easing fcurve_set_extrapolation
+        game_asset_check game_asset_palette game_asset_set group_edit
+        edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape surface_edit
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create
@@ -16,7 +16,7 @@ enum ConfinedTools {
         mesh_boolean mesh_cut mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
-        mesh_voxel_remesh modifier_add modifier_apply_through modifier_remove motion_cache motion_check motion_trails node_graph_validate object_add_3d_text
+        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails node_graph_validate object_add_3d_text
         object_add_airship object_add_alloy_wheel object_add_alpine_cable_car object_add_antique_globe object_add_arched_bridge
         object_add_archway object_add_art_deco_skyscraper object_add_astral_portal object_add_atlantis_temple object_add_baroque_carriage
         object_add_battlement_wall object_add_bell_campanile object_add_biplane object_add_boat_hull object_add_bookshelf
@@ -59,7 +59,7 @@ enum ConfinedTools {
         scene_randomize_transforms scene_reference_picture scene_rename_objects_batch scene_replace_object_materials scene_scatter_circle
         scene_scatter_objects scene_set_all_lights_intensity_scale scene_shader_aovs scene_summary_stats scene_v7_grand_showcase_audit
         scene_v8_milestone_report scene_validate scene_volume selection_region selection_transform sculpt_radial_mandala shader_nodes_create_preset shader_nodes_inspect_msl shape_key_add
-        shape_key_set_weight studio_stage_scene uv_edit uv_project uv_smart_unwrap uv_unwrap_and_pack visibility_change volume_bake
+        shape_key_set_weight studio_stage_scene texture_set uv_edit uv_project uv_smart_unwrap uv_unwrap_and_pack visibility_change volume_bake
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none,
