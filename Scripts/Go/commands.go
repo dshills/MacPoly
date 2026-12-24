@@ -587,16 +587,17 @@ func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 
 // MeshPaintColorsFields are the fields of mesh.paintColors.
 type MeshPaintColorsFields struct {
-	ID         string   `json:"id"`
-	Positions  Float64s `json:"positions"`
-	Radius     float64  `json:"radius"`
-	Color      *Vector  `json:"color,omitempty"`
-	Strength   *float64 `json:"strength,omitempty"`
-	Hardness   *float64 `json:"hardness,omitempty"`
-	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
-	WholeFaces *bool    `json:"wholeFaces,omitempty"`
-	Mirror     *bool    `json:"mirror,omitempty"`
-	Faces      []int    `json:"faces,omitempty"`
+	ID           string   `json:"id"`
+	Positions    Float64s `json:"positions"`
+	Radius       float64  `json:"radius"`
+	Color        *Vector  `json:"color,omitempty"`
+	Strength     *float64 `json:"strength,omitempty"`
+	Hardness     *float64 `json:"hardness,omitempty"`
+	Mode         *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces   *bool    `json:"wholeFaces,omitempty"`
+	Mirror       *bool    `json:"mirror,omitempty"`
+	Faces        []int    `json:"faces,omitempty"`
+	PaletteColor *string  `json:"paletteColor,omitempty"`
 }
 
 // MeshPaintColorsResult is what mesh.paintColors returns.
@@ -604,7 +605,7 @@ type MeshPaintColorsResult struct {
 	Corners int `json:"corners"`
 }
 
-// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
 func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
 	var result MeshPaintColorsResult
 	err := s.Command("mesh.paintColors", fields, &result)
@@ -1285,6 +1286,45 @@ type MaterialClearTextureFields struct {
 // MaterialClearTexture: Removes a texture from a material.
 func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
+}
+
+// PaletteGetResult is what palette.get returns.
+type PaletteGetResult struct {
+	HasPalette     bool             `json:"hasPalette"`
+	Look           *string          `json:"look,omitempty"`
+	Looks          []string         `json:"looks"`
+	Colors         []map[string]any `json:"colors"`
+	PaintedObjects []string         `json:"paintedObjects,omitempty"`
+}
+
+// PaletteGet: Reads the palette of the project: its colors, its looks and what follows them.
+func (s *Scene) PaletteGet() (PaletteGetResult, error) {
+	var result PaletteGetResult
+	err := s.Command("palette.get", struct{}{}, &result)
+	return result, err
+}
+
+// PaletteEditFields are the fields of palette.edit.
+type PaletteEditFields struct {
+	Collect  *bool            `json:"collect,omitempty"`
+	Swatches []map[string]any `json:"swatches,omitempty"`
+	Looks    []map[string]any `json:"looks,omitempty"`
+	Look     *string          `json:"look,omitempty"`
+	Links    []map[string]any `json:"links,omitempty"`
+	Fills    []map[string]any `json:"fills,omitempty"`
+	Remove   *bool            `json:"remove,omitempty"`
+}
+
+// PaletteEditResult is what palette.edit returns.
+type PaletteEditResult struct {
+	Notes []string `json:"notes"`
+}
+
+// PaletteEdit: Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+func (s *Scene) PaletteEdit(fields PaletteEditFields) (PaletteEditResult, error) {
+	var result PaletteEditResult
+	err := s.Command("palette.edit", fields, &result)
+	return result, err
 }
 
 // TexturesCombineFields are the fields of textures.combine.

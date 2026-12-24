@@ -154,9 +154,9 @@ class Commands:
         """Removes a UV map or color layer."""
         return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
 
-    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None) -> dict:
-        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."""
-        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces})
+    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None, palette_color: str | None = None) -> dict:
+        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."""
+        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces, "paletteColor": palette_color})
 
     def mesh_fill_colors(self, *, id: str, color: Vector, faces: Sequence[int] | None = None) -> dict:
         """Fills a mesh, or some of its faces, with one linear color."""
@@ -317,6 +317,14 @@ class Commands:
     def material_clear_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"]) -> dict:
         """Removes a texture from a material."""
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
+
+    def palette_get(self) -> dict:
+        """Reads the palette of the project: its colors, its looks and what follows them."""
+        return self.command('palette.get', **{})
+
+    def palette_edit(self, *, collect: bool | None = None, swatches: Sequence[Mapping[str, Any]] | None = None, looks: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, links: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> dict:
+        """Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."""
+        return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
