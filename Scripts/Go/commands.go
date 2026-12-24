@@ -171,6 +171,86 @@ func (s *Scene) ObjectCollection(fields ObjectCollectionFields) error {
 	return s.Command("object.collection", fields, nil)
 }
 
+// ObjectsSetFields are the fields of objects.set.
+type ObjectsSetFields struct {
+	IDs           []string `json:"ids"`
+	Visible       *bool    `json:"visible,omitempty"`
+	RenderVisible *bool    `json:"renderVisible,omitempty"`
+	Locked        *bool    `json:"locked,omitempty"`
+	Part          *string  `json:"part,omitempty"` // place, light, camera
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// ObjectsSetResult is what objects.set returns.
+type ObjectsSetResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsSet: Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+func (s *Scene) ObjectsSet(fields ObjectsSetFields) (ObjectsSetResult, error) {
+	var result ObjectsSetResult
+	err := s.Command("objects.set", fields, &result)
+	return result, err
+}
+
+// ObjectsMaterialFields are the fields of objects.material.
+type ObjectsMaterialFields struct {
+	IDs        []string `json:"ids"`
+	Slot       *int     `json:"slot,omitempty"`
+	MaterialID *string  `json:"materialID,omitempty"`
+	Settings   any      `json:"settings,omitempty"`
+}
+
+// ObjectsMaterialResult is what objects.material returns.
+type ObjectsMaterialResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsMaterial: Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+func (s *Scene) ObjectsMaterial(fields ObjectsMaterialFields) (ObjectsMaterialResult, error) {
+	var result ObjectsMaterialResult
+	err := s.Command("objects.material", fields, &result)
+	return result, err
+}
+
+// ObjectsModifierFields are the fields of objects.modifier.
+type ObjectsModifierFields struct {
+	IDs      []string `json:"ids"`
+	Kind     string   `json:"kind"`
+	Index    *int     `json:"index,omitempty"`
+	Enabled  *bool    `json:"enabled,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// ObjectsModifierResult is what objects.modifier returns.
+type ObjectsModifierResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsModifier: Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+func (s *Scene) ObjectsModifier(fields ObjectsModifierFields) (ObjectsModifierResult, error) {
+	var result ObjectsModifierResult
+	err := s.Command("objects.modifier", fields, &result)
+	return result, err
+}
+
+// SceneArrangeFields are the fields of scene.arrange.
+type SceneArrangeFields struct {
+	IDs            []string `json:"ids,omitempty"`
+	CollectionIDs  []string `json:"collectionIDs,omitempty"`
+	Place          string   `json:"place"` // before, after, inside
+	ToObjectID     *string  `json:"toObjectID,omitempty"`
+	ToCollectionID *string  `json:"toCollectionID,omitempty"`
+}
+
+// SceneArrange: Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+func (s *Scene) SceneArrange(fields SceneArrangeFields) error {
+	return s.Command("scene.arrange", fields, nil)
+}
+
 // ObjectRemoveFields are the fields of object.remove.
 type ObjectRemoveFields struct {
 	IDs []string `json:"ids"`

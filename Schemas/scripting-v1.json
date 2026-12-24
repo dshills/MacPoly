@@ -1,4 +1,41 @@
 {
+  "cameraSettings" : [
+    {
+      "name" : "focalLength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorWidth",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorHeight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftRight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftUp",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "blur",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "fStop",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
   "commands" : [
     {
       "changes" : false,
@@ -532,6 +569,322 @@
 
       ],
       "summary" : "Moves objects into a collection."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "renderVisible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "locked",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "part",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "place",
+            "light",
+            "camera"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "part" : {
+            "enum" : [
+              "place",
+              "light",
+              "camera"
+            ],
+            "type" : "string"
+          },
+          "renderVisible" : {
+            "type" : "boolean"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.set",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "slot",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "materialID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "materialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "slot" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.material",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "index",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "index" : {
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.modifier",
+      "permission" : "modifier.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Changes one kind of modifier on many objects. Index counts from 0 among those of that kind."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "collectionIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "place",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "before",
+            "after",
+            "inside"
+          ]
+        },
+        {
+          "name" : "toObjectID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "toCollectionID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "before",
+              "after",
+              "inside"
+            ],
+            "type" : "string"
+          },
+          "toCollectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toObjectID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "place"
+        ],
+        "type" : "object"
+      },
+      "name" : "scene.arrange",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene."
     },
     {
       "changes" : true,
@@ -4866,6 +5219,48 @@
     "project_changed",
     "cancelled"
   ],
+  "lightSettings" : [
+    {
+      "name" : "color",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "intensity",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "range",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "castsShadows",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "innerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "outerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "width",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "height",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
   "limits" : {
     "batchCommands" : 512,
     "messageBytes" : 25165824,
@@ -6552,6 +6947,9 @@
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "objects.material",
+      "objects.modifier",
+      "objects.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -6565,6 +6963,7 @@
       "rig.removeIK",
       "rig.removePose",
       "rigs.list",
+      "scene.arrange",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -7148,6 +7547,58 @@
     "modifier.edit",
     "tools.run"
   ],
+  "placeSettings" : [
+    {
+      "name" : "positionX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "world",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "protocol" : 1,
   "textureSettings" : [
     {
@@ -7186,7 +7637,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",
