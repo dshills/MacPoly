@@ -283,6 +283,7 @@ public enum ScriptingAPI {
         let value: [String: Any] = [
             "protocol": protocolVersion,
             "commands": commands.map(\.json),
+            "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),
