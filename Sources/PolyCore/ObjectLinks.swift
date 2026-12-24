@@ -187,6 +187,17 @@ extension DocumentSnapshot {
             }
             if lost.count > before { objects[id] = object }
         }
+        if !nodeGroups.isEmpty {
+            let library = groupLibrary, named = library.namedObjects()
+            for group in nodeGroups {
+                let own = GeometryNodeGraph(groups: [group]).namedObjects()
+                for target in objectOrder where gone.contains(target) {
+                    if own.others.contains(target) { note(.nodes, target, group.id.rawValue, group.name, group.name, group.id.rawValue) }
+                    if own.curves.contains(target) { note(.curveNodes, target, group.id.rawValue, group.name, group.name, group.id.rawValue) }
+                }
+            }
+            if !named.others.isDisjoint(with: gone) { nodeGroups = library.clearingObjects(gone.contains).groups }
+        }
         for id in skeletons.keys.sorted() {
             guard var rig = skeletons[id] else { continue }
             // Nobody needs to hear about the bones of a figure that goes as a whole, and their own rules hold nobody back.

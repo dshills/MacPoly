@@ -286,6 +286,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
     public var palettes: [ProjectPalette] = []
+    /// Groups of geometry nodes that the library offers, with those inside them. Objects have copies of their own.
+    public var nodeGroups: [GeometryNodeGroup] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
@@ -833,6 +835,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         for palette in palettes {
             feedTag("palettes.v1")
             if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
+        }
+        for group in nodeGroups {
+            feedTag("node-groups.v1")
+            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
         }
         for mark in assets {
             feedTag("asset-marks.v1")

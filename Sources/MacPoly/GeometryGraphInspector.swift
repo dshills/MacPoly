@@ -140,6 +140,15 @@ struct GeometryGraphInspector: View {
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.share")
         AssetMenuButton(editor: editor, target: .nodes(graph.id)).controlSize(.small)
             .help("Use these nodes on objects in all your projects").accessibilityIdentifier("macpoly.inspector.geometryNodes.asset")
+        if !graph.directGroups.isEmpty {
+            Menu("Add Group to Library") {
+                ForEach(graph.directGroups) { group in
+                    Button(doc.asset(.group(group.id)) == nil ? "Add “\(group.name)”…" : "Edit “\(group.name)”…") { editor.editAsset(.group(group.id)) }
+                }
+            }
+            .controlSize(.small).fixedSize().disabled(editor.hasActivePreview || doc.isReadOnly)
+            .help("Keep one group of these nodes, and add it to objects in all your projects").accessibilityIdentifier("macpoly.inspector.geometryNodes.groupAsset")
+        }
     }
 }
 

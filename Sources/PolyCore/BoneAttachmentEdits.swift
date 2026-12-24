@@ -137,6 +137,9 @@ extension DocumentSnapshot {
             let host = geometryGraphHost(NodeGraphID(rawValue: target.id))
             let read = host.flatMap { objects[$0]?.kind.meshData?.geometryGraph }.map { geometryDependencies(of: $0) } ?? []
             own = read.filter { $0 != host }
+        case .group:
+            let groups = GeometryNodeGraph(groups: geometryGroupSource()).groupsNeeded(by: NodeGroupID(rawValue: target.id))
+            own = geometryDependencies(of: GeometryNodeGraph(groups: groups))
         case .pose:
             let rig = savedPose(target.id)?.rig.id
             own = Set(objects.values.filter { rig != nil && $0.kind.meshData?.skinBinding?.skeletonID == rig }.map(\.id))
