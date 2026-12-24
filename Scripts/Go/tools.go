@@ -1575,6 +1575,55 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// MoveTransferMatches is one part of MoveTransferMatches.
+type MoveTransferMatches struct {
+	// Bone of the armature that gets the move.
+	Bone string `json:"bone"`
+	// Bone of the source that drives it. Leave out so that the bone stays still.
+	Follows *string `json:"follows,omitempty"`
+}
+
+// MoveTransferTool holds the settings of Tools.MoveTransfer.
+type MoveTransferTool struct {
+	// Name or UUID of the armature that gets the move, or of the mesh that follows it.
+	To string `json:"to"`
+	// Name or UUID of the move. Needed when the source has more than one.
+	Clip *string `json:"clip,omitempty"`
+	// Only tell how the bones match and what the result would be. Default false.
+	DryRun *bool `json:"dryRun,omitempty"`
+	// Last frame of the source to use. Default its last.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// Turn the move so that it begins the way the character faces. Default true.
+	FacesForward *bool `json:"facesForward,omitempty"`
+	// Frames per second of the new clip. Default as in the source, up to 60.
+	Fps *int `json:"fps,omitempty"`
+	// Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+	From *string `json:"from,omitempty"`
+	// Whether the move starts again. By default the clip or its poses tell.
+	Loops *bool `json:"loops,omitempty"`
+	// Corrections. All other bones are matched by name and by the shape of the skeleton.
+	Matches []MoveTransferMatches `json:"matches,omitempty"`
+	// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+	Name *string `json:"name,omitempty"`
+	// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+	Path *string `json:"path,omitempty"`
+	// Hold standing feet to the floor. Default true.
+	PlantFeet *bool `json:"plantFeet,omitempty"`
+	// Make a clip anew that already has this name. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// First frame of the source to use. Default its first.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
+	Tempo *string `json:"tempo,omitempty"`
+	// keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround.
+	Travel *string `json:"travel,omitempty"`
+}
+
+// MoveTransfer: Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+func (t Tools) MoveTransfer(settings MoveTransferTool) (*ToolReply, error) {
+	return t.scene.Tool("move_transfer", settings)
+}
+
 // RigAnimateKeysMoves is one part of RigAnimateKeysMoves.
 type RigAnimateKeysMoves struct {
 	// Bone name or UUID.
@@ -2734,6 +2783,27 @@ type GroupEditTool struct {
 // GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
+}
+
+// MeshBudgetTool holds the settings of Tools.MeshBudget.
+type MeshBudgetTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Triangles to end with. The result has this many or up to a few fewer.
+	Triangles int `json:"triangles"`
+	// Answer with the counts and change nothing (default false).
+	OnlyTell *bool `json:"onlyTell,omitempty"`
+	// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+	Protect []string `json:"protect,omitempty"`
+	// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+	Protection *float64 `json:"protection,omitempty"`
+	// Keep left and right alike when they are (default true).
+	Symmetric *bool `json:"symmetric,omitempty"`
+}
+
+// MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_budget", settings)
 }
 
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.

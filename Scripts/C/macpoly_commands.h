@@ -882,6 +882,24 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
 
 typedef struct {
     const char *id;
+    long triangles;
+    mp_texts protect; /* optional */
+    mp_number protection; /* optional */
+    mp_flag symmetric; /* optional */
+} mp_mesh_reduce_fields;
+typedef struct {
+    long vertex_count;
+    long edge_count;
+    long face_count;
+    long triangles;
+    long before;
+    mp_texts notes;
+} mp_mesh_reduce_result;
+/* Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+mp_mesh_reduce_result mp_cmd_mesh_reduce(mp_scene *scene, mp_mesh_reduce_fields fields);
+
+typedef struct {
+    const char *id;
 } mp_mesh_layers_fields;
 typedef struct {
     const mp_json *uv;
@@ -1150,6 +1168,39 @@ typedef struct {
 } mp_motion_check_result;
 /* Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
 mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *source_skeleton_id;
+    const char *clip_id;
+    const char *name; /* optional */
+    const char *tempo; /* natural, recorded, optional */
+    const char *travel; /* keep, onTheSpot, overGround, optional */
+    mp_flag faces_forward; /* optional */
+    mp_flag plant_feet; /* optional */
+    mp_flag loops; /* optional */
+    mp_integer start_frame; /* optional */
+    mp_integer end_frame; /* optional */
+    mp_integer fps; /* optional */
+    mp_texts bones; /* optional */
+    mp_texts source_bones; /* optional */
+    mp_texts still_bones; /* optional */
+    mp_flag replace; /* optional */
+} mp_motion_transfer_fields;
+typedef struct {
+    const char *clip_id;
+    const char *name;
+    long frames;
+    long fps;
+    bool loops;
+    double speed;
+    bool feet_planted;
+    const mp_json *matches;
+    mp_texts findings;
+    mp_texts notes;
+} mp_motion_transfer_result;
+/* Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one. */
+mp_motion_transfer_result mp_cmd_motion_transfer(mp_scene *scene, mp_motion_transfer_fields fields);
 
 typedef struct {
     mp_number frames; /* optional */
