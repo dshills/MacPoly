@@ -167,7 +167,7 @@ extension MCPToolRegistry {
         var reply: [String: JSONValue] = ["assets": .array(found.assets)]
         var warnings = found.warnings, errors = found.errors, levelNotes = [String]()
         if args["engine"] != nil || args["format"] != nil {
-            let (engine, format) = try target(args), scene = Self.levels(for: engine, in: try assetClips(args, in: scene), notes: &levelNotes)
+            let (engine, format) = try target(args), scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: scene)), notes: &levelNotes)
             var losses = [ExchangeLossItem](), notes = levelNotes
             // As single files, the way that engines like it.
             for id in ids {
@@ -240,7 +240,7 @@ extension MCPToolRegistry {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
         let (engine, format) = try target(args)
         var notes = [String]()
-        let scene = Self.levels(for: engine, in: Self.loops(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
+        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
@@ -328,10 +328,14 @@ extension MCPToolRegistry {
         return result
     }
 
-    /// Godot loops a clip whose name ends in "loop" or "cycle", or starts with either. No format has a setting for it.
-    static func loops(for engine: GameAssetConvention, in scene: DocumentSnapshot) -> DocumentSnapshot {
-        guard engine == .godot else { return scene }
+    /// The scene as the engine should get it. Godot loops a clip whose name ends in "loop" or "cycle", or starts with either. No format has a setting for it.
+    static func asset(for engine: GameAssetConvention, in scene: DocumentSnapshot) -> DocumentSnapshot {
         var result = scene
+        // The light around the scene is no part of an asset, so leaving it out is no loss to ask about.
+        result.environment.studioPreviewOverride = false
+        result.environment.preset = .transparent
+        result.environment.exposureStops = 0
+        guard engine == .godot else { return result }
         for (id, clip) in scene.clips where clip.terminalKeyFrame != nil {
             let name = clip.name.lowercased()
             if !["loop", "cycle"].contains(where: { name.hasPrefix($0) || name.hasSuffix($0) }) { result.clips[id]?.name += "-loop" }

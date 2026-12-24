@@ -273,7 +273,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
             var last = Date.now, settled = 0
-            var seen: UUID?, bounds = BoundingBox3d.empty
+            var seen: UUID?, pieces = [BoundingBox3d]()
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
                 try? await Task.sleep(for: .milliseconds(16))
@@ -282,11 +282,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 last = now
                 if let packet = editor.currentPacket, packet.packetIdentity != seen {
                     seen = packet.packetIdentity
-                    bounds = .subject(of: packet.instances.filter(\.viewportVisible).map(\.worldBounds))
+                    let all = packet.instances.filter(\.viewportVisible).map(\.worldBounds), subject = BoundingBox3d.subject(of: all)
+                    pieces = all.filter { $0.isValid && all.count <= 2000 && subject.union($0) == subject }
+                    if pieces.isEmpty, subject.isValid { pieces = [subject] }
                 }
-                guard bounds.isValid else { settled += 1; continue }
+                guard !pieces.isEmpty else { settled += 1; continue }
                 var camera = editor.editorCamera
-                let goal = camera.watching(bounds, aspectRatio: editor.viewportAspectRatio)
+                let goal = camera.watching(pieces, aspectRatio: editor.viewportAspectRatio)
                 let away = simd_distance(camera.target, goal.target) + abs(camera.distance - goal.distance)
                 guard away > goal.distance * 0.002 || camera.activeSceneCameraID != nil else { settled += 1; continue }
                 settled = 0
@@ -308,9 +310,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 }
 
 extension EditorCameraState {
-    /// Looks from the same side and fits every corner of the box closely, above the caption at the bottom.
-    func watching(_ bounds: BoundingBox3d, aspectRatio: Double) -> EditorCameraState {
+    /// Looks from the same side and fits every piece closely, above the caption at the bottom.
+    func watching(_ pieces: [BoundingBox3d], aspectRatio: Double) -> EditorCameraState {
         var camera = self
+        let bounds = pieces.reduce(BoundingBox3d.empty) { $0.union($1) }
         camera.frame(bounds: bounds, aspectRatio: aspectRatio)
         guard !isOrthographic else { return camera }
         let aspect = max(aspectRatio, 0.2)
@@ -318,16 +321,24 @@ extension EditorCameraState {
         let upward = tan(CameraMath.verticalFOVRadians(focalLengthMM: focalLengthMM, aspectRatio: aspect) / 2)
         let toward = SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
         let right = SIMD3(cos(yaw), 0, -sin(yaw)), up = simd_cross(toward, right)
-        let half = simd_max((bounds.max - bounds.min) / 2, SIMD3(repeating: 0.2))
-        var distance = 0.5
-        for index in 0..<8 {
-            let side = SIMD3<Double>(index & 1 == 0 ? -1 : 1, index & 2 == 0 ? -1 : 1, index & 4 == 0 ? -1 : 1)
-            let corner = half * side, near = simd_dot(corner, toward)
-            // The caption covers about a fifth of the height.
-            distance = max(distance, near + 1.12 * abs(simd_dot(corner, right)) / across, near + 1.12 * abs(simd_dot(corner, up)) / (upward * 0.8))
+        // Every corner as steps to the right, up and toward the camera from the middle.
+        let corners = pieces.flatMap { piece in
+            (0..<8).map { index in
+                let corner = SIMD3(index & 1 == 0 ? piece.min.x : piece.max.x, index & 2 == 0 ? piece.min.y : piece.max.y, index & 4 == 0 ? piece.min.z : piece.max.z) - bounds.center
+                return SIMD3(simd_dot(corner, right), simd_dot(corner, up), simd_dot(corner, toward))
+            }
         }
-        camera.distance = min(max(distance, Self.minDistance), Self.maxDistance)
-        camera.target = bounds.center - up * (camera.distance * upward * 0.16)
+        // The caption covers about a fifth of the height.
+        let wide = across / 1.12, tall = upward * 0.8 / 1.12
+        /// The place along one axis that needs the least distance, and that distance.
+        func fit(_ axis: Int, _ slope: Double) -> (middle: Double, distance: Double) {
+            let high = corners.map { $0[axis] + $0.z * slope }.max() ?? 0, low = corners.map { $0[axis] - $0.z * slope }.min() ?? 0
+            return ((high + low) / 2, (high - low) / 2 / slope)
+        }
+        let x = fit(0, wide), y = fit(1, tall)
+        // One small piece alone should not fill the window.
+        camera.distance = min(max(x.distance, y.distance, 0.5 / tall, Self.minDistance), Self.maxDistance)
+        camera.target = bounds.center + right * x.middle + up * (y.middle - camera.distance * upward * 0.16)
         return camera
     }
 }
