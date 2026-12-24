@@ -59,6 +59,24 @@ extension InterfacePicture {
         window.orderFront(nil)
     }
 
+    /// Delete takes a character away at once, with its bones, moves and helpers, and one undo brings all of it back.
+    private static func deletedCharacter(_ state: DocumentEditorState) throws {
+        guard let hero = state.snapshot.objects.values.first(where: { $0.kind.meshData?.skinBinding != nil }) else { return try expect(false, "a figure to delete") }
+        let manager = state.undoManager, before = state.snapshot, chosen = state.selection.selectedObjectIDs
+        state.undoManager = nil
+        defer { state.undoManager = manager }
+        _ = state.commit(.selectObjects(ids: [hero.id]))
+        state.deleteSelection()
+        let left = state.snapshot
+        try expect(state.deletionReview == nil, "a character goes without a question")
+        try expect(left.objects[hero.id] == nil && left.skeletons.isEmpty && left.clips.isEmpty && left.quietHelpers.isEmpty,
+                   "nothing of it is left: \(left.skeletons.count) armatures, \(left.clips.count) clips")
+        try expect(state.undoLabel == "Delete \(hero.name)", "undo names it, not \(state.undoLabel ?? "nothing")")
+        state.performUndo()
+        try expect(state.snapshot.objects == before.objects && state.snapshot.skeletons == before.skeletons && state.snapshot.clips == before.clips, "one undo brings it back")
+        _ = state.commit(.selectObjects(ids: chosen))
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -586,6 +604,7 @@ extension InterfacePicture {
                 },
                 InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
                     try firstCharacter(controller, light: light)
+                    try deletedCharacter(controller.macPolyDocument.editorState)
                 },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
