@@ -2351,6 +2351,7 @@
             "fit": { "enum": ["automatic", "horizontal", "vertical"] },
             "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
             "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "squeeze": { "description": "Of a wide-screen (anamorphic) lens. 1 when absent.", "type": "number", "minimum": 0.1, "maximum": 10 },
             "focus": {
               "type": "object",
               "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],

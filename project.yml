@@ -564,6 +564,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/MacPolyUITests
+      # Read from the test's own bundle, because macOS asks before an app reads a removable drive.
+      - path: Fixtures/Parity/usd/motion.usda
+        buildPhase: resources
     dependencies:
       - target: MacPoly
 
