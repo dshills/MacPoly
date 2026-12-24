@@ -7,10 +7,6 @@ import SwiftUI
 /// them, the Selected Bones switch and the buttons of both panels. A failed check ends the run with an error.
 @MainActor
 extension InterfacePicture {
-    private static func check(_ ok: Bool, _ what: String) throws {
-        guard ok else { throw CheckFailure(description: "Check failed: \(what)") }
-    }
-
     private static func view<View: NSView>(_ type: View.Type, in view: NSView?) throws -> View {
         func find(_ view: NSView) -> View? { (view as? View) ?? view.subviews.lazy.compactMap(find).first }
         guard let found = view.flatMap(find) else { throw CheckFailure(description: "No \(type)") }

@@ -273,8 +273,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         precondition(MacPolyDocument.writableTypes.contains(MacPolyDocument.sceneTypeIdentifier), "Save is off: NSDocumentClass in Info.plist does not name MacPolyDocument.")
         if InterfaceSnapshots.isRunning { return InterfaceSnapshots.start() }
-        #endif
+        if InterfaceSnapshots.isOffScreen {
+            InterfaceSnapshots.keepWindowsOffScreen()
+            NSApp.setActivationPolicy(.accessory)
+        } else { NSApp.activate(ignoringOtherApps: true) }
+        #else
         NSApp.activate(ignoringOtherApps: true)
+        #endif
 
         if needsStartupDocument(notification) {
             _ = applicationOpenUntitledFile(NSApp)

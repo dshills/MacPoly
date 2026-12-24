@@ -8,10 +8,6 @@ import SwiftUI
 /// so it needs no pointer, focus or visible window. A failed check ends the run with an error.
 @MainActor
 extension InterfacePicture {
-    private static func check(_ ok: Bool, _ what: String) throws {
-        guard ok else { throw CheckFailure(description: "Check failed: \(what)") }
-    }
-
     private static func find<View: NSView>(_ type: View.Type, in view: NSView?) -> View? {
         guard let view else { return nil }
         if let found = view as? View { return found }
