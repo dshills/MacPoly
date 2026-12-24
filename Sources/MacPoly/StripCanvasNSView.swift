@@ -29,6 +29,7 @@ final class StripCanvasNSView: NSView {
     private var snapLine: Int64?
     /// The layers before a drag. A strip pulled above the top one gets a layer of its own.
     private var layersBefore = 0
+    private var parts = AccessibilityParts<UUID>()
 
     init(editor: DocumentEditorState, tool: StripTool) {
         self.editor = editor
@@ -414,31 +415,20 @@ final class StripCanvasNSView: NSView {
 
     // MARK: - Accessibility
 
-    private func elements() -> [NSAccessibilityElement] {
-        guard let clip else { return [] }
-        return layers.enumerated().reversed().flatMap { index, layer in
-            layer.strips.map { strip in
-                let element = StripAccessibilityElement { [weak self] in self?.tool.select([strip.id]); self?.refresh() }
+    private func elements() -> [AccessibilityPart] {
+        parts.start()
+        guard let clip else { return parts.finish() }
+        for (index, layer) in layers.enumerated().reversed() {
+            for strip in layer.strips {
+                let element = parts.part(strip.id, of: self, role: .button, label: "\(editor.snapshot.clips[strip.clipID]?.name ?? "Missing clip"), \(layer.name), frame \(clip.nearestFrame(atTick: strip.start)) to \(clip.nearestFrame(atTick: strip.end))")
                 let r = rect(strip, layer: index, in: clip)
-                element.setAccessibilityParent(self)
-                element.setAccessibilityRole(.button)
                 element.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))
-                element.setAccessibilityLabel("\(editor.snapshot.clips[strip.clipID]?.name ?? "Missing clip"), \(layer.name), frame \(clip.nearestFrame(atTick: strip.start)) to \(clip.nearestFrame(atTick: strip.end))")
                 element.setAccessibilityValue(notes(strip))
                 element.setAccessibilitySelected(tool.selection.contains(strip.id))
-                return element
+                element.press = { [weak self] in self?.tool.select([strip.id]); self?.refresh() }
             }
         }
-    }
-}
-
-private final class StripAccessibilityElement: NSAccessibilityElement {
-    private let press: @MainActor @Sendable () -> Void
-    init(_ press: @escaping @MainActor @Sendable () -> Void) { self.press = press; super.init() }
-    override func accessibilityPerformPress() -> Bool {
-        let press = press
-        MainActor.assumeIsolated { press() }
-        return true
+        return parts.finish()
     }
 }
 

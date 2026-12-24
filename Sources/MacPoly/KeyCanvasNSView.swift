@@ -340,10 +340,12 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
 
     // MARK: VoiceOver
 
-    private final class Part: NSAccessibilityElement {
-        var press: () -> Void = {}
-        override func accessibilityPerformPress() -> Bool { press(); return true }
+    private enum PartID: Hashable {
+        case row(KeyRow.ID), key(KeyRef)
+        /// `handle` is 0 for the point itself, 1 for the left handle and 2 for the right one.
+        case point(KeyRef, axis: Int, handle: Int)
     }
+    private var parts = AccessibilityParts<PartID>()
 
     override func accessibilityLabel() -> String? { editor.timeline.tab == .curves ? "Curves" : "Keys" }
     override func accessibilityValue() -> Any? {
@@ -354,16 +356,13 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        var parts = [Part](), left = 400
-        func part(_ rect: CGRect, _ label: String, _ isSelected: Bool, _ press: @escaping () -> Void) {
-            let part = Part()
-            part.setAccessibilityRole(.button)
-            part.setAccessibilityLabel(label)
+        var left = 400
+        parts.start()
+        func part(_ id: PartID, _ rect: CGRect, _ label: String, _ isSelected: Bool, _ press: @escaping () -> Void) {
+            let part = parts.part(id, of: self, role: .button, label: label)
             part.setAccessibilitySelected(isSelected)
-            part.setAccessibilityParent(self)
             part.setAccessibilityFrame(NSAccessibility.screenRect(fromView: self, rect: rect.intersection(bounds)))
             part.press = { [weak self] in press(); self?.needsDisplay = true }
-            parts.append(part)
         }
         let session = session, (low, high) = session.ticks(session.labelWidth, bounds.width)
         var owner = ""
@@ -373,7 +372,7 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
         for r in session.visibleRows {
             let row = session.rows[r], top = session.rowTop(r)
             if row.isOwner { owner = row.title }
-            part(CGRect(x: 0, y: top, width: session.labelWidth, height: KeyEditSession.rowHeight), row.isOwner ? row.title : "\(owner), \(row.title)", session.isChosen(row)) {
+            part(.row(row.id), CGRect(x: 0, y: top, width: session.labelWidth, height: KeyEditSession.rowHeight), row.isOwner ? row.title : "\(owner), \(row.title)", session.isChosen(row)) {
                 session.choose(Set(row.curves.map { session.curves[$0].id }))
             }
             guard !row.isOwner, let i = row.curves.first, let clip = session.clip, editor.timeline.tab == .keys else { continue }
@@ -382,7 +381,7 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
                 guard left > 0 else { break }
                 left -= 1
                 let key = curve.keys[k], ref = KeyRef(curve: curve.id, key: key.id)
-                part(CGRect(x: session.x(key.tick) - 8, y: top, width: 16, height: KeyEditSession.rowHeight),
+                part(.key(ref), CGRect(x: session.x(key.tick) - 8, y: top, width: 16, height: KeyEditSession.rowHeight),
                      "\(owner), \(row.title), frame \(KeyEditSession.number(clip.frame(atTick: key.tick))), \(key.interpolation.rawValue)",
                      session.selection.contains(ref)) { session.select([ref]) }
             }
@@ -394,23 +393,23 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
                     let ref = KeyRef(curve: curve.id, key: curve.keys[k].id), isSelected = session.selection.contains(ref)
                     let when = "frame \(KeyEditSession.number(clip.frame(atTick: curve.keys[k].tick)))"
                     for axis in 0..<plot.axisCount where session.showsAxis(axis, of: curve) {
-                        guard left > 0 else { return parts }
+                        guard left > 0 else { return parts.finish() }
                         left -= 1
                         let letter = plot.axisCount == 1 ? "" : " " + ["X", "Y", "Z"][axis]
-                        func spot(_ p: CGPoint, _ label: String) {
+                        func spot(_ p: CGPoint, _ handle: Int, _ label: String) {
                             let rect = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
-                            if bounds.contains(p), p.x > session.labelWidth { part(rect, label, isSelected) { session.select([ref]) } }
+                            if bounds.contains(p), p.x > session.labelWidth { part(.point(ref, axis: axis, handle: handle), rect, label, isSelected) { session.select([ref]) } }
                         }
-                        spot(CGPoint(x: session.x(curve.keys[k].tick), y: session.y(plot.shown(k, axis))), "\(name)\(letter), \(when)")
+                        spot(CGPoint(x: session.x(curve.keys[k].tick), y: session.y(plot.shown(k, axis))), 0, "\(name)\(letter), \(when)")
                         guard isSelected, session.showsHandles else { continue }
                         for incoming in [true, false] {
-                            if let end = session.handlePlace(i, k, axis, incoming: incoming) { spot(end, "\(name)\(letter), \(when), \(incoming ? "left" : "right") handle") }
+                            if let end = session.handlePlace(i, k, axis, incoming: incoming) { spot(end, incoming ? 1 : 2, "\(name)\(letter), \(when), \(incoming ? "left" : "right") handle") }
                         }
                     }
                 }
             }
         }
-        return parts
+        return parts.finish()
     }
 }
 

@@ -27,7 +27,7 @@ struct CanvasRaster {
     /// How far all lines run, in points.
     private var ink: CGFloat = 0
     /// More than this takes too long to draw at full detail while the pointer moves.
-    private static let mostInk: CGFloat = 1_500_000
+    private static let mostInk: CGFloat = 300_000
 
     init?(_ area: CGRect, for context: CGContext, ground: NSColor) {
         let matrix = context.ctm, scale = min(max(hypot(matrix.a, matrix.b), 0.5), 4)
@@ -153,6 +153,8 @@ struct CanvasRaster {
         context.saveGState()
         context.clip(to: area)
         context.interpolationQuality = .none
+        // The picture is opaque and fits the pixels, so nothing below it has to be read.
+        context.setBlendMode(.copy)
         // The canvas is flipped, pictures are not.
         let size = CGSize(width: CGFloat(width) / wantedScale, height: CGFloat(height) / wantedScale)
         context.translateBy(x: area.minX, y: area.minY + size.height)

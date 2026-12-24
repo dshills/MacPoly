@@ -71,6 +71,7 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
     private(set) var popover: NSPopover?
     /// The marker the popover belongs to.
     private var edited: UUID?
+    private var parts = AccessibilityParts<UUID>()
 
     init(editor: DocumentEditorState, source: TimelineSource) {
         self.editor = editor
@@ -117,14 +118,12 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         if let popover, popover.isShown, let edited {
             if let place = anchor(edited) { if popover.positioningRect != place { popover.positioningRect = place } } else { popover.close() }
         }
-        setAccessibilityChildren(flags().map { flag in
-            let element = NSAccessibilityElement()
-            element.setAccessibilityParent(self)
-            element.setAccessibilityRole(.staticText)
+        parts.start()
+        for flag in flags() {
+            let element = parts.part(flag.marker.id, of: self, role: .staticText, label: "Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))")
             element.setAccessibilityFrameInParentSpace(CGRect(x: flag.rect.minX, y: bounds.height - flag.rect.maxY, width: flag.rect.width, height: flag.rect.height))
-            element.setAccessibilityLabel("Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))")
-            return element
-        })
+        }
+        setAccessibilityChildren(parts.finish())
         needsDisplay = true
     }
 

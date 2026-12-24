@@ -15,7 +15,16 @@ import simd
 enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
-    static let origin = NSPoint(x: -30_000, y: -30_000)
+    nonisolated static let origin = NSPoint(x: -30_000, y: -30_000)
+    /// AppKit places a popover on the screen of its window, and off screen there is none. This one surrounds the studio window.
+    static var standInScreen: NSScreen?
+    final class StandInScreen: NSScreen {
+        override var frame: NSRect { NSRect(x: InterfaceSnapshots.origin.x - 200, y: InterfaceSnapshots.origin.y - 200, width: 2400, height: 1800) }
+        override var visibleFrame: NSRect { frame }
+        override var backingScaleFactor: CGFloat { 2 }
+        override var colorSpace: NSColorSpace? { NSScreen.main?.colorSpace ?? .sRGB }
+        override var deviceDescription: [NSDeviceDescriptionKey: Any] { NSScreen.main?.deviceDescription ?? [:] }
+    }
     /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
     static var cutout: NSRect?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
@@ -35,6 +44,7 @@ enum InterfaceSnapshots {
             method_exchangeImplementations(a, b)
         }
         exchange(#selector(NSWindow.constrainFrameRect(_:to:)), #selector(NSWindow.snapshotConstrainFrameRect(_:to:)))
+        exchange(#selector(getter: NSWindow.screen), #selector(getter: NSWindow.snapshotScreen))
         exchange(#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.snapshotIsKey))
         exchange(#selector(getter: NSWindow.isMainWindow), #selector(getter: NSWindow.snapshotIsKey))
     }
@@ -76,7 +86,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady) = (nil, nil)
+        (cutout, isReady, standInScreen) = (nil, nil, nil)
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -128,6 +138,8 @@ private extension NSWindow {
         guard frame.minX > -10_000 else { return frame }
         return NSRect(origin: InterfaceSnapshots.origin, size: frame.size)
     }
+    // After the exchange, this name calls AppKit's own getter.
+    @objc var snapshotScreen: NSScreen? { self is NSPanel ? snapshotScreen : InterfaceSnapshots.standInScreen ?? snapshotScreen }
     @objc var snapshotIsKey: Bool { true }
 }
 

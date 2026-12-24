@@ -8,11 +8,18 @@ public extension DocumentSnapshot {
     func animationCurves(clipID: ClipID) -> [AnimationCurve] {
         guard let clip = clips[clipID] else { return [] }
         let channels = Dictionary((clip.action?.channels ?? []).map { ($0.trackID, $0) }) { a, _ in a }
+        // A drag asks for all curves at every step, so the bones of a rig are looked up only once.
+        var bones = [SkeletonID: [JointID: String]]()
+        func label(_ target: CurveTarget) -> String {
+            guard let (rig, joint) = target.joint else { return curveLabel(target) }
+            if bones[rig] == nil { bones[rig] = Dictionary((skeletons[rig]?.joints ?? []).map { ($0.id, $0.name) }) { a, _ in a } }
+            return curveLabel(target, element: bones[rig]?[joint])
+        }
         return clip.tracks.map { track in
-            AnimationCurve(id: .track(track.id), target: .track(track.target), label: curveLabel(.track(track.target)),
+            AnimationCurve(id: .track(track.id), target: .track(track.target), label: label(.track(track.target)),
                            keys: track.keyframes, extrapolation: track.extrapolation, channel: channels[track.id])
         } + (propertyAnimation?.curves ?? []).filter { $0.clipID == clipID }.map { curve in
-            AnimationCurve(id: .property(curve.id), target: .property(curve.target), label: curveLabel(.property(curve.target)),
+            AnimationCurve(id: .property(curve.id), target: .property(curve.target), label: label(.property(curve.target)),
                            keys: curve.keys, extrapolation: curve.extrapolation, channel: curve.channel)
         }
     }
@@ -99,8 +106,9 @@ public extension DocumentSnapshot {
         return "\(name) · \(curveLabel(target))"
     }
 
-    func curveLabel(_ target: CurveTarget) -> String {
-        let element = elementName(target)
+    func curveLabel(_ target: CurveTarget) -> String { curveLabel(target, element: elementName(target)) }
+
+    private func curveLabel(_ target: CurveTarget, element: String?) -> String {
         switch target {
         case .track(let track):
             switch track {

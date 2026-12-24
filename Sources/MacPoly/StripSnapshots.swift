@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import ApplicationServices
 import PolyCore
 import SwiftUI
 
@@ -86,6 +87,24 @@ extension InterfacePicture {
         try click(view, [CGPoint(x: rect.midX, y: rect.midY)])
     }
 
+    /// What another program, such as VoiceOver or an interface test, reads in this app. `after` runs before it
+    /// reads the found parts a second time, through the references it already holds. Inside one app the answers come on the
+    /// thread that asks, and SwiftUI answers only on the main one.
+    static func readable(_ words: [String], after change: () -> Void) -> (found: Set<String>, kept: Set<String>) {
+        func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        var found = [String: AXUIElement](), open = [AXUIElementCreateApplication(getpid())], seen = 0
+        while let element = open.popLast(), seen < 20_000, found.count < words.count {
+            seen += 1
+            if let label = value(element, kAXDescriptionAttribute) as? String, let word = words.first(where: { label.contains($0) }), found[word] == nil { found[word] = element }
+            open += value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        change()
+        return (Set(found.keys), Set(found.filter { (value($0.value, kAXDescriptionAttribute) as? String)?.contains($0.key) == true }.keys))
+    }
+
     private static func drive(_ controller: StudioWindowController) async throws {
         let (state, shot) = try mixed(controller)
         // Without real events the undo manager puts every step into one group. The history keeps them apart.
@@ -98,6 +117,15 @@ extension InterfacePicture {
         func rect(_ id: UUID) throws -> CGRect { guard let r = view.rect(of: id) else { throw CheckFailure(description: "A strip is gone") }; return r }
         func points(_ frames: Double) -> CGFloat { CGFloat(frames / state.timeline.axis.framesPerPoint) }
         func undone(_ what: String) async throws { try await pause(); state.performUndo(); try await pause(); try check(clip().action == start, "\(what) is one undo step") }
+
+        try check(layers().count == 3 && layers().allSatisfy { layer in layer.strips.allSatisfy { strip in view.rect(of: strip.id).map { view.visibleRect.minY <= $0.minY && $0.maxY <= view.visibleRect.maxY } ?? false } },
+                  "three layers fit into the default height")
+        try check(view.rect(of: start.layers[2].strips[0].id)?.minY == 3, "the top layer starts at the top")
+
+        let words = ["Wave, Arms, frame 20 to 40", "Marker Hello, frame 20"]
+        let read = readable(words) { view.refresh(); find(MarkerLaneNSView.self, in: controller.window?.contentView)?.refresh() }
+        try check(read.found == Set(words), "other programs find strips and markers, not only \(read.found)")
+        try check(read.kept == Set(words), "what they found stays readable when the canvas refreshes")
 
         // Moving in time, and Escape.
         let body = CGPoint(x: try rect(wave.id).midX, y: try rect(wave.id).midY)
@@ -174,6 +202,27 @@ extension InterfacePicture {
         guard let new = MarkerEdit.add(at: 60, clip: clip(), editor: state) else { throw CheckFailure(description: "No marker") }
         try await pause()
         MarkerEdit.change(new, clip: clip(), editor: state) { $0.name = "Cut"; $0.camera = shot.wide }
+        // AppKit places the popover, as it does on a display.
+        InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
+        guard let second = start.markers.dropFirst().first else { throw CheckFailure(description: "No second marker") }
+        try click(lane, [try flag(second.id)], count: 2)
+        try await pause(600)
+        func isAtFlag() throws -> Bool {
+            guard let window = lane.window, let box = lane.popover?.contentViewController?.view.window?.frame, let r = lane.rect(of: second.id) else { return false }
+            let place = window.convertToScreen(lane.convert(r, to: nil))
+            print("POPOVER \(box) FLAG \(place)")
+            return box.minX <= place.midX && place.midX <= box.maxX && abs(box.minY - place.maxY) < 24
+        }
+        try check(try isAtFlag(), "the popover opens above its marker")
+        try await pause()
+        MarkerEdit.change(second.id, clip: clip(), editor: state) { $0.tick += 10 * one }
+        try await pause(600)
+        try check(try isAtFlag(), "the popover follows its marker")
+        lane.popover?.close()
+        try await pause()
+        state.performUndo()
+        try await pause()
+        InterfaceSnapshots.standInScreen = nil
         try check(state.snapshot.shotCamera(clipID: shot.clip, frame: 60) == shot.wide && state.snapshot.shotCamera(clipID: shot.clip, frame: 59) == shot.close, "a marker switches the camera")
         try await pause()
         state.performUndo()
@@ -211,6 +260,7 @@ extension InterfacePicture {
                     try await pause(400)
                     guard let lane = find(MarkerLaneNSView.self, in: controller.window?.contentView), let id = state.activeClip?.action?.markers[1].id,
                           let r = lane.rect(of: id) else { throw CheckFailure(description: "No marker lane") }
+                    InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
                     try click(lane, [CGPoint(x: r.minX + 5, y: r.midY)], count: 2)
                 }]
         }

@@ -150,6 +150,10 @@ extension InterfacePicture {
         try await pause()
         try require(frames() == before, "undo after a followed drag")
         try require(view.accessibilityChildren()?.isEmpty == false, "VoiceOver finds the keys")
+        let first = (view.accessibilityChildren() ?? []).compactMap { ($0 as? AccessibilityPart)?.accessibilityLabel() }.first { $0.contains(", frame ") }
+        guard let first else { throw KeyCheckFailure(description: "Key check failed: no key has a name") }
+        let read = readable([first]) { _ = view.accessibilityChildren() }
+        try require(read.found == [first] && read.kept == [first], "other programs find a key and can go on reading it")
     }
 
     static var keyPictures: [InterfacePicture] {
