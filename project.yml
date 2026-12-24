@@ -21,10 +21,10 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
-        excludes: ["pg_synth*.cpp", "pg_wear.cpp"]
-      # Drawing materials and wear is far too slow without optimization, also in Debug.
+        excludes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
+      # Drawing materials, wear and patterns is far too slow without optimization, also in Debug and tests.
       - path: Sources/PolyGeometry/src
-        includes: ["pg_synth*.cpp", "pg_wear.cpp"]
+        includes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
         compilerFlags: ["-O2"]
       - path: Sources/PolyGeometry/include
         buildPhase: none
@@ -259,6 +259,10 @@ targets:
             # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
             NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.macpoly.scene-rows
+            UTTypeDescription: Rows of the MacPoly scene list
+            UTTypeConformsTo:
+              - public.data
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
             UTTypeConformsTo:

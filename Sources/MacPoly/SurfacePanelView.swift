@@ -119,10 +119,16 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
-        if let mat { editor(for: mat) } else { wearSection }
+        // It works on many materials at once, so it follows the list of them and not the one being edited.
+        TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
+        if let mat { editor(for: mat) } else { shapeSections }
     }
 
-    private var wearSection: some View { WearSection(editor: editorState) { selectedMaterialID = $0 } }
+    /// What follows the selected shapes rather than one material.
+    @ViewBuilder
+    private var shapeSections: some View {
+        WearSection(editor: editorState) { selectedMaterialID = $0 }
+    }
 
     private func picture(_ mat: MaterialResource) -> StudioThumbnails.Subject {
         let used = mat.referencedImageIDs
@@ -172,6 +178,11 @@ struct SurfacePanelView: View {
                 .help("0 is plastic, wood or stone. 100 is bare metal.")
             slider("Roughness", mat.roughnessFactor) { value in update(mat) { $0.roughnessFactor = value } }
                 .help("0 is a mirror. 100 is chalk.")
+            if let image = mat.metallicRoughnessTexture.flatMap({ editorState.snapshot.images[$0.imageID] }) {
+                StudioHint("An image sets both. 100% shows it as drawn.")
+                    .help("‘\(image.name)’ holds metal and roughness for every point. The sliders scale it.")
+                    .accessibilityIdentifier("macpoly.materials.surfaceImageNote")
+            }
             Picker("See-through", selection: Binding(
                 get: { mat.alphaMode.isOpaque ? 0 : (mat.alphaMode == .blend ? 2 : 1) },
                 set: { mode in update(mat) { $0.alphaMode = mode == 0 ? .opaque : (mode == 2 ? .blend : .mask(cutoff: 0.5)) } }
@@ -196,7 +207,7 @@ struct SurfacePanelView: View {
 
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
-        wearSection
+        shapeSections
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
 
@@ -386,7 +397,12 @@ struct SurfacePanelView: View {
 
     // MARK: - Paint
 
-    private var paintTask: some View { PaintPanel(editor: editorState, paint: editorState.paint) }
+    @ViewBuilder
+    private var paintTask: some View {
+        PaintKindPicker(editor: editorState)
+        if editorState.colorPaint.isChosen { ColorPaintPanel(editor: editorState, paint: editorState.colorPaint) }
+        else { PaintPanel(editor: editorState, paint: editorState.paint) }
+    }
 
     // MARK: - Unwrap
 

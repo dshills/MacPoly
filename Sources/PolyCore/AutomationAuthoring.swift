@@ -8,6 +8,12 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    public typealias TextureCombine = @Sendable ([ObjectID], TextureSetSettings, DocumentSnapshot) throws -> TextureSetResult
+    public typealias TextureBake = @Sendable ([DetailPair], DetailBakeSettings, DocumentSnapshot) throws -> TextureSetResult
+    /// Draws the textures of several objects into one shared set.
+    public var combineTextures: TextureCombine?
+    /// Draws detailed models into the textures of their low-poly copies.
+    public var bakeTextures: TextureBake?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?
@@ -19,8 +25,11 @@ public struct AutomationServices: Sendable {
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
-    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
+    public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
+        self.combineTextures = combineTextures
+        self.bakeTextures = bakeTextures
         self.matchIK = matchIK
         self.checkMotion = checkMotion
         self.images = images
@@ -213,7 +222,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.add: 'index' must be from 0 to \(data.modifiers.count).")
             }
             let kind = try AutomationModifiers.make(name, settings: a.settings ?? [:], context: a.op,
-                                                    target: { try target($0, host: object, scene: scene, op: a.op) })
+                                                    target: { try target($0, host: object, scene: scene, op: a.op, kind: name) }).fittingFollow(host: object.id, in: scene)
             let spec = ModifierSpec(id: id, name: try a.name.map { try AutomationRegistry.name($0) },
                                     enabled: a.enabled ?? true, kind: kind)
             result.command = .addModifier(objectID: object.id, modifier: spec, index: a.index)
@@ -226,15 +235,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.set: supply 'name', 'enabled' or 'settings'.")
             }
             if a.name != nil { spec.name = try AutomationRegistry.name(a.name) }
-            if let enabled = a.enabled { spec.enabled = enabled }
-            if let changes = a.settings, !changes.isEmpty {
-                let current = AutomationModifiers.describe(spec.kind)
-                guard let base = current.settings else {
-                    throw AutomationError("modifier.set: the settings of a \(current.kind) modifier are not available to commands.")
-                }
-                spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(changes) { $1 }, context: a.op,
-                                                         target: { try target($0, host: object, scene: scene, op: a.op) })
-            }
+            spec = try changed(spec, enabled: a.enabled, settings: a.settings, host: object, scene: scene, op: a.op)
             result.command = .updateModifier(objectID: object.id, modifier: spec)
 
         case "modifier.move":
@@ -268,7 +269,33 @@ enum AutomationAuthoring {
         return result
     }
 
-    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String) throws -> ObjectID {
+    /// A modifier with new settings. Those that are not named stay as they are.
+    static func changed(_ modifier: ModifierSpec, enabled: Bool?, settings: [String: AutomationValue]?, host: SceneObject,
+                        scene: DocumentSnapshot, op: String) throws -> ModifierSpec {
+        var spec = modifier
+        if let enabled { spec.enabled = enabled }
+        if let settings, !settings.isEmpty {
+            let current = AutomationModifiers.describe(spec.kind)
+            guard let base = current.settings else {
+                throw AutomationError("\(op): the settings of a \(current.kind) modifier are not available to commands.")
+            }
+            var merged = base.merging(settings) { $1 }
+            // Following something else starts from where both stand now.
+            if let followed = settings["targetObject"], followed != base["targetObject"], settings["fit"] == nil { merged["fit"] = nil }
+            spec.kind = try AutomationModifiers.make(current.kind, settings: merged, context: op,
+                                                     target: { try target($0, host: host, scene: scene, op: op, kind: current.kind) }).fittingFollow(host: host.id, in: scene)
+        }
+        return spec
+    }
+
+    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String, kind: String = "") throws -> ObjectID {
+        if AutomationShaping.kinds.contains(kind) {
+            // Cameras and empty objects steer these as well.
+            guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id] != nil else {
+                throw AutomationError("\(op): \(kind) must name another object of this project.")
+            }
+            return id
+        }
         guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id]?.kind.meshData != nil else {
             throw AutomationError("\(op): 'targetObject' must name another mesh object.")
         }
@@ -593,7 +620,7 @@ extension AutomationAuthoring {
 // MARK: - Materials and descriptions
 
 extension AutomationAuthoring {
-    private static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
+    static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
         m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)

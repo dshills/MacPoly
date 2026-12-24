@@ -772,6 +772,18 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, tooltip) in [
+            ("modifier.add", "Add Modifier", "Choose a modifier from pictures of what they do."),
+            ("modifier.copyToSelected", "Copy Modifiers to Selected", "Put the modifiers of the active object on the other selected objects."),
+            ("group.add", "Add Vertex Group", "Make a group from the selected points, or paint a new one on the mesh."),
+            ("group.paint", "Paint Vertex Group", "Paint the first group of the selected mesh. Run again to stop.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip, scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select a mesh object.") : .enabled
+            }
+        }
+
         for mode in FaceMergeMode.allCases {
             reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
                 tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",
@@ -915,6 +927,7 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerPhysics()
         reg.registerVolumes()
         reg.registerCameras()
+        reg.registerColors()
 
         // Render
         reg.register(CommandDescriptor(

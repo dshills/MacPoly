@@ -45,7 +45,7 @@ public enum SurfaceWearBaker {
         }
         if data.modifiers.allSatisfy({ !$0.enabled }) && data.geometryGraph == nil && source.sculpts[data.meshID] == nil { return base }
         var scene = source
-        if data.geometryGraph == nil && data.modifiers.allSatisfy({ $0.kind.targetObjectID == nil }) {
+        if data.geometryGraph == nil && data.modifiers.allSatisfy(\.targetObjectIDs.isEmpty) {
             // Nothing else can influence this mesh, so leave the rest of the scene out.
             var alone = object
             alone.parentID = nil
@@ -662,13 +662,15 @@ struct SurfaceSource: Sendable {
     private var coordinates = [SIMD2<Float>]()
 
     /// Refuses a material that cannot become images. Returns the material that stands in for an empty slot otherwise.
-    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear") throws -> MaterialResource {
+    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear",
+                      patterns: Bool = false) throws -> MaterialResource {
         guard let original else { return MaterialResource(name: "Plain") }
-        guard original.surfacePattern == .none else {
+        guard patterns || original.surfacePattern == .none else {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then \(purpose).")
         }
-        if purpose == "paint", original.realSize != nil {
-            throw PolyCoreError.invalidOperation("‘\(original.name)’ keeps its real size on every object, and paint follows the UV map. Turn off Keep the true size under Real Size, then paint.")
+        // Wear goes over real size. Everything else puts pictures on the UV map, which such a material does not follow.
+        if purpose != "add wear", original.realSize != nil {
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ keeps its real size on every object, and \(purpose == "paint" ? "paint follows" : "a texture set follows") the UV map. Turn off Keep the true size under Real Size, then \(purpose).")
         }
         if original.shaderGraph?.program != nil, try MaterialIR.compile(material: original).rayPortal != nil {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ is a ray portal and has no surface to \(purpose == "paint" ? "paint" : "wear").")

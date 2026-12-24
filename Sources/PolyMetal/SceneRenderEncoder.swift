@@ -1185,6 +1185,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     selection: overlayContext.selection,
                     cameraPos: camPos,
                     cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
+                    showsFaceDots: !overlayContext.hidesFaceDots,
                     triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
@@ -1673,6 +1674,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
         cage: CageColors,
+        showsFaceDots: Bool,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
@@ -1767,7 +1769,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                         }
                     }
                 }
-                if selection.domain == .face {
+                if showsFaceDots, selection.domain == .face {
                     let fc = mesh.faceCenter(faceID: face.id)
                     let wp = instance.worldMatrix.transformPoint(fc)
                     let ptCol = isAct ? activeColor : selectedColor
