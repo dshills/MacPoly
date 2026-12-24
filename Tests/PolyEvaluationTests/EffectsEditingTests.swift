@@ -359,10 +359,11 @@ final class EffectsEditingTests: XCTestCase {
         return (host.effectsDocument, try XCTUnwrap(host.effectsDocument.shatterGroups.first))
     }
 
-    private func throwBall(at place: SIMD3<Double>, into doc: DocumentSnapshot) throws -> DocumentSnapshot {
+    /// Half a metre across, at 43 km/h. Of stone it weighs 157 kg, of iron 510.
+    private func throwBall(at place: SIMD3<Double>, mass: Double = 157, into doc: DocumentSnapshot) throws -> DocumentSnapshot {
         let mesh = MeshHandle.uvSphere(radius: 0.25, segments: 16, rings: 10)
         let ball = SceneObject(name: "Thrown", collectionID: doc.rootCollectionID, transform: Transform(translation: place - [4, 0, 0]), kind: .mesh(.init(meshID: mesh.meshID)),
-                               physics: ObjectPhysics(mass: 60, linearDamping: 0, velocity: [12, 1.5, 0]))
+                               physics: ObjectPhysics(mass: mass, linearDamping: 0, velocity: [12, 1.5, 0]))
         return try DocumentReducer.apply(command: .addObject(object: ball, mesh: mesh), to: doc, selection: SelectionState()).get().snapshot
     }
 
@@ -474,8 +475,9 @@ final class EffectsEditingTests: XCTestCase {
     func testAnObstacleStaysUntilItIsHit() async throws {
         let (doc, group) = try await shattered(.cube(size: [0.4, 2, 2]), ObjectPhysics(kind: .obstacle), at: [0, 3, 0])
         XCTAssertEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).farthest(48), 0, accuracy: 1e-9, "even in the air")
-        let hit = Motion(bake: try PhysicsRun.bake(try throwBall(at: [0, 3, 0], into: doc)), group: group)
-        XCTAssertGreaterThanOrEqual(try hit.lumps(48), 3)
+        let hit = Motion(bake: try PhysicsRun.bake(try throwBall(at: [0, 3, 0], mass: 510, into: doc)), group: group)
+        // The ball arrives at frame 8. Set free, the wall would land at frame 23 and break there too, which proves nothing.
+        XCTAssertGreaterThanOrEqual(try hit.lumps(18), 3)
     }
 
     /// Without Hold there is no group, so the pieces are ordinary objects that offer no way back but Undo.
