@@ -3319,6 +3319,33 @@ impl Fields for GroupEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_budget`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshBudgetTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Triangles to end with. The result has this many or up to a few fewer.
+    pub triangles: i64,
+    /// Answer with the counts and change nothing (default false).
+    pub only_tell: Option<bool>,
+    /// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+    pub protect: Option<&'a [&'a str]>,
+    /// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+    pub protection: Option<f64>,
+    /// Keep left and right alike when they are (default true).
+    pub symmetric: Option<bool>,
+}
+impl Fields for MeshBudgetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("triangles", &self.triangles);
+        out.optional("onlyTell", &self.only_tell);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -12256,6 +12283,11 @@ impl Tools<'_> {
     /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
+    }
+
+    /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+    pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
+        self.0.tool("mesh_budget", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
