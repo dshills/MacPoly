@@ -5,7 +5,7 @@ import PolyCore
 /// The panels that open from the toolbar and the canvas. Only one is open at a time.
 enum StudioPanel: String, CaseIterable {
     case add, library, views, lighting, materials, effects, lens, photo, export
-    case softSelect, meshTools, snapping, viewOptions, problems
+    case softSelect, meshTools, snapping, viewOptions, problems, history
 }
 
 /// What one document window shows around its canvas.
@@ -69,6 +69,7 @@ struct StudioPanelContent: View {
             case .snapping: SnappingPanel(editor: editor)
             case .viewOptions: ViewOptionsPanel(editor: editor)
             case .problems: ProblemsPanel(editor: editor, close: close)
+            case .history: HistoryPanel(editor: editor)
             }
         }
         .environment(\.studioColors, editor.preferences.appearance.palette(scheme: scheme))

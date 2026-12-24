@@ -8,6 +8,20 @@ public enum SnapTargetKind: String, CaseIterable, Codable, Sendable, Hashable {
     case vertex
     case edgeMidpoint
     case faceSurface
+    case edge
+    case faceCenter
+    /// Where a line from the start meets an edge at a right angle.
+    case perpendicular
+
+    /// Exact points win over edges, and edges win over the surface under the pointer.
+    var rank: Int {
+        switch self {
+        case .vertex, .edgeMidpoint, .faceCenter, .perpendicular: 0
+        case .edge: 1
+        case .faceSurface: 2
+        case .grid: 3
+        }
+    }
 }
 
 public enum SnapAxisConstraint: Sendable, Hashable, Codable {
@@ -28,6 +42,8 @@ public struct SnapSettings: Sendable, Hashable, Codable {
     public var rotationIncrementDegrees: Double
     /// Default 0.1 scale (`SCN-04`).
     public var scaleIncrement: Double
+    /// Counts grid steps from where the selection started, along the chosen directions. Otherwise it lands on the grid lines.
+    public var stepsFromStart = false
     /// Default 10 logical points screen snap radius (`SCN-04`).
     public var screenRadiusPoints: Double
 
@@ -133,9 +149,15 @@ public enum SnapEngine {
         increment: Double,
         constraint: SnapAxisConstraint = .none,
         referenceOrigin: SIMD3<Double> = .zero,
-        basis: simd_double3x3 = matrix_identity_double3x3
+        basis: simd_double3x3 = matrix_identity_double3x3,
+        fromStart: Bool = false
     ) -> SIMD3<Double> {
         guard increment.isFinite && increment > 1e-12 else { return position }
+        if fromStart {
+            let axes = basis.orthonormalAxes
+            let way = axes.transpose * (projectOntoConstraint(target: position, origin: referenceOrigin, constraint: constraint, basis: axes) - referenceOrigin)
+            return referenceOrigin + axes * ((way / increment).rounded(.toNearestOrEven) * increment)
+        }
         let snapped = SIMD3<Double>(
             (position.x / increment).rounded(.toNearestOrEven) * increment,
             (position.y / increment).rounded(.toNearestOrEven) * increment,
@@ -231,7 +253,7 @@ public enum SnapEngine {
             guard offset.isFinite else { return nil }
             let normal = best.worldNormal?.normalized() ?? .zero
             let projectedPos = projectOntoConstraint(
-                target: best.worldPosition + (best.kind == .faceSurface ? normal * offset : .zero),
+                target: best.worldPosition + (best.kind == .faceSurface || best.kind == .faceCenter ? normal * offset : .zero),
                 origin: referenceOrigin,
                 constraint: constraint,
                 basis: constraintBasis
@@ -260,7 +282,8 @@ public enum SnapEngine {
                 increment: settings.gridIncrementMeters,
                 constraint: constraint,
                 referenceOrigin: referenceOrigin,
-                basis: constraintBasis
+                basis: constraintBasis,
+                fromStart: settings.stepsFromStart
             )
             return SnapResult(
                 snappedPosition: snapped,
@@ -442,10 +465,22 @@ public struct SnapScene: Sendable {
         }
     }
 
-    private let targets: [(Target, MeshSurfaceIndex?)]
+    /// World-space geometry of one target, without hidden parts and without the parts that move.
+    private struct Prepared: Sendable {
+        let id: ObjectID
+        var surface: MeshSurfaceIndex?
+        var skippedFaces: Set<UInt64> = []
+        var points: [(id: UInt64, at: SIMD3<Double>)] = []
+        var edges: [(id: UInt64, a: SIMD3<Double>, b: SIMD3<Double>)] = []
+        var centers: [(id: UInt64, at: SIMD3<Double>, normal: SIMD3<Double>)] = []
+    }
+
+    private let targets: [Prepared]
     public let settings: SnapSettings
 
+    /// `moving` names the points that an edit moves, for each edited mesh. The rest of those meshes attracts them.
     public init(snapshot: DocumentSnapshot, evaluated: [Target]? = nil, excluding: Set<ObjectID>,
+                moving: [ObjectID: Set<UInt64>] = [:],
                 settings: SnapSettings, resourceBroker: ResourceBroker = .shared) throws {
         self.settings = settings
         let sourceMeshes = Set(excluding.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID })
@@ -454,20 +489,55 @@ public struct SnapScene: Sendable {
                   let mesh = snapshot.meshes[meshID] else { return nil }
             return Target(id: id, mesh: mesh, world: snapshot.worldMatrix(objectID: id))
         }
-        let filtered = options.filter { target in
+        var filtered = options.filter { target in
             guard let data = snapshot.objects[target.id]?.kind.meshData,
                   !excluding.contains(target.id), !sourceMeshes.contains(data.meshID),
                   snapshot.effectiveViewportVisible(objectID: target.id) else { return false }
             return settings.targetObjectID == nil || settings.targetObjectID == target.id
         }
+        for id in moving.keys.sorted(by: { $0.uuidString < $1.uuidString }) where settings.targetObjectID == nil || settings.targetObjectID == id {
+            guard let meshID = snapshot.objects[id]?.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID] else { continue }
+            filtered.append(Target(id: id, mesh: mesh, world: evaluated?.first { $0.id == id }?.world ?? snapshot.worldMatrix(objectID: id)))
+        }
         if settings.targetObjectID != nil && filtered.isEmpty {
             throw PolyCoreError.invalidOperation("Choose a visible snap target outside the edited meshes.")
         }
+        let wanted = settings.targets
         self.targets = try filtered.map { target in
-            let index = settings.targets.contains(.faceSurface)
-                ? try target.mesh.makeSurfaceIndex(targetToSource: target.world, resourceBroker: resourceBroker,
-                                                   documentID: snapshot.documentID).get() : nil
-            return (target, index)
+            let mesh = target.mesh, world = target.world, moved = moving[target.id] ?? [], shown = mesh.visibleComponents()
+            var result = Prepared(id: target.id)
+            if wanted.contains(.faceSurface) {
+                result.surface = try mesh.makeSurfaceIndex(targetToSource: world, resourceBroker: resourceBroker,
+                                                           documentID: snapshot.documentID).get()
+            }
+            let needsEdges = !wanted.isDisjoint(with: [.edge, .edgeMidpoint, .perpendicular])
+            if wanted.contains(.vertex) || needsEdges {
+                var places: [UInt64: SIMD3<Double>] = [:]
+                for vertex in mesh.vertices where !moved.contains(vertex.id) && shown?.vertices.contains(vertex.id) != false {
+                    let place = world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position))
+                    if needsEdges { places[vertex.id] = place }
+                    if wanted.contains(.vertex) { result.points.append((vertex.id, place)) }
+                }
+                if needsEdges {
+                    for edge in mesh.edges where shown?.edges.contains(edge.id) != false {
+                        guard let a = places[edge.v0], let b = places[edge.v1] else { continue }
+                        result.edges.append((edge.id, a, b))
+                    }
+                }
+            }
+            if wanted.contains(.faceCenter) || (wanted.contains(.faceSurface) && (shown != nil || !moved.isEmpty)) {
+                let corners = mesh.corners
+                for face in mesh.faces {
+                    let range = Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)
+                    if shown?.faces.contains(face.id) == false || (!moved.isEmpty && range.contains { moved.contains(corners[$0].vertexID) }) {
+                        result.skippedFaces.insert(face.id)
+                    } else if wanted.contains(.faceCenter) {
+                        result.centers.append((face.id, world.transformPoint(mesh.faceCenter(faceID: face.id)),
+                                               world.transformNormal(mesh.faceNormal(faceID: face.id))))
+                    }
+                }
+            }
+            return result
         }
     }
 
@@ -486,35 +556,40 @@ public struct SnapScene: Sendable {
             let point = SIMD2(projection.x, projection.y)
             return simd_distance(point, cursor) <= settings.screenRadiusPoints ? point : nil
         }
-        for (target, index) in targets {
-            if let ray, let hit = index?.raycast(origin: ray.origin, direction: ray.direction),
+        func offer(_ kind: SnapTargetKind, _ world: SIMD3<Double>, normal: SIMD3<Double>? = nil, _ object: ObjectID, _ element: UInt64) {
+            guard let point = screen(world) else { return }
+            candidates.append(SnapCandidate(kind: kind, worldPosition: world, worldNormal: normal, screenPosition: point,
+                                            objectID: object, elementID: element))
+        }
+        let wanted = settings.targets
+        for target in targets {
+            if let ray, let hit = target.surface?.raycast(origin: ray.origin, direction: ray.direction), !target.skippedFaces.contains(hit.faceID),
                hit.distance < (nearest?.distance ?? .infinity), let point = screen(hit.point) {
                 nearest = (hit.distance, SnapCandidate(kind: .faceSurface, worldPosition: hit.point,
                     worldNormal: hit.normal, screenPosition: point, objectID: target.id, elementID: hit.faceID))
             }
-            if settings.targets.contains(.vertex) {
-                for v in target.mesh.vertices {
-                    let world = target.world.transformPoint(SIMD3<Double>(pgVec3d: v.position))
-                    guard let point = screen(world) else { continue }
-                    candidates.append(SnapCandidate(kind: .vertex, worldPosition: world, screenPosition: point,
-                                                    objectID: target.id, elementID: v.id))
+            for point in target.points { offer(.vertex, point.at, target.id, point.id) }
+            for center in target.centers { offer(.faceCenter, center.at, normal: center.normal, target.id, center.id) }
+            for edge in target.edges {
+                if wanted.contains(.edgeMidpoint) { offer(.edgeMidpoint, (edge.a + edge.b) / 2, target.id, edge.id) }
+                let way = edge.b - edge.a, length = simd_length_squared(way)
+                guard length > 1e-24 else { continue }
+                if wanted.contains(.perpendicular) {
+                    let t = simd_dot(pivot - edge.a, way) / length
+                    if (0...1).contains(t) { offer(.perpendicular, edge.a + way * t, target.id, edge.id) }
                 }
-            }
-            if settings.targets.contains(.edgeMidpoint) {
-                for edge in target.mesh.edges {
-                    guard let a = target.mesh.findVertex(id: edge.v0),
-                          let b = target.mesh.findVertex(id: edge.v1) else { continue }
-                    let local = (SIMD3<Double>(pgVec3d: a.position) + SIMD3<Double>(pgVec3d: b.position)) * 0.5
-                    let world = target.world.transformPoint(local)
-                    guard let point = screen(world) else { continue }
-                    candidates.append(SnapCandidate(kind: .edgeMidpoint, worldPosition: world, screenPosition: point,
-                                                    objectID: target.id, elementID: edge.id))
+                if wanted.contains(.edge), let ray {
+                    // The place on the edge that is closest to the line under the pointer.
+                    let direction = simd_normalize(ray.direction), side = way - direction * simd_dot(way, direction)
+                    let across = simd_length_squared(side)
+                    guard across > 1e-24 else { continue }
+                    offer(.edge, edge.a + way * min(max(simd_dot(ray.origin - edge.a, side) / across, 0), 1), target.id, edge.id)
                 }
             }
         }
-        // Vertex and edge magnets inside the tolerance take precedence over the
-        // continuous face under the pointer. Only the nearest surface is eligible.
-        if candidates.isEmpty, let nearest { candidates.append(nearest.hit) }
+        // Only the nearest surface is eligible.
+        if let nearest { candidates.append(nearest.hit) }
+        if let best = candidates.map(\.kind.rank).min() { candidates.removeAll { $0.kind.rank != best } }
         return SnapEngine.findBestSnap(rawWorldPosition: raw, referenceOrigin: pivot, cursorScreenPoint: cursor,
             candidates: candidates, settings: settings, constraint: constraint, constraintBasis: basis)
     }

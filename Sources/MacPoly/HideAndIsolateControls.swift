@@ -38,10 +38,20 @@ extension DocumentEditorState {
         return mesh.originalComponents(ids, in: selection.domain)
     }
 
-    var hidesEditedParts: Bool {
-        selection.mode == .edit && selection.selectedObjectIDs.contains { id in
-            guard let mesh = snapshot.objects[id]?.kind.meshData.flatMap({ snapshot.meshes[$0.meshID] }) else { return false }
-            return mesh.hasHiddenFaces
+    /// What Reveal Hidden would bring back, for the note on the canvas. Nil when nothing is hidden.
+    var hiddenCountText: String? {
+        switch selection.mode {
+        case .object:
+            let count = snapshot.objects.values.count { !$0.viewportVisible }
+            return count == 0 ? nil : count == 1 ? "1 object hidden" : "\(count) objects hidden"
+        case .edit:
+            let ids = Set(selection.selectedObjectIDs.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID })
+            let count = ids.reduce(0) { sum, id in
+                guard let mesh = snapshot.meshes[id], mesh.hasHiddenFaces else { return sum }
+                return sum + mesh.hiddenFaceCount
+            }
+            return count == 0 ? nil : count == 1 ? "1 face hidden" : "\(count) faces hidden"
+        default: return nil
         }
     }
 }

@@ -144,3 +144,52 @@ public extension SelectionState {
         if way != .subtract, let first = hits.first, !hits.contains(where: { $0.object == activeObjectID }) { focusComponents(on: first.object) }
     }
 }
+
+public extension DocumentSnapshot {
+    /// What a lasso over the picture of a camera touches: whole objects, or the parts of one mesh. Hidden things stay out.
+    /// A part counts when one of its points, or its middle, lies inside and nothing covers it.
+    func parts(inside region: ScreenRegion, viewProjection: simd_double4x4, viewport: SIMD2<Double>, eye: SIMD3<Double>,
+               object: ObjectID? = nil, domain: ComponentDomain = .face, covered: Bool = false) throws -> [(object: ObjectID, ids: Set<UInt64>)] {
+        let shown = objectOrder.filter { effectiveViewportVisible(objectID: $0) && objects[$0]?.kind.meshData != nil }
+        let surfaces: [MeshSurfaceIndex] = covered ? [] : try shown.compactMap { id in
+            guard let mesh = objects[id]?.kind.meshData.flatMap({ meshes[$0.meshID] }), mesh.faceCount > 0 else { return nil }
+            let visible = mesh.hasHiddenFaces ? try mesh.hidingSculptedFaces() : mesh
+            return try visible.makeSurfaceIndex(targetToSource: worldMatrix(objectID: id), documentID: documentID).get()
+        }
+        func isInside(_ point: SIMD3<Double>) -> Bool {
+            guard let place = CameraMath.project(worldPoint: point, viewProjection: viewProjection, viewportSize: viewport),
+                  (0...1).contains(place.z), region.contains(SIMD2(place.x, place.y)),
+                  let ray = CameraMath.screenRay(screenPoint: SIMD2(place.x, place.y), inverseViewProjection: viewProjection.inverse, viewportSize: viewport),
+                  let direction = ray.direction.normalized() else { return false }
+            let distance = simd_dot(point - ray.origin, direction)
+            return !surfaces.contains { surface in
+                surface.raycast(origin: ray.origin, direction: direction).map { $0.distance < distance * (1 - 1e-5) - 1e-6 } ?? false
+            }
+        }
+        var result: [(object: ObjectID, ids: Set<UInt64>)] = []
+        for id in object.map({ [$0] }) ?? shown {
+            guard let mesh = objects[id]?.kind.meshData.flatMap({ meshes[$0.meshID] }) else { continue }
+            let world = worldMatrix(objectID: id), visible = mesh.visibleComponents()
+            var places: [UInt64: SIMD3<Double>] = [:], inside: Set<UInt64> = []
+            for vertex in mesh.vertices where visible?.vertices.contains(vertex.id) != false {
+                let place = world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position))
+                places[vertex.id] = place
+                if isInside(place) { inside.insert(vertex.id) }
+            }
+            var ids = domain == .vertex ? inside : []
+            if domain == .edge {
+                for edge in mesh.edges where visible?.edges.contains(edge.id) != false {
+                    guard let a = places[edge.v0], let b = places[edge.v1] else { continue }
+                    if inside.contains(edge.v0) || inside.contains(edge.v1) || isInside((a + b) / 2) { ids.insert(edge.id) }
+                }
+            } else if domain == .face {
+                // The points of a face can belong to a neighbor in front, so only its middle counts.
+                for face in mesh.faces where visible?.faces.contains(face.id) != false {
+                    if isInside(world.transformPoint(mesh.faceCenter(faceID: face.id))) { ids.insert(face.id) }
+                }
+            }
+            if object != nil || !ids.isEmpty || !inside.isEmpty { result.append((id, ids)) }
+        }
+        return result
+    }
+}

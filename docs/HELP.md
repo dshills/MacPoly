@@ -208,13 +208,18 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | --- | --- |
 | `Click` | Replace selection (nearest vertex/edge within 6 pt, or frontmost face/object) |
 | `Shift` + `Click` | Toggle element/object in selection |
-| Drag empty space | Box select |
+| Drag empty space | Select with a box, lasso or brush (`V`, `L`, `B`) |
 | `Double-click` (Edit Edge) | Select quad edge loop until pole or boundary |
 | `Tab` | Toggle between **Object** mode and **Edit** mode |
 | `1` / `2` / `3` (Edit mode) | Switch domain: **Vertex** (`1`), **Edge** (`2`), **Face** (`3`) |
 | `Option-Z` | Toggle **X-Ray** selection (include occluded components) |
 | `⌘A` | Select all in active domain |
 | `⌘I` | Invert selection |
+| `H` / `⇧H` / `⌥H` | Hide selected, hide unselected, reveal hidden |
+| `/` | Isolate the selection, or show everything again |
+| `⌘X` / `⌘C` / `⌘V` | Cut, copy and paste objects, also between projects |
+
+See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and snapping.
 
 ### Transforms & Precision
 
@@ -227,7 +232,8 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
 | `Return` | Commit active transform or tool preview |
 | `Escape` | Cancel active transform or tool preview (restores prior state) |
-| `Shift-Tab` | Toggle Snapping (Grid, Vertex, Edge Midpoint, Face Surface) |
+| `Shift-Tab` | Turn snapping on or off. The **Snap** panel sets the targets, steps, directions and turning point |
+| `P` | Put the anchor under the pointer |
 
 ### Modeling (Edit Mode)
 
@@ -259,6 +265,9 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 | `←` / `→` | Step backward / forward one frame |
 | `⌘Z` | Undo named transaction in active document |
 | `⌘⇧Z` | Redo named transaction in active document |
+| `⌥⌘Z` | Show the history and go to any step |
+| `.` | Repeat the last action |
+| `,` | Show or close the card with the values of the last action |
 | `⌘S` / `⌘⇧S` | Save / Duplicate document |
 
 ---

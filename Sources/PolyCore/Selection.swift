@@ -33,6 +33,8 @@ public enum ComponentDomain: String, CaseIterable, Codable, Sendable, Hashable {
 
 public enum PivotMode: String, CaseIterable, Codable, Sendable, Hashable {
     case median
+    /// The middle of the box around the selection.
+    case bounds
     case individualOrigins
     case cursor3D
     case activeElement
@@ -41,6 +43,11 @@ public enum PivotMode: String, CaseIterable, Codable, Sendable, Hashable {
 public enum TransformSpace: String, CaseIterable, Codable, Sendable, Hashable {
     case world
     case local
+    case parent
+    /// Along the selected surface: Z points out of it.
+    case normal
+    case view
+    case cursor
     case custom
 }
 
@@ -101,7 +108,10 @@ public struct SelectionState: Sendable, Hashable, Codable {
     public var activeElementID: UInt64?
     /// Keep the active object's existing fields for older snapshots and tools.
     private var otherComponents: [ObjectID: MeshComponentSelection]?
+    /// A point the user placed, which the interface calls the anchor.
     public var cursor3D: SIMD3<Double>
+    /// Its directions. Nil follows the world.
+    public var cursorRotation: Quatd?
 
     public init(
         mode: InteractionMode = .object,

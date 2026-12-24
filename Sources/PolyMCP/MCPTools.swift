@@ -4463,6 +4463,10 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "action_adjust": return try await handleActionAdjust(arguments)
+            case "selection_transform": return try await handleSelectionTransform(arguments)
+            case "selection_region": return try await handleSelectionRegion(arguments)
+            case "history_go": return try await handleHistoryGo(arguments)
             case "clipboard_use": return try await handleClipboardUse(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
@@ -5775,8 +5779,9 @@ internal struct MCPToolRegistry: Sendable {
                 guard args["customDirection"] == nil, Set(faceIDs).count == faceIDs.count else {
                     throw MCPToolError(code: "INVALID_PARAM", message: "Use distinct faces without customDirection for individual extrusion.")
                 }
-                let input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
+                var input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
                     selectedFaceIDs: Set(faceIDs), activeElementID: faceIDs.first, cursor3D: selection.cursor3D)
+                input.cursorRotation = selection.cursorRotation
                 let edit = try MeshEditOperation.extrude(distance: distance, individual: true)
                     .prepare(label: "Extrude Individual Faces", snapshot: snapshot, selection: input)
                 let (after, _, _) = try await host.applyCommand(edit.command, label: "Extrude Individual Faces")

@@ -160,10 +160,12 @@ struct InterfacePicture {
     private static func editor(_ controller: StudioWindowController) -> DocumentEditorState { controller.macPolyDocument.editorState }
 
     /// A panel in a window of its own. A real popover needs a visible anchor, which nothing off screen has.
-    private static func panel(_ panel: StudioPanel, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000) -> InterfacePicture {
-        InterfacePicture("panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
+    static func panel(_ panel: StudioPanel, name: String? = nil, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000,
+                      prepare: @escaping @MainActor (DocumentEditorState) throws -> Void = { _ in }) -> InterfacePicture {
+        InterfacePicture(name ?? "panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
                          appearance: light ? .light : .dark, settle: settle) { controller in
             let state = editor(controller)
+            try prepare(state)
             let chrome = StudioChrome(editor: state)
             if let page { chrome.libraryPage = page }
             let host = NSHostingController(rootView: StudioPanelContent(panel: panel, editor: state, chrome: chrome)
@@ -399,7 +401,7 @@ struct InterfacePicture {
         }
     }
 
-    static let all: [InterfacePicture] = [basics, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys]].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], everyday].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -428,7 +430,7 @@ struct InterfacePicture {
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
-        panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
+        panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),
         InterfacePicture("model"),

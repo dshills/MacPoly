@@ -78,6 +78,50 @@ public final class ActiveAppMCPDocumentHost: MCPDocumentHost, Sendable {
         }
     }
 
+    public func readLastAction() async -> (action: LastAction, canChange: Bool)? {
+        await MainActor.run {
+            let editor = activeDocument().editorState
+            return editor.lastAction.action.map { ($0, editor.adjustableAction != nil) }
+        }
+    }
+
+    public func changeLastAction(_ values: [(String, Double)]) async throws -> LastAction {
+        try await MainActor.run {
+            let editor = activeDocument().editorState
+            guard let action = editor.adjustableAction, let step = editor.lastAction.step else {
+                throw PolyCoreError.invalidOperation("There is nothing to adjust. Something else changed since, or a tool is still running.")
+            }
+            let next = try values.reduce(action) { try $0.setting($1.0, to: $1.1) }
+            try editor.correct(next, step: step)
+            return next
+        }
+    }
+
+    public func repeatLastAction() async throws -> LastAction {
+        try await MainActor.run {
+            let editor = activeDocument().editorState
+            let before = editor.history.newestStep
+            try editor.repeatLastActionThrowing()
+            guard editor.history.newestStep != before, let action = editor.lastAction.action else {
+                throw PolyCoreError.invalidOperation(editor.statusBannerMessage ?? "The action could not be repeated here.")
+            }
+            return action
+        }
+    }
+
+    public func readHistorySteps() async -> (undo: [String], redo: [String]) {
+        await MainActor.run { activeDocument().editorState.history.stepLabels }
+    }
+
+    public func goToHistory(step count: Int) async throws {
+        try await MainActor.run {
+            let editor = activeDocument().editorState
+            guard !editor.hasActivePreview else { throw PolyCoreError.invalidPreviewState("A tool is still running in the app. Try again when it is applied or cancelled.") }
+            editor.goToHistory(step: count)
+            guard editor.history.undoCount == count else { throw PolyCoreError.invalidOperation("Stopped at step \(editor.history.undoCount).") }
+        }
+    }
+
     public func undo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
         try await MainActor.run {
             let doc = activeDocument()

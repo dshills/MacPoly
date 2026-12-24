@@ -152,6 +152,9 @@ public enum MainMenuBuilder {
         let redo = NSMenuItem(title: "Redo", action: #selector(StudioWindowController.performStudioRedo(_:)), keyEquivalent: "Z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(redo)
+        addLastActionItems(to: menu)
+        menu.addItem(.separator())
+        addPrecisionItems(to: menu)
 
         menu.addItem(.separator())
         menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")

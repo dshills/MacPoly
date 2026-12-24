@@ -416,6 +416,20 @@ public enum GizmoController {
         )
     }
 
+    /// How far a move goes along its handle, for the note beside the pointer.
+    public static func moveReadout(_ handle: GizmoHandle, delta: SIMD3<Double>, frame: simd_double3x3) -> String {
+        let frame = orthonormalize(frame)
+        switch handle {
+        case .xAxis, .yAxis, .zAxis:
+            return String(format: "%@: %+.3f m", handleShortName(handle), simd_dot(delta, axisVector(for: handle, in: frame)))
+        case .xyPlane, .xzPlane, .yzPlane:
+            let (u, v, _) = planeBasis(for: handle, in: frame)
+            return String(format: "%@: %+.3f, %+.3f m", handleShortName(handle), simd_dot(delta, u), simd_dot(delta, v))
+        case .uniform:
+            return String(format: "XYZ: %+.2f, %+.2f, %+.2f m", delta.x, delta.y, delta.z)
+        }
+    }
+
     /// Evaluates the cumulative transform delta for an active `GizmoDragSession` at the current pointer position.
     public static func updateDrag(
         session: GizmoDragSession,

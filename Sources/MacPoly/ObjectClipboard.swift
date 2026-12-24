@@ -6,11 +6,12 @@ import simd
 @MainActor
 enum ObjectClipboard {
     private static let kind = NSPasteboard.PasteboardType("com.macpoly.objects")
+    /// Test runs have a clipboard of their own, so that they never replace what the user copied.
+    private static let board = UserPreferences.shared.isIsolated ? NSPasteboard(name: .init("com.macpoly.isolated")) : NSPasteboard.general
     private static var held: (clip: ObjectClip, change: Int)?
     private static var pastes: [DocumentID: Int] = [:]
 
     static func put(_ clip: ObjectClip) {
-        let board = NSPasteboard.general
         board.clearContents()
         // Other apps get the names, and the marker shows whose copy this is.
         board.setString(clip.names.joined(separator: "\n"), forType: .string)
@@ -20,7 +21,7 @@ enum ObjectClipboard {
     }
 
     static var clip: ObjectClip? {
-        guard let held, held.change == NSPasteboard.general.changeCount else { return nil }
+        guard let held, held.change == board.changeCount else { return nil }
         return held.clip
     }
 

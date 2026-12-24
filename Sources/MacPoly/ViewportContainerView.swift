@@ -83,6 +83,10 @@ struct ViewportContainerView: View {
                         guard let viewportView else { return }
                         viewportView.window?.makeFirstResponder(viewportView)
                     }
+                    .onChange(of: editorState.lastAction.focusRequests) { _, _ in
+                        guard let viewportView else { return }
+                        viewportView.window?.makeFirstResponder(viewportView)
+                    }
                 } else {
                     metalUnavailableFallbackView
                 }
@@ -106,6 +110,7 @@ struct ViewportContainerView: View {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
+                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState) }
                     if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
@@ -145,8 +150,8 @@ struct ViewportContainerView: View {
             notice("Isolated", "scope", help: "Click to show the whole scene again") { editorState.changeVisibility(.isolate) }
                 .accessibilityIdentifier("macpoly.viewport.isolatedBadge")
         }
-        if editorState.hidesEditedParts {
-            notice("Some parts are hidden", "eye.slash", help: "Click to show them again") { editorState.changeVisibility(.reveal) }
+        if let hidden = editorState.hiddenCountText {
+            notice(hidden, "eye.slash", help: "Click to show again what is hidden") { editorState.changeVisibility(.reveal) }
                 .accessibilityIdentifier("macpoly.viewport.hiddenPartsBadge")
         }
         if editorState.usedReducedSubdivision {

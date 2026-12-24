@@ -343,6 +343,11 @@ public final class ViewportMTKView: MTKView {
             optionPress = pt
             return
         }
+        if editorState.isPlacingAnchor {
+            placeAnchor(at: pt)
+            dragMode = .none
+            return
+        }
 
         // A preview owns the selection until it is applied or cancelled.
         if let original = editorState.modalSession {
@@ -727,6 +732,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if keyCode == 53, editorState.isPlacingAnchor {
+            editorState.isPlacingAnchor = false
+            editorState.statusBannerMessage = nil
+            return
+        }
+
         // Active gizmo drag: Escape cancels cleanly, Return commits
         if editorState.activeGizmoDrag != nil {
             if keyCode == 53 { // Escape
@@ -827,6 +838,21 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        let preferences = editorState.preferences
+        let mode: CommandScope = switch editorState.selection.mode {
+        case .edit: .editMode
+        case .sculpt: .sculptMode
+        default: .objectMode
+        }
+        switch preferences.keymap.changedKey(Self.shortcut(chars, keyCode, mods), in: [.viewport, mode], from: preferences.commandRegistry) {
+        case .runs(let id):
+            let found = preferences.commandRegistry.evaluateAvailability(commandID: id, context: editorState.currentCommandContext)
+            if case .disabled(let reason) = found { editorState.reportTransientError(reason) } else { editorState.executeCommand(id: id) }
+            return
+        case .isFree: return
+        case nil: break
+        }
+
         // Direct viewport keys (UI-02 + V1.1 Gizmo & Pie Menu)
         if keyCode == 48 { // Tab
             // Preserve plain Tab and Shift-Tab as modeling commands. Let the key
@@ -909,6 +935,11 @@ public final class ViewportMTKView: MTKView {
             case " ": editorState.togglePlayback(); return
             case "h": editorState.changeVisibility(.hide); return
             case "/": editorState.changeVisibility(.isolate); return
+            case ".": editorState.repeatLastAction(); return
+            case ",": editorState.toggleAdjustCard(); return
+            case "p":
+                if let point = lastHoverPoint, bounds.contains(point) { placeAnchor(at: point) } else { editorState.perform(.placeAnchor) }
+                return
             default: break
             }
         }
@@ -1201,6 +1232,20 @@ public final class ViewportMTKView: MTKView {
             axisFrame: axisFrame
         )
         editorState.updateHoveredGizmoHandle(hit)
+    }
+
+    private static func shortcut(_ chars: String, _ keyCode: UInt16, _ mods: NSEvent.ModifierFlags) -> KeyShortcut {
+        var modifiers: KeyModifiers = []
+        if mods.contains(.command) { modifiers.insert(.command) }
+        if mods.contains(.shift) { modifiers.insert(.shift) }
+        if mods.contains(.option) { modifiers.insert(.option) }
+        if mods.contains(.control) { modifiers.insert(.control) }
+        let named: [UInt16: String] = [48: "tab", 36: "return", 76: "return", 53: "escape", 51: "delete"]
+        return KeyShortcut(key: named[keyCode] ?? chars, modifiers: modifiers)
+    }
+
+    private func placeAnchor(at point: NSPoint) {
+        editorState.placeAnchor(at: SIMD2(Double(point.x), Double(point.y)), viewport: SIMD2(Double(bounds.width), Double(bounds.height)))
     }
 
     private func tryBeginGizmoDrag(at pt: NSPoint) -> Bool {

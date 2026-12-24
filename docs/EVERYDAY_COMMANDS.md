@@ -1,0 +1,61 @@
+# Everyday commands
+
+Hide things, select with a lasso, copy between projects, correct what you just did, and put things exactly where they belong.
+
+## Hide, reveal and isolate
+
+| Key | Command | In Object mode | In Edit mode |
+| --- | --- | --- | --- |
+| `H` | Hide Selected | Selected objects | Selected points, edges or faces |
+| `⇧H` | Hide Unselected | Everything else | Everything else |
+| `⌥H` | Reveal Hidden | Brings hidden objects back, selected | Brings hidden parts back, selected |
+| `/` | Isolate Selected | Shows only the selection. Press it again to see what was visible before | The same, for the edited objects |
+
+A note on the canvas counts what is hidden. Hidden parts cannot be picked or edited, they are saved with the project, and they still render. The commands are also in the View menu.
+
+## Select with a box, a lasso or a brush
+
+`V` selects with a box, `L` with a lasso and `B` with a brush. `[` and `]` change the brush size. Hold Shift to add and Command to take away. Covered parts stay out unless you see through objects (`⌥Z`). The same tools pick bones on a rig.
+
+## Copy and paste
+
+`⌘C`, `⌘X` and `⌘V` work on objects, within a project or between two open projects. Materials, meshes, modifiers, children and rigs come along. Paste in Place keeps the exact position.
+
+## Adjust, repeat and go back
+
+After you add something, move objects or use a mesh tool, a small card shows its values. Type a new value and the last step changes. It stays one undo step.
+
+| Key | Command |
+| --- | --- |
+| `,` | Close the card, or bring it back |
+| `.` | Repeat the last action on what is selected now |
+| `⌥⌘Z` | Show the history. Click any step to go there |
+
+Going back keeps the later steps until you change something.
+
+## Snapping
+
+Click **Snap** in the tools, or press `⇧Tab` to turn snapping on or off.
+
+- **Snap to** the grid, points, edges, edge middles, surfaces, face centers, or the place where a line from the start meets an edge at a right angle. Exact points win over edges, and edges win over surfaces.
+- In Edit mode, parts also snap to the rest of their own mesh.
+- **Steps** sets how far Move, Rotate and Scale jump. "Count from where it started" moves by whole steps. Otherwise things land on the lines of the grid.
+
+## Directions, turning point and anchor
+
+**Follow** chooses the directions of Move, Rotate and Scale: the world, the object, its parent, the selected surface, the view or the anchor. **Keep These Directions** remembers the ones of the selection.
+
+**Turn around** chooses the point that Rotate and Scale work around: the middle of the selection, the middle of its box, each object's own center, the last selected one, or the anchor.
+
+The **anchor** is a point that you place. Press `P` to put it under the pointer. It lands on exact points and takes the direction of the surface. You can also put it on the selection, or move the selection to it. These commands are under Edit > Snapping and Directions.
+
+## For agents
+
+`visibility_change`, `selection_region`, `clipboard_use`, `action_adjust`, `history_go` and `selection_transform` do the same through MCP.
+
+## Limits
+
+- Objects cannot be skewed. Stretching a tilted object along the world changes its own sides by their share of the stretch.
+- An action that followed a path you drew, such as a cut, cannot be repeated.
+- A move that also tilted objects to a surface can be undone, but its values cannot be changed afterwards.
+- The anchor, the directions and the turning point belong to the window. They are not saved in the project.

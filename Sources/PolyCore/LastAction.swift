@@ -14,7 +14,7 @@ public struct ActionField: Identifiable, Sendable, Equatable {
     public let value: Double
     public let range: ClosedRange<Double>
 
-    init(_ id: String, _ title: String, _ kind: Kind, _ value: Double, _ range: ClosedRange<Double>) {
+    public init(_ id: String, _ title: String, _ kind: Kind, _ value: Double, _ range: ClosedRange<Double>) {
         self.id = id
         self.title = title
         self.kind = kind
@@ -146,6 +146,7 @@ public struct LastAction: Sendable {
         case mesh(MeshEditOperation, worldMatrices: [ObjectID: simd_double4x4], whole: Bool)
         case add(DocumentCommand, GeneratedShape?)
         case duplicate([ObjectID], linked: Bool, offset: SIMD3<Double>)
+        case objects(MeshEditTransform, [ObjectID])
     }
 
     public let label: String
@@ -156,6 +157,12 @@ public struct LastAction: Sendable {
         var kept = operation
         if case .transform(let request) = operation { kept = .transform(try request.resolved()) }
         work = .mesh(kept, worldMatrices: worldMatrices, whole: wholeObject)
+    }
+
+    /// Move, Rotate or Scale of whole objects.
+    public init(_ request: MeshEditTransform, objects: [ObjectID], label: String) throws {
+        self.label = label
+        work = .objects(try request.resolved(), objects)
     }
 
     /// Recognizes the commands that add one thing or make copies. Everything else has nothing to adjust.
@@ -178,6 +185,7 @@ public struct LastAction: Sendable {
     public var fields: [ActionField] {
         switch work {
         case .mesh(let operation, _, _): return operation.actionFields
+        case .objects(let request, _): return MeshEditOperation.transform(request).actionFields
         case .duplicate(_, let linked, let offset):
             return Self.vector("move", "Move", offset) + [.init("linked", "Share the same shape", .toggle, linked ? 1 : 0, 0...1)]
         case .add(let command, let shape):
@@ -195,6 +203,7 @@ public struct LastAction: Sendable {
         switch work {
         case .mesh(let operation, let matrices, let whole):
             return .init(label: label, work: .mesh(operation.settingActionField(id, value), worldMatrices: matrices, whole: whole))
+        case .objects(let request, let ids): return .init(label: label, work: .objects(request.settingActionField(id, value), ids))
         case .duplicate(let ids, let linked, let offset):
             return .init(label: label, work: .duplicate(ids, linked: id == "linked" ? value > 0.5 : linked, offset: Self.setting(offset, "move", id, value)))
         case .add(let command, let shape):
@@ -226,6 +235,8 @@ public struct LastAction: Sendable {
         switch work {
         case .duplicate(let ids, let linked, let offset):
             return .duplicateObjects(objectIDs: ids, linked: linked, offset: offset)
+        case .objects(let request, let ids):
+            return .transformObjects(transforms: try request.objectTransforms(ids, in: scene), label: label)
         case .mesh(let operation, let matrices, false):
             return try operation.prepare(label: label, snapshot: scene, selection: selection, worldMatrices: matrices).command
         case .mesh(let operation, let matrices, true):
@@ -289,6 +300,11 @@ public struct LastAction: Sendable {
             var next = operation
             if case .transform(let request) = operation, let pivot { next = .transform(request.moved(to: pivot)) }
             return .init(label: label, work: .mesh(next, worldMatrices: worldMatrices, whole: whole))
+        case .objects(let request, _):
+            guard selection.mode == .object, !selection.selectedObjectIDs.isEmpty else {
+                throw PolyCoreError.invalidOperation("Select objects in Object mode to repeat \(label).")
+            }
+            return .init(label: label, work: .objects(pivot.map(request.moved) ?? request, selection.selectedObjectIDs))
         case .duplicate(_, let linked, let offset):
             guard !selection.selectedObjectIDs.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to duplicate first.") }
             return .init(label: label, work: .duplicate(selection.selectedObjectIDs, linked: linked, offset: offset))

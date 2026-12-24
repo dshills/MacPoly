@@ -326,6 +326,7 @@ final class RigTool {
     }
 
     func basis(in editor: DocumentEditorState) -> simd_double3x3 {
+        if [.view, .cursor, .custom].contains(editor.transformSpace), editor.activeGizmoTool != .scale { return editor.axes(editor.transformSpace) }
         guard editor.transformSpace != .world || editor.activeGizmoTool == .scale, let activeBone,
               let m = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID })?.jointWorldMatrices[activeBone]?.upperLeft3x3
         else { return matrix_identity_double3x3 }
