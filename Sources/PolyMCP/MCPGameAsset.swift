@@ -1,0 +1,419 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import simd
+
+/// Detail levels, collision and files for game engines: the Game Asset section of the app, for many objects at once.
+extension MCPToolRegistry {
+    static let gameAssetSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        let engine = S.string("The engine that will read the file. gltf keeps to the open glTF extensions.", enumValues: GameAssetConvention.allCases.map(\.rawValue))
+        let format = S.string("File format. By default fbx for unreal and unity, glb for godot and gltf.", enumValues: ["fbx", "glb", "gltf"])
+        let clips = S.array(items: S.string("Clip name or UUID."),
+                            description: "Animation clips to include, such as [\"Idle\", \"Walk\"]. The first one becomes the main clip. By default all clips, and [] includes none.")
+        func names(_ text: String) -> JSONValue { S.array(items: S.string("Object name or UUID."), description: text) }
+        let level = S.object(properties: [
+            "triangles": S.number("Share of the full triangles to keep, 0.02 to 0.99. Give this or object."),
+            "object": S.string("Another mesh object, modelled as the simpler version. It shares the pivot and its place is ignored."),
+            "below": S.number("Shown when the object covers less than this share of the screen height, 0 to 1. By default half of the level before."),
+            "keepBorders": S.boolean("Keep open edges in place while reducing. Default true.")
+        ])
+        let shape = S.object(properties: [
+            "shape": S.string("Box, sphere and capsule are fitted to the object unless you give sizes. convex wraps it. mesh is exact, for things that never move.",
+                              enumValues: CollisionShape.Fit.allCases.map(\.rawValue)),
+            "object": S.string("convex or mesh: another mesh object that supplies the shape, modelled in place."),
+            "size": S.vec3("Box: full edge lengths in meters."),
+            "radius": S.number("Sphere or capsule: meters."),
+            "height": S.number("Capsule: meters along its own Y, caps included."),
+            "center": S.vec3("Box, sphere or capsule: middle, measured from the object's pivot."),
+            "rotationDegrees": S.vec3("Box or capsule: turn about X, Y and Z.")
+        ], required: ["shape"])
+        return [
+            MCPToolSchema(name: "game_asset_set",
+                description: "Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.",
+                inputSchema: S.object(properties: [
+                    "objects": names("Mesh objects to set up alike."),
+                    "levels": S.array(items: level, description: "LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{\"triangles\":0.5},{\"triangles\":0.25},{\"triangles\":0.125}]."),
+                    "hideBelow": S.number("Share of the screen height below which nothing is drawn. 0 never hides. Needs a level."),
+                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.")
+                ], required: ["objects"])),
+            MCPToolSchema(name: "game_asset_check",
+                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.",
+                inputSchema: S.object(properties: [
+                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels or collision."),
+                    "engine": engine, "format": format, "clips": clips
+                ])),
+            MCPToolSchema(name: "game_asset_export",
+                description: "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.",
+                inputSchema: S.object(properties: [
+                    "objects": names("Objects to export, each with everything below it. An empty that holds the parts makes one asset."),
+                    "engine": engine, "format": format,
+                    "outputDirectory": S.string("Folder for one file per object. Made when it is not there."),
+                    "outputPath": S.string("One file for all objects, ending in the format's own extension."),
+                    "atOrigin": S.boolean("Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false."),
+                    "clips": clips,
+                    "frame": S.integer("Freeze this frame instead of including the clips."),
+                    "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
+                                         description: "Losses you accept, by the codes that game_asset_check reports."),
+                    "overwrite": S.boolean("Replace files that are already there. Default false.")
+                ], required: ["objects", "engine"]))
+        ]
+    }()
+
+    private static func invalid(_ message: String, _ action: String? = nil) -> MCPToolError {
+        MCPToolError(code: "INVALID_GAME_ASSET", message: message, suggestedAction: action)
+    }
+
+    // MARK: Set up
+
+    func handleGameAssetSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot(), ids = try assetObjects(args, in: scene) ?? []
+        guard !ids.isEmpty else { throw Self.invalid("Name at least one mesh object in 'objects'.") }
+        guard args["levels"] != nil || args["collision"] != nil || args["hideBelow"] != nil else {
+            throw Self.invalid("Give levels, collision or hideBelow.", "To look at the present settings, use game_asset_check.")
+        }
+        let evaluator = SceneEvaluator()
+        var commands = [DocumentCommand]()
+        for id in ids {
+            let object = try resolveMeshObject(id.uuidString, in: scene).0
+            var spec = object.gameAsset ?? GameAssetSpec()
+            if let given = args["levels"] {
+                spec.levels = try assetLevels(given, in: scene)
+                if spec.levels.isEmpty { spec.cullCoverage = 0 }
+            }
+            if let given = args["hideBelow"] {
+                guard let value = given.doubleValue else { throw Self.invalid("'hideBelow' must be a number from 0 to below 1.") }
+                spec.cullCoverage = value
+            }
+            if let given = args["collision"] {
+                spec.collisions = try assetShapes(given, in: scene) { try GameAssetRealization.restPoints(of: id, in: scene, evaluator: evaluator) }
+            }
+            guard !spec.isEmpty || spec.cullCoverage == 0 else { throw Self.invalid("Add a detail level before setting hideBelow.") }
+            let next = spec.isEmpty ? nil : spec
+            if next != object.gameAsset { commands.append(.setGameAsset(objectID: id, spec: next)) }
+        }
+        guard !commands.isEmpty else { return .json(.object(["assets": .array(try assetReport(ids, in: scene).assets), "changed": .bool(false)])) }
+        let command = DocumentCommand.batch(commands: commands, label: "Set Up Game Assets")
+        // Build every level once, so that a problem shows now and not at export.
+        let trial = try DocumentReducer.apply(command: command, to: scene, selection: await host.readSelection()).get().snapshot
+        let report = try assetReport(ids, in: trial)
+        if let problem = report.errors.first { throw Self.invalid(problem) }
+        _ = try await host.applyCommand(command, label: nil)
+        return .json(.object(["assets": .array(report.assets), "warnings": .array(report.warnings.map { .string($0) }), "changed": .bool(true)]))
+    }
+
+    private func assetLevels(_ given: JSONValue, in scene: DocumentSnapshot) throws -> [DetailLevel] {
+        guard let list = given.arrayValue else { throw Self.invalid("'levels' must be a list.") }
+        var before = 1.0
+        return try list.enumerated().map { index, item in
+            let level = item.objectValue ?? [:], source: DetailLevel.Source
+            switch (level["triangles"]?.doubleValue, level["object"]?.stringValue) {
+            case (let ratio?, nil): source = .reduced(ratio: ratio, preserveBoundaries: level["keepBorders"]?.boolValue ?? true)
+            case (nil, let name?): source = .authored(try resolveMeshObject(name, in: scene).0.id)
+            default: throw Self.invalid("Level \(index + 1) needs either 'triangles', such as 0.5, or 'object'.")
+            }
+            before = level["below"]?.doubleValue ?? before / 2
+            return DetailLevel(source: source, screenCoverage: before)
+        }
+    }
+
+    private func assetShapes(_ given: JSONValue, in scene: DocumentSnapshot, points: () throws -> [SIMD3<Double>]) throws -> [CollisionShape] {
+        guard let list = given.arrayValue else { throw Self.invalid("'collision' must be a list.") }
+        var cloud: [SIMD3<Double>]?
+        return try list.enumerated().map { index, item in
+            let given = item.objectValue ?? [:], place = "Collision shape \(index + 1)"
+            guard let fit = given["shape"]?.stringValue.flatMap(CollisionShape.Fit.init(rawValue:)) else {
+                throw Self.invalid("\(place) needs a 'shape': \(CollisionShape.Fit.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            let fields: [CollisionShape.Fit: Set<String>] = [
+                .box: ["size", "center", "rotationDegrees"], .sphere: ["radius", "center"], .capsule: ["radius", "height", "center", "rotationDegrees"],
+                .convexHull: ["object"], .mesh: ["object"]
+            ]
+            if let stray = given.keys.sorted().first(where: { $0 != "shape" && !fields[fit]!.contains($0) }) {
+                throw Self.invalid("\(place) is a \(fit.rawValue), which has no '\(stray)'. It can have \(fields[fit]!.sorted().joined(separator: ", ")).")
+            }
+            if fit == .convexHull || fit == .mesh {
+                let source = try given["object"]?.stringValue.map { try resolveMeshObject($0, in: scene).0.id }
+                return CollisionShape(geometry: fit == .mesh ? .mesh(source: source) : .convexHull(source: source))
+            }
+            if cloud == nil { cloud = try points() }
+            var shape = try CollisionShape.fitting(fit, to: cloud!)
+            switch shape.geometry {
+            case .box: if let size = given["size"]?.vec3Value { shape.geometry = .box(size: size) }
+            case .sphere(let radius): shape.geometry = .sphere(radius: given["radius"]?.doubleValue ?? radius)
+            case .capsule(let radius, let height):
+                shape.geometry = .capsule(radius: given["radius"]?.doubleValue ?? radius, height: given["height"]?.doubleValue ?? height)
+            default: break
+            }
+            if let center = given["center"]?.vec3Value { shape.transform.translation = center }
+            if let turn = given["rotationDegrees"]?.vec3Value {
+                shape.transform.rotation = Quatd(axis: [0, 0, 1], angleDegrees: turn.z) * Quatd(axis: [0, 1, 0], angleDegrees: turn.y) * Quatd(axis: [1, 0, 0], angleDegrees: turn.x)
+            }
+            return shape
+        }
+    }
+
+    // MARK: Check
+
+    func handleGameAssetCheck(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot()
+        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil }
+        guard !ids.isEmpty else {
+            throw Self.invalid("No object has detail levels or collision yet.", "Set them up with game_asset_set, or name the objects to check.")
+        }
+        let owners = ids.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
+        let found = try assetReport(owners, in: scene)
+        var reply: [String: JSONValue] = ["assets": .array(found.assets)]
+        var warnings = found.warnings, errors = found.errors, levelNotes = [String]()
+        if args["engine"] != nil || args["format"] != nil {
+            let (engine, format) = try target(args), scene = Self.levels(for: engine, in: try assetClips(args, in: scene), notes: &levelNotes)
+            var losses = [ExchangeLossItem](), notes = levelNotes
+            // As single files, the way that engines like it.
+            for id in ids {
+                let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id]), gameAssets: engine)
+                warnings += report.warnings.map(Self.sentence)
+                errors += report.errors.map(Self.sentence)
+                losses += report.losses.filter { !$0.isSampledMotion }
+                if report.losses.contains(where: \.isSampledMotion) { notes.append(Self.sampledNote) }
+                if let object = scene.objects[id], object.parentID == nil, simd_length(object.transform.translation) > 1e-6 {
+                    warnings.append("‘\(object.name)’ stands away from the origin and arrives off center. Export with outputDirectory and atOrigin to center it.")
+                }
+            }
+            if !notes.isEmpty { reply["notes"] = .array(Self.unique(notes).map { .string($0) }) }
+            reply["engine"] = .string(engine.rawValue)
+            reply["format"] = .string(format.rawValue)
+            reply["losses"] = .array(Self.unique(losses).map { .object(["code": .string($0.code.rawValue), "message": .string($0.message),
+                                                                       "objects": .array($0.affectedEntities.prefix(20).map { .string($0) })]) })
+        }
+        reply["warnings"] = .array(Self.unique(warnings).map { .string($0) })
+        reply["problems"] = .array(Self.unique(errors).map { .string($0) })
+        reply["ready"] = .bool(errors.isEmpty)
+        return .json(.object(reply))
+    }
+
+    private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
+        let made = GameAssetRealization(scene, owners: Set(ids))
+        func triangles(_ id: ObjectID) -> JSONValue {
+            guard let mesh = made.snapshot.objects[id]?.kind.meshData.flatMap({ made.snapshot.meshes[$0.meshID] }) else { return .null }
+            return .int(Int64(mesh.cornerCount - 2 * mesh.faceCount))
+        }
+        let assets: [JSONValue] = ids.compactMap { id in
+            guard let object = scene.objects[id] else { return nil }
+            let spec = object.gameAsset ?? GameAssetSpec(), built = made.assets[id]
+            var item: [String: JSONValue] = [
+                "object": .string(object.name), "id": .string(id.uuidString),
+                "levels": .array(spec.levels.enumerated().map { index, level in
+                    var entry: [String: JSONValue] = ["name": .string("LOD\(index + 1)"), "below": .double(level.screenCoverage)]
+                    switch level.source {
+                    case .reduced(let ratio, _): entry["share"] = .double(ratio)
+                    case .authored(let id): entry["object"] = .string(scene.objects[id]?.name ?? "")
+                    }
+                    if let levels = built?.levels, levels.indices.contains(index) { entry["triangles"] = triangles(levels[index].objectID) }
+                    return .object(entry)
+                }),
+                "collision": .array(spec.collisions.map { Self.describe($0, in: scene) })
+            ]
+            item["triangles"] = triangles(id)
+            if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
+            return .object(item)
+        }
+        return (assets, made.warnings.map(Self.sentence), made.errors.map(Self.sentence))
+    }
+
+    private static func describe(_ shape: CollisionShape, in scene: DocumentSnapshot) -> JSONValue {
+        var item = [String: JSONValue]()
+        switch shape.geometry {
+        case .box(let size): (item["shape"], item["size"]) = (.string("box"), .from(size))
+        case .sphere(let radius): (item["shape"], item["radius"]) = (.string("sphere"), .double(radius))
+        case .capsule(let radius, let height): (item["shape"], item["radius"], item["height"]) = (.string("capsule"), .double(radius), .double(height))
+        case .convexHull(let id): (item["shape"], item["object"]) = (.string("convex"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
+        case .mesh(let id): (item["shape"], item["object"]) = (.string("mesh"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
+        }
+        if shape.transform != .identity { item["center"] = .from(shape.transform.translation) }
+        return .object(item)
+    }
+
+    // MARK: Export
+
+    func handleGameAssetExport(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
+        let (engine, format) = try target(args)
+        var notes = [String]()
+        let scene = Self.levels(for: engine, in: try assetClips(args, in: await host.readSnapshot()), notes: &notes)
+        let ids = try assetObjects(args, in: scene) ?? []
+        guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
+        let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
+            guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            return known
+        })
+        let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false
+
+        var jobs = [(url: URL, scene: DocumentSnapshot, ids: [ObjectID])]()
+        switch (args["outputDirectory"]?.stringValue, args["outputPath"]?.stringValue) {
+        case (let folder?, nil):
+            let folder = resolvePathURL(folder)
+            for id in ids {
+                let name = Self.fileName(scene.objects[id]?.name ?? "")
+                jobs.append((folder.appendingPathComponent(name + "." + format.rawValue), atOrigin ? try Self.centering(id, in: scene) : scene, [id]))
+            }
+            let names = Dictionary(grouping: jobs) { $0.url.lastPathComponent.lowercased() }
+            if let twice = names.first(where: { $0.value.count > 1 }) {
+                throw Self.invalid("Several objects would become \(twice.value[0].url.lastPathComponent).", "Give each object its own name first.")
+            }
+        case (nil, let path?):
+            guard !atOrigin else { throw Self.invalid("atOrigin works with outputDirectory, where every object has its own file.") }
+            let url = resolvePathURL(path)
+            guard url.pathExtension.lowercased() == format.rawValue else { throw Self.invalid("'outputPath' has to end in .\(format.rawValue) for this format.") }
+            jobs = [(url, scene, ids)]
+        default: throw Self.invalid("Give either outputDirectory or outputPath.")
+        }
+
+        // Look at everything first, so that a problem leaves no half set of files behind.
+        var losses = [ExchangeLossItem](), warnings = [String](), isSampled = false
+        for job in jobs {
+            guard overwrite || !FileManager.default.fileExists(atPath: job.url.path) else {
+                throw MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there. Nothing was exported.", suggestedAction: "Pass overwrite, or choose another place.")
+            }
+            let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine)
+            if report.isBlocked {
+                throw MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ") + " Nothing was exported.")
+            }
+            losses += report.losses.filter { !approved.contains($0.code) && !$0.isSampledMotion }
+            if report.losses.contains(where: \.isSampledMotion) { isSampled = true }
+            warnings += report.warnings.map(Self.sentence)
+        }
+        if !losses.isEmpty {
+            let codes = Set(losses.map(\.code.rawValue)).sorted()
+            throw MCPToolError(code: "UNAPPROVED_EXCHANGE_LOSS",
+                message: Self.unique(losses.map { "[\($0.code.rawValue)] \($0.message)" }).prefix(12).joined(separator: " ") + " Nothing was exported.",
+                suggestedAction: "If that is fine, pass allowLoss [\(codes.map { "\"\($0)\"" }.joined(separator: ", "))]. Otherwise change the scene first.")
+        }
+
+        var files = [JSONValue]()
+        for job in jobs {
+            do {
+                try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                _ = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
+                                               approved: isSampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine)
+            } catch {
+                throw MCPToolError(code: "EXPORT_FAILED", message: "\(job.url.lastPathComponent): \(error.localizedDescription) \(files.count) of \(jobs.count) files were written.")
+            }
+            let size = (try? FileManager.default.attributesOfItem(atPath: job.url.path)[.size] as? NSNumber)?.int64Value ?? 0
+            files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
+        }
+        let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
+        // Every other loss of motion was refused above, so this is the only one left.
+        return .json(.object(["files": .array(files), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+                              "warnings": .array(Self.unique(warnings).map { .string($0) })]))
+    }
+
+    /// The scene with one object's pivot at the origin.
+    private static func centering(_ id: ObjectID, in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        guard let object = scene.objects[id] else { return scene }
+        guard object.parentID == nil else {
+            throw invalid("‘\(object.name)’ belongs to another object, so atOrigin cannot move it.", "Export the object at the top, or leave atOrigin out.")
+        }
+        guard !family(of: id, in: scene).contains(where: { scene.objects[$0]?.kind.meshData?.skinBinding != nil }) else {
+            throw invalid("‘\(object.name)’ follows bones, so atOrigin cannot move it.", "Build the character at the origin, or leave atOrigin out.")
+        }
+        var result = scene
+        result.objects[id]?.transform.translation = .zero
+        return result
+    }
+
+    /// Godot makes its own reduced levels and ignores those in a file, so only levels made by hand are worth sending.
+    private static func levels(for engine: GameAssetConvention, in scene: DocumentSnapshot, notes: inout [String]) -> DocumentSnapshot {
+        guard engine == .godot else { return scene }
+        var result = scene, names = [String]()
+        for (id, object) in scene.objects {
+            guard var spec = object.gameAsset, !spec.levels.isEmpty, spec.levels.allSatisfy({ if case .reduced = $0.source { true } else { false } }) else { continue }
+            spec.levels = []
+            result.objects[id]?.gameAsset = spec
+            names.append(object.name)
+        }
+        if !names.isEmpty { notes.append("Godot makes its own detail levels on import, so the generated ones were left out. Keep Generate LODs on in its import settings.") }
+        return result
+    }
+
+    private static let sampledNote = "IK, constraints and drivers are written frame by frame as bone motion, which is what a game engine plays. The project keeps the controls."
+
+    // MARK: Shared
+
+    /// The scene with only the clips that the caller names. A clip that is layered from others keeps its motion.
+    private func assetClips(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        guard let given = args["clips"] else { return scene }
+        guard let list = given.arrayValue else { throw Self.invalid("'clips' must be a list of names.") }
+        let chosen = try list.map { item in
+            guard let name = item.stringValue, !name.isEmpty else { throw Self.invalid("'clips' must be a list of names.") }
+            return try resolveClip(name, in: scene)
+        }
+        var result = scene
+        result.clips = [:]
+        for clip in chosen {
+            let sources = Set(clip.action?.layers.flatMap(\.strips).map(\.clipID) ?? []).subtracting([clip.id])
+            guard !sources.isSubset(of: chosen.map(\.id)) else { result.clips[clip.id] = clip; continue }
+            var baked = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: clip.id)
+            baked.name = clip.name
+            result.clips[baked.id] = baked
+            if clip.id == chosen.first?.id { result.renderSettings.activeClipID = baked.id }
+        }
+        if let first = chosen.first { if result.clips[first.id] != nil { result.renderSettings.activeClipID = first.id } }
+        else { result.renderSettings.activeClipID = nil }
+        // The solved clip may be one that stays out.
+        if let solved = result.physics?.result, result.clips[solved.clipID] == nil { result.physics?.result = nil }
+        return result
+    }
+
+    /// Nil when no objects are given.
+    private func assetObjects(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> [ObjectID]? {
+        guard let given = args["objects"] else { return nil }
+        guard let list = given.arrayValue else { throw Self.invalid("'objects' must be a list of names.") }
+        var ids = [ObjectID]()
+        for item in list {
+            guard let name = item.stringValue else { throw Self.invalid("'objects' must be a list of names.") }
+            let id = try resolveObject(name, in: scene).id
+            if !ids.contains(id) { ids.append(id) }
+        }
+        return ids
+    }
+
+    private func target(_ args: [String: JSONValue]) throws -> (engine: GameAssetConvention, format: ExchangeFormat) {
+        func known<T: RawRepresentable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+            try args[key].map { value in
+                guard let found = value.stringValue.flatMap(T.init(rawValue:)) else { throw Self.invalid("'\(key)' has an unknown value.") }
+                return found
+            }
+        }
+        let wanted = try known("format", ExchangeFormat.self)
+        let engine = try known("engine", GameAssetConvention.self) ?? wanted.flatMap(GameAssetConvention.standard) ?? .gltf
+        let format = wanted ?? (engine == .unreal || engine == .unity ? .fbx : .glb)
+        guard GameAssetConvention.supported(by: format).contains(engine) else {
+            throw Self.invalid("\(engine.displayName) assets cannot go into \(format.rawValue.uppercased()).", "Leave 'format' out to use the best one for the engine.")
+        }
+        return (engine, format)
+    }
+
+    /// The object and everything below it.
+    private static func family(of id: ObjectID, in scene: DocumentSnapshot) -> [ObjectID] {
+        var found = [id], next = 0
+        while next < found.count {
+            let parent = found[next]
+            found += scene.objectOrder.filter { scene.objects[$0]?.parentID == parent && !found.contains($0) }
+            next += 1
+        }
+        return found
+    }
+
+    /// Engines name the asset after the file, so only letters, digits, hyphens and underscores stay.
+    static func fileName(_ name: String) -> String {
+        let kept = String(name.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }.prefix(100))
+        return kept.isEmpty ? "Asset" : kept
+    }
+
+    private static func sentence(_ item: DiagnosticItem) -> String { [item.message, item.suggestedAction].compactMap(\.self).joined(separator: " ") }
+    private static func unique<T: Hashable>(_ list: [T]) -> [T] {
+        var seen = Set<T>()
+        return list.filter { seen.insert($0).inserted }
+    }
+}

@@ -63,6 +63,9 @@ public struct FBXImporter {
     private var floating = Set<Int>()
     /// Shape keys that each channel drives.
     var shapeTargets = [Int64: [(object: ObjectID, key: ShapeKeyID, full: Double)]]()
+    /// Cameras and lights by node.
+    var aims = [Int: Aim]()
+    var opticsLosses = [String: [String]]()
     private var geometries = [Int64: FBXGeometry]()
     private var meshes = [MeshKey: FBXGeometry.Built]()
     private var materials = [MaterialKey: MaterialID]()
@@ -408,10 +411,30 @@ public struct FBXImporter {
                     try fill(&object, geometry, node: carrier, world: worlds[index]!)
                 }
             }
+            var lamp: SceneObject?
+            if let attribute = optics(node) {
+                let turn = turn(for: attribute), size = place.transform.scale
+                let kind: ObjectKind = attribute.type == "Camera" ? .camera(camera(attribute, name: node.model.name)) : .light(light(attribute, scale: size, name: node.model.name))
+                // Whatever hangs from the node must not turn with the lens.
+                if node.children.contains(where: { wanted.contains($0) && !folded.contains($0) }) {
+                    let place = Transform(translation: .zero, rotation: turn, scale: .one / Self.usable(abs(turn.inverse.rotate(size))))
+                    let child = SceneObject(name: names.allocate("\(title)_\(attribute.type)", fallback: attribute.type), collectionID: snapshot.rootCollectionID, parentID: id,
+                                            childOrder: order[index, default: 0], transform: place, kind: kind)
+                    order[index, default: 0] += 1
+                    aims[index] = Aim(object: child.id, turn: turn, direct: false, attribute: attribute.id)
+                    lamp = child
+                } else {
+                    object.kind = kind
+                    object.transform = Self.aimed(object.transform, turn)
+                    aims[index] = Aim(object: id, turn: turn, direct: true, attribute: attribute.id)
+                }
+            }
             object.name = title
             objectIDs[index] = id
             order[parent, default: 0] += 1
             insert(object, node)
+            if let lamp { insert(lamp, node) }
+            if case .camera = (lamp ?? object).kind, snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = (lamp ?? object).id }
         }
         if !sheared.isEmpty { note("Slanted scale cannot be kept on \(Self.list(sheared)). The nearest straight scale was used.") }
         if !detached.isEmpty { note("\(Self.list(detached)) now stands on its own in the scene, because its skeleton already carries the movement.") }
@@ -621,14 +644,15 @@ public struct FBXImporter {
     // MARK: - Report
 
     private mutating func reportOmissions() {
+        reportOptics()
         var empties = [String](), shapes = [String]()
-        for node in nodes {
+        for (index, node) in nodes.enumerated() {
             let attributes = file.linked(to: node.model.id, kind: "NodeAttribute").map(\.type)
-            if attributes.contains(where: { $0 == "Camera" || $0 == "Light" }) || ["Camera", "Light"].contains(node.model.type) { empties.append(node.model.name) }
+            if aims[index] == nil, attributes.contains(where: { $0 == "Camera" || $0 == "Light" }) || ["Camera", "Light"].contains(node.model.type) { empties.append(node.model.name) }
             let other = file.linked(to: node.model.id, kind: "Geometry").filter { $0.type != "Mesh" && $0.type != "Shape" }
             if !other.isEmpty { shapes.append(node.model.name) }
         }
-        if !empties.isEmpty { note("Cameras and lights came in as empty objects: \(Self.list(empties)).") }
+        if !empties.isEmpty { note("Cameras and lights without settings came in as empty objects: \(Self.list(empties)).") }
         if !shapes.isEmpty { note("Curves and NURBS surfaces were left out: \(Self.list(shapes)).") }
         if options.staticOnly {
             if file.objects.values.contains(where: { $0.kind == "Deformer" || $0.kind == "AnimationStack" }) {
