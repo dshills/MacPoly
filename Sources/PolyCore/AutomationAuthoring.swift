@@ -27,13 +27,18 @@ public struct AutomationServices: Sendable {
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
+    /// Brings a clip of one armature to another.
+    public typealias MoveTransfer = @Sendable (_ clip: ClipID, _ source: SkeletonID, _ target: SkeletonID, MoveTransferOptions, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
+    public var transferMotion: MoveTransfer?
+
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
         self.combineTextures = combineTextures
         self.bakeTextures = bakeTextures
         self.matchIK = matchIK
         self.checkMotion = checkMotion
+        self.transferMotion = transferMotion
         self.images = images
     }
 }

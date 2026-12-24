@@ -1,0 +1,143 @@
+import Foundation
+import simd
+
+/// Finds surfaces that lie in the same place, such as a lid whose top is level with the box below it. A ray hits both at
+/// the same distance, so the tracer needs a fixed rule for which one it shows. Everything else can skip that rule.
+struct OverlappingSurfaces {
+    /// One part of an object. Its triangles are moved by each of `placements`.
+    struct Part {
+        let vertices: [PTVertex]
+        let indices: ArraySlice<UInt32>
+        let placements: [simd_float4x4]
+    }
+
+    /// Beyond this many triangles nothing is searched, because it would take too long.
+    static let limit = 24_000_000
+
+    private struct Entry { var key: UInt64, part: UInt32, placement: UInt32, triangle: UInt32 }
+    private struct Flat { var a, b, c, low, high: SIMD2<Float>; var entry: Entry, marked = false }
+    private final class Shared<T>: @unchecked Sendable {
+        let values: UnsafeMutableBufferPointer<T>
+        init(_ count: Int, _ value: T) { values = .allocate(capacity: count); values.initialize(repeating: value) }
+        deinit { values.deinitialize(); values.deallocate() }
+    }
+
+    /// One bit for each triangle that another one overlaps, for each part. Empty for a part without any.
+    static func marks(_ parts: [Part]) -> [[UInt32]] {
+        let total = parts.reduce(0) { $0 + $1.indices.count / 3 * $1.placements.count }
+        guard total > 1, total <= limit else { return parts.map { _ in [] } }
+
+        var jobs: [(part: Int, placement: Int, triangles: Range<Int>)] = []
+        for (p, part) in parts.enumerated() {
+            for m in part.placements.indices {
+                for start in stride(from: 0, to: part.indices.count / 3, by: 65_536) {
+                    jobs.append((p, m, start..<min(start + 65_536, part.indices.count / 3)))
+                }
+            }
+        }
+        let work = jobs, reach = parts.reduce(Float(1)) { far, part in
+            part.placements.reduce(far) { max($0, abs($1.columns.3.x), abs($1.columns.3.y), abs($1.columns.3.z)) }
+        }
+        let step = max(1e-5, reach * 4e-6), bins = 256
+        let lanes = max(1, min(work.count, ProcessInfo.processInfo.activeProcessorCount * 4))
+        let sorted = Shared<[[Entry]]>(lanes, [])
+        DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+            var out = [[Entry]](repeating: [], count: bins)
+            for job in stride(from: lane, to: work.count, by: lanes).map({ work[$0] }) {
+                let part = parts[job.part], matrix = part.placements[job.placement]
+                part.vertices.withUnsafeBufferPointer { vertices in part.indices.withUnsafeBufferPointer { indices in
+                    for t in job.triangles {
+                        let (a, b, c) = corners(vertices, indices, t, matrix)
+                        var n = simd_cross(b - a, c - a)
+                        let size = simd_length(n)
+                        guard size > 1e-20, size.isFinite else { continue }
+                        n /= size
+                        let m = abs(n), lead = m.x >= m.y && m.x >= m.z ? n.x : m.y >= m.z ? n.y : n.z
+                        if lead < 0 { n = -n }
+                        let q = SIMD3<Int32>((n * 64).rounded(.toNearestOrAwayFromZero)), d = simd_dot(n, (a + b + c) / 3) / step
+                        guard abs(d) < 1e9 else { continue }
+                        let facing = UInt64(UInt32(bitPattern: q.x &* 16_641 &+ q.y &* 129 &+ q.z))
+                        // Two grids half a step apart, so that neighbours never fall on two sides of a line in both.
+                        for (grid, shift) in [Float(0), 0.5].enumerated() {
+                            var key = facing << 32 ^ UInt64(UInt32(bitPattern: Int32((d + shift).rounded(.down)))) << 1 ^ UInt64(grid)
+                            key = (key ^ key >> 30) &* 0xBF58476D1CE4E5B9
+                            key = (key ^ key >> 27) &* 0x94D049BB133111EB
+                            key ^= key >> 31
+                            out[Int(key >> 56)].append(Entry(key: key, part: UInt32(job.part), placement: UInt32(job.placement), triangle: UInt32(t)))
+                        }
+                    }
+                } }
+            }
+            sorted.values[lane] = out
+        }
+
+        let found = Shared<[SIMD2<UInt32>]>(bins, [])
+        DispatchQueue.concurrentPerform(iterations: bins) { bin in
+            var entries: [Entry] = [], hits: [SIMD2<UInt32>] = []
+            for lane in 0..<lanes { entries += sorted.values[lane][bin] }
+            entries.sort { $0.key < $1.key }
+            var start = 0
+            while start < entries.count {
+                var end = start + 1
+                while end < entries.count, entries[end].key == entries[start].key { end += 1 }
+                if end - start > 1 { search(entries[start..<end], parts, &hits) }
+                start = end
+            }
+            found.values[bin] = hits
+        }
+        var marks = [[UInt32]](repeating: [], count: parts.count)
+        for hits in found.values {
+            for hit in hits {
+                let part = Int(hit.x)
+                if marks[part].isEmpty { marks[part] = [UInt32](repeating: 0, count: (parts[part].indices.count / 3 + 31) / 32) }
+                marks[part][Int(hit.y >> 5)] |= 1 << (hit.y & 31)
+            }
+        }
+        return marks
+    }
+
+    private static func corners(_ vertices: UnsafeBufferPointer<PTVertex>, _ indices: UnsafeBufferPointer<UInt32>, _ triangle: Int,
+                                _ m: simd_float4x4) -> (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) {
+        func place(_ i: Int) -> SIMD3<Float> {
+            let p = vertices[Int(indices[triangle * 3 + i])].positionAndU, w = m.columns.0 * p.x + m.columns.1 * p.y + m.columns.2 * p.z + m.columns.3
+            return SIMD3(w.x, w.y, w.z)
+        }
+        return (place(0), place(1), place(2))
+    }
+
+    /// Triangles in one plane, from left to right.
+    private static func search(_ group: ArraySlice<Entry>, _ parts: [Part], _ found: inout [SIMD2<UInt32>]) {
+        var axis = -1
+        var flat = group.map { entry in
+            let part = parts[Int(entry.part)]
+            let (a, b, c) = part.vertices.withUnsafeBufferPointer { v in part.indices.withUnsafeBufferPointer { corners(v, $0, Int(entry.triangle), part.placements[Int(entry.placement)]) } }
+            if axis < 0 { let n = abs(simd_cross(b - a, c - a)); axis = n.x >= n.y && n.x >= n.z ? 0 : n.y >= n.z ? 1 : 2 }
+            func drop(_ p: SIMD3<Float>) -> SIMD2<Float> { axis == 0 ? [p.y, p.z] : axis == 1 ? [p.x, p.z] : [p.x, p.y] }
+            let p = drop(a), q = drop(b), r = drop(c)
+            return Flat(a: p, b: q, c: r, low: simd_min(p, simd_min(q, r)), high: simd_max(p, simd_max(q, r)), entry: entry)
+        }
+        flat.sort { $0.low.x < $1.low.x }
+        for i in flat.indices {
+            var one = flat[i]
+            for j in flat.index(after: i)..<flat.endIndex {
+                let two = flat[j]
+                if two.low.x >= one.high.x { break }
+                if two.low.y >= one.high.y || two.high.y <= one.low.y || (one.marked && two.marked) { continue }
+                if overlap(one, two) { one.marked = true; flat[j].marked = true }
+            }
+            if one.marked { found.append([one.entry.part, one.entry.triangle]) }
+        }
+    }
+
+    /// Neighbours that only share an edge or a corner do not overlap.
+    private static func overlap(_ one: Flat, _ two: Flat) -> Bool {
+        let p = (one.a, one.b, one.c), q = (two.a, two.b, two.c)
+        for edge in [p.1 - p.0, p.2 - p.1, p.0 - p.2, q.1 - q.0, q.2 - q.1, q.0 - q.2] {
+            let axis = SIMD2(-edge.y, edge.x)
+            let u = SIMD3(simd_dot(p.0, axis), simd_dot(p.1, axis), simd_dot(p.2, axis)), v = SIMD3(simd_dot(q.0, axis), simd_dot(q.1, axis), simd_dot(q.2, axis))
+            let shared = min(u.max(), v.max()) - max(u.min(), v.min())
+            if shared <= 1e-3 * min(u.max() - u.min(), v.max() - v.min()) { return false }
+        }
+        return true
+    }
+}
