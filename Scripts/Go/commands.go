@@ -1215,6 +1215,49 @@ func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
 }
 
+// TexturesCombineFields are the fields of textures.combine.
+type TexturesCombineFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesCombineResult is what textures.combine returns.
+type TexturesCombineResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
+	var result TexturesCombineResult
+	err := s.Command("textures.combine", fields, &result)
+	return result, err
+}
+
+// TexturesBakeFields are the fields of textures.bake.
+type TexturesBakeFields struct {
+	Pairs    []map[string]any `json:"pairs"`
+	Maps     []string         `json:"maps,omitempty"`
+	Name     *string          `json:"name,omitempty"`
+	Settings any              `json:"settings,omitempty"`
+}
+
+// TexturesBakeResult is what textures.bake returns.
+type TexturesBakeResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
+	var result TexturesBakeResult
+	err := s.Command("textures.bake", fields, &result)
+	return result, err
+}
+
 // ModifiersListFields are the fields of modifiers.list.
 type ModifiersListFields struct {
 	ID string `json:"id"`

@@ -780,6 +780,35 @@ export interface MaterialClearTextureFields {
   channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
 }
 
+/** The fields of textures.combine. */
+export interface TexturesCombineFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.combine returns. */
+export interface TexturesCombineResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
+}
+
+/** The fields of textures.bake. */
+export interface TexturesBakeFields {
+  pairs: Json[];
+  maps?: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bake returns. */
+export interface TexturesBakeResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
+}
+
 /** The fields of modifiers.list. */
 export interface ModifiersListFields {
   id: string;
@@ -1599,6 +1628,16 @@ export class Commands extends Session {
   /** Removes a texture from a material. */
   async materialClearTexture(fields: MaterialClearTextureFields): Promise<void> {
     await this.command("material.clearTexture", fields);
+  }
+
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
+    return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
+  }
+
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
+    return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }
 
   /** Lists the modifiers of an object, first to last. */

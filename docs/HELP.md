@@ -171,6 +171,10 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
 
+### Share textures between objects
+
+Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
+
 ### Scripts
 
 Build and change scenes with Python, Go or any other language. See [Scripts](SCRIPTING.md).

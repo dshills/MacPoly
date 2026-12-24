@@ -91,6 +91,10 @@ public:
     mp_tool_reply uv_edit(mp_tool_uv_edit_settings settings) const { auto reply = mp_tool_uv_edit(raw, settings); check(raw); return reply; }
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
     mp_tool_reply uv_layout_image(mp_tool_uv_layout_image_settings settings) const { auto reply = mp_tool_uv_layout_image(raw, settings); check(raw); return reply; }
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    mp_tool_reply texture_set(mp_tool_texture_set_settings settings) const { auto reply = mp_tool_texture_set(raw, settings); check(raw); return reply; }
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    mp_tool_reply detail_bake(mp_tool_detail_bake_settings settings = {}) const { auto reply = mp_tool_detail_bake(raw, settings); check(raw); return reply; }
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     mp_tool_reply scene_reference_picture(mp_tool_scene_reference_picture_settings settings) const { auto reply = mp_tool_scene_reference_picture(raw, settings); check(raw); return reply; }
     /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
@@ -265,7 +269,7 @@ public:
     mp_tool_reply object_add_lathe(mp_tool_object_add_lathe_settings settings) const { auto reply = mp_tool_object_add_lathe(raw, settings); check(raw); return reply; }
     /// Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines.
     mp_tool_reply object_add_3d_text(mp_tool_object_add_3d_text_settings settings) const { auto reply = mp_tool_object_add_3d_text(raw, settings); check(raw); return reply; }
-    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
     mp_tool_reply bake_maps(mp_tool_bake_maps_settings settings) const { auto reply = mp_tool_bake_maps(raw, settings); check(raw); return reply; }
     /// Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults.
     mp_tool_reply material_ray_portal(mp_tool_material_ray_portal_settings settings) const { auto reply = mp_tool_material_ray_portal(raw, settings); check(raw); return reply; }

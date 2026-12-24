@@ -530,6 +530,35 @@ class Tools:
         """
         return self._run('uv_layout_image', {"object": object, "outputPath": output_path, "color": color, "filled": filled, "size": size, "tile": tile})
 
+    def texture_set(self, *, objects: Sequence[str], detail: Literal["even", "asBefore"] | None = None, keep_maps: bool | None = None, name: str | None = None, padding: int | None = None, rotation: Literal["none", "quarter", "any"] | None = None, share_places: bool | None = None, size: int | None = None) -> Any:
+        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+
+        objects: 1 to 256 objects. Include every object that uses the same mesh.
+        detail: even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).
+        keep_maps: Keep the earlier UV maps beside the new one (default true).
+        name: Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        rotation: How pieces may turn to fit (default quarter).
+        share_places: Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('texture_set', {"objects": objects, "detail": detail, "keepMaps": keep_maps, "name": name, "padding": padding, "rotation": rotation, "sharePlaces": share_places, "size": size})
+
+    def detail_bake(self, *, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None) -> Any:
+        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+
+        distance: How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+        maps: What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+        match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+        name: Name of the material (default Baked Textures).
+        occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        pairs: Which detailed models belong to which low-poly object.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('detail_bake', {"distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size})
+
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
 
@@ -1856,13 +1885,13 @@ class Tools:
         return self._run('object_add_3d_text', {"text": text, "alignment": alignment, "baselineObject": baseline_object, "bevelSize": bevel_size, "depth": depth, "editable": editable, "fontName": font_name, "heightMeters": height_meters, "material": material, "name": name, "offsetMeters": offset_meters, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def bake_maps(self, *, high_poly_object: str, low_poly_object: str, map_type: Literal["tangentNormal", "ambientOcclusion", "curvature", "height"], ao_samples: int | None = None, assign_to_material: bool | None = None, cage_distance: float | None = None, height: int | None = None, include_base64_image: bool | None = None, margin_pixels: int | None = None, output_path: str | None = None, width: int | None = None) -> Any:
-        """Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+        """Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
 
         high_poly_object: Source high-poly mesh object name or UUID.
         low_poly_object: Target low-poly mesh object name or UUID (must have UVs).
         map_type: Baked map type.
         ao_samples: Cosine-hemisphere ray count for ambientOcclusion (default 32).
-        assign_to_material: Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+        assign_to_material: Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
         cage_distance: Ray projection cage offset distance in meters (default 0.15).
         height: Texture height in pixels (default 1024, range 16...8192).
         include_base64_image: Include inline MCP image content block (default false).

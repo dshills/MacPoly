@@ -1271,6 +1271,33 @@ typedef struct {
 void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fields fields);
 
 typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_combine_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_combine_result;
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
+
+typedef struct {
+    const char *pairs; /* JSON */
+    mp_texts maps; /* optional */
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_bake_result;
+/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
+
+typedef struct {
     const char *id;
 } mp_modifiers_list_fields;
 typedef struct {
