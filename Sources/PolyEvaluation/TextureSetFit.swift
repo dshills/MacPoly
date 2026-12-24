@@ -138,7 +138,7 @@ public extension TextureSetMaker {
         }
     }
 
-    private static func obstacle(_ object: SceneObject, _ data: MeshObjectData, faces: Bool, moves: Bool, in snapshot: DocumentSnapshot) -> String? {
+    internal static func obstacle(_ object: SceneObject, _ data: MeshObjectData, faces: Bool, moves: Bool, in snapshot: DocumentSnapshot) -> String? {
         if snapshot.effectiveLocked(objectID: object.id) { return "locked" }
         if snapshot.grooms[object.id] != nil { return "hair" }
         if moves, snapshot.geometrySources[data.meshID] != nil { return "not a mesh yet" }

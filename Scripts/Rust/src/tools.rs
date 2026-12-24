@@ -1311,6 +1311,39 @@ impl Fields for DetailBakeTool<'_> {
     }
 }
 
+/// The settings of `Tools::light_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct LightBakeTool<'a> {
+    /// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+    pub objects: &'a [&'a str],
+    /// How often light passes on from surface to surface, 0 to 16 (default 3).
+    pub bounces: Option<i64>,
+    /// Name of the image and the UV map (default Light).
+    pub name: Option<&'a str>,
+    /// Pixels kept free around each piece (default 4).
+    pub padding: Option<i64>,
+    /// Take baked light away from the objects instead (default false).
+    pub remove: Option<bool>,
+    /// Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.
+    pub samples: Option<i64>,
+    /// Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
+    pub size: Option<i64>,
+    /// Even out noise without crossing edges (default true).
+    pub smooth: Option<bool>,
+}
+impl Fields for LightBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("bounces", &self.bounces);
+        out.optional("name", &self.name);
+        out.optional("padding", &self.padding);
+        out.optional("remove", &self.remove);
+        out.optional("samples", &self.samples);
+        out.optional("size", &self.size);
+        out.optional("smooth", &self.smooth);
+    }
+}
+
 /// The settings of `Tools::scene_reference_picture`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneReferencePictureTool<'a> {
@@ -11863,6 +11896,11 @@ impl Tools<'_> {
     /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
     pub fn detail_bake(&self, settings: DetailBakeTool) -> Result<ToolReply> {
         self.0.tool("detail_bake", &settings)
+    }
+
+    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    pub fn light_bake(&self, settings: LightBakeTool) -> Result<ToolReply> {
+        self.0.tool("light_bake", &settings)
     }
 
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.

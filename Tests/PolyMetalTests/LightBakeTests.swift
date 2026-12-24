@@ -163,6 +163,18 @@ final class LightBakeTests: XCTestCase {
         XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(size: 100_000), in: scene.doc))
         let dark = try bake(scene, [box]).0
         XCTAssertTrue(dark.notes.contains { $0.contains("No light") }, "\(dark.notes)")
+        // Many tiny pieces beside a large one get few points each, which is no reason to refuse.
+        var crowd = try Scene()
+        var ids = [crowd.add("Wall", MeshHandle.cube(size: [40, 40, 1]), nil)]
+        for i in 0..<12 { ids.append(crowd.add("Olive \(i)", MeshHandle.uvSphere(radius: 0.05, segments: 16), nil, at: Transform(translation: [Double(i), 0, 2]))) }
+        XCTAssertEqual(try bake(crowd, ids, samples: 1).0.objectIDs.count, 13)
+        // Both halves of a mirrored shape would show one light.
+        if case .mesh(var data)? = crowd.doc.objects[ids[1]]?.kind {
+            data.modifiers = [ModifierSpec(name: "Twin", kind: .array(count: 3, offset: [1, 0, 0], rotationDegrees: .zero, scale: .one))]
+            crowd.doc.objects[ids[1]]?.kind = .mesh(data)
+        }
+        XCTAssertEqual(LightBaker.misfits(ids, in: crowd.doc).map(\.reason), ["apply ‘Twin’ first"])
+        XCTAssertThrowsError(try bake(crowd, ids, samples: 1))
         scene.doc.objects[box]?.locked = true
         XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(), in: scene.doc))
     }

@@ -224,3 +224,12 @@ public extension LightBaker {
         }
     }
 }
+
+public extension AutomationServices {
+    /// What `evaluated` offers, and light baking, which needs the ray tracer.
+    static func traced(images: [ImageID: ImageResource] = [:]) -> Self {
+        var services = evaluated(images: images)
+        services.bakeLight = { ids, settings, scene in try LightBaker.bake(ids, settings: settings, in: scene) }
+        return services
+    }
+}

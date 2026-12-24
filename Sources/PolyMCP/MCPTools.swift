@@ -4630,6 +4630,7 @@ internal struct MCPToolRegistry: Sendable {
             case "bake_maps": return try await handleBakeMaps(arguments)
             case "texture_set": return try await handleTextureSet(arguments)
             case "detail_bake": return try await handleDetailBake(arguments)
+            case "light_bake": return try await handleLightBake(arguments)
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)

@@ -5079,6 +5079,112 @@
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bakeLight",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "imageID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "materialIDs",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "width",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "height",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.removeLight",
+      "permission" : "material.edit",
+      "result" : [
+
+      ],
+      "summary" : "Takes baked light and its UV map away again."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -5637,6 +5743,33 @@
     "limit_exceeded",
     "project_changed",
     "cancelled"
+  ],
+  "lightBakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "samples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "bounces",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "smooth",
+      "required" : false,
+      "type" : "flag"
+    }
   ],
   "lightSettings" : [
     {
@@ -7386,7 +7519,9 @@
       "rigs.list",
       "scene.arrange",
       "textures.bake",
+      "textures.bakeLight",
       "textures.combine",
+      "textures.removeLight",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -8397,7 +8532,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

@@ -1100,6 +1100,31 @@ func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("detail_bake", settings)
 }
 
+// LightBakeTool holds the settings of Tools.LightBake.
+type LightBakeTool struct {
+	// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+	Objects []string `json:"objects"`
+	// How often light passes on from surface to surface, 0 to 16 (default 3).
+	Bounces *int `json:"bounces,omitempty"`
+	// Name of the image and the UV map (default Light).
+	Name *string `json:"name,omitempty"`
+	// Pixels kept free around each piece (default 4).
+	Padding *int `json:"padding,omitempty"`
+	// Take baked light away from the objects instead (default false).
+	Remove *bool `json:"remove,omitempty"`
+	// Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.
+	Samples *int `json:"samples,omitempty"`
+	// Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
+	Size *int `json:"size,omitempty"`
+	// Even out noise without crossing edges (default true).
+	Smooth *bool `json:"smooth,omitempty"`
+}
+
+// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+func (t Tools) LightBake(settings LightBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("light_bake", settings)
+}
+
 // SceneReferencePictureTool holds the settings of Tools.SceneReferencePicture.
 type SceneReferencePictureTool struct {
 	// Operation One of: list, add, update, calibrate, duplicate, remove.

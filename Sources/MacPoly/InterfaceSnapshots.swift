@@ -378,6 +378,57 @@ struct InterfacePicture {
         }
     }
 
+    /// The Baked Light section beside the props, before and after baking.
+    private static func lightBake(_ name: String, baked: Bool, light: Bool = false) -> InterfacePicture {
+        InterfacePicture("light-bake-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
+            let state = editor(controller)
+            try props(state)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.lightBake")
+            let ids = state.selection.selectedObjectIDs
+            // A ground catches the shadows.
+            let ground = SceneObject(name: "Ground", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, -0.05, 0]),
+                                     kind: .mesh(.init(meshID: MeshID(), materialSlots: [nil])))
+            guard let meshID = ground.kind.meshData?.meshID else { return }
+            _ = state.commit(.addObject(object: ground, mesh: .cube(id: meshID, size: [9, 0.1, 7])))
+            state.updateSelection { $0.selectedObjectIDs = ids + [ground.id]; $0.activeObjectID = ground.id }
+            if baked {
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), in: state)
+                for _ in 0..<1200 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
+            } else { state.shadingMode = .sceneLit }
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { LightBakeSection(editor: state).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 420)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 420), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    /// The Vase Studio through its camera, with its lamps or with baked light.
+    private static func vase(_ name: String, baked: Bool) -> InterfacePicture {
+        InterfacePicture("light-bake-vase-\(name)", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 960), settle: 9000) { controller in
+            let state = editor(controller)
+            state.shadingMode = .sceneLit
+            state.overlayOptions = .none
+            let all = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, out = Set(LightBaker.misfits(all, in: state.snapshot).map(\.id))
+            let ids = all.filter { !out.contains($0) }
+            if baked {
+                let start = ContinuousClock.now
+                state.lightBakes.bake(ids, settings: LightBakeSettings(size: 1024, samples: 64), in: state)
+                for _ in 0..<6000 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+                print("SNAPSHOT NOTE baked \(ids.count) objects in \(ContinuousClock.now - start): \(state.lightBakes.result?.notes ?? ["nothing"])")
+                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
+            }
+            state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
+            state.reevaluateScene()
+        }
+    }
+
     /// Ten small shapes with drawn textures, all selected.
     private static func props(_ state: DocumentEditorState) throws {
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
@@ -748,6 +799,9 @@ struct InterfacePicture {
         },
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
+        vase("before", baked: false), vase("after", baked: true),
+        lightBake("offer", baked: false), lightBake("offer-light", baked: false, light: true),
+        lightBake("made", baked: true), lightBake("made-light", baked: true, light: true),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),

@@ -2812,6 +2812,55 @@
     },
     {
       "changes" : true,
+      "name" : "light_bake",
+      "settings" : {
+        "properties" : {
+          "bounces" : {
+            "description" : "How often light passes on from surface to surface, 0 to 16 (default 3).",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "Name of the image and the UV map (default Light).",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.",
+            "items" : {
+              "description" : "Mesh object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "padding" : {
+            "description" : "Pixels kept free around each piece (default 4).",
+            "type" : "integer"
+          },
+          "remove" : {
+            "description" : "Take baked light away from the objects instead (default false).",
+            "type" : "boolean"
+          },
+          "samples" : {
+            "description" : "Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.",
+            "type" : "integer"
+          },
+          "size" : {
+            "description" : "Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.",
+            "type" : "integer"
+          },
+          "smooth" : {
+            "description" : "Even out noise without crossing edges (default true).",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "scene_reference_picture",
       "settings" : {
         "properties" : {

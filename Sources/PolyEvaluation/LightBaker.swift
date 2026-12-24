@@ -53,7 +53,8 @@ public enum LightBaker {
             guard mesh.uvLayers.contains(where: { $0.id == part.newLayer }) else {
                 throw PolyCoreError.invalidOperation("The modifiers of ‘\(part.name)’ do not keep UV maps. Apply them first.")
             }
-            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, name: part.name)
+            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, name: part.name,
+                          modified: snapshot.objects[id]?.kind.meshData?.modifiers.contains(where: \.enabled) == true)
         }
         progress(0.15)
 
@@ -104,21 +105,39 @@ public enum LightBaker {
     // MARK: - Parts
 
     /// Every object is a part of its own, because light differs from place to place.
+    /// Every object that cannot hold baked light, and why, all at once.
+    public static func misfits(_ ids: [ObjectID], in snapshot: DocumentSnapshot) -> [TextureSetMisfit] {
+        ids.compactMap { id in
+            guard let object = snapshot.objects[id] else { return nil }
+            guard let data = object.kind.meshData else { return TextureSetMisfit(id: id, name: object.name, reason: "not a mesh") }
+            let reason = TextureSetMaker.obstacle(object, data, faces: (snapshot.meshes[data.meshID]?.faceCount ?? 0) > 0, moves: true, in: snapshot)
+                ?? data.modifiers.first { $0.enabled && repeats($0.kind) }.map { "apply ‘\($0.name)’ first" }
+            return reason.map { TextureSetMisfit(id: id, name: object.name, reason: $0) }
+        }
+    }
+
+    /// These show one part of a UV map in several places, where the light is not the same.
+    private static func repeats(_ kind: ModifierKind) -> Bool {
+        switch kind {
+        case .array, .mirror, .solidify: true
+        default: false
+        }
+    }
+
     private static func parts(_ ids: [ObjectID], in snapshot: DocumentSnapshot) throws -> [TextureSetPart] {
         var seen = Set<ObjectID>(), taken = Set<MeshID>(), parts = [TextureSetPart]()
         let ids = ids.filter { seen.insert($0).inserted }
         guard !ids.isEmpty, ids.count <= TextureSetSettings.maximumObjects else {
             throw PolyCoreError.invalidOperation("Choose 1 to \(TextureSetSettings.maximumObjects) mesh objects.")
         }
+        for id in ids where snapshot.objects[id] == nil { throw PolyCoreError.objectNotFound(id) }
+        let misfits = misfits(ids, in: snapshot)
+        guard misfits.isEmpty else {
+            let names = misfits.prefix(12).map { "‘\($0.name)’ (\($0.reason))" }.joined(separator: ", "), more = misfits.count > 12 ? " and \(misfits.count - 12) more" : ""
+            throw PolyCoreError.invalidOperation("\(names)\(more) cannot hold baked light. Leave \(misfits.count == 1 ? "it" : "them") out, or change \(misfits.count == 1 ? "it" : "them") first.")
+        }
         for id in ids {
-            guard let object = snapshot.objects[id] else { throw PolyCoreError.objectNotFound(id) }
-            if snapshot.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
-            guard let data = object.kind.meshData, var mesh = snapshot.meshes[data.meshID], mesh.faceCount > 0 else {
-                throw PolyCoreError.invalidOperation("‘\(object.name)’ has no faces of its own. Choose mesh objects only.")
-            }
-            if snapshot.grooms[id] != nil { throw PolyCoreError.invalidOperation("‘\(object.name)’ has hair, which cannot hold baked light. Leave it out.") }
-            if snapshot.geometrySources[data.meshID] != nil { throw PolyCoreError.invalidOperation("Convert ‘\(object.name)’ to a mesh first.") }
-            if data.geometryGraph != nil { throw PolyCoreError.invalidOperation("Geometry nodes make the surface of ‘\(object.name)’. Apply them first.") }
+            guard let object = snapshot.objects[id], let data = object.kind.meshData, var mesh = snapshot.meshes[data.meshID] else { throw PolyCoreError.objectNotFound(id) }
             let slots = withExtendedLifetime(mesh) { Set(mesh.faces.map { Int($0.materialSlot) }).sorted() }
             var materials = [Int: MaterialResource]()
             for slot in slots {
@@ -189,7 +208,7 @@ private struct Sheet {
         index = [Int32](repeating: 0, count: size * size)
     }
 
-    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, name: String) throws {
+    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, name: String, modified: Bool) throws {
         let areas = try shape.areas(slot: nil, layer: layer, world: world)
         guard areas.map > 0 else { throw PolyCoreError.invalidOperation("‘\(name)’ has no surface to light.") }
         let spacing = Float((areas.surface / areas.map).squareRoot() / Double(size))
@@ -220,7 +239,8 @@ private struct Sheet {
                 index[pixel] = Int32(points.count)
             }
         }
-        guard folded * 50 <= points.count - first else {
+        // Without modifiers the packing has already seen to it. Few points say little, because one of them can touch several faces.
+        guard !modified || folded * 50 <= points.count - first + 500 else {
             throw PolyCoreError.invalidOperation("The modifiers of ‘\(name)’ repeat its surface, so its parts would have to share one light. Apply them first.")
         }
     }

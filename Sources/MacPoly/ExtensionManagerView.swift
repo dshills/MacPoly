@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import PolyCore
 import PolyEvaluation
 import PolyExchange
+import PolyMetal
 
 @MainActor
 struct ExtensionManagerView: View {
@@ -258,7 +259,7 @@ struct ExtensionManagerView: View {
         job = Task {
             do {
                 let result = try await host.prepare(package.id,snapshot:editor.snapshot,selection:editor.selection,
-                                                    controls:controls,file:file,images:images,services:.evaluated(),
+                                                    controls:controls,file:file,images:images,services:.traced(),
                                                     reviewedDigest:package.digest,owner:owner)
                 if !Task.isCancelled, !result.exports.isEmpty {
                     let review = Task.detached {

@@ -337,6 +337,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
+    let lightBakes = LightBakeSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
     let volumes = VolumeController()
@@ -670,6 +671,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         textureSets.cancel()
+        lightBakes.cancel()
         physics.close()
         volumes.close()
         materialNodes.close()

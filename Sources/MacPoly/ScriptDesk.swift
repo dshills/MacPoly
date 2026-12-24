@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 
 /// The script a window is working on, and its latest run.
 @MainActor
@@ -536,7 +537,7 @@ private final class ScriptRun: @unchecked Sendable {
         }
         let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
-                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools,
+                                    label: (name as NSString).deletingPathExtension, services: .traced(), tools: tools,
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
     }
 

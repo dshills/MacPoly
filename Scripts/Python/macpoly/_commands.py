@@ -318,6 +318,14 @@ class Commands:
         """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
+    def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
+        return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
+        """Takes baked light and its UV map away again."""
+        return self.command('textures.removeLight', **{"ids": ids})
+
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""
         return self.command('modifiers.list', **{"id": id})
