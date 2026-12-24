@@ -882,6 +882,24 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
 
 typedef struct {
     const char *id;
+    long triangles;
+    mp_texts protect; /* optional */
+    mp_number protection; /* optional */
+    mp_flag symmetric; /* optional */
+} mp_mesh_reduce_fields;
+typedef struct {
+    long vertex_count;
+    long edge_count;
+    long face_count;
+    long triangles;
+    long before;
+    mp_texts notes;
+} mp_mesh_reduce_result;
+/* Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+mp_mesh_reduce_result mp_cmd_mesh_reduce(mp_scene *scene, mp_mesh_reduce_fields fields);
+
+typedef struct {
+    const char *id;
 } mp_mesh_layers_fields;
 typedef struct {
     const mp_json *uv;
