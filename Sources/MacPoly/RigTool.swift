@@ -24,6 +24,8 @@ final class RigTool {
     private(set) var job: Job?
     /// Vertices the last calculation could not solve, for a button that selects them.
     var unsolved: Unsolved?
+    /// A pose from the Library that waits for a yes to a key. See PoseKeyOffer.swift.
+    var keyOffer: PoseKeyOffer?
     /// Above zero, Move turns this many bones above the dragged one.
     var chain = 0
     /// Where the blend and in-between sliders stand while they are held.
@@ -442,8 +444,8 @@ final class RigTool {
     }
 
     private func command(_ change: PoseChange, start: [JointID: Transform], label: String, id: SkeletonID,
-                         _ editor: DocumentEditorState) throws -> DocumentCommand {
-        let place = try keyPlace(editor)
+                         keyed: Bool = false, _ editor: DocumentEditorState) throws -> DocumentCommand {
+        let place = try keyPlace(editor, always: keyed)
         let posed = try editor.committedSnapshot.poseCommand(change, skeletonID: id, current: start,
                                                             objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:], keys: place?.target,
                                                             activeClip: editor.activeClip?.id, label: label)
@@ -524,14 +526,25 @@ final class RigTool {
     }
 
     /// Puts any armature into a pose, whether or not it is being posed. The selected bones only, when some are.
-    func use(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, editor: DocumentEditorState) throws -> Bool {
-        guard let rig = editor.snapshot.skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character with an armature.") }
-        let chosen = isPosing(editor) && skeletonID == id && !bones.isEmpty ? bones : nil
-        let change = try rig.pasting(pose, bones: chosen, names: names), before = editor.history.currentSelection
-        let start = PoseDrag.locals(of: rig, pose: evaluated(editor))
-        guard editor.commit(try command(change, start: start, label: "Apply Pose “\(pose.name)”", id: id, editor)) else { return false }
+    /// `keyed` stores it as keys at the playhead, also while Auto Key is off.
+    func use(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, keyed: Bool = false, editor: DocumentEditorState) throws -> Bool {
+        let before = editor.history.currentSelection
+        guard editor.commit(try applying(pose, names: names, on: id, keyed: keyed, editor: editor)) else { return false }
         if editor.selection != before { editor.updateSelection { $0 = before } }
         return true
+    }
+
+    /// Whether the pose could be stored as keys at the playhead.
+    func canKey(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, editor: DocumentEditorState) -> Bool {
+        (try? applying(pose, names: names, on: id, keyed: true, editor: editor)) != nil
+    }
+
+    private func applying(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, keyed: Bool, editor: DocumentEditorState) throws -> DocumentCommand {
+        guard let rig = editor.snapshot.skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character with an armature.") }
+        let chosen = isPosing(editor) && skeletonID == id && !bones.isEmpty ? bones : nil
+        let change = try rig.pasting(pose, bones: chosen, names: names)
+        let start = PoseDrag.locals(of: rig, pose: evaluated(editor))
+        return try command(change, start: start, label: "Apply Pose “\(pose.name)”", id: id, keyed: keyed, editor)
     }
 
     private func apply(_ label: String, editor: DocumentEditorState, _ change: () throws -> PoseChange) {

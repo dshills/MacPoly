@@ -85,7 +85,7 @@ struct AssetLibraryView: View {
                     Text(chrome.libraryPage.hint).font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     if chrome.libraryPage != .linked {
-                        StudioSearchField(prompt: "Search", text: $search).frame(width: 200)
+                        StudioSearchField(prompt: "Search", label: "Search the Library", text: $search).frame(width: 200)
                     }
                 }
                 if chrome.libraryPage == .assets { AssetsPage(editor: editorState, chrome: chrome, search: search) } else {

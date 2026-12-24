@@ -133,6 +133,8 @@ struct AssetLanding: Equatable {
     var mesh: DropTarget?
     /// The armature that gets a pose.
     var skeleton: SkeletonID?
+    /// Where a pose was dropped on the canvas.
+    var place: CGPoint?
     /// Chosen with a key while dragging. Nil keeps what the Library says.
     var method: AssetMethod?
 }
@@ -155,7 +157,13 @@ extension DocumentEditorState {
                 if item.kind == .pose {
                     guard let id = landing.skeleton else { throw LibraryError("Select a character with an armature first, or drag “\(item.title)” onto one.") }
                     guard let saved = asset.source.savedPose(asset.target.id) else { throw LibraryError("This pose is no longer in its project.") }
-                    guard try rig.use(saved.pose, names: saved.rig.jointNames, on: id, editor: self) else { return false }
+                    rig.keyOffer = nil
+                    do {
+                        guard try rig.use(saved.pose, names: saved.rig.jointNames, on: id, editor: self) else { return false }
+                    } catch {
+                        guard rig.offerKey(for: item.title, saved.pose, names: saved.rig.jointNames, on: id, at: landing.place, editor: self) else { throw error }
+                        return false
+                    }
                     statusBannerMessage = "“\(snapshot.skeletons[id]?.name ?? "The armature")” took the pose “\(item.title)”."
                     return true
                 }
@@ -353,7 +361,7 @@ extension ViewportMTKView {
         var result = switch drag.item.kind {
         case .material, .nodes: dropTarget(at: place).map { AssetLanding(mesh: $0) }
         case .pose: dropTarget(at: place).flatMap { target in
-            editorState.snapshot.objects[target.objectID]?.kind.meshData?.skinBinding.map { AssetLanding(mesh: target, skeleton: $0.skeletonID) }
+            editorState.snapshot.objects[target.objectID]?.kind.meshData?.skinBinding.map { AssetLanding(mesh: target, skeleton: $0.skeletonID, place: place) }
         }
         case .world: AssetLanding?(AssetLanding())
         case .object, .collection: landing(at: place, upright: keys.contains(.option))

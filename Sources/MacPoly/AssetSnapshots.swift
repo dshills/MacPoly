@@ -101,6 +101,9 @@ extension InterfacePicture {
         InterfacePicture("assets-poses", size: NSSize(width: 1024, height: 740), settle: 2500) { try await showPage(poseShelf($0), light: false) },
         InterfacePicture("assets-poses-light", size: NSSize(width: 1024, height: 740), appearance: .light, settle: 2500) { try await showPage(poseShelf($0), light: true) },
         InterfacePicture("assets-pose-check", settle: 1500) { try await checkPose($0) },
+        InterfacePicture("assets-key-check", settle: 500) { try await checkKeyOffer($0) },
+        InterfacePicture("assets-pose-key", size: NSSize(width: 1024, height: 700), settle: 800) { try await offerKey($0) },
+        InterfacePicture("assets-pose-key-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 800) { try await offerKey($0) },
     ] }
 
     /// A character with a saved pose and a cube with geometry nodes, both marked.
@@ -119,6 +122,65 @@ extension InterfacePicture {
             _ = state.commit(try AssetMark.set(AssetMark(target: target), preview: picture, in: state.snapshot))
         }
         return state
+    }
+
+    /// Drops the saved pose on a character whose bones have keys. The canvas then asks about a key.
+    private static func offerKey(_ controller: StudioWindowController) async throws {
+        let state = try await poseShelf(controller)
+        guard let rig = state.snapshot.skeletons.values.first, let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target.kind == .pose }) else {
+            throw CheckFailure(description: "No pose")
+        }
+        let clip = AnimationClip(name: "Still", tracks: rig.joints.map {
+            AnimationTrack(target: .jointRotation(rig.id, $0.id), keyframes: [Keyframe(tick: 0, value: .quat($0.restLocalTransform.rotation))])
+        })
+        var settings = state.snapshot.renderSettings
+        settings.activeClipID = clip.id
+        try check(state.commit(.batch(commands: [.createClip(clip: clip), .updateRenderSettings(settings)], label: "Set Up")), "the character gets keys")
+        state.autoKeyEnabled = false
+        state.frameVisibleScene()
+        try await Task.sleep(for: .milliseconds(800))
+        let before = state.snapshot.revision
+        let (view, moving) = try await drag(LibraryItem(title: entry.name, kind: .pose, origin: .asset(entry)), over: SIMD3(0, 1.2, 0.1), controller)
+        defer { moving.draggingPasteboard.releaseGlobally() }
+        try check(view.draggingEntered(moving) == .copy && view.performDragOperation(moving), "the canvas takes the pose")
+        AssetDrag.current = nil
+        for _ in 0..<100 where state.rig.keyOffer == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try check(state.rig.keyOffer?.place != nil, "the canvas offers a key where the pose was dropped: \(state.statusBannerMessage ?? "no message")")
+        try check(state.snapshot.revision == before, "nothing changes before the answer")
+    }
+
+    /// A yes puts the pose into the clip as one undo step. Any other edit takes the offer back.
+    private static func checkKeyOffer(_ controller: StudioWindowController) async throws {
+        try await offerKey(controller)
+        let state = controller.macPolyDocument.editorState, start = state.snapshot
+        guard let rig = start.skeletons.values.first, let saved = rig.rigAuthoring?.poses.first, let clip = state.activeClip, let offer = state.rig.keyOffer else {
+            throw CheckFailure(description: "No offer")
+        }
+        let area = CGSize(width: 440, height: 312), half = PoseKeyOffer.size
+        for place in [CGPoint(x: 0, y: 0), CGPoint(x: 440, y: 312), nil] {
+            let middle = PoseKeyOffer(title: offer.title, pose: offer.pose, names: offer.names, skeleton: offer.skeleton, place: place, revision: 0).center(in: area)
+            try check(CGRect(origin: .zero, size: area).contains(CGRect(x: middle.x - half.width / 2, y: middle.y - half.height / 2, width: half.width, height: half.height)),
+                      "the card stays inside a small canvas")
+        }
+        state.rig.acceptKeyOffer(editor: state)
+        try check(state.rig.keyOffer == nil && state.snapshot.revision == start.revision + 1, "one edit: \(state.statusBannerMessage ?? "no message")")
+        try check(!state.autoKeyEnabled, "Auto Key stays off")
+        try check(state.snapshot.skeletons[rig.id]?.poseOverrides == rig.poseOverrides, "the pose without a clip stays")
+        try await Task.sleep(for: .milliseconds(500))
+        let wanted = try rig.pasting(saved).bones, tick = clip.tick(atFrame: state.currentFrame)
+        for (bone, there) in wanted where there.rotation.angularDistanceRadians(to: rig.joints.first { $0.id == bone }!.restLocalTransform.rotation) > 1e-4 {
+            let key = state.snapshot.clips[clip.id]?.tracks.first { $0.target == .jointRotation(rig.id, bone) }?.keyframes.first { $0.tick == tick }
+            guard case .quat(let turn)? = key?.value else { throw CheckFailure(description: "A posed bone has no key") }
+            try check(turn.angularDistanceRadians(to: there.rotation) < 1e-6, "the key holds the pose")
+        }
+        // The undo manager gathers the changes of one event.
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(500))
+        state.performUndo()
+        try await Task.sleep(for: .milliseconds(500))
+        try check(state.snapshot.semanticHash() == start.semanticHash(), "one undo step takes the keys out")
+        print("KEY OFFER CHECKS PASSED")
     }
 
     @discardableResult

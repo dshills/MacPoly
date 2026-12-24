@@ -134,6 +134,7 @@ struct ViewportContainerView: View {
                             VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                         }
                     }
+                    PoseKeyCard(editor: editorState, area: geo.size)
                 } else {
                     fixableErrors.padding(12)
                 }

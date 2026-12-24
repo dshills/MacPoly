@@ -74,7 +74,7 @@ struct RigHUD: View {
             .help(help)
             .accessibilityIdentifier("macpoly.rig.\(id)")
             .popover(isPresented: Binding(get: { panel == value }, set: { if !$0, panel == value { panel = nil } }), arrowEdge: .bottom) {
-                RigPanel(kind: value, editor: editor)
+                RigPanel(kind: value, editor: editor).lineLimit(nil) // The bar itself has one line per row.
             }
     }
 
@@ -266,12 +266,12 @@ private struct PoseLibraryPanel: View {
         StudioCaption("Saved Poses")
         if let pose {
             Picker("Pose", selection: Binding(get: { pose.id }, set: { chosen = $0 })) { ForEach(poses) { Text($0.name).tag($0.id) } }
-                .accessibilityIdentifier("macpoly.rig.library.pose")
+                .accessibilityLabel("Saved Pose").accessibilityIdentifier("macpoly.rig.library.pose")
             LiveSlider(editor: editor, title: "Blend", rest: 0, identifier: "macpoly.rig.library.blend") { editor.rig.blend($0, toward: pose.id, editor: editor) }
             StudioHint("Drag part of the way toward this pose. Selected bones only, or all when none is selected.")
         } else { StudioHint("Save a pose to come back to it, or to blend toward it.") }
         HStack {
-            TextField("Name", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("macpoly.rig.library.name")
+            TextField("Name", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Name of the New Pose").accessibilityIdentifier("macpoly.rig.library.name")
             Button("Save Pose") { editor.rig.savePose(name.isEmpty ? "Pose \(poses.count + 1)" : name, editor: editor); name = "" }
                 .accessibilityIdentifier("macpoly.rig.library.save")
         }

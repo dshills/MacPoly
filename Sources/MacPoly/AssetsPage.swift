@@ -66,7 +66,7 @@ struct AssetsPage: View {
                 librariesMenu
                 Spacer(minLength: 4)
                 Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .fixedSize().help(shelf.method.detail).accessibilityIdentifier("macpoly.assets.method")
+                    .fixedSize().help(shelf.method.detail).accessibilityLabel("Bring In By").accessibilityIdentifier("macpoly.assets.method")
             }
             if !shelf.unreadable.isEmpty {
                 Label("Could not read \(shelf.unreadable.map(\.lastPathComponent).formatted(.list(type: .and)))", systemImage: "exclamationmark.triangle")
@@ -338,16 +338,17 @@ struct AssetSheet: View {
                 Form {
                     HStack(spacing: 4) {
                         TextField("Catalog", text: $mark.catalog, prompt: Text("Furniture/Chairs"))
-                            .accessibilityIdentifier("macpoly.asset.catalog")
+                            .accessibilityLabel("Catalog").accessibilityIdentifier("macpoly.asset.catalog")
                         let known = AssetCatalog.catalogs(of: AssetShelf.shared.entries + AssetCatalog.assets(in: editor.snapshot, url: nil))
                         if !known.isEmpty {
                             Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down") }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Existing Catalogs")
                         }
                     }
-                    TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityIdentifier("macpoly.asset.tags")
-                    TextField("Author", text: $mark.author).accessibilityIdentifier("macpoly.asset.author")
+                    TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityLabel("Tags").accessibilityIdentifier("macpoly.asset.tags")
+                    TextField("Author", text: $mark.author).accessibilityLabel("Author").accessibilityIdentifier("macpoly.asset.author")
                     TextField("Description", text: $mark.summary, axis: .vertical).lineLimit(2...4)
+                        .accessibilityLabel("Description").accessibilityIdentifier("macpoly.asset.summary")
                 }
                 .textFieldStyle(.roundedBorder)
             }
