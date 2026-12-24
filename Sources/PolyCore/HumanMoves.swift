@@ -1,0 +1,495 @@
+import Foundation
+import simd
+
+/// Ready moves for any human armature. Nothing here is a stored clip: each move is worked out from the legs, arms and
+/// feet of the body at hand, so a short figure takes short, quick steps, and a planted foot keeps pace with the ground.
+public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
+    case idle, walk, run, jump, attack
+    public var id: String { rawValue }
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    public var loops: Bool { self == .idle || self == .walk || self == .run }
+
+    public enum Style: String, Sendable, CaseIterable, Codable, Identifiable {
+        case natural, bouncy, heavy
+        public var id: String { rawValue }
+        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+}
+
+/// One move, worked out for one body.
+public struct HumanMotion: Sendable {
+    public let move: HumanMove
+    public let fps: Int
+    /// The frames of the clip. A loop starts again at this frame.
+    public let frames: Int
+    /// How fast the ground passes below the feet, in meters per second. The game moves the character at this speed.
+    public let speed: Double
+    /// The frame in which an attack lands.
+    public let hitFrame: Int?
+    /// How high a jump lifts the body, in meters.
+    public let height: Double?
+    public let poses: [(frame: Int, change: PoseChange)]
+}
+
+/// What a move says about one moment, in units of the body. Angles are in degrees.
+struct Moment {
+    /// Left, up and forward of where the hips rest, in leg lengths.
+    var hips = SIMD3<Double>.zero
+    /// Lean forward, turn to the left, and tilt that lifts the left side.
+    var hipTurn = SIMD3<Double>.zero, chestTurn = SIMD3<Double>.zero, headTurn = SIMD3<Double>.zero
+    /// Left foot, then right.
+    var feet = [Step(), Step()]
+    /// From the shoulder to the wrist in arm lengths: outward, up and forward. Left, then right.
+    var hands = [SIMD3<Double>(0.12, -0.95, 0.05), SIMD3<Double>(0.12, -0.95, 0.05)]
+
+    struct Step {
+        /// Where the ankle is, measured from where it rests, in leg lengths: outward, up and forward.
+        var ankle = SIMD3<Double>.zero
+        /// Above zero the heel is up, below zero the toes are.
+        var pitch = 0.0
+        /// How much of the pitch the toes undo, so that they stay on the floor.
+        var toesFlat = 1.0
+    }
+
+    /// All numbers in one row, for running smoothly from one moment to the next.
+    var numbers: [Double] {
+        get {
+            func three(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
+            return three(hips) + three(hipTurn) + three(chestTurn) + three(headTurn)
+                + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat] } + hands.flatMap(three)
+        }
+        set {
+            var at = 0
+            func one() -> Double { at += 1; return newValue[at - 1] }
+            func three() -> SIMD3<Double> { let x = one(), y = one(), z = one(); return [x, y, z] }
+            hips = three(); hipTurn = three(); chestTurn = three(); headTurn = three()
+            for i in 0..<2 { feet[i].ankle = three(); feet[i].pitch = one(); feet[i].toesFlat = one() }
+            for i in 0..<2 { hands[i] = three() }
+        }
+    }
+}
+
+/// Places the bones of one body for a moment.
+struct Mover {
+    let body: HumanBones, size: BodyMeasure
+    private let order: [Int], places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]
+
+    init(_ body: HumanBones, _ size: BodyMeasure) throws {
+        self.body = body
+        self.size = size
+        order = try body.skeleton.jointOrder()
+        let worlds = body.skeleton.restWorldMatrices()
+        places = worlds.mapValues { $0.transformPoint(.zero) }
+        turns = worlds.mapValues { m in
+            func unit(_ c: SIMD4<Double>) -> SIMD3<Double> { SIMD3(c.x, c.y, c.z).normalized() ?? .zero }
+            return Quatd.fromRotationMatrix(simd_double3x3(columns: (unit(m.columns.0), unit(m.columns.1), unit(m.columns.2))))
+        }
+    }
+
+    func rest(_ id: JointID) -> SIMD3<Double> { places[id] ?? .zero }
+    /// The body's own directions in the world.
+    func world(_ v: SIMD3<Double>) -> SIMD3<Double> { body.side * v.x + body.up * v.y + body.forward * v.z }
+    /// Lean, then turn, then tilt, in degrees.
+    func turn(_ v: SIMD3<Double>) -> Quatd {
+        Quatd(axis: body.up, angleDegrees: v.y) * Quatd(axis: body.forward, angleDegrees: v.z) * Quatd(axis: body.side, angleDegrees: v.x)
+    }
+
+    /// The ankle, in the units of `Moment.Step`, when the shoe rolls on its heel or on its ball while that point stays where it is.
+    func rolled(_ pitch: Double, isLeft: Bool) -> SIMD3<Double> {
+        let side = body.side(isLeft: isLeft), ankle = rest(side.foot), pivot: SIMD3<Double>
+        if pitch < 0 {
+            var heel = ankle - body.forward * size.heel
+            heel.y = size.floor
+            pivot = heel
+        } else if let toes = side.toes { pivot = rest(toes) }
+        else { var ball = ankle + body.forward * size.toe * 0.6; ball.y = size.floor; pivot = ball }
+        let moved = pivot + Quatd(axis: body.side, angleDegrees: pitch).rotate(ankle - pivot) - ankle
+        return [0, simd_dot(moved, body.up), simd_dot(moved, body.forward)] / size.leg
+    }
+
+    /// The lowest point of a shoe above the floor, in leg lengths.
+    func soleHeight(_ step: Moment.Step, isLeft: Bool) -> Double {
+        let side = body.side(isLeft: isLeft), ankle = rest(side.foot), now = ankle + body.up * step.ankle.y * size.leg
+        let turn = Quatd(axis: body.side, angleDegrees: step.pitch), tip = Quatd(axis: body.side, angleDegrees: step.pitch * (1 - step.toesFlat))
+        func point(_ z: Double) -> SIMD3<Double> { var p = ankle + body.forward * z; p.y = size.floor; return p }
+        var low = (now + turn.rotate(point(-size.heel) - ankle)).y
+        if let toes = side.toes {
+            let ball = rest(toes), joint = now + turn.rotate(ball - ankle)
+            var under = ball
+            under.y = size.floor
+            low = min(low, (joint + turn.rotate(under - ball)).y, (joint + tip.rotate(point(size.toe) - ball)).y)
+        } else { low = min(low, (now + turn.rotate(point(size.toe) - ankle)).y) }
+        return (low - size.floor) / size.leg
+    }
+
+    /// How far the hips have to come down before both feet are in reach, in leg lengths. Below zero there is room.
+    func lack(_ m: Moment, reach: Double = 0.996) -> Double {
+        var most = -Double.infinity
+        for (i, isLeft) in [(0, true), (1, false)] {
+            let hip = hipJoint(m, isLeft), ankle = self.ankle(m.feet[i], isLeft), flat = ankle - hip, long = size.leg * reach
+            let across = flat.x * flat.x + flat.z * flat.z
+            most = max(most, (hip.y - ankle.y) - max(0, long * long - across).squareRoot())
+        }
+        return most / size.leg
+    }
+
+    private func hipJoint(_ m: Moment, _ isLeft: Bool) -> SIMD3<Double> {
+        let hips = rest(body.hips)
+        return hips + world(m.hips) * size.leg + turn(m.hipTurn).rotate(rest(body.side(isLeft: isLeft).thigh) - hips)
+    }
+
+    private func ankle(_ step: Moment.Step, _ isLeft: Bool) -> SIMD3<Double> {
+        rest(body.side(isLeft: isLeft).foot) + world([isLeft ? step.ankle.x : -step.ankle.x, step.ankle.y, step.ankle.z]) * size.leg
+    }
+
+    private func pole(_ end: JointID, _ fallback: SIMD3<Double>) -> SIMD3<Double> {
+        body.skeleton.ikConstraints.last { $0.endEffectorJointID == end && $0.weight > 0 && $0.chainLength == 2 }?.poleTargetPosition ?? fallback
+    }
+
+    /// Turns that carry a limb from rest so that it ends at `goal`, bent toward the pole as the armature's own IK does.
+    private func limb(_ a: JointID, _ b: JointID, _ c: JointID, from root: SIMD3<Double>, to goal: SIMD3<Double>, pole: SIMD3<Double>)
+        -> (upper: Quatd, lower: Quatd, end: SIMD3<Double>) {
+        let l1 = simd_distance(rest(a), rest(b)), l2 = simd_distance(rest(b), rest(c))
+        func bend(_ root: SIMD3<Double>, _ dir: SIMD3<Double>) -> SIMD3<Double> {
+            let out = (pole - root) - dir * simd_dot(pole - root, dir)
+            return out.normalized() ?? body.forward
+        }
+        func frame(_ bone: SIMD3<Double>, _ hinge: SIMD3<Double>) -> Quatd {
+            let y = bone.normalized() ?? body.up, x = (hinge - y * simd_dot(hinge, y)).normalized() ?? body.side
+            return .fromRotationMatrix(simd_double3x3(columns: (x, y, simd_cross(x, y))))
+        }
+        let toGoal = goal - root, dir = toGoal.normalized() ?? -body.up
+        let d = min(max(simd_length(toGoal), abs(l1 - l2) * 1.001 + 1e-9), (l1 + l2) * 0.99999)
+        let way = bend(root, dir), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
+        let joint = root + dir * (l1 * cosine) + way * (l1 * max(0, 1 - cosine * cosine).squareRoot()), end = root + dir * d
+        let hinge = simd_cross(dir, way)
+        let home = (rest(c) - rest(a)).normalized() ?? -body.up, still = simd_cross(home, bend(rest(a), home))
+        let upper = frame(joint - root, hinge) * frame(rest(b) - rest(a), still).inverse
+        let lower = frame(end - joint, hinge) * frame(rest(c) - rest(b), still).inverse
+        return (upper, lower, end)
+    }
+
+    func change(_ m: Moment) -> PoseChange {
+        let rig = body.skeleton, hips = turn(m.hipTurn), chest = turn(m.chestTurn), head = turn(m.headTurn)
+        // How each part is turned from rest, in the world. Bones that are not named go along with their parent.
+        var turned = [body.hips: hips, body.chest: chest, body.head: head]
+        if let spine = body.spine { turned[spine] = Quatd.slerp(hips, chest, t: 0.5) }
+        if let neck = body.neck { turned[neck] = Quatd.slerp(chest, head, t: 0.5) }
+        let start = rest(body.hips) + world(m.hips) * size.leg
+        var at = [JointID: SIMD3<Double>](), change = PoseChange(), goals = [JointID: SIMD3<Double>]()
+        for index in order {
+            let bone = rig.joints[index], id = bone.id, parent = bone.parentJointID
+            let above = parent.flatMap { turned[$0] } ?? .identity
+            at[id] = id == body.hips ? start : parent.map { (at[$0] ?? rest($0)) + above.rotate(rest(id) - rest($0)) } ?? rest(id)
+            for (i, isLeft) in [(0, true), (1, false)] {
+                let side = body.side(isLeft: isLeft), out = isLeft ? 1.0 : -1
+                if id == side.thigh {
+                    let far = rest(id) + (body.forward * 5 + body.up) * size.leg
+                    let leg = limb(side.thigh, side.shin, side.foot, from: at[id]!, to: ankle(m.feet[i], isLeft), pole: pole(side.foot, far))
+                    turned[side.thigh] = leg.upper
+                    turned[side.shin] = leg.lower
+                    goals[side.foot] = leg.end
+                    turned[side.foot] = Quatd(axis: body.side, angleDegrees: m.feet[i].pitch)
+                    if let toes = side.toes { turned[toes] = Quatd(axis: body.side, angleDegrees: m.feet[i].pitch * (1 - m.feet[i].toesFlat)) }
+                }
+                if id == side.upperArm {
+                    let far = rest(id) + (body.forward * -4 - body.up * 2 + body.side * out) * size.arm
+                    let hand = m.hands[i] * size.arm
+                    let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: at[id]! + world([hand.x * out, hand.y, hand.z]), pole: pole(side.hand, far))
+                    turned[side.upperArm] = arm.upper
+                    turned[side.forearm] = arm.lower
+                    goals[side.hand] = arm.end
+                }
+            }
+            let now = turned[id] ?? above
+            turned[id] = now
+            let own = now * (turns[id] ?? .identity), over = parent.map { above * (turns[$0] ?? .identity) } ?? .identity
+            var local = bone.restLocalTransform
+            local.rotation = (over.inverse * own).normalized() ?? local.rotation
+            if id == body.hips {
+                let home = parent.flatMap { rig.restWorldMatrices()[$0] } ?? matrix_identity_double4x4
+                local.translation = home.inverse.transformPoint(start)
+            }
+            // Only bones that a move turns get keys.
+            if id == body.hips || local.rotation.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-7 { change.bones[id] = local }
+        }
+        for goal in rig.ikConstraints where goal.weight > 0 { change.goals[goal.id] = goals[goal.endEffectorJointID] }
+        return change
+    }
+}
+
+// MARK: - The moves
+
+private func ease(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
+/// A wave that is highest at `peak`, as part of a cycle.
+private func wave(_ phase: Double, peak: Double = 0) -> Double { cos(2 * .pi * (phase - peak)) }
+
+/// Numbers for a walk or a run. Lengths are in legs.
+private struct Gait {
+    /// Ground covered by one full cycle, and how fast. A speed of one covers a leg in the time a leg takes to swing.
+    var stride: Double, pace: Double
+    /// Share of a cycle that a foot stands on the ground.
+    var stance: Double
+    /// Ground covered in front of the hips and behind them, as the middle of the step.
+    var middle: Double
+    var strike: Double, push: Double, rollDown: Double, rollUp: Double
+    var lift: Double, liftAt: Double, tuck: Double
+    /// Up and down, side to side, and how low the hips ride.
+    var bob: Double, lowest: Double, sway: Double, sink: Double
+    var hipTurn: Double, chestTurn: Double, tilt: Double, lean: Double, nod: Double
+    /// Hands in front and behind.
+    var front: SIMD3<Double>, back: SIMD3<Double>
+    var narrow: Double
+
+    static func walk(_ style: HumanMove.Style) -> Gait {
+        var g = Gait(stride: 1.36, pace: 0.44, stance: 0.60, middle: 0.03, strike: -22, push: 46, rollDown: 0.10, rollUp: 0.34,
+                     lift: 0.07, liftAt: 0.42, tuck: 8, bob: 0.022, lowest: 0.06, sway: 0.035, sink: 0.0,
+                     hipTurn: 8, chestTurn: 10, tilt: 3.5, lean: 3, nod: 1.5,
+                     front: [0.06, -0.80, 0.40], back: [0.13, -0.88, -0.36], narrow: 0.10)
+        switch style {
+        case .natural: break
+        case .bouncy:
+            g.bob = 0.045; g.lift = 0.12; g.pace = 0.42; g.sway = 0.045; g.chestTurn = 13; g.tilt = 5; g.lean = 0; g.nod = 3; g.push = 54
+            g.front = [0.04, -0.62, 0.56]; g.back = [0.20, -0.80, -0.44]
+        case .heavy:
+            g.pace = 0.34; g.stride = 1.22; g.bob = 0.034; g.sway = 0.075; g.tilt = 7; g.lean = 9; g.hipTurn = 11; g.chestTurn = 13; g.push = 36
+            g.strike = -14; g.sink = 0.035; g.narrow = -0.04; g.front = [0.16, -0.82, 0.32]; g.back = [0.24, -0.86, -0.22]
+        }
+        return g
+    }
+
+    static func run(_ style: HumanMove.Style) -> Gait {
+        var g = Gait(stride: 2.50, pace: 1.20, stance: 0.34, middle: -0.02, strike: -8, push: 52, rollDown: 0.05, rollUp: 0.12,
+                     lift: 0.30, liftAt: 0.36, tuck: 34, bob: 0.065, lowest: 0.17, sway: 0.018, sink: 0.05,
+                     hipTurn: 11, chestTurn: 16, tilt: 3, lean: 13, nod: 2,
+                     front: [-0.10, -0.30, 0.52], back: [0.20, -0.52, -0.34], narrow: 0.25)
+        switch style {
+        case .natural: break
+        case .bouncy:
+            g.bob = 0.10; g.lift = 0.36; g.pace = 1.12; g.lean = 9; g.chestTurn = 20; g.tilt = 5; g.nod = 4
+            g.front = [-0.08, -0.12, 0.58]; g.back = [0.26, -0.44, -0.42]
+        case .heavy:
+            g.pace = 0.92; g.stride = 2.05; g.bob = 0.075; g.sway = 0.05; g.lean = 18; g.tilt = 6; g.sink = 0.09; g.lift = 0.22; g.narrow = 0.0
+            g.front = [0.0, -0.40, 0.46]; g.back = [0.28, -0.55, -0.26]
+        }
+        return g
+    }
+}
+
+public extension HumanBones {
+    /// Works a move out for this body. `speed` makes it slower or faster: 1 is the natural pace of these legs.
+    func motion(_ move: HumanMove, style: HumanMove.Style = .natural, speed: Double = 1, size: BodyMeasure? = nil, fps: Int = 30) throws -> HumanMotion {
+        guard (0.25...3).contains(speed) else { throw PolyCoreError.invalidOperation("The speed of a move goes from 0.25 to 3.") }
+        guard (12...TimeClock.maxFPS).contains(fps) else { throw PolyCoreError.invalidOperation("Use 12 to \(TimeClock.maxFPS) frames per second.") }
+        let size = size ?? BodyMeasure(self), mover = try Mover(self, size)
+        switch move {
+        case .walk, .run: return try gait(move, move == .walk ? .walk(style) : .run(style), speed, mover, fps)
+        case .idle: return idle(style, speed, mover, fps)
+        case .jump: return jump(style, speed, mover, fps)
+        case .attack: return attack(style, speed, mover, fps)
+        }
+    }
+
+    /// How far a hanging hand has to stay out, in arm lengths.
+    private func clear(_ hand: SIMD3<Double>, _ size: BodyMeasure) -> SIMD3<Double> {
+        let need = size.clearance / size.arm, low = ease((-hand.y - 0.35) / 0.3)
+        var out = hand
+        out.x = max(hand.x, need * low + hand.x * (1 - low))
+        // Never farther than the arm is long.
+        let long = simd_length(out)
+        return long > 0.985 ? out * (0.985 / long) : out
+    }
+
+    private func gait(_ move: HumanMove, _ g: Gait, _ speed: Double, _ mover: Mover, _ fps: Int) throws -> HumanMotion {
+        let leg = mover.size.leg, gravity = 9.81
+        // A faster walk takes longer steps as well as quicker ones, as people do.
+        let stride = g.stride * min(speed.squareRoot(), 1.25), pace = g.pace * speed * (gravity * leg).squareRoot()
+        let frames = max(8, 2 * Int((stride * leg / pace * Double(fps) / 2).rounded()))
+        let stance = g.stance, half = stride * stance / 2
+        // Broad shoes and legs keep the feet apart; otherwise steps fall closer to the middle than standing feet.
+        let inward = -min(g.narrow, 1) * abs(simd_dot(mover.rest(left.foot) - mover.rest(hips), side)) / leg
+
+        func pitch(_ u: Double) -> Double {
+            if u < stance { return g.strike * (1 - ease(u / g.rollDown)) + g.push * ease((u - g.rollUp) / (stance - g.rollUp + 0.02)) }
+            let k = (u - stance) / (1 - stance), leaving = g.push * ease((stance - g.rollUp) / (stance - g.rollUp + 0.02))
+            return k < 0.25 ? leaving + (g.push + g.tuck - leaving) * ease(k / 0.25) : g.push + g.tuck + (g.strike - g.push - g.tuck) * ease((k - 0.25) / 0.72)
+        }
+        func ground(_ u: Double, _ isLeft: Bool) -> SIMD3<Double> {
+            [inward, 0, g.middle + half - stride * u] + mover.rolled(pitch(u), isLeft: isLeft)
+        }
+        func step(_ phase: Double, _ isLeft: Bool) -> Moment.Step {
+            let u = phase - phase.rounded(.down)
+            var step = Moment.Step(ankle: .zero, pitch: pitch(u), toesFlat: 1)
+            if u < stance { step.ankle = ground(u, isLeft); return step }
+            // In the air the foot leaves as the ground carried it and lands the same way, so nothing jerks.
+            let k = (u - stance) / (1 - stance), dt = 0.002, span = 1 - stance
+            let a = ground(stance - 1e-9, isLeft), va = (a - ground(stance - dt, isLeft)) / dt * span
+            let b = ground(0, isLeft), vb = (ground(dt, isLeft) - b) / dt * span
+            let k2 = k * k, k3 = k2 * k
+            step.ankle = a * (2 * k3 - 3 * k2 + 1) + va * (k3 - 2 * k2 + k) + b * (3 * k2 - 2 * k3) + vb * (k3 - k2)
+            let bump = k < g.liftAt ? ease(k / g.liftAt) : 1 - ease((k - g.liftAt) / (1 - g.liftAt))
+            step.ankle.y += g.lift * bump
+            step.toesFlat = 1 - ease(k / 0.35) * (1 - ease((k - 0.75) / 0.25))
+            // The toes never scrape.
+            let low = mover.soleHeight(step, isLeft: isLeft), room = 0.018 * sin(.pi * k)
+            if low < room { step.ankle.y += room - low }
+            return step
+        }
+        func moment(_ t: Double, sink: Double) -> Moment {
+            var m = Moment()
+            m.feet = [step(t, true), step(t + 0.5, false)]
+            let twice = wave(2 * t, peak: 2 * g.lowest)
+            m.hips = [g.sway * wave(t, peak: stance / 2), -sink - g.bob * twice, 0]
+            m.hipTurn = [g.lean * 0.4, -g.hipTurn * wave(t), g.tilt * wave(t, peak: stance / 2 - 0.02)]
+            m.chestTurn = [g.lean + g.nod * wave(2 * t, peak: 2 * g.lowest + 0.12), g.chestTurn * wave(t, peak: 0.02), -g.tilt * 0.5 * wave(t, peak: stance / 2)]
+            m.headTurn = [g.lean * 0.25 + g.nod * 0.8 * wave(2 * t, peak: 2 * g.lowest + 0.25), g.chestTurn * 0.15 * wave(t, peak: 0.05), 0]
+            for i in 0..<2 {
+                // The left hand is behind while the left foot is in front, a little late, as a hanging weight would be.
+                let s = (1 - wave(t + (i == 0 ? 0 : 0.5), peak: 0.03)) / 2
+                var hand = g.back + (g.front - g.back) * s
+                hand.y -= 0.06 * sin(.pi * s)
+                m.hands[i] = clear(hand, mover.size)
+            }
+            return m
+        }
+        // The hips ride as high as both legs allow at every moment of the cycle.
+        var sink = g.sink
+        for _ in 0..<3 {
+            let lack = (0..<48).map { mover.lack(moment(Double($0) / 48, sink: sink)) }.max() ?? 0
+            if lack > 0 { sink += lack } else { break }
+        }
+        let poses = (0..<frames).map { (frame: $0, change: mover.change(moment(Double($0) / Double(frames), sink: sink))) }
+        return HumanMotion(move: move, fps: fps, frames: frames, speed: stride * leg * Double(fps) / Double(frames), hitFrame: nil, height: nil, poses: poses)
+    }
+
+    /// The stance that idle starts from, and that jump and attack leave and come back to, so that they join up.
+    private func ready(_ style: HumanMove.Style, _ mover: Mover) -> Moment {
+        var m = Moment()
+        let hand: SIMD3<Double> = style == .heavy ? [0.24, -0.88, 0.10] : [0.12, -0.92, 0.12]
+        m.hands = [clear(hand, mover.size), clear(hand, mover.size)]
+        m.hips.y = style == .heavy ? -0.05 : -0.025
+        m.chestTurn.x = style == .heavy ? 5 : 1
+        m.hips.y -= max(0, mover.lack(m))
+        return m
+    }
+
+    private func idle(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
+        let frames = max(12, 2 * Int((2.4 / speed * Double(fps) / 2).rounded())), big = style == .bouncy ? 1.8 : style == .heavy ? 1.4 : 1
+        let start = ready(style, mover), breaths = style == .bouncy ? 2.0 : 1
+        let poses = (0..<frames).map { frame -> (frame: Int, change: PoseChange) in
+            let t = Double(frame) / Double(frames)
+            var m = start
+            func breath(_ late: Double) -> Double { (1 - wave(breaths * t, peak: late)) / 2 }
+            m.hips.y -= 0.013 * big * breath(0)
+            m.hips.x = 0.018 * sin(2 * .pi * t)
+            m.hipTurn.z = -1.2 * sin(2 * .pi * t)
+            m.chestTurn += [-2.2 * big * breath(0.10) + 1, 1.5 * sin(2 * .pi * t - 0.5), 0.8 * sin(2 * .pi * t)]
+            m.headTurn = [1.6 * big * (breath(0.2) - 0.5), 3 * sin(2 * .pi * t - 0.9), 0]
+            for i in 0..<2 { m.hands[i] += [0.012 * big * breath(0.15), 0.018 * big * breath(0.15), 0.012 * sin(2 * .pi * t - 0.7) * (i == 0 ? 1 : -1)] }
+            return (frame, mover.change(m))
+        }
+        return HumanMotion(move: .idle, fps: fps, frames: frames, speed: 0, hitFrame: nil, height: nil, poses: poses)
+    }
+
+    /// Runs smoothly through moments without swinging past any of them.
+    private func through(_ keys: [(time: Double, moment: Moment)], at time: Double) -> Moment {
+        guard let next = keys.firstIndex(where: { $0.time > time }), next > 0 else { return time < (keys.first?.time ?? 0) ? keys[0].moment : keys[keys.count - 1].moment }
+        let rows = keys.map(\.moment.numbers), i = next - 1, h = keys[next].time - keys[i].time, t = (time - keys[i].time) / h
+        func slope(_ k: Int, _ n: Int) -> Double {
+            guard k > 0, k < rows.count - 1 else { return 0 }
+            let h0 = keys[k].time - keys[k - 1].time, h1 = keys[k + 1].time - keys[k].time
+            let d0 = (rows[k][n] - rows[k - 1][n]) / h0, d1 = (rows[k + 1][n] - rows[k][n]) / h1
+            guard d0 * d1 > 0 else { return 0 }
+            let a = 2 * h1 + h0, b = h1 + 2 * h0
+            return (a + b) / (a / d0 + b / d1)
+        }
+        var m = Moment()
+        m.numbers = rows[i].indices.map { n in
+            let t2 = t * t, t3 = t2 * t
+            return rows[i][n] * (2 * t3 - 3 * t2 + 1) + slope(i, n) * h * (t3 - 2 * t2 + t) + rows[next][n] * (3 * t2 - 2 * t3) + slope(next, n) * h * (t3 - t2)
+        }
+        return m
+    }
+
+    private func jump(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
+        let leg = mover.size.leg, high = style == .bouncy ? 0.62 : style == .heavy ? 0.30 : 0.48, deep = style == .heavy ? 0.30 : 0.26
+        // The flight takes as long as gravity says for this height.
+        let flight = 2 * (2 * high * leg / 9.81).squareRoot() / speed, unit = (leg / 0.9).squareRoot() / speed
+        let start = ready(style, mover), crouched = 0.26 * unit, leave = crouched + 0.13 * unit, land = leave + flight, settled = land + 0.13 * unit, end = settled + 0.30 * unit
+        func rolled(_ m: inout Moment, _ pitch: Double, rise: Double = 0) {
+            for i in 0..<2 { m.feet[i] = .init(ankle: mover.rolled(pitch, isLeft: i == 0) + [0, rise, 0], pitch: pitch, toesFlat: 1) }
+        }
+        var crouch = start, off = start, top = start, touch = start, sunk = start
+        crouch.hips = [0, -deep, -0.10]; crouch.hipTurn.x = 22; crouch.chestTurn.x = 34; crouch.headTurn.x = -4
+        crouch.hands = [[0.22, -0.62, -0.62], [0.22, -0.62, -0.62]].map { clear($0, mover.size) }
+        rolled(&off, 48)
+        off.hips = [0, 0.13, 0.02]; off.hipTurn.x = 2; off.chestTurn.x = -4; off.headTurn.x = -10
+        off.hands = [[0.30, 0.25, 0.80], [0.30, 0.25, 0.80]]
+        top.hips = [0, high, 0]; top.hipTurn.x = 8; top.chestTurn.x = 10; top.headTurn.x = 4
+        top.hands = [[0.55, 0.55, 0.35], [0.55, 0.55, 0.35]]
+        for i in 0..<2 { top.feet[i] = .init(ankle: [0.02, high + 0.22, i == 0 ? 0.10 : -0.16], pitch: i == 0 ? 18 : 38, toesFlat: 0.2) }
+        rolled(&touch, 10)
+        touch.hips = [0, -0.03, -0.02]; touch.chestTurn.x = 8; touch.hands = [[0.55, -0.10, 0.45], [0.55, -0.10, 0.45]]
+        sunk.hips = [0, -deep * 0.85, -0.09]; sunk.hipTurn.x = 18; sunk.chestTurn.x = 30; sunk.headTurn.x = 8
+        sunk.hands = [[0.30, -0.72, 0.30], [0.30, -0.72, 0.30]].map { clear($0, mover.size) }
+        let keys = [(0, start), (crouched, crouch), (leave, off), (leave + flight * 0.45, top), (land, touch), (settled, sunk), (end, start)].map { (time: $0.0, moment: $0.1) }
+        let frames = Int((end * Double(fps)).rounded(.up))
+        let poses = (0...frames).map { frame -> (frame: Int, change: PoseChange) in
+            let time = min(end, Double(frame) / Double(fps))
+            var m = through(keys, at: time)
+            if time > leave, time < land {
+                // Free fall for the hips, whatever arms and legs do.
+                let k = (time - leave) / flight
+                m.hips.y = off.hips.y + (touch.hips.y - off.hips.y) * k + 4 * (high - (off.hips.y + touch.hips.y) / 2) * k * (1 - k)
+            } else if time < leave, time > crouched {
+                // On the way up the foot rolls over its ball, which stays put.
+                for i in 0..<2 { m.feet[i].ankle = mover.rolled(m.feet[i].pitch, isLeft: i == 0) }
+            } else if time >= land, time < settled { for i in 0..<2 { m.feet[i].ankle = mover.rolled(m.feet[i].pitch, isLeft: i == 0) } }
+            let lack = mover.lack(m)
+            if lack > 0 { if time > leave && time < land { for i in 0..<2 { m.feet[i].ankle.y += lack } } else { m.hips.y -= lack } }
+            return (frame, mover.change(m))
+        }
+        return HumanMotion(move: .jump, fps: fps, frames: frames, speed: 0, hitFrame: nil, height: high * leg, poses: poses)
+    }
+
+    /// A chop from above with the right hand.
+    private func attack(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
+        let unit = (mover.size.leg / 0.9).squareRoot().squareRoot() * (style == .heavy ? 1.45 : 1) / speed, big = style == .natural ? 1.0 : 1.2
+        let start = ready(style, mover)
+        var wind = start, high = start, hit = start, past = start
+        // The weight goes back, then onto the front foot.
+        wind.hips = [-0.05, -0.07, -0.10]; wind.hipTurn = [-4, -18 * big, 0]; wind.chestTurn = [-10 * big, -40 * big, -4]; wind.headTurn = [2, -6, 0]
+        wind.hands = [clear([0.10, -0.55, 0.60], mover.size), [0.42, 0.62, -0.30]]
+        high = wind
+        high.hips = [-0.02, -0.06, -0.06]; high.hipTurn.y = -10; high.chestTurn = [-12 * big, -30 * big, -5]; high.hands[1] = [0.28, 0.80, -0.22]
+        hit.hips = [0.04, -0.16, 0.12]; hit.hipTurn = [10, 16 * big, 0]; hit.chestTurn = [24 * big, 26 * big, 4]; hit.headTurn = [6, 4, 0]
+        hit.hands = [clear([0.34, -0.66, -0.38], mover.size), [-0.10, -0.18, 0.93]]
+        past = hit
+        past.hips = [0.05, -0.19, 0.13]; past.chestTurn = [32 * big, 38 * big, 5]; past.hands[1] = [-0.42, -0.62, 0.52]
+        // The front foot lifts with the swing and comes down with the blow.
+        let forward = 0.34 * big
+        high.feet[0] = .init(ankle: [0.05, 0.10, 0.10], pitch: -6)
+        hit.feet[0] = .init(ankle: [0.05, 0, forward], pitch: 0)
+        past.feet[0] = hit.feet[0]
+        hit.hips.z = 0.20 * big
+        past.hips.z = 0.23 * big
+        hit.feet[1].pitch = 30
+        past.feet[1].pitch = 38
+        var back = start
+        back.feet[0] = .init(ankle: [0.03, 0.05, forward * 0.45], pitch: 10)
+        back.hips = [-0.01, -0.08, 0.08]; back.hipTurn = [4, 6, 0]; back.chestTurn = [12, 12, 2]
+        back.hands = [clear([0.22, -0.84, -0.08], mover.size), clear([0.05, -0.74, 0.38], mover.size)]
+        let times = [0, 0.24, 0.34, 0.45, 0.55, 0.68, 0.86, 1.05].map { $0 * unit }
+        let keys = zip(times, [start, wind, high, hit, past, past, back, start]).map { (time: $0, moment: $1) }
+        let end = times[times.count - 1], frames = Int((end * Double(fps)).rounded(.up))
+        let poses = (0...frames).map { frame -> (frame: Int, change: PoseChange) in
+            var m = through(keys, at: min(end, Double(frame) / Double(fps)))
+            // The back foot rolls over its ball, which stays put.
+            m.feet[1].ankle = mover.rolled(m.feet[1].pitch, isLeft: false)
+            m.feet[0].ankle.y += max(0, -mover.soleHeight(m.feet[0], isLeft: true))
+            m.hips.y -= max(0, mover.lack(m))
+            return (frame, mover.change(m))
+        }
+        return HumanMotion(move: .attack, fps: fps, frames: frames, speed: 0, hitFrame: Int((times[3] * Double(fps)).rounded()), height: nil, poses: poses)
+    }
+}
