@@ -421,6 +421,7 @@ public enum ShaderTextureIndex {
     public static let emissive: Int = 4
     public static let shadowMap: Int = 5
     public static let hdriEnv: Int = 6
+    public static let skyLight: Int = 7
 }
 
 public enum ShaderConstants {

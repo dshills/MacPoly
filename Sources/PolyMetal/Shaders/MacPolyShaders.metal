@@ -2692,6 +2692,44 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
     return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
 }
 
+// Light from the sky, worked out once. Layer 0 is sampleHDRIIrradiance and the others are sampleHDRISpecular, for every direction.
+constant int kSkyLayers = 8;
+constant float kSkySmoothest = 0.2f;
+
+inline float skyLayerRoughness(int layer) {
+    return kSkySmoothest + (1.0f - kSkySmoothest) * float(layer) / float(kSkyLayers - 1);
+}
+
+kernel void sky_light_kernel(
+    uint3 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d_array<float, access::write> light [[texture(1)]],
+    sampler skySampler [[sampler(0)]]
+) {
+    float2 uv = (float2(gid.xy) + 0.5f) / float2(light.get_width(), light.get_height());
+    float phi = (uv.x - 0.5f) * 2.0f * kPI;
+    float theta = uv.y * kPI;
+    float3 dir = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float3 found = gid.z == 0u ? sampleHDRIIrradiance(sky, skySampler, dir, 0.0f)
+        : sampleHDRISpecular(sky, skySampler, dir, skyLayerRoughness(int(gid.z) - 1), 0.0f);
+    light.write(float4(found, 1.0f), gid.xy, gid.z);
+}
+
+// A single pixel stands for "not prepared". Finished pictures always read the sky itself.
+inline float3 skyDiffuse(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 N, float rotation) {
+    if (light.get_width() <= 1u) return sampleHDRIIrradiance(sky, s, N, rotation);
+    return light.sample(s, directionToEquirectUV(N, rotation), 0u).rgb;
+}
+
+inline float3 skyReflection(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 R, float roughness, float rotation) {
+    // Smooth surfaces mirror more detail than the prepared light holds.
+    if (roughness < kSkySmoothest || light.get_width() <= 1u) return sampleHDRISpecular(sky, s, R, roughness, rotation);
+    float2 uv = directionToEquirectUV(R, rotation);
+    float place = (min(roughness, 1.0f) - kSkySmoothest) / (1.0f - kSkySmoothest) * float(kSkyLayers - 1);
+    uint layer = min(uint(place), uint(kSkyLayers - 2));
+    return mix(light.sample(s, uv, layer + 1u).rgb, light.sample(s, uv, layer + 2u).rgb, place - float(layer));
+}
+
 // Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
 // cut-out materials need it, so opaque surfaces use a version compiled without it.
 constant bool kAlphaCutout [[function_constant(0)]];
@@ -2713,6 +2751,7 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+    texture2d_array<float> skyLightTex [[texture(7)]],
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -3012,21 +3051,21 @@ fragment float4 pbr_fragment_instanced(
         float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
         float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
-        float3 envDiff = sampleHDRIIrradiance(hdriTex, hdriSampler, N, rotRad);
+        float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = sampleHDRISpecular(hdriTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
 
         float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
         float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
-            float3 envBack = sampleHDRIIrradiance(hdriTex, hdriSampler, -N, rotRad);
+            float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
         }
 
         // Grazing velvet sheen environment bounce
         if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
             float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = sampleHDRISpecular(hdriTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
+            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
             iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
@@ -3039,7 +3078,7 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
-            float3 refrEnv = sampleHDRISpecular(hdriTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
+            float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
@@ -3052,7 +3091,7 @@ fragment float4 pbr_fragment_instanced(
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
             float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = sampleHDRISpecular(hdriTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
             iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
         }
 

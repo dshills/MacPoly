@@ -82,6 +82,7 @@ public enum ShaderLibraryLoader {
             "backdrop_fragment",
             "accumulate_linear_fragment",
             "resolve_linear_to_srgb_fragment",
+            "sky_light_kernel",
             "post_ssao_kernel",
             "post_bloom_extract_kernel",
             "post_bloom_blur_kernel",
@@ -138,6 +139,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let shadowCompareSampler: any MTLSamplerState
 
     // V1.8 Real-Time Post-Processing Compute Pipelines & Linear Clamp Sampler
+    let skyLightPipeline: any MTLComputePipelineState
     public let postSSAOPipeline: any MTLComputePipelineState
     public let postBloomExtractPipeline: any MTLComputePipelineState
     public let postBloomBlurPipeline: any MTLComputePipelineState
@@ -405,6 +407,7 @@ public final class PipelineCatalog: @unchecked Sendable {
                 throw PolyMetalError.pipelineCreationFailed("\(name): \(error.localizedDescription)")
             }
         }
+        self.skyLightPipeline = try buildCompute("sky_light_kernel")
         self.postSSAOPipeline = try buildCompute("post_ssao_kernel")
         self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")
         self.postBloomBlurPipeline = try buildCompute("post_bloom_blur_kernel")
