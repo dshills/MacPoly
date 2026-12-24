@@ -241,6 +241,12 @@ final class SurfaceWearBakeTests: XCTestCase {
         let recipe = SurfaceWear.Recipe(dust: 1, resolution: 256)
         let worn = try apply(SurfaceWearBaker.bake(objects: ids, recipe: recipe, in: doc).command, doc)
         XCTAssertNotEqual(try maps(worn, ids[0]).color, try maps(worn, ids[1]).color)
+        XCTAssertTrue(try SurfaceWearBaker.inspect(objectID: ids[0], in: worn).isCurrent)
+        for (turn, stays) in [(SIMD3(0.0, 70, 0), true), (SIMD3(90.0, 0, 0), false)] {
+            var turned = worn
+            turned.objects[ids[0]]?.transform.rotation = .fromEulerXYZDegrees(turn)
+            XCTAssertEqual(try SurfaceWearBaker.inspect(objectID: ids[0], in: turned).isCurrent, stays)
+        }
         XCTAssertTrue(worn.materials.values.allSatisfy { $0.realSize == nil })
     }
 }

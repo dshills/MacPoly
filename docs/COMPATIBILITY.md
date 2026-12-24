@@ -110,6 +110,12 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 - Changing the points or faces of the mesh stops its cache, and MacPoly says so.
 - PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
 
+### 2.7 Real size and weathered surfaces need reader 1.17.0
+
+A project with a [material that keeps its real size](REAL_MATERIALS.md) has the required feature `real-size.v1`, and one with dust, drips, fingerprints or wetness has `surface-aging.v1`. Earlier versions of MacPoly refuse to open them. Projects without these are written as before.
+
+- Exported files lay the pictures out by the UV map, and the report names those materials. Wear on top of them stays in MacPoly.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

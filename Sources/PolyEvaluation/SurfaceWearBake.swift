@@ -153,7 +153,7 @@ public enum SurfaceWearBaker {
         var current = false
         if let wear = snapshot.objects[id]?.surfaceWear, wear.isShown, wear.slots.allSatisfy({ $0.worn != nil }),
            target.layer == wear.uvLayerID {
-            current = try digest(target, id: id, in: snapshot) == wear.source
+            current = try digest(target, id: id, in: snapshot, recipe: wear.recipe) == wear.source
         }
         return Inspection(readiness: readiness, isCurrent: current, size: max(extent.x, extent.y, extent.z),
                           notes: target.notes, sharing: sharing(id, slots: target.slots, in: snapshot))
@@ -163,13 +163,24 @@ public enum SurfaceWearBaker {
         snapshot.unwornMaterialID(objectID: id, slot: slot).flatMap { snapshot.materials[$0] }
     }
 
-    private static func digest(_ target: Target, id: ObjectID, in snapshot: DocumentSnapshot) throws -> String {
+    /// Which way is up for the shape itself, and how much its transform enlarges it. Dust and water depend on both.
+    private static func stand(_ id: ObjectID, in snapshot: DocumentSnapshot) -> (up: SIMD3<Double>, scale: Double) {
+        let turn = snapshot.worldMatrix(objectID: id).upperLeft3x3, volume = abs(simd_determinant(turn))
+        guard volume > 1e-30 else { return ([0, 1, 0], 1) }
+        let up = simd_normalize(turn.inverse * SIMD3(0, 1, 0))
+        return (up.x.isFinite && up.y.isFinite && up.z.isFinite ? up : [0, 1, 0], cbrt(volume))
+    }
+
+    private static func digest(_ target: Target, id: ObjectID, in snapshot: DocumentSnapshot, recipe: SurfaceWear.Recipe) throws -> String {
         let originals = target.slots.map { (slot: $0, material: original(id, $0, in: snapshot)) }
         var layers = Set(originals.flatMap { $0.material?.allTextureBindings.compactMap(\.uvLayerID) ?? [] })
         layers.insert(target.mesh.renderUVLayerID)
         if let layer = target.layer { layers.insert(layer) }
-        return try SurfaceWear.source(mesh: target.mesh, layers: layers.intersection(target.mesh.uvLayers.map(\.id)),
-                                      originals: originals, images: snapshot.images)
+        let source = try SurfaceWear.source(mesh: target.mesh, layers: layers.intersection(target.mesh.uvLayers.map(\.id)),
+                                            originals: originals, images: snapshot.images)
+        guard recipe.weathers else { return source }
+        let stand = stand(id, in: snapshot), up = stand.up * 50
+        return source + " \(Int(up.x.rounded())) \(Int(up.y.rounded())) \(Int(up.z.rounded())) \(Int((log2(stand.scale) * 20).rounded()))"
     }
 
     private static func sharing(_ id: ObjectID, slots: [Int], in snapshot: DocumentSnapshot) -> [ObjectID] {
@@ -365,12 +376,10 @@ public enum SurfaceWearBaker {
         settings.wetness = recipe.wetness ?? 0
         if recipe.weathers {
             // Weather needs to know which way is up and how large the object really is.
-            let extent = mesh.bounds.max - mesh.bounds.min, turn = snapshot.worldMatrix(objectID: id).upperLeft3x3
-            let volume = abs(simd_determinant(turn)), scale = volume > 1e-30 ? cbrt(volume) : 1
-            let up = volume > 1e-30 ? simd_normalize(turn.inverse * SIMD3(0, 1, 0)) : SIMD3(0, 1, 0)
-            settings.up = up.x.isFinite && up.y.isFinite && up.z.isFinite ? up : SIMD3(0, 1, 0)
+            let extent = mesh.bounds.max - mesh.bounds.min, stand = stand(id, in: snapshot)
+            settings.up = stand.up
             settings.size = max(extent.x, extent.y, extent.z, 1e-9)
-            settings.fingertip = 0.017 / scale
+            settings.fingertip = 0.017 / stand.scale
         }
         let sampler = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer), settings: settings)
         let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * band)
@@ -426,7 +435,7 @@ public enum SurfaceWearBaker {
             notes.append("Hair on this object uses a worn material. Give the hair a material slot of its own.")
         }
         let wear = SurfaceWear(recipe: recipe, slots: slots, slotCount: old?.slotCount ?? data.materialSlots.count, uvLayerID: layer,
-                               source: try digest(target, id: id, in: snapshot))
+                               source: try digest(target, id: id, in: snapshot, recipe: recipe))
         return Part(command: .setSurfaceWear(objectID: id, wear: wear, materials: materials, images: images), notes: notes,
                     images: images.count, worn: worn, dirty: dirty, covered: covered, texelSize: texelSize)
     }
