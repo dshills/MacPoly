@@ -184,6 +184,8 @@ enum GeometryBuildingStarter {
         build.offer("side", "Windows on the Side", .int(3), 1...64, [T(sideCells, key: "segX")])
         build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, [T(windows, key: "windowWidth")])
         build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, [T(windows, key: "windowHeight")])
+        build.offer("panesAcross", "Panes Across", .int(2), 1...8, [T(windows, key: "panesAcross")])
+        build.offer("panesDown", "Panes Down", .int(1), 1...8, [T(windows, key: "panesDown")])
         build.offer("balconies", "Balconies", .float(0.3), 0...1, fields("share", [balcony]))
         build.offer("lights", "Lights On", .float(0.35), 0...1, fields("share", [light]))
         build.offer("seed", "Different Every Time", .int(4), 0...9999, fields("seed", [balcony, light]))
@@ -191,7 +193,7 @@ enum GeometryBuildingStarter {
         build.offer("groundColor", "Ground Floor", .color(SIMD4(0.62, 0.58, 0.52, 1)), nil, fields("ground", [painted]), .color)
         build.offer("trimColor", "Frames and Trim", .color(SIMD4(0.90, 0.87, 0.80, 1)), nil, [T(windows, key: "trim")] + fields("color", [trim]), .color)
         let panels = ["width": "Size", "depth": "Size", "floors": "Size", "height": "Size", "front": "Windows", "side": "Windows", "windowWidth": "Windows",
-                      "windowHeight": "Windows", "balconies": "Variety", "lights": "Variety", "seed": "Variety", "wallColor": "Colors", "groundColor": "Colors", "trimColor": "Colors"]
+                      "windowHeight": "Windows", "panesAcross": "Windows", "panesDown": "Windows", "balconies": "Variety", "lights": "Variety", "seed": "Variety", "wallColor": "Colors", "groundColor": "Colors", "trimColor": "Colors"]
         for i in build.inputs.indices { build.inputs[i].panel = panels[build.inputs[i].id] }
         return GeometryNodeGraph(name: "Building", nodes: build.nodes, links: build.links, formatVersion: 2, inputs: build.inputs, groups: [window])
     }
@@ -211,15 +213,15 @@ enum GeometryBuildingStarter {
             return node
         }
         /// A sheet of glass with bars on all of its edges.
-        func pane(_ name: String, _ row: Double, _ columns: Int, _ rows: Int, _ place: GeometryFieldProgram) -> (sheet: NodeID, bars: NodeID) {
+        func pane(_ name: String, _ row: Double, _ columns: Int, _ rows: Int, _ place: GeometryFieldProgram) -> (grid: NodeID, sheet: NodeID, bars: NodeID) {
             let grid = build.add("\(name) Panes", .primitiveGrid, 0, row, ["width": .float(1), "depth": .float(1), "segX": .int(columns), "segZ": .int(rows)])
             let sheet = build.add(name, .setPosition, 1, row, [:], place)
             let lines = build.add("\(name) Lines", .meshEdgesToCurve, 2, row, ["radius": .float(0.06)])
-            let bars = build.add("\(name) Bars", .curveToMesh, 3, row, ["sides": .int(4), "smooth": .bool(false)])
+            let bars = build.add("\(name) Bars", .curveToMesh, 3, row, ["sides": .int(4), "smooth": .bool(false), "capEnds": .bool(false)])
             build.link(grid, "Geometry", sheet, "Geometry")
             build.link(sheet, "Geometry", lines, "Geometry")
             build.link(lines, "Curve", bars, "Curve")
-            return (sheet, bars)
+            return (grid, sheet, bars)
         }
         let trimColor = SIMD3(0.90, 0.87, 0.80)
         func box(_ name: String, _ row: Double, _ program: GeometryFieldProgram) -> NodeID {
@@ -233,7 +235,7 @@ enum GeometryBuildingStarter {
             return body(&f, width, height)
         }
 
-        let glass = pane("Glass", 0, 2, 2, sized { f, width, height in
+        let glass = pane("Glass", 0, 2, 1, sized { f, width, height in
             let x = f.position(.x), down = f.position(.z), wide = f.times(x, width), zero = f.number(0), up = f.minus(zero, down), y = f.times(up, height), out = f.number(0.03)
             return f.place(wide, y, out)
         })
@@ -250,7 +252,7 @@ enum GeometryBuildingStarter {
             return f.place(x, y, z)
         })
         // One flat strip of bars, folded around the three open sides.
-        let railing = pane("Railing", 3, 16, 1, sized { f, width, height in
+        let railing = pane("Railing", 3, 12, 1, sized { f, width, height in
             let two = f.number(2), u = f.position(.x), t = f.times(u, two), low = f.number(-0.5), high = f.number(0.5)
             let along = f.op(.clamp, ["value": t, "low": low, "high": high]), more = f.number(0.8), wide = f.plus(width, more), x = f.times(along, wide)
             let v = f.position(.z), up = f.minus(high, v), tall = f.number(0.95), y1 = f.times(up, tall), base = f.times(height, low), y2 = f.plus(y1, base), drop = f.number(0.11), y = f.minus(y2, drop)
@@ -311,6 +313,8 @@ enum GeometryBuildingStarter {
         func fields(_ key: String, _ nodes: [NodeID]) -> [T] { nodes.map { T($0, .field, key: key) } }
         build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, fields("width", [glass.sheet, sill, slab, railing.sheet]))
         build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, fields("height", [glass.sheet, sill, slab, railing.sheet]))
+        build.offer("panesAcross", "Panes Across", .int(2), 1...8, [T(glass.grid, key: "segX")])
+        build.offer("panesDown", "Panes Down", .int(1), 1...8, [T(glass.grid, key: "segZ")])
         build.offer("balcony", "Balcony", .bool(false), nil, [T(pick, key: "switch")])
         build.offer("door", "Door", .bool(false), nil, [T(choice, key: "switch")])
         build.offer("light", "Light On", .bool(false), nil, fields("light", [glassColor]))
@@ -322,5 +326,27 @@ enum GeometryBuildingStarter {
             NodeLink(id: UUID(uuid: (0x4D, 0x50, 0x47, 0x4C, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 3, UInt8(i + 1))), fromNodeID: link.fromNodeID,
                      fromSocket: link.fromSocket, toNodeID: link.toNodeID, toSocket: link.toSocket)
         }, inputs: build.inputs)
+    }
+}
+
+public extension DocumentSnapshot {
+    /// Adds a building as an object of its own, with values for its sliders.
+    func addingBuilding(named name: String? = nil, at place: SIMD3<Double> = .zero, values: [String: NodeValue] = [:]) throws -> (command: DocumentCommand, id: ObjectID) {
+        var graph = GeometryStarter.building.graph()
+        graph.inputValues = values
+        try graph.validateForEvaluation()
+        // Its own mesh is only seen when the graph is removed.
+        let block = try MeshHandle.cube(size: SIMD3(12, 16, 8)).applyTransform(Transform(translation: [0, 8, 0]).matrix).get().mesh
+        let taken = Set(objects.values.map(\.name))
+        var free = name ?? "Building", n = 2
+        while name == nil, taken.contains(free) { free = "Building \(n)"; n += 1 }
+        // The colors are on the points. Any material but a white one would darken them.
+        let white = MaterialResource(name: "Building", baseColorFactor: .one, metallicFactor: 0, roughnessFactor: 0.8)
+        let known = materials.values.first { $0.name == white.name && $0.baseColorFactor == white.baseColorFactor && $0.roughnessFactor == white.roughnessFactor && $0.metallicFactor == 0 }
+        let object = SceneObject(name: free, collectionID: rootCollectionID, transform: Transform(translation: place),
+                                 kind: .mesh(.init(meshID: block.meshID, materialSlots: [known?.id ?? white.id])))
+        return (.batch(commands: (known == nil ? [.createMaterial(material: white)] : []) + [
+            .addObject(object: object, mesh: block), .setGeometryGraph(objectID: object.id, graph: graph), .selectObjects(ids: [object.id])
+        ], label: "Add Building"), object.id)
     }
 }

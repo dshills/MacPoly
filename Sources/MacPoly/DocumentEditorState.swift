@@ -4091,9 +4091,18 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
+    /// The building stands by itself, so without a selection it becomes an object of its own.
     func applyGeometryStarter(_ starter: GeometryStarter) {
+        if starter == .building, selection.activeObjectID.flatMap({ snapshot.objects[$0]?.kind.meshData }) == nil {
+            guard !hasActivePreview else { return reportTransientError("Apply or cancel the active preview first.") }
+            do { if commit(try snapshot.addingBuilding().command) { frameSelection() } } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
         guard let id = selection.activeObjectID else { return reportTransientError("Select an object with geometry first.") }
-        do { applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs))) }
+        do {
+            applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs)))
+            if starter == .building { frameSelection() }
+        }
         catch { reportTransientError(error.localizedDescription) }
     }
 

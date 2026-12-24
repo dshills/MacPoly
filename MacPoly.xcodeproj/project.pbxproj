@@ -1328,6 +1328,7 @@
 		D64FD54DE91CEB42C2E46B02 /* BuildStepsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018D1D1E0A8957F93D1B350E /* BuildStepsTests.swift */; };
 		D660FCCFC46FA8B1B779370E /* StudioPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CB0923A5217261657B7835C /* StudioPalette.swift */; };
 		D664407AF43A24363EAFBD0B /* CameraLensExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0AB8E62BB4478462A60940A /* CameraLensExchangeTests.swift */; };
+		D677254F155AF32FDB7D9E40 /* MCPBuilding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 699FAFD685034B7294B47178 /* MCPBuilding.swift */; };
 		D683483140410B5ACD022256 /* MCPTextureSets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1DDF29AFB0ED5495B53AAA4 /* MCPTextureSets.swift */; };
 		D6C4EA3D0513734E72687E2F /* GeometryEachPartControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C013E654AF498D12E7FEE2A4 /* GeometryEachPartControls.swift */; };
 		D706309AC5EC2C4668701593 /* ExchangeRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FF886F1099C58579097C712 /* ExchangeRegistry.swift */; };
@@ -2840,6 +2841,7 @@
 		693D978A537B4A80D843F1DC /* MCPToolGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPToolGuide.swift; sourceTree = "<group>"; };
 		69483576209927562FFDB4E9 /* pg_volume.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_volume.cpp; sourceTree = "<group>"; };
 		6995757BE662249CA705CB3B /* SurfaceIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceIndex.swift; sourceTree = "<group>"; };
+		699FAFD685034B7294B47178 /* MCPBuilding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPBuilding.swift; sourceTree = "<group>"; };
 		6A06884E17EA866023F6EF9E /* GrandV8WondersGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandV8WondersGenerators.swift; sourceTree = "<group>"; };
 		6A2772A24D857E7F58B156DF /* AnimationTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationTypes.swift; sourceTree = "<group>"; };
 		6A4083556D3B79D00807F169 /* TemporalTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporalTransportTests.swift; sourceTree = "<group>"; };
@@ -3987,6 +3989,7 @@
 				9F820CB81092A2DD981C9C53 /* MCPAssetPalette.swift */,
 				75B718E490CFABE69F8671B9 /* MCPAssets.swift */,
 				8B22B3DE0EC8DF77EFB09A01 /* MCPAutomation.swift */,
+				699FAFD685034B7294B47178 /* MCPBuilding.swift */,
 				137CD8307F71BFA73EE706B6 /* MCPBuildSteps.swift */,
 				290433903F104E4426EA82CE /* MCPCameraTool.swift */,
 				2AAF3DB5CABA676541336E3B /* MCPCharacter.swift */,
@@ -8092,6 +8095,7 @@
 				BFCFCE3F3A962499D23CDCE6 /* MCPAssets.swift in Sources */,
 				1D9C3458ACF4CDA56A653118 /* MCPAutomation.swift in Sources */,
 				35552692ADD0D49153916D62 /* MCPBuildSteps.swift in Sources */,
+				D677254F155AF32FDB7D9E40 /* MCPBuilding.swift in Sources */,
 				4C6B23DC8922B96F2FC22A26 /* MCPCameraTool.swift in Sources */,
 				ECFCFEDEC714F7ECB11FFED9 /* MCPCharacter.swift in Sources */,
 				9C9F664F46AC5D91E654202F /* MCPCollectionExport.swift in Sources */,

@@ -70,6 +70,7 @@ extension DocumentEditorState {
         guard id == Self.makeGroupCommand || id == Self.eachPartCommand || id.hasPrefix(Self.groupCommand) || id.hasPrefix(Self.starterCommand) else { return nil }
         if snapshot.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
         if hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+        if id == Self.starterCommand + GeometryStarter.building.rawValue { return .enabled }
         return objectsForGeometryGroup.isEmpty ? .disabled(reason: "Select an object with geometry first.") : .enabled
     }
 

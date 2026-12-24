@@ -12,6 +12,8 @@ Select an object, open **Procedural Shape** in the Inspector and pick a ready gr
 | Fence along a Curve | A curve. Without one it starts from a straight line | Posts, and two rails at a height you choose |
 | Scatter around an Object | A second object with geometry | Stones that keep a distance from that object |
 
+| Building | Nothing. Without a selection it becomes a new object | Floors, a front door, balconies and lit windows that differ. Sliders set its size, windows, variety and colors |
+
 Select the curve or the other object together with the host to choose it. Otherwise the first one that fits in the scene is used. You can pick another later.
 
 ## Find a node
@@ -54,6 +56,30 @@ A field is a small formula that gives each point, face or copy its own value. Op
 
 The table lists fields on meshes, points and copies. Fields on a curve have no table. Baking a simulation zone also works with fields that read another object or the curve under the points.
 
+## Stored values
+
+A stored value is a number, yes or no, direction or color that you give a name. Every point, edge, face, corner or copy keeps its own, and a later node can read it.
+
+- **Store Value** saves the result of a field under a name. Choose what it is stored on, such as faces.
+- **Stored Value** in the field editor reads it again. If no value has that name, the message lists the names there are.
+- A value stays with its part when the part is moved, extruded, subdivided, deleted or copied. A copy takes over the values of the point or face it stands on.
+- Subdivide, Convex Hull and Boolean make new faces. Each takes the values of the nearest place on the shape before. Bounding Box starts without any.
+- **Show as Point Colors** turns a stored color into the point colors of the mesh, so the color brush and game files can use it.
+- **Fields & Spreadsheet** has a column for each stored value.
+
+## A different result for each part
+
+A group can run once for every part of a shape, so each floor, window or plank gets its own result.
+
+1. Choose **For Each Part** in **Add Node**, or type "for each part" in command search. An empty group appears before the result.
+2. Set **Run Once For** to every copy, face, separate piece, or stored value. Faces with the same stored value count as one part.
+3. Open the group and add the nodes that every part should go through.
+4. Choose **Make Settings Differ** to give a setting its own value for each part: its number, how many parts there are, a random number, its size, its place, or a stored value.
+
+**Set Results onto the Faces** builds each result once, lying flat, and stands it on its face. Equal results share one mesh, which keeps many windows light. One group can run for up to 4,096 parts.
+
+To see it at work, start with **Building** and open **Window for Every Cell**.
+
 ## Settings on the object
 
 **Show on Object** on a node puts a setting in the Inspector as a slider, switch, color or picker. The menu beside it changes the name and range, returns to the default, adds a key at the playhead, or takes the setting away again.
@@ -79,8 +105,9 @@ A group lives in the objects that use it. When the last object stops using a gro
 
 ## Files
 
-- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups needs MacPoly 1.17 or later.
+- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups or stored values needs MacPoly 1.17 or later.
 - GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
+- Stored values stay in MacPoly. A color shown as point colors goes along with the mesh.
 - Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.
 - Joining an object that a graph reads into the object with that graph is refused, because the graph would lose its source.
 
@@ -89,3 +116,5 @@ A group lives in the objects that use it. When the last object stops using a gro
 The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`, `geo_nodes_edit_graph`, `geo_nodes_apply_starter`, `geo_nodes_set_inputs`, `geo_nodes_key_input` and `geo_nodes_share`. An edit that cannot run is refused whole. An edit that takes away a keyed or driven value is refused unless it passes `removeKeys`.
 
 For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo_group_edit`, `geo_group_use` and `geo_group_ungroup`. Use `geo_group_use` to put a ready or existing group on objects, then `geo_nodes_set_inputs` to give each object its own values. The steps `showOnObject` and `editInput` take a `heading`.
+
+`building_add` adds a building in one step, with the same sliders as in the app. In `geo_nodes_edit_graph`, the step `addForEach` adds a group that runs for each part, and `forEach` chooses the parts and what differs. `geo_nodes_spreadsheet` shows stored values in columns that start with `stored.`.

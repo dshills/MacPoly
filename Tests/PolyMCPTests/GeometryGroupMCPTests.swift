@@ -135,4 +135,27 @@ final class GeometryGroupMCPTests: XCTestCase {
         let after = try await graph("House", host)
         XCTAssertEqual(after, before)
     }
+
+    func testOneStepAddsABuildingWithItsSliders() async throws {
+        let (host, tools) = try setUp()
+        let made = await tools.callTool(name: "building_add", arguments: ["name": "Town Hall", "floors": .int(3), "wallColor": .array([.double(0.2), .double(0.4), .double(0.6), .double(1)]),
+                                                                          "position": .array([.double(20), .double(0), .double(-5)])])
+        XCTAssertFalse(made.isError, "\(made)")
+        let hall = try await graph("Town Hall", host)
+        XCTAssertEqual(hall.inputValues["floors"], .int(3))
+        XCTAssertEqual(hall.inputs.first { $0.id == "wallColor" }.map(hall.value(of:)), .color(SIMD4(0.2, 0.4, 0.6, 1)))
+        let scene = await host.readSnapshot(), object = try XCTUnwrap(scene.objects.values.first { $0.name == "Town Hall" })
+        XCTAssertEqual(object.transform.translation, SIMD3(20, 0, -5))
+        XCTAssertEqual(object.kind.meshData?.materialSlots.compactMap { $0.flatMap { scene.materials[$0]?.baseColorFactor } }, [.one], "White keeps the colors as they are")
+        for (bad, word) in [(["floors": .int(0)], "1 to 64"), (["windows": .int(3)], "no “windows”")] as [([String: JSONValue], String)] {
+            let answer = await tools.callTool(name: "building_add", arguments: bad)
+            XCTAssertTrue(answer.isError && "\(answer)".contains(word), "\(answer)")
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.objects.count, scene.objects.count)
+        let second = await tools.callTool(name: "building_add", arguments: [:])
+        XCTAssertFalse(second.isError, "\(second)")
+        let end = await host.readSnapshot()
+        XCTAssertEqual(end.materials.count, scene.materials.count, "Buildings share one material")
+    }
 }

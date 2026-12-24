@@ -175,7 +175,7 @@ struct GeometryNodeSettings: View {
                 } else {
                 GeometryValueControl(title: setting.label, value: graph?.setting(setting.key, of: node) ?? node.setting(setting.key), range: range(setting), choices: setting.choices,
                                      reference: setting.reference.map { $0 == .object ? .object : $0 == .curve ? .curve : .collection },
-                                     help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: 62,
+                                     help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: node.kind == .group ? 86 : 62,
                                      host: host, editor: editor) { value, moving in change(setting.key, value, moving) }
                 }
             }

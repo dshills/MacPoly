@@ -34,7 +34,10 @@ struct GeometryPartRunner {
             guard sets.isEmpty else { throw problem("There are only copies here. Choose Every Copy, or add Realize Instances before it.") }
             return Outcome(mesh: .empty(id: id), sets: [], held: .init())
         }
-        return each.placed ? try placed(mesh, held, &budget) : try surfaces(mesh, held, &budget)
+        var result = each.placed ? try placed(mesh, held, &budget) : try surfaces(mesh, held, &budget)
+        // Copies that come along with a surface are not parts of it. They pass through.
+        result.sets = sets + result.sets
+        return result
     }
 
     private func problem(_ text: String) -> PolyCoreError { .invalidOperation("“\(node.name)” runs once for each part. \(text)") }
@@ -200,7 +203,7 @@ struct GeometryPartRunner {
         var columns: [String: FieldColumn] = [:]
         for source in each.settings.values { if let name = source.name { columns[name] = try onFaces(name) } }
 
-        var pieces: [StoredValueFlow.Part] = [], sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(shared: held.shared), triangles = 0
+        var pieces: [StoredValueFlow.Part] = [], sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(rows: held.rows, shared: held.shared), triangles = 0
         for (number, faces) in groups.enumerated() {
             try Task.checkCancellation()
             let first = faces[0]
@@ -273,7 +276,7 @@ struct GeometryPartRunner {
                 try limited(order.count)
             }
             guard !alone || count * count <= 200_000_000 else { throw problem("This surface has too many faces for that many parts. Use a simpler surface.") }
-            var sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(shared: held.shared), triangles = 0
+            var sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(rows: held.rows, shared: held.shared), triangles = 0
             for (settings, own) in zip(order, members) {
                 var source = MeshHandle.empty(id: id), values: StoredMeshValues?
                 if alone {

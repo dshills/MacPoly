@@ -48,7 +48,7 @@ struct GeometrySceneNodes {
         case .translateInstances, .rotateInstances, .scaleInstances, .switchGeometry, .boundingBox, .convexHull: true
         case .deleteGeometry, .separateGeometry: node.setting("domain") == .string("instance")
         case .storeValue: true
-        case .group: node.each?.part == .copy
+        case .group: node.each != nil
         default: false
         }
     }

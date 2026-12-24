@@ -166,6 +166,16 @@ final class GeometryBuildingTests: XCTestCase {
         XCTAssertEqual(bounds(try build(["floors": .int(9)])).max.y, 28.8, accuracy: 0.4)
     }
 
+    func testItStaysLightEnoughForGames() throws {
+        let result = try build()
+        func triangles(_ mesh: MeshHandle) -> Int { ModifierStackEvaluator.derivedTriangleCount(of: mesh) }
+        let shown = triangles(result.mesh) + result.instanceSets.reduce(0) { $0 + triangles($1.prototype) * $1.placements.count }
+        let kept = triangles(result.mesh) + result.instanceSets.reduce(0) { $0 + triangles($1.prototype) }
+        XCTAssertLessThan(shown, 14_000, "\(shown)")
+        XCTAssertLessThan(kept, 2_500, "Equal windows share a mesh: \(kept)")
+        print("building triangles shown \(shown) kept \(kept)")
+    }
+
     func testEveryWindowCanBeDifferentAndEqualOnesAreShared() throws {
         // With or without a balcony, lit or dark, on front or side, and one door.
         XCTAssertTrue((6...9).contains(try build().instanceSets.count))
