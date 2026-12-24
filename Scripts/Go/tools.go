@@ -1172,6 +1172,47 @@ func (t Tools) MotionCache(settings MotionCacheTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_cache", settings)
 }
 
+// AssetLibraryTool holds the settings of Tools.AssetLibrary.
+type AssetLibraryTool struct {
+	// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+	Action string `json:"action"`
+	// use: name or ID from list. Required for use.
+	Asset *string `json:"asset,omitempty"`
+	// mark: who made it.
+	Author *string `json:"author,omitempty"`
+	// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+	Catalog *string `json:"catalog,omitempty"`
+	// mark and unmark: name or ID of a collection.
+	Collection *string `json:"collection,omitempty"`
+	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+	Library *string `json:"library,omitempty"`
+	// mark and unmark: name or ID of a material.
+	Material *string `json:"material,omitempty"`
+	// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
+	Method *string `json:"method,omitempty"`
+	// use: direction the surface there faces. Default is up.
+	Normal *Vector `json:"normal,omitempty"`
+	// use: mesh object that gets a material. mark and unmark: the object.
+	Object *string `json:"object,omitempty"`
+	// use: point in world meters that a model stands on. Default is the middle of the ground.
+	Position *Vector `json:"position,omitempty"`
+	// list: words that all have to appear in the name, tags, catalog, author or project.
+	Search *string `json:"search,omitempty"`
+	// use: material slot of the object, from 0. Default 0.
+	Slot *int `json:"slot,omitempty"`
+	// mark: a short description.
+	Summary *string `json:"summary,omitempty"`
+	// mark: words to find it by.
+	Tags []string `json:"tags,omitempty"`
+	// mark and unmark: true for the sky, light and finish of the scene.
+	World *bool `json:"world,omitempty"`
+}
+
+// AssetLibrary: Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
+	return t.scene.Tool("asset_library", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.

@@ -880,6 +880,41 @@ export interface MotionCacheTool {
   readonly upAxis?: "automatic" | "y" | "z";
 }
 
+export interface AssetLibraryTool {
+  /** list finds assets, use adds one here, mark offers something of this project, unmark takes that back. */
+  readonly action: "list" | "use" | "mark" | "unmark";
+  /** use: name or ID from list. Required for use. */
+  readonly asset?: string;
+  /** mark: who made it. */
+  readonly author?: string;
+  /** list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
+  readonly catalog?: string;
+  /** mark and unmark: name or ID of a collection. */
+  readonly collection?: string;
+  /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
+  readonly library?: string;
+  /** mark and unmark: name or ID of a material. */
+  readonly material?: string;
+  /** use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. */
+  readonly method?: "reuse" | "append" | "link";
+  /** use: direction the surface there faces. Default is up. */
+  readonly normal?: Vector;
+  /** use: mesh object that gets a material. mark and unmark: the object. */
+  readonly object?: string;
+  /** use: point in world meters that a model stands on. Default is the middle of the ground. */
+  readonly position?: Vector;
+  /** list: words that all have to appear in the name, tags, catalog, author or project. */
+  readonly search?: string;
+  /** use: material slot of the object, from 0. Default 0. */
+  readonly slot?: number;
+  /** mark: a short description. */
+  readonly summary?: string;
+  /** mark: words to find it by. */
+  readonly tags?: readonly string[];
+  /** mark and unmark: true for the sky, light and finish of the scene. */
+  readonly world?: boolean;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -5958,6 +5993,11 @@ export class Tools {
   /** Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys. */
   motionCache(settings: MotionCacheTool): Promise<ToolReply> {
     return this.session.tool("motion_cache", settings);
+  }
+
+  /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
+    return this.session.tool("asset_library", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

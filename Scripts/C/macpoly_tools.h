@@ -1102,6 +1102,46 @@ static inline mp_tool_reply mp_tool_motion_cache(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
+    const char *action; /* Required. list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark. */
+    const char *asset; /* use: name or ID from list. Required for use. */
+    const char *author; /* mark: who made it. */
+    const char *catalog; /* list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
+    const char *collection; /* mark and unmark: name or ID of a collection. */
+    const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
+    const char *material; /* mark and unmark: name or ID of a material. */
+    const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
+    mp_vector normal; /* use: direction the surface there faces. Default is up. */
+    const char *object; /* use: mesh object that gets a material. mark and unmark: the object. */
+    mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
+    const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
+    mp_integer slot; /* use: material slot of the object, from 0. Default 0. */
+    const char *summary; /* mark: a short description. */
+    mp_texts tags; /* mark: words to find it by. */
+    mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
+} mp_tool_asset_library_settings;
+/* Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "asset", settings.asset);
+    mp_set_text(&w, "author", settings.author);
+    mp_set_text(&w, "catalog", settings.catalog);
+    mp_set_text(&w, "collection", settings.collection);
+    mp_set_text(&w, "library", settings.library);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "method", settings.method);
+    mp_set_vector(&w, "normal", settings.normal);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_text(&w, "search", settings.search);
+    mp_set_integer(&w, "slot", settings.slot);
+    mp_set_text(&w, "summary", settings.summary);
+    mp_set_texts(&w, "tags", settings.tags);
+    mp_set_flag(&w, "world", settings.world);
+    return mp_tool(scene, "asset_library", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */

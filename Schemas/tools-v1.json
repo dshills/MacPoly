@@ -2853,6 +2853,108 @@
       "summary" : "Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys."
     },
     {
+      "changes" : true,
+      "name" : "asset_library",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "list finds assets, use adds one here, mark offers something of this project, unmark takes that back.",
+            "enum" : [
+              "list",
+              "use",
+              "mark",
+              "unmark"
+            ],
+            "type" : "string"
+          },
+          "asset" : {
+            "description" : "use: name or ID from list. Required for use.",
+            "type" : "string"
+          },
+          "author" : {
+            "description" : "mark: who made it.",
+            "type" : "string"
+          },
+          "catalog" : {
+            "description" : "list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.",
+            "type" : "string"
+          },
+          "collection" : {
+            "description" : "mark and unmark: name or ID of a collection.",
+            "type" : "string"
+          },
+          "library" : {
+            "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
+            "type" : "string"
+          },
+          "material" : {
+            "description" : "mark and unmark: name or ID of a material.",
+            "type" : "string"
+          },
+          "method" : {
+            "description" : "use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.",
+            "enum" : [
+              "reuse",
+              "append",
+              "link"
+            ],
+            "type" : "string"
+          },
+          "normal" : {
+            "description" : "use: direction the surface there faces. Default is up.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "use: mesh object that gets a material. mark and unmark: the object.",
+            "type" : "string"
+          },
+          "position" : {
+            "description" : "use: point in world meters that a model stands on. Default is the middle of the ground.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "search" : {
+            "description" : "list: words that all have to appear in the name, tags, catalog, author or project.",
+            "type" : "string"
+          },
+          "slot" : {
+            "description" : "use: material slot of the object, from 0. Default 0.",
+            "type" : "integer"
+          },
+          "summary" : {
+            "description" : "mark: a short description.",
+            "type" : "string"
+          },
+          "tags" : {
+            "description" : "mark: words to find it by.",
+            "items" : {
+              "description" : "Tag",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "world" : {
+            "description" : "mark and unmark: true for the sky, light and finish of the scene.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {

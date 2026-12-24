@@ -642,6 +642,28 @@ class Tools:
         """
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, normal: Vector | None = None, object: str | None = None, position: Vector | None = None, search: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+
+        action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
+        asset: use: name or ID from list. Required for use.
+        author: mark: who made it.
+        catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+        collection: mark and unmark: name or ID of a collection.
+        library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+        material: mark and unmark: name or ID of a material.
+        method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
+        normal: use: direction the surface there faces. Default is up.
+        object: use: mesh object that gets a material. mark and unmark: the object.
+        position: use: point in world meters that a model stands on. Default is the middle of the ground.
+        search: list: words that all have to appear in the name, tags, catalog, author or project.
+        slot: use: material slot of the object, from 0. Default 0.
+        summary: mark: a short description.
+        tags: mark: words to find it by.
+        world: mark and unmark: true for the sky, light and finish of the scene.
+        """
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "normal": normal, "object": object, "position": position, "search": search, "slot": slot, "summary": summary, "tags": tags, "world": world})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 

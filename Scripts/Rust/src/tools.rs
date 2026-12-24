@@ -1514,6 +1514,63 @@ impl Fields for MotionCacheTool<'_> {
     }
 }
 
+/// The settings of `Tools::asset_library`.
+#[derive(Clone, Copy, Default)]
+pub struct AssetLibraryTool<'a> {
+    /// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+    pub action: &'a str,
+    /// use: name or ID from list. Required for use.
+    pub asset: Option<&'a str>,
+    /// mark: who made it.
+    pub author: Option<&'a str>,
+    /// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+    pub catalog: Option<&'a str>,
+    /// mark and unmark: name or ID of a collection.
+    pub collection: Option<&'a str>,
+    /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+    pub library: Option<&'a str>,
+    /// mark and unmark: name or ID of a material.
+    pub material: Option<&'a str>,
+    /// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
+    pub method: Option<&'a str>,
+    /// use: direction the surface there faces. Default is up.
+    pub normal: Option<Vector>,
+    /// use: mesh object that gets a material. mark and unmark: the object.
+    pub object: Option<&'a str>,
+    /// use: point in world meters that a model stands on. Default is the middle of the ground.
+    pub position: Option<Vector>,
+    /// list: words that all have to appear in the name, tags, catalog, author or project.
+    pub search: Option<&'a str>,
+    /// use: material slot of the object, from 0. Default 0.
+    pub slot: Option<i64>,
+    /// mark: a short description.
+    pub summary: Option<&'a str>,
+    /// mark: words to find it by.
+    pub tags: Option<&'a [&'a str]>,
+    /// mark and unmark: true for the sky, light and finish of the scene.
+    pub world: Option<bool>,
+}
+impl Fields for AssetLibraryTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("asset", &self.asset);
+        out.optional("author", &self.author);
+        out.optional("catalog", &self.catalog);
+        out.optional("collection", &self.collection);
+        out.optional("library", &self.library);
+        out.optional("material", &self.material);
+        out.optional("method", &self.method);
+        out.optional("normal", &self.normal);
+        out.optional("object", &self.object);
+        out.optional("position", &self.position);
+        out.optional("search", &self.search);
+        out.optional("slot", &self.slot);
+        out.optional("summary", &self.summary);
+        out.optional("tags", &self.tags);
+        out.optional("world", &self.world);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -10225,6 +10282,11 @@ impl Tools<'_> {
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
     pub fn motion_cache(&self, settings: MotionCacheTool) -> Result<ToolReply> {
         self.0.tool("motion_cache", &settings)
+    }
+
+    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
+        self.0.tool("asset_library", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
