@@ -109,6 +109,9 @@ final class ApprovedScriptTests: XCTestCase {
         }
         let short = try XCTUnwrap(opening(", needs=[\"document.edit\"]", "scene.add_material(\"Oak\")").unclearNeeds)
         XCTAssertTrue(short.contains("material.edit (line 3, add_material)"), short)
+        // A text has a find of its own, so this list is long enough.
+        XCTAssertNil(opening(", needs=[\"document.edit\"]", "print(\"a b\".find(\"b\"), scene.add(\"A\"))").unclearNeeds)
+        XCTAssertNil(script("#include \"macpoly.hpp\"\nint main() {\n    return macpoly::run(\"T\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        std::string text = \"ab\";\n        if (text.find(\"b\") == 1) scene.add(\"A\", \"cube\");\n    });\n}\n", .cpp).unclearNeeds)
     }
 
     func testTheListStaysSmall() {

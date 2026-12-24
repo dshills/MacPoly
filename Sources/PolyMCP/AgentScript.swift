@@ -27,7 +27,8 @@ public struct AgentScript: Sendable, Equatable {
         guard needs.isCertain else {
             return "MacPoly cannot tell from the text what this script will ask for, so the person could not see it either. Open the project once, and write the permissions there as a plain list, as the examples in script_guide do."
         }
-        let missing = needs.missing
+        // Others only look like ours by their name. The person may see the short list, and the script stops if it does need more.
+        let missing = needs.surelyMissing
         guard missing.isEmpty else {
             return "The script would stop partway, because its list leaves out what its calls need: "
                 + missing.map { "\($0.permission.rawValue) (line \($0.line)\($0.call.map { ", " + $0 } ?? ""))" }.joined(separator: ", ") + ". Add this to its list of permissions."
