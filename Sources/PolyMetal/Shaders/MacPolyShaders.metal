@@ -3140,7 +3140,8 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
-            float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
+            // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
+            float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;

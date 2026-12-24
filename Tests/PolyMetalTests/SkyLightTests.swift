@@ -130,4 +130,46 @@ final class SkyLightTests: XCTestCase {
             }
         }
     }
+
+    /// The ray traced picture is the measure of what is right.
+    @MainActor
+    func testPreparedLightIsCloserToTheTracer() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device)
+        for preset in [EnvironmentPreset.imperialTwilight, .auroraNight] {
+            var scene = spheres(preset)
+            // Only the sky lights the spheres, so that nothing else can hide a difference.
+            for id in scene.objects.keys { if case .light = scene.objects[id]!.kind { scene.objects[id]!.viewportVisible = false; scene.objects[id]!.renderVisible = false } }
+            let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride: .lookAt(eye: SIMD3(0, 0, 9), target: .zero, aspectRatio: 2))
+            let traced = try tracer.renderFrame(packet: packet, width: 960, height: 480, settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 6, enableDenoiser: false)).rgba8SRGBBytes
+            // Squares of 10 pixels are averaged first, because the traced picture has grain. Only squares inside the four roughest spheres count. Rows count from the top of the picture, so glass comes first.
+            func off(_ bytes: [UInt8], row: Int) -> Double {
+                var sum = 0.0, count = 0
+                for column in 4..<8 { for y in -3..<3 { for x in -3..<3 { for c in 0..<3 {
+                    let left = 105 + Int(Double(column) * 107) + x * 10, top = 79 + row * 107 + y * 10
+                    var canvas = 0, right = 0
+                    for v in top..<(top + 10) { for u in left..<(left + 10) {
+                        canvas += Int(bytes[(v * 960 + u) * 4 + 2 - c]); right += Int(traced[(v * 960 + u) * 4 + c])
+                    } }
+                    sum += abs(Double(canvas - right)) / 100; count += 1
+                } } } }
+                return sum / Double(count)
+            }
+            let direct = try shoot(packet, prepared: false), prepared = try shoot(packet, prepared: true)
+            for (name, row) in [("glass", 0), ("lacquer", 1), ("matte", 2), ("metal", 3)] {
+                let before = off(direct, row: row), after = off(prepared, row: row)
+                print("SkyLight \(preset) \(name): \(before) from the tracer, then \(after)")
+                // The canvas bends light in glass once and the tracer twice, so neither light can come close.
+                if name != "glass" { XCTAssertLessThan(after, before, "\(preset) \(name)") }
+            }
+            if let folder = ProcessInfo.processInfo.environment["MACPOLY_SKY_PICTURES"] {
+                for (name, bytes, swap) in [("sky-direct", direct, true), ("sky-prepared", prepared, true), ("sky-traced", traced, false)] {
+                    var rgba = bytes
+                    if swap { for i in stride(from: 0, to: rgba.count, by: 4) { rgba.swapAt(i, i + 2) } }
+                    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: rgba, width: 960, height: 480, transparentBackground: false)
+                        .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(preset)-\(name).png"))
+                }
+            }
+        }
+    }
 }
