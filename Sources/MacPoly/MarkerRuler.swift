@@ -68,7 +68,9 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
     var colors = StudioColors(0, 0, 0, 0)
     private(set) var selected: UUID?
     private var press: (from: CGPoint, id: UUID, start: [ActionMarker], moved: Bool)?
-    private var popover: NSPopover?
+    private(set) var popover: NSPopover?
+    /// The marker the popover belongs to.
+    private var edited: UUID?
 
     init(editor: DocumentEditorState, source: TimelineSource) {
         self.editor = editor
@@ -111,6 +113,10 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
     private func hit(_ p: CGPoint) -> UUID? { flags().last { $0.rect.insetBy(dx: -3, dy: -4).contains(p) }?.marker.id }
 
     func refresh() {
+        // The popover stays with its marker when the frame changes in it, or the timeline moves.
+        if let popover, popover.isShown, let edited {
+            if let place = anchor(edited) { if popover.positioningRect != place { popover.positioningRect = place } } else { popover.close() }
+        }
         setAccessibilityChildren(flags().map { flag in
             let element = NSAccessibilityElement()
             element.setAccessibilityParent(self)
@@ -279,15 +285,24 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         return menu
     }
 
+    /// The visible part of a flag, or the end of the lane nearest to a flag that is out of sight.
+    private func anchor(_ id: UUID) -> CGRect? {
+        guard let flag = rect(of: id) else { return nil }
+        let shown = flag.intersection(bounds)
+        return shown.width >= 1 ? shown : CGRect(x: flag.midX < bounds.midX ? 0 : max(0, bounds.maxX - 1), y: flag.minY, width: 1, height: flag.height)
+    }
+
     private func edit(_ id: UUID) {
-        guard let rect = rect(of: id) else { return }
+        guard let place = anchor(id) else { return }
         popover?.close()
         let next = NSPopover()
         next.behavior = .transient
         next.contentViewController = NSHostingController(rootView: MarkerForm(editor: editor, clipID: clip.id, id: id) { [weak next] in next?.close() }
             .environment(\.studioColors, colors))
-        next.show(relativeTo: rect.intersection(bounds).isEmpty ? bounds : rect.intersection(bounds), of: self, preferredEdge: .maxY)
+        // Above the lane (this view is flipped), so that the strips and keys below stay in sight.
+        next.show(relativeTo: place, of: self, preferredEdge: .minY)
         popover = next
+        edited = id
     }
 }
 

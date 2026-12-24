@@ -18,7 +18,6 @@ struct StripsPanel: View {
                     ScrollView(.vertical) {
                         HStack(alignment: .top, spacing: 0) {
                             VStack(spacing: 0) {
-                                Color.clear.frame(height: StripRows.lane)
                                 ForEach(layers.reversed()) { layer in
                                     StripLayerName(layer: layer, tool: tool, editor: editor).frame(height: StripRows.height)
                                 }

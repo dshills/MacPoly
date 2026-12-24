@@ -5,11 +5,9 @@ import SwiftUI
 /// Rows of the Strips tab. The top row is the top layer, which plays over the ones below it.
 enum StripRows {
     static let height: CGFloat = 44
-    /// Free space above the layers. A strip that lands here gets a layer of its own.
-    static let lane: CGFloat = 24
 
-    static func height(layers: Int) -> CGFloat { lane + CGFloat(layers) * height }
-    static func top(_ layer: Int, of layers: Int) -> CGFloat { lane + CGFloat(layers - 1 - layer) * height }
+    static func height(layers: Int) -> CGFloat { CGFloat(layers) * height }
+    static func top(_ layer: Int, of layers: Int) -> CGFloat { CGFloat(layers - 1 - layer) * height }
 }
 
 /// Draws the strips beside the layer names, and turns the pointer and keys into `StripEdit`s.
@@ -29,6 +27,8 @@ final class StripCanvasNSView: NSView {
     private var hover: (id: UUID, part: Part)?
     /// Where a drag snapped to another strip, a marker or the playhead.
     private var snapLine: Int64?
+    /// The layers before a drag. A strip pulled above the top one gets a layer of its own.
+    private var layersBefore = 0
 
     init(editor: DocumentEditorState, tool: StripTool) {
         self.editor = editor
@@ -37,7 +37,7 @@ final class StripCanvasNSView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Strips")
-        setAccessibilityHelp("Drag a strip to move it. Drag its ends to trim it and its top corners to fade it.")
+        setAccessibilityHelp("Drag a strip to move it, or above the top layer to give it a new one. Drag its ends to trim it and its top corners to fade it.")
         setAccessibilityIdentifier("macpoly.strips.canvas")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
@@ -128,13 +128,6 @@ final class StripCanvasNSView: NSView {
         for index in layers.indices {
             ink.withAlphaComponent(0.09).setFill()
             CGRect(x: 0, y: StripRows.top(index, of: layers.count) + StripRows.height - 0.5, width: bounds.width, height: 1).fill()
-        }
-        if case .drag(_, _, .body, _) = press {
-            let lane = NSBezierPath(roundedRect: CGRect(x: 4, y: 3, width: bounds.width - 8, height: StripRows.lane - 6), xRadius: 6, yRadius: 6)
-            lane.setLineDash([4, 3], count: 2, phase: 0)
-            accent.withAlphaComponent(0.7).setStroke()
-            lane.stroke()
-            text("Drop here for a new layer", size: 10.5, color: .secondaryLabelColor).draw(at: CGPoint(x: 14, y: 5))
         }
         let anySolo = layers.contains(where: \.solo)
         for (index, layer) in layers.enumerated() {
@@ -280,6 +273,7 @@ final class StripCanvasNSView: NSView {
             guard hypot(p.x - from.x, p.y - from.y) > 3, let strip = clip?.strip(id) else { return }
             let copies = part == .body && event.modifierFlags.contains(.option)
             let label = copies ? "Duplicate Strip" : part == .body ? "Move Strip" : part == .start || part == .end ? "Trim Strip" : "Fade Strip"
+            layersBefore = layers.count
             guard tool.begin(label, editor: editor) else { press = .none; return }
             press = .drag(from, strip, part, copies: copies)
         }
@@ -313,7 +307,7 @@ final class StripCanvasNSView: NSView {
             let moved = byEnd ? end - strip.end : start - strip.start
             let words = "Frame \(frames(strip.start + moved)) to \(frames(strip.end + moved))"
             if copies { tool.update(.duplicate([strip.id], ticks: moved), readout: { _ in "Copy at \(words.lowercased())" }, editor: editor) }
-            else { tool.update(.move(ids, ticks: moved, layers: rows(from: from, to: p), keepsEmptyLayers: true), readout: { _ in words }, editor: editor) }
+            else { tool.update(.move(ids, ticks: moved, layers: rows(from: from, to: p), keepsEmptyLayers: true), readout: { [layersBefore] in words + (($0.action?.layers.count ?? 0) > layersBefore ? " · New layer" : "") }, editor: editor) }
         case .start, .end:
             let edge: StripEdge = part == .start ? .start : .end
             let at = snap((part == .start ? strip.start : strip.end) + shift, ignoring: [strip.id], free: free)
@@ -346,7 +340,7 @@ final class StripCanvasNSView: NSView {
         toolTip = switch found?.part {
         case .start?, .end?: "Drag to trim"
         case .fadeIn?, .fadeOut?: "Drag to fade"
-        case .body?: "Drag to move. Option-drag makes a copy. Double-click to edit the keys."
+        case .body?: "Drag to move, or above the top layer for a new one. Option-drag makes a copy. Double-click to edit the keys."
         case nil: nil
         }
         switch found?.part {
