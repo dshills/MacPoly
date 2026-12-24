@@ -2887,6 +2887,45 @@ inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_stru
     return found;
 }
 
+inline bool ptSolid(device const PTMaterial& mat, bool calibrated) {
+    return (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u &&
+        (calibrated || saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x)) <= 0.05f);
+}
+
+// The other surfaces in the place of a shadow ray's hit. Each one takes its share of the light and the order doesn't
+// matter, so one search finds them all.
+struct PTPlace {
+    uint count;
+    uint3 surface[7];
+    float2 at[7];
+};
+
+// Returns false when a solid surface is among them, which blocks the light.
+inline bool ptGather(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
+                     device const PTSubmeshMeta* submeshes, device const PTMaterial* materials, bool calibrated,
+                     thread const intersector<triangle_data, instancing>::result_type& hit, thread PTPlace& place) {
+    float margin = 1e-5f * (length(r.origin) + hit.distance);
+    r.min_distance = max(r.min_distance, hit.distance - margin);
+    r.max_distance = min(r.max_distance, hit.distance + margin);
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> near;
+    near.reset(r, tlas, 0xFFu, rules);
+    while (near.next()) {
+        uint3 other = uint3(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id());
+        if (all(other == uint3(hit.instance_id, hit.geometry_id, hit.primitive_id))) continue;
+        PTSubmeshMeta sm = submeshes[instances[other.x].submeshBaseIndex + min(other.y, max(instances[other.x].submeshCount, 1u) - 1u)];
+        if (!ptOverlaps(sm, other.z, submeshes)) continue;
+        if (ptSolid(materials[sm.materialIndex], calibrated)) return false;
+        if (place.count >= 7u) continue;
+        place.surface[place.count] = other;
+        place.at[place.count] = near.get_candidate_triangle_barycentric_coord();
+        ++place.count;
+    }
+    return true;
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
@@ -3380,12 +3419,8 @@ kernel void pathtrace_rows_kernel(
             float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
             for (uint maskStep = 0u; maskStep < 8u; ++maskStep) {
                 // The last surface let the ray through. Another one in the same place still counts.
-                bool settled = false;
-                if (kSettleTies && tie > 0.0f) {
-                    settled = ptSettleTie(r, tie, true, tlas, instances, submeshes, materials, hit);
-                    if (!settled) r.min_distance = tie + max(1e-4f, tie * 1e-4f);
-                }
-                if (!kSettleTies || !settled) {
+                bool passed = kSettleTies && tie > 0.0f;
+                if (!passed) {
                     hit = inter.intersect(r, tlas, 0xFFu);
                     if (hit.type != intersection_type::triangle) {
                         break;
@@ -3394,11 +3429,15 @@ kernel void pathtrace_rows_kernel(
                 inst = instances[hit.instance_id];
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
-                if (kSettleTies && !settled) {
-                    tie = ptOverlaps(sm, hit.primitive_id, submeshes) ? hit.distance : 0.0f;
-                    if (tie > 0.0f) ptSettleTie(r, tie, false, tlas, instances, submeshes, materials, hit);
-                }
+                if (kSettleTies && !passed && ptOverlaps(sm, hit.primitive_id, submeshes)) tie = hit.distance;
                 if (kSettleTies && tie > 0.0f) {
+                    if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
+                        // All surfaces here let the ray through. This was no step of its own.
+                        r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                        tie = 0.0f;
+                        --maskStep;
+                        continue;
+                    }
                     inst = instances[hit.instance_id];
                     geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                     sm = submeshes[inst.submeshBaseIndex + geomIdx];
@@ -3999,14 +4038,17 @@ kernel void pathtrace_rows_kernel(
                         occluded = (sHit.type != intersection_type::none);
                     } else {
                         intersector<triangle_data, instancing>::result_type sHit;
-                        float sTie = 0.0f;
+                        PTPlace place;
+                        place.count = 0u;
                         for (uint sStep = 0u; sStep < 8u; ++sStep) {
-                            bool settled = false;
-                            if (kSettleTies && sTie > 0.0f) {
-                                settled = ptSettleTie(sRay, sTie, true, tlas, instances, submeshes, materials, sHit);
-                                if (!settled) sRay.min_distance = sTie + max(1e-4f, sTie * 1e-4f);
-                            }
-                            if (!kSettleTies || !settled) {
+                            bool another = kSettleTies && place.count > 0u;
+                            if (another) {
+                                --place.count;
+                                sHit.instance_id = place.surface[place.count].x;
+                                sHit.geometry_id = place.surface[place.count].y;
+                                sHit.primitive_id = place.surface[place.count].z;
+                                sHit.triangle_barycentric_coord = place.at[place.count];
+                            } else {
                                 sHit = inter.intersect(sRay, tlas, 0xFFu);
                                 if (sHit.type != intersection_type::triangle) {
                                     break;
@@ -4015,14 +4057,11 @@ kernel void pathtrace_rows_kernel(
                             PTInstanceMeta sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
-                            if (kSettleTies && !settled) {
-                                sTie = ptOverlaps(sSm, sHit.primitive_id, submeshes) ? sHit.distance : 0.0f;
-                                if (sTie > 0.0f) ptSettleTie(sRay, sTie, false, tlas, instances, submeshes, materials, sHit);
-                            }
-                            if (kSettleTies && sTie > 0.0f) {
-                                sInst = instances[sHit.instance_id];
-                                sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
-                                sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
+                                (ptSolid(materials[sSm.materialIndex], calibrated) ||
+                                 !ptGather(sRay, tlas, instances, submeshes, materials, calibrated, sHit, place))) {
+                                occluded = true;
+                                break;
                             }
                             PTMaterial sMat = materials[sSm.materialIndex];
                             sMat.baseColor *= ptInstanceColor(sInst)
@@ -4035,12 +4074,12 @@ kernel void pathtrace_rows_kernel(
                                 float sAlpha = saturate(sMat.baseColor.a * texAlpha);
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
-                                    if (kSettleTies && sTie > 0.0f) continue;
+                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                                    if (kSettleTies && sTie > 0.0f) continue;
+                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
@@ -4082,7 +4121,7 @@ kernel void pathtrace_rows_kernel(
                                     occluded = true;
                                     break;
                                 }
-                                if (kSettleTies && sTie > 0.0f) continue;
+                                if (kSettleTies && place.count > 0u) continue;
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                 continue;
                             }
