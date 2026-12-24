@@ -192,8 +192,7 @@ extension DocumentEditorState {
         // A mistake shows its line in the script, not in the library.
         desk.start(.c)
         desk.text = desk.text.replacingOccurrences(of: "mp_move(ball", with: "mp_move(bell")
-        desk.start()
-        try await wait("mistake") { !desk.isRunning }
+        try await run(desk)
         guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
     }
 
@@ -212,8 +211,21 @@ extension DocumentEditorState {
         try await wait("question") { desk.question != nil }
         desk.answer(false)
         try await wait("end") { !desk.isRunning }
-        guard case .failed = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+        XCTAssertEqual(desk.result, .unchanged("The script was not run."))
         XCTAssertEqual(editor.committedSnapshot.revision, before.revision)
+
+        // Without a list of its own, it asks for what its text needs. A list worked out while it runs is asked for then.
+        for (needs, certain) in [("", true), (", needs=['document' + '.edit']", false)] {
+            desk.text = "import macpoly\nwith macpoly.script('A'\(needs)) as scene:\n    scene.selection = []\n"
+            desk.start()
+            try await wait("question") { desk.question != nil }
+            XCTAssertEqual(desk.needs?.isCertain, certain)
+            XCTAssertEqual(desk.isRunning, !certain)
+            XCTAssertEqual(desk.question, .permissions([.edit]))
+            desk.answer(false)
+            try await wait("end") { !desk.isRunning }
+            XCTAssertEqual(editor.committedSnapshot.revision, before.revision)
+        }
 
         desk.text = "import macpoly\nwith macpoly.script('A', needs=['document.edit']) as scene:\n    scene.add('B')\n    nothing()\n"
         desk.start()
@@ -291,8 +303,7 @@ extension DocumentEditorState {
         XCTAssertEqual(first.pythons?.isEmpty, false)
         await first.choosePython(at: program)
         XCTAssertEqual(first.python?.version, "3.12.1")
-        first.start()
-        try await wait("end") { !first.isRunning }
+        try await run(first)
         XCTAssertEqual(first.output.map(\.text), ["mine\n"])
 
         let second = desk()

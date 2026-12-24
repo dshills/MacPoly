@@ -11,9 +11,22 @@ struct FigureCopies {
         var id: SkeletonID
         /// The first figure and its copy.
         var figure: ObjectID, copy: ObjectID
-        var bones: [JointID: JointID], shapes: [ShapeKeyID: ShapeKeyID]
+        var bones: [JointID: JointID]
+    }
+    /// The shapes and sliders of a mesh on copied bones: the body itself, or a head of its own.
+    struct Face {
+        var copy: ObjectID
+        var shapes: [ShapeKeyID: ShapeKeyID], sliders: [UUID: UUID]
+
+        /// A slider or shape of the first face, on the copy.
+        func path(_ old: AnimatedPath) -> AnimatedPath? {
+            let element = old.channel.isFaceControl ? old.element.flatMap { sliders[$0] }
+                : old.channel == .shapeWeight ? old.element.flatMap { shapes[ShapeKeyID(rawValue: $0)]?.rawValue } : nil
+            return element.map { AnimatedPath(copy.rawValue, old.channel, element: $0, key: old.key) }
+        }
     }
     var rigs = [SkeletonID: Rig]()
+    var faces = [ObjectID: Face]()
     /// From the clips that move the first figures to those that move the copies.
     var clips = [ClipID: ClipID]()
 
@@ -51,16 +64,11 @@ extension DocumentSnapshot {
         let copy = ns.map(figure)
         guard let source = scene.skeletons[old], let carrier = source.carrier, let name = objects[copy]?.name, let before = scene.objects[figure]?.name else { return nil }
         let bones = Dictionary(uniqueKeysWithValues: source.joints.map { ($0.id, ns.map($0.id)) })
-        let first = scene.objects[figure]?.kind.meshData?.shapeKeys ?? [], shapes = Dictionary(uniqueKeysWithValues: first.map { ($0.id, ns.map($0.id)) })
-        if case .mesh(var data) = objects[copy]?.kind {
-            data.shapeKeys = first.map { ShapeKey(id: ns.map($0.id), name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
-            objects[copy]?.kind = .mesh(data)
-        }
         var rig = try ns.remap(source)
         rig.name = Self.renamed(rig.name, from: before, to: name) ?? "\(name) \(rig.name)"
         rig.carrier = RigCarrier(objectID: copy, inverse: carrier.inverse)
         skeletons[rig.id] = rig
-        return .init(id: rig.id, figure: figure, copy: copy, bones: bones, shapes: shapes)
+        return .init(id: rig.id, figure: figure, copy: copy, bones: bones)
     }
 
     /// "Hero Walk" becomes "Hero.001 Walk".
@@ -71,7 +79,16 @@ extension DocumentSnapshot {
     /// Adds the moves of the copied figures. A clip that moves several of them, such as a horse and its rider, stays one clip.
     mutating func copyMoves(of figures: inout FigureCopies, objects copies: [ObjectID: ObjectID], from source: DocumentSnapshot) {
         guard !figures.rigs.isEmpty else { return }
-        let rigs = figures.rigs, shapes = Dictionary(rigs.values.map { ($0.figure, $0) }) { a, _ in a }
+        let rigs = figures.rigs, firsts = Set(rigs.values.map(\.figure))
+        // The copies have shapes and sliders of their own already, in the same order.
+        for (old, new) in copies {
+            guard let first = source.objects[old]?.kind.meshData, let rig = first.skinBinding?.skeletonID, rigs[rig] != nil, let second = objects[new]?.kind.meshData,
+                  !first.shapeKeys.isEmpty || !first.faceControls.isEmpty else { continue }
+            figures.faces[old] = .init(copy: new, shapes: Dictionary(uniqueKeysWithValues: zip(first.shapeKeys, second.shapeKeys).map { ($0.id, $1.id) }),
+                                       sliders: Dictionary(uniqueKeysWithValues: zip(first.faceControls, second.faceControls).map { ($0.id, $1.id) }))
+        }
+        let faces = figures.faces
+        let talking = Set((source.propertyAnimation?.curves ?? []).filter { faces[ObjectID(rawValue: $0.target.owner)]?.path($0.target) != nil }.map(\.clipID))
         // The way of a figure itself stays with the first one. Otherwise both would walk in the same place.
         // On a bone, its keys say how it sits there and where it got off, so they go along.
         let ways = figures.ways(in: source)
@@ -80,7 +97,7 @@ extension DocumentSnapshot {
             case .jointTranslation(let rig, let joint): rigs[rig].flatMap { new in new.bones[joint].map { .jointTranslation(new.id, $0) } }
             case .jointRotation(let rig, let joint): rigs[rig].flatMap { new in new.bones[joint].map { .jointRotation(new.id, $0) } }
             case .jointScale(let rig, let joint): rigs[rig].flatMap { new in new.bones[joint].map { .jointScale(new.id, $0) } }
-            case .shapeKeyWeight(let id, let key): shapes[id].flatMap { new in new.shapes[key].map { .shapeKeyWeight(new.copy, $0) } }
+            case .shapeKeyWeight(let id, let key): faces[id].flatMap { new in new.shapes[key].map { .shapeKeyWeight(new.copy, $0) } }
             case .objectTranslation(let id) where !ways.contains(id): copies[id].map { .objectTranslation($0) }
             case .objectRotation(let id) where !ways.contains(id): copies[id].map { .objectRotation($0) }
             case .objectScale(let id) where !ways.contains(id): copies[id].map { .objectScale($0) }
@@ -88,16 +105,16 @@ extension DocumentSnapshot {
             }
         }
         let names = objectOrder.compactMap { id -> (String, String)? in
-            guard shapes[id] != nil, let old = source.objects[id]?.name, let new = copies[id].flatMap({ objects[$0]?.name }) else { return nil }
+            guard firsts.contains(id), let old = source.objects[id]?.name, let new = copies[id].flatMap({ objects[$0]?.name }) else { return nil }
             return (old, new)
         }
         var titles = Set(clips.values.map(\.name))
         for clip in source.clips.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) {
             // A clip made of strips plays other clips, which are copied themselves.
-            guard clip.action?.layers.isEmpty ?? true, clip.tracks.contains(where: { track in
+            guard clip.action?.layers.isEmpty ?? true, talking.contains(clip.id) || clip.tracks.contains(where: { track in
                 switch track.target {
                 case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): rigs[rig] != nil
-                case .shapeKeyWeight(let id, _): shapes[id] != nil
+                case .shapeKeyWeight(let id, _): faces[id] != nil
                 default: false
                 }
             }) else { continue }
@@ -114,8 +131,7 @@ extension DocumentSnapshot {
             action?.tweakStripID = nil
             action?.channels = channels
             let base = names.lazy.compactMap { Self.renamed(clip.name, from: $0.0, to: $0.1) }.first ?? "\(names.first?.1 ?? "Copy") \(clip.name)"
-            var title = base, number = 1
-            while titles.contains(title) { title = base + String(format: ".%03d", number); number += 1 }
+            let title = NumberedName.unused(base, among: titles)
             titles.insert(title)
             let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
             clips[made.id] = made
@@ -126,6 +142,22 @@ extension DocumentSnapshot {
         for (old, rig) in rigs {
             let playing = shown?.moves(old, in: source) == true ? shown?.id : source.skeletons[old]?.carrier?.clipID
             skeletons[rig.id]?.carrier?.clipID = playing.flatMap { figures.clips[$0] }
+        }
+    }
+
+    /// The keys of sliders and shapes go into the clips of the copies. Pasting brings them along by itself, see `following`.
+    mutating func copyFaceMotion(of figures: FigureCopies, from source: DocumentSnapshot) {
+        for curve in source.propertyAnimation?.curves ?? [] {
+            guard let clip = figures.clips[curve.clipID], let target = figures.faces[ObjectID(rawValue: curve.target.owner)]?.path(curve.target) else { continue }
+            var ids = [KeyID: KeyID]()
+            let keys = curve.keys.map { key in
+                let next = Keyframe(tick: key.tick, value: key.value, interpolation: key.interpolation, inTangent: key.inTangent, outTangent: key.outTangent)
+                ids[key.id] = next.id
+                return next
+            }
+            let id = TrackID()
+            propertyAnimation?.curves.append(PropertyCurve(id: id, clipID: clip, target: target, keys: keys, extrapolation: curve.extrapolation,
+                                                           channel: curve.channel?.copied(to: id, keys: ids)))
         }
     }
 
@@ -196,7 +228,7 @@ extension PropertyAnimation {
     /// The curves of second figures belong in their own clips.
     func following(_ figures: FigureCopies) -> PropertyAnimation {
         var result = self
-        let owners = Set(figures.rigs.values.flatMap { [$0.id.rawValue, $0.copy.rawValue] })
+        let owners = Set(figures.rigs.values.flatMap { [$0.id.rawValue, $0.copy.rawValue] }).union(figures.faces.values.map(\.copy.rawValue))
         result.curves = result.curves.map { curve in
             guard owners.contains(curve.target.owner), let clip = figures.clips[curve.clipID] else { return curve }
             return PropertyCurve(id: curve.id, clipID: clip, target: curve.target, keys: curve.keys, extrapolation: curve.extrapolation, channel: curve.channel)

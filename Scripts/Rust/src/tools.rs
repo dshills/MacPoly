@@ -1209,6 +1209,21 @@ impl Fields for ClipboardUseTool<'_> {
     }
 }
 
+/// The settings of `Tools::objects_join`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsJoinTool<'a> {
+    /// Two or more mesh objects. The others go into the first one.
+    pub objects: &'a [&'a str],
+    /// Name for the joined object. Default: the name of the first one.
+    pub new_name: Option<&'a str>,
+}
+impl Fields for ObjectsJoinTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("newName", &self.new_name);
+    }
+}
+
 /// The settings of `Tools::selection_transform`.
 #[derive(Clone, Copy, Default)]
 pub struct SelectionTransformTool<'a> {
@@ -2051,7 +2066,7 @@ pub struct AnimationEditTool<'a> {
     pub axis: Option<i64>,
     /// insert with channel: bone name or UUID. object then names the skeleton.
     pub bone: Option<&'a str>,
-    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
+    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, faceControlX, faceControlY, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
     pub channel: Option<&'a str>,
     /// Clip name or UUID, defaults to active.
     pub clip: Option<&'a str>,
@@ -2701,6 +2716,99 @@ impl Fields for CameraEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::shape_key_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct ShapeKeyEditTool<'a> {
+    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Shape key name or UUID.
+    pub shape_key: &'a str,
+    /// Share to blend. Default 1.
+    pub amount: Option<f64>,
+    /// For move_points without points: middle of the area, in the object's space.
+    pub center: Option<Vector>,
+    /// Highest weight for range, up to 10. Default: as it is.
+    pub maximum: Option<f64>,
+    /// Lowest weight for range, from -10. Default: as it is.
+    pub minimum: Option<f64>,
+    /// New name for rename.
+    pub name: Option<&'a str>,
+    /// How far the middle of the area moves.
+    pub offset: Option<Vector>,
+    /// For mute and solo. Default true.
+    pub on: Option<bool>,
+    /// Other shape key for build_on and blend. Leave out for the base shape.
+    pub other: Option<&'a str>,
+    /// Position in the list for reorder, from 0.
+    pub place: Option<i64>,
+    /// For move_points: offsets by vertex ID, as {"12": \[0, 0.1, 0\]}.
+    pub points: Option<&'a Json>,
+    /// Size of that area. The move fades out toward its edge.
+    pub radius: Option<f64>,
+    /// Objects that get the key with copy. They need the same points.
+    pub targets: Option<&'a [&'a str]>,
+}
+impl Fields for ShapeKeyEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.field("shapeKey", &self.shape_key);
+        out.optional("amount", &self.amount);
+        out.optional("center", &self.center);
+        out.optional("maximum", &self.maximum);
+        out.optional("minimum", &self.minimum);
+        out.optional("name", &self.name);
+        out.optional("offset", &self.offset);
+        out.optional("on", &self.on);
+        out.optional("other", &self.other);
+        out.optional("place", &self.place);
+        out.optional("points", &self.points);
+        out.optional("radius", &self.radius);
+        out.optional("targets", &self.targets);
+    }
+}
+
+/// The settings of `Tools::face_slider_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct FaceSliderEditTool<'a> {
+    /// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// With move: write a keyframe into this clip.
+    pub clip: Option<&'a str>,
+    /// Frame of the keyframe. Needs clip.
+    pub frame: Option<i64>,
+    /// New name for rename.
+    pub name: Option<&'a str>,
+    /// New place in the object's space for place.
+    pub position: Option<Vector>,
+    /// Shape keys for add. Default all. A left and a right key share one pad.
+    pub shape_keys: Option<&'a [&'a str]>,
+    /// Slider name or UUID. Needed for every action but add.
+    pub slider: Option<&'a str>,
+    /// Knob from -1 (left) to 1 (right) for move. Default: as it is.
+    pub x: Option<f64>,
+    /// Knob from -1 (down) to 1 (up) for move. Default: as it is.
+    pub y: Option<f64>,
+}
+impl Fields for FaceSliderEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("name", &self.name);
+        out.optional("position", &self.position);
+        out.optional("shapeKeys", &self.shape_keys);
+        out.optional("slider", &self.slider);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
 /// The settings of `Tools::mesh_paint_colors`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshPaintColorsTool<'a> {
@@ -2957,6 +3065,8 @@ pub struct GameAssetExportTool<'a> {
     pub engine: &'a str,
     /// Objects to export, each with everything below it. An empty that holds the parts makes one asset.
     pub objects: &'a [&'a str],
+    /// Write no file when one object is refused. Default false.
+    pub all_or_nothing: Option<bool>,
     /// Losses you accept, by the codes that game_asset_check reports.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
@@ -2978,6 +3088,7 @@ impl Fields for GameAssetExportTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("engine", &self.engine);
         out.field("objects", &self.objects);
+        out.optional("allOrNothing", &self.all_or_nothing);
         out.optional("allowLoss", &self.allow_loss);
         out.optional("atOrigin", &self.at_origin);
         out.optional("clips", &self.clips);
@@ -3585,7 +3696,7 @@ impl Fields for SceneDiffTool<'_> {
 /// The settings of `Tools::object_add_primitive`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddPrimitiveTool<'a> {
-    /// Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
+    /// Shape. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
     pub kind: &'a str,
     /// Cap cylinder/cone ends (default true).
     pub cap_ends: Option<bool>,
@@ -3597,15 +3708,15 @@ pub struct ObjectAddPrimitiveTool<'a> {
     pub fan: Option<bool>,
     /// Cylinder or cone height in meters.
     pub height: Option<f64>,
-    /// Torus major radius in meters.
+    /// Torus ring radius in meters.
     pub major_radius: Option<f64>,
-    /// Optional material name or UUID to assign to slot 0.
+    /// Material name or UUID.
     pub material: Option<&'a str>,
-    /// Torus minor tube radius in meters.
+    /// Torus tube radius in meters.
     pub minor_radius: Option<f64>,
-    /// Torus minor segment count.
+    /// Segments around the torus tube.
     pub minor_segments: Option<i64>,
-    /// Optional object name.
+    /// Object name.
     pub name: Option<&'a str>,
     /// Radius in meters (sphere, cylinder, cone bottom, torus major).
     pub radius: Option<f64>,
@@ -3615,19 +3726,19 @@ pub struct ObjectAddPrimitiveTool<'a> {
     pub radius_top: Option<f64>,
     /// Sphere ring count.
     pub rings: Option<i64>,
-    /// Euler XYZ rotation \[rx,ry,rz\] in degrees.
+    /// Euler XYZ \[rx,ry,rz\] in degrees.
     pub rotation_degrees: Option<Vector>,
-    /// Scale \[sx,sy,sz\] or uniform scalar.
+    /// \[sx,sy,sz\] or one number.
     pub scale: Option<&'a Json>,
     /// Plane X subdivisions.
     pub seg_x: Option<i64>,
     /// Plane Z subdivisions.
     pub seg_z: Option<i64>,
-    /// Radial/major segment count.
+    /// Segments around.
     pub segments: Option<i64>,
-    /// Cube dimensions \[x,y,z\] or uniform scalar; or plane size.
+    /// Cube size \[x,y,z\] or one number, or plane size.
     pub size: Option<&'a Json>,
-    /// World/local translation \[x,y,z\] in meters.
+    /// Place \[x,y,z\] in meters.
     pub translation: Option<Vector>,
     /// Plane width in meters.
     pub width: Option<f64>,
@@ -3665,19 +3776,19 @@ impl Fields for ObjectAddPrimitiveTool<'_> {
 pub struct ObjectAddCameraTool<'a> {
     /// Far clip distance in meters (default 1000).
     pub far_clip: Option<f64>,
-    /// 35mm-equivalent perspective focal length in mm (default 36).
+    /// 35mm-equivalent focal length in mm (default 36).
     pub focal_length_mm: Option<f64>,
-    /// Optional camera name.
+    /// Camera name.
     pub name: Option<&'a str>,
     /// Near clip distance in meters (default 0.05).
     pub near_clip: Option<f64>,
-    /// If set, creates an orthographic camera with this horizontal width in meters.
+    /// Makes an orthographic camera this many meters wide.
     pub orthographic_width: Option<f64>,
-    /// Camera world position \[x,y,z\].
+    /// Place \[x,y,z\].
     pub position: Option<Vector>,
-    /// Set as active render camera (default true).
+    /// Render through it (default true).
     pub set_active: Option<bool>,
-    /// Look-at target point \[x,y,z\] (default \[0,0,0\]).
+    /// Point \[x,y,z\] to look at (default \[0,0,0\]).
     pub target: Option<Vector>,
 }
 impl Fields for ObjectAddCameraTool<'_> {
@@ -3696,29 +3807,29 @@ impl Fields for ObjectAddCameraTool<'_> {
 /// The settings of `Tools::object_add_light`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddLightTool<'a> {
-    /// Whether light casts shadows.
+    /// Cast shadows.
     pub casts_shadows: Option<bool>,
     /// Linear RGB color \[r,g,b\] (default \[1,1,1\]).
     pub color: Option<Vector>,
-    /// Height of an area light in meters (default 1.5).
+    /// Area: height in meters (default 1.5).
     pub height: Option<f64>,
-    /// Spot light inner cone angle in degrees (default 20).
+    /// Spot: inner cone in degrees (default 20).
     pub inner_cone_degrees: Option<f64>,
     /// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
     pub intensity: Option<f64>,
     /// Light kind. One of: directional, point, spot, area.
     pub kind: Option<&'a str>,
-    /// Optional light name.
+    /// Light name.
     pub name: Option<&'a str>,
-    /// Spot light outer cone angle in degrees (default 35).
+    /// Spot: outer cone in degrees (default 35).
     pub outer_cone_degrees: Option<f64>,
-    /// Light world position \[x,y,z\].
+    /// Place \[x,y,z\].
     pub position: Option<Vector>,
-    /// Optional finite attenuation range in meters for punctual lights.
+    /// Point and spot: how far the light reaches in meters.
     pub range: Option<f64>,
-    /// Target point \[x,y,z\] the light aims toward (default \[0,0,0\]).
+    /// Point \[x,y,z\] to aim at (default \[0,0,0\]).
     pub target: Option<Vector>,
-    /// Width of an area light in meters (default 2).
+    /// Area: width in meters (default 2).
     pub width: Option<f64>,
 }
 impl Fields for ObjectAddLightTool<'_> {
@@ -3794,7 +3905,7 @@ pub struct ObjectDuplicateTool<'a> {
     pub linked: Option<bool>,
     /// Optional name for the duplicated object.
     pub new_name: Option<&'a str>,
-    /// Translation offset \[dx,dy,dz\] applied to the duplicate.
+    /// How far to move the copy \[dx,dy,dz\] in meters (default: not at all).
     pub offset: Option<Vector>,
 }
 impl Fields for ObjectDuplicateTool<'_> {
@@ -3912,9 +4023,9 @@ pub struct MeshExtrudeTool<'a> {
     pub object: &'a str,
     /// Angle tolerance when using faceDirection (default 35).
     pub angle_tolerance_degrees: Option<f64>,
-    /// Optional custom extrusion direction vector \[dx,dy,dz\].
+    /// Direction \[dx,dy,dz\] instead of the normals.
     pub custom_direction: Option<Vector>,
-    /// AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
+    /// Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.
     pub face_direction: Option<&'a str>,
     /// Explicit face IDs to extrude.
     pub face_i_ds: Option<&'a [usize]>,
@@ -4084,57 +4195,57 @@ pub struct ModifierAddTool<'a> {
     pub kind: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Bevel: angle threshold in degrees (default 30).
+    /// Bevel: smallest angle in degrees (default 30).
     pub angle_degrees: Option<f64>,
-    /// Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). One of: x, y, z.
+    /// Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z.
     pub axis: Option<&'a str>,
     /// Try both projection directions (default true).
     pub bidirectional: Option<bool>,
-    /// Mirror: bisect negative side before mirroring (default true).
+    /// Mirror: cut off the negative side first (default true).
     pub bisect: Option<bool>,
-    /// Boolean modifier op. One of: union, difference, intersect.
+    /// Boolean operation. One of: union, difference, intersect.
     pub boolean_op: Option<&'a str>,
     /// Weld only connected vertices.
     pub connected_only: Option<bool>,
     /// Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point.
     pub corner: Option<&'a str>,
-    /// Array: total copy count (default 3). curveArray with count spacing (default 8).
+    /// Array: copies in all (default 3). curveArray: with count spacing (default 8).
     pub count: Option<i64>,
-    /// Solidify: generate connecting rim faces (default true).
+    /// Solidify: close the rim (default true).
     pub create_rim: Option<bool>,
     /// curve and curveArray: meters along the curve before the start (default 0).
     pub curve_offset: Option<f64>,
-    /// SimpleDeform mode. One of: twist, bend, taper.
+    /// simpleDeform mode. One of: twist, bend, taper.
     pub deform_mode: Option<&'a str>,
     /// curveArray: meters between copies with distance spacing (default 1).
     pub distance: Option<f64>,
-    /// Enable modifier immediately (default true).
+    /// Turned on (default true).
     pub enabled: Option<bool>,
-    /// SimpleDeform taper factor or Smooth factor \[0..1\].
+    /// simpleDeform taper or smooth strength, 0 to 1.
     pub factor: Option<f64>,
     /// Bevel: edge filter. One of: all, angle, sharp, weight.
     pub filter: Option<&'a str>,
     /// curveArray: meters between fitted copies (default 0). Negative overlaps them.
     pub gap: Option<f64>,
-    /// Smooth modifier Laplacian iterations 1..50 (default 3).
+    /// Smooth: passes, 1 to 50 (default 3).
     pub iterations: Option<i64>,
     /// Preserve sharp edges.
     pub keep_sharp: Option<bool>,
-    /// Control index in the fitted 2 by 2 by 2 cage, 0 through 7.
+    /// Lattice: corner of the 2 by 2 by 2 cage, 0 to 7.
     pub lattice_index: Option<i64>,
-    /// Control displacement in lattice coordinates.
+    /// Lattice: how far that corner moves.
     pub lattice_offset: Option<Vector>,
-    /// Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget.
+    /// Subdivide: levels (0-32, default 1), within the mesh budget.
     pub levels: Option<i64>,
-    /// Maximum surface search distance. Zero is unlimited.
+    /// Longest search distance. 0 is unlimited.
     pub max_distance: Option<f64>,
-    /// Remesh max grid resolution 16..192 (default 96).
+    /// Remesh: largest grid, 16 to 192 (default 96).
     pub max_resolution: Option<i64>,
-    /// Optional custom modifier name.
+    /// Modifier name.
     pub name: Option<&'a str>,
     /// Project along the negative axis.
     pub negative_direction: Option<bool>,
-    /// Displace 3D fBM noise frequency scale (default 2.5).
+    /// Displace: noise frequency (default 2.5).
     pub noise_scale: Option<f64>,
     /// Normal weighting. One of: faceArea, cornerAngle, faceAreaAndAngle.
     pub normal_mode: Option<&'a str>,
@@ -4142,9 +4253,9 @@ pub struct ModifierAddTool<'a> {
     pub normal_threshold: Option<f64>,
     /// Weight from 1 to 100.
     pub normal_weight: Option<f64>,
-    /// Displace noise octaves 1..8 (default 4).
+    /// Displace: octaves, 1 to 8 (default 4).
     pub octaves: Option<i64>,
-    /// Array: per-copy translation offset \[dx,dy,dz\].
+    /// Array: step per copy \[dx,dy,dz\].
     pub offset: Option<Vector>,
     /// Same as booleanOp. One of: union, difference, intersection.
     pub operation: Option<&'a str>,
@@ -4156,19 +4267,19 @@ pub struct ModifierAddTool<'a> {
     pub preserve_boundaries: Option<bool>,
     /// Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
     pub profile: Option<f64>,
-    /// Decimate modifier target face ratio 0.02..1.0 (default 0.5).
+    /// Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
     pub ratio: Option<f64>,
-    /// Wireframe modifier: replace original faces with struts (default true).
+    /// Wireframe: struts replace the faces (default true).
     pub replace_original: Option<bool>,
     /// curve and curveArray: turn around the curve in degrees (default 0).
     pub roll_degrees: Option<f64>,
-    /// Array: per-copy Euler rotation \[rx,ry,rz\] in degrees.
+    /// Array: turn per copy \[rx,ry,rz\] in degrees.
     pub rotation_degrees: Option<Vector>,
-    /// Array: per-copy scale \[sx,sy,sz\].
+    /// Array: scale per copy \[sx,sy,sz\].
     pub scale: Option<Vector>,
-    /// Screw modifier helical axial pitch in meters (default 0.0).
+    /// Spin (screw): rise in meters (default 0).
     pub screw_offset: Option<f64>,
-    /// Displace deterministic seed (default 421).
+    /// Displace: seed (default 421).
     pub seed: Option<i64>,
     /// Bevel: segment count (default 2).
     pub segments: Option<i64>,
@@ -4176,13 +4287,13 @@ pub struct ModifierAddTool<'a> {
     pub solidify_offset: Option<f64>,
     /// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
-    /// Screw modifier angular steps 3..128 (default 24).
+    /// Spin (screw): steps, 3 to 128 (default 24).
     pub steps: Option<i64>,
-    /// Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
+    /// Displace: meters. Shrinkwrap and lattice: 0 to 1.
     pub strength: Option<f64>,
     /// curve: scale the mesh to the whole length of the curve (default false).
     pub stretch: Option<bool>,
-    /// Shrinkwrap offset along the target normal.
+    /// Shrinkwrap: distance from the surface.
     pub surface_offset: Option<f64>,
     /// Same as targetObject.
     pub target: Option<&'a str>,
@@ -4192,13 +4303,13 @@ pub struct ModifierAddTool<'a> {
     pub thickness: Option<f64>,
     /// Surface attribute. One of: uv, normal, mask, materialSlot.
     pub transfer_channel: Option<&'a str>,
-    /// Subdivide: optional reduced viewport levels.
+    /// Subdivide: levels in the viewport.
     pub viewport_levels: Option<i64>,
-    /// Remesh modifier voxel size in meters (default 0.08).
+    /// Remesh: voxel size in meters (default 0.08).
     pub voxel_size: Option<f64>,
-    /// Mirror: weld center seam vertices (default true).
+    /// Mirror: join the seam (default true).
     pub weld_center: Option<bool>,
-    /// Mirror: center weld tolerance in meters (default 0.001).
+    /// Mirror: how close points join, in meters (default 0.001).
     pub weld_tolerance: Option<f64>,
     /// Bevel: width in meters (default 0.05).
     pub width: Option<f64>,
@@ -4372,9 +4483,9 @@ pub struct MaterialCreateTool<'a> {
     pub metallic: Option<f64>,
     /// Material name.
     pub name: Option<&'a str>,
-    /// 3D procedural pattern spatial frequency in \[0.05..100\] (default 2.5).
+    /// Pattern frequency, 0.05 to 100 (default 2.5).
     pub pattern_scale: Option<f64>,
-    /// Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
+    /// Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
     pub preset: Option<&'a str>,
     /// Roughness factor in \[0, 1\].
     pub roughness: Option<f64>,
@@ -4384,7 +4495,7 @@ pub struct MaterialCreateTool<'a> {
     pub subsurface_color: Option<Vector>,
     /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
-    /// Glass/dielectric transmission factor in \[0, 1\].
+    /// Light through glass, 0 to 1.
     pub transmission: Option<f64>,
 }
 impl Fields for MaterialCreateTool<'_> {
@@ -4549,37 +4660,37 @@ impl Fields for PoseEvaluateTool<'_> {
 pub struct RenderFrameTool<'a> {
     /// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
     pub aov_dir: Option<&'a str>,
-    /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
+    /// f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
     pub aperture_f_stop: Option<f64>,
-    /// Path tracer maximum bounces (1-16, default 6).
+    /// Path tracer bounces (1-16, default 6).
     pub bounces: Option<i64>,
-    /// Optional camera object name or UUID.
+    /// Camera name or UUID.
     pub camera: Option<&'a str>,
-    /// Optional clip name or UUID.
+    /// Clip name or UUID.
     pub clip: Option<&'a str>,
-    /// Enable À-Trous wavelet denoiser for path tracer (default true).
+    /// Path tracer: remove noise (default true).
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
+    /// Focus distance in meters. Defaults to the camera's, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
     /// Render height in pixels (16-4096, default 512).
     pub height: Option<i64>,
-    /// Include inline MCP image content block (default true).
+    /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
     /// Optional file path to save the rendered PNG.
     pub output_path: Option<&'a str>,
     /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
-    /// Raster spatial supersampling count: 1 or 4 (default 1).
+    /// Raster samples: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
-    /// Transparent alpha background (default false).
+    /// Transparent background (default false).
     pub transparent: Option<bool>,
     /// Render width in pixels (16-4096, default 512).
     pub width: Option<i64>,
@@ -4610,13 +4721,13 @@ impl Fields for RenderFrameTool<'_> {
 /// The settings of `Tools::render_multiview_contact_sheet`.
 #[derive(Clone, Copy, Default)]
 pub struct RenderMultiviewContactSheetTool<'a> {
-    /// Optional clip name or UUID.
+    /// Clip name or UUID.
     pub clip: Option<&'a str>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Total contact sheet height in pixels (default 1024).
+    /// Whole height in pixels (default 1024).
     pub height: Option<i64>,
-    /// Include inline MCP image content block (default true).
+    /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
     /// Optional file path to save the contact sheet PNG.
     pub output_path: Option<&'a str>,
@@ -4624,7 +4735,7 @@ pub struct RenderMultiviewContactSheetTool<'a> {
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
-    /// Total contact sheet width in pixels (default 1024).
+    /// Whole width in pixels (default 1024).
     pub width: Option<i64>,
 }
 impl Fields for RenderMultiviewContactSheetTool<'_> {
@@ -4751,13 +4862,13 @@ impl Fields for ExportUsdzTool<'_> {
 /// The settings of `Tools::mesh_boolean`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshBooleanTool<'a> {
-    /// Primary target mesh object name or UUID (modified in place).
+    /// Mesh to change, by name or UUID.
     pub object_a: &'a str,
-    /// Secondary operand/cutter mesh object name or UUID.
+    /// Second mesh or cutter, by name or UUID.
     pub object_b: &'a str,
     /// Boolean operation to perform. One of: union, difference, intersection.
     pub operation: &'a str,
-    /// Delete objectB after Boolean completes (default false).
+    /// Delete objectB afterwards (default false).
     pub delete_b: Option<bool>,
 }
 impl Fields for MeshBooleanTool<'_> {
@@ -5262,7 +5373,7 @@ pub struct ShapeKeySetWeightTool<'a> {
     pub object: &'a str,
     /// Shape key name or UUID.
     pub shape_key: &'a str,
-    /// Target blend weight in \[0, 1\].
+    /// Weight inside the range of the key.
     pub weight: f64,
 }
 impl Fields for ShapeKeySetWeightTool<'_> {
@@ -5677,25 +5788,25 @@ impl Fields for DeliverAssetPackageTool<'_> {
 /// The settings of `Tools::object_add_rounded_box`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddRoundedBoxTool<'a> {
-    /// Corner fillet radius in meters (default 0.22).
+    /// Radius of the rounded edges in meters (default 0.22).
     pub bevel_radius: Option<f64>,
-    /// Box depth along Z in meters (default 1.6).
+    /// Along Z in meters (default 1.6).
     pub depth: Option<f64>,
-    /// Box height along Y in meters (default 1.2).
+    /// Along Y in meters (default 1.2).
     pub height: Option<f64>,
-    /// Optional material name or UUID to assign.
+    /// Material name or UUID.
     pub material: Option<&'a str>,
-    /// Optional object name (default 'RoundedBox').
+    /// Object name (default 'RoundedBox').
     pub name: Option<&'a str>,
-    /// Euler XYZ rotation \[rx, ry, rz\] in degrees.
+    /// Euler XYZ \[rx,ry,rz\] in degrees.
     pub rotation_degrees: Option<Vector>,
-    /// Scale \[sx, sy, sz\].
+    /// \[sx,sy,sz\].
     pub scale: Option<Vector>,
-    /// Fillet smoothness segments 1..6 (default 3).
+    /// Segments across each rounded edge, 1 to 6 (default 3).
     pub segments: Option<i64>,
-    /// World translation \[x, y, z\] in meters.
+    /// Place \[x,y,z\] in meters.
     pub translation: Option<Vector>,
-    /// Box width along X in meters (default 2.0).
+    /// Along X in meters (default 2).
     pub width: Option<f64>,
 }
 impl Fields for ObjectAddRoundedBoxTool<'_> {
@@ -6088,21 +6199,21 @@ impl Fields for SceneAlignAndDistributeTool<'_> {
 /// The settings of `Tools::camera_frame_subject`.
 #[derive(Clone, Copy, Default)]
 pub struct CameraFrameSubjectTool<'a> {
-    /// Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).
+    /// Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
     pub azimuth_degrees: Option<f64>,
-    /// Optional existing camera name or UUID to update (creates a new camera if omitted).
+    /// Camera to change, by name or UUID. Without it a new one is made.
     pub camera: Option<&'a str>,
     /// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
     pub distance_scale: Option<f64>,
-    /// Vertical elevation angle in degrees (-60..85, default 24).
+    /// Angle above the ground in degrees (-60 to 85, default 24).
     pub elevation_degrees: Option<f64>,
-    /// Perspective focal length in mm (default 50).
+    /// Focal length in mm (default 50).
     pub focal_length_mm: Option<f64>,
-    /// Camera name when creating a new camera (default 'HeroCamera').
+    /// Name of a new camera (default 'HeroCamera').
     pub name: Option<&'a str>,
-    /// Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes).
+    /// Object names or UUIDs (default: all visible meshes except a studio backdrop).
     pub objects: Option<&'a [&'a str]>,
-    /// Set as the active render camera (default true).
+    /// Render through it (default true).
     pub set_active: Option<bool>,
 }
 impl Fields for CameraFrameSubjectTool<'_> {
@@ -8551,9 +8662,9 @@ impl Fields for ObjectAddRoseWindowTool<'_> {
 /// The settings of `Tools::scene_auto_place_on_ground`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneAutoPlaceOnGroundTool<'a> {
-    /// Target floor elevation in meters (default 0.0).
+    /// Height of the ground in meters (default 0).
     pub ground_y: Option<f64>,
-    /// Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects.
+    /// Objects to set down. Without it, all mesh objects except flat ones.
     pub objects: Option<&'a [&'a str]>,
 }
 impl Fields for SceneAutoPlaceOnGroundTool<'_> {
@@ -12222,6 +12333,11 @@ impl Tools<'_> {
         self.0.tool("clipboard_use", &settings)
     }
 
+    /// Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
+    pub fn objects_join(&self, settings: ObjectsJoinTool) -> Result<ToolReply> {
+        self.0.tool("objects_join", &settings)
+    }
+
     /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
     pub fn selection_transform(&self, settings: SelectionTransformTool) -> Result<ToolReply> {
         self.0.tool("selection_transform", &settings)
@@ -12392,6 +12508,16 @@ impl Tools<'_> {
         self.0.tool("camera_edit", &settings)
     }
 
+    /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    pub fn shape_key_edit(&self, settings: ShapeKeyEditTool) -> Result<ToolReply> {
+        self.0.tool("shape_key_edit", &settings)
+    }
+
+    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    pub fn face_slider_edit(&self, settings: FaceSliderEditTool) -> Result<ToolReply> {
+        self.0.tool("face_slider_edit", &settings)
+    }
+
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
         self.0.tool("mesh_paint_colors", &settings)
@@ -12427,7 +12553,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_check", &settings)
     }
 
-    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     pub fn game_asset_export(&self, settings: GameAssetExportTool) -> Result<ToolReply> {
         self.0.tool("game_asset_export", &settings)
     }
@@ -12522,12 +12648,12 @@ impl Tools<'_> {
         self.0.tool("scene_diff", &settings)
     }
 
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus.
     pub fn object_add_primitive(&self, settings: ObjectAddPrimitiveTool) -> Result<ToolReply> {
         self.0.tool("object_add_primitive", &settings)
     }
 
-    /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+    /// Add a camera at `position` that looks at `target`.
     pub fn object_add_camera(&self, settings: ObjectAddCameraTool) -> Result<ToolReply> {
         self.0.tool("object_add_camera", &settings)
     }
@@ -12547,7 +12673,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
@@ -12632,7 +12758,7 @@ impl Tools<'_> {
         self.0.tool("uv_unwrap_and_pack", &settings)
     }
 
-    /// Create a PBR 2.0 material with optional studio preset and custom property overrides.
+    /// Create a material, from a preset or your own values.
     pub fn material_create(&self, settings: MaterialCreateTool) -> Result<ToolReply> {
         self.0.tool("material_create", &settings)
     }
@@ -12642,7 +12768,7 @@ impl Tools<'_> {
         self.0.tool("material_assign", &settings)
     }
 
-    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
     pub fn environment_set(&self, settings: EnvironmentSetTool) -> Result<ToolReply> {
         self.0.tool("environment_set", &settings)
     }
@@ -12672,7 +12798,7 @@ impl Tools<'_> {
         self.0.tool("render_frame", &settings)
     }
 
-    /// Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+    /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
     pub fn render_multiview_contact_sheet(&self, settings: RenderMultiviewContactSheetTool) -> Result<ToolReply> {
         self.0.tool("render_multiview_contact_sheet", &settings)
     }
@@ -12697,7 +12823,7 @@ impl Tools<'_> {
         self.0.tool("export_usdz", &settings)
     }
 
-    /// Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+    /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     pub fn mesh_boolean(&self, settings: MeshBooleanTool) -> Result<ToolReply> {
         self.0.tool("mesh_boolean", &settings)
     }
@@ -12782,7 +12908,7 @@ impl Tools<'_> {
         self.0.tool("shape_key_add", &settings)
     }
 
-    /// Set the blend weight \[0, 1\] on an existing shape key (morph target) of a mesh object.
+    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
     pub fn shape_key_set_weight(&self, settings: ShapeKeySetWeightTool) -> Result<ToolReply> {
         self.0.tool("shape_key_set_weight", &settings)
     }
@@ -12862,7 +12988,7 @@ impl Tools<'_> {
         self.0.tool("deliver_asset_package", &settings)
     }
 
-    /// Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+    /// Add a closed box with rounded edges and a UV map.
     pub fn object_add_rounded_box(&self, settings: ObjectAddRoundedBoxTool) -> Result<ToolReply> {
         self.0.tool("object_add_rounded_box", &settings)
     }
@@ -12922,7 +13048,7 @@ impl Tools<'_> {
         self.0.tool("scene_align_and_distribute", &settings)
     }
 
-    /// Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+    /// Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
     pub fn camera_frame_subject(&self, settings: CameraFrameSubjectTool) -> Result<ToolReply> {
         self.0.tool("camera_frame_subject", &settings)
     }
@@ -13272,7 +13398,7 @@ impl Tools<'_> {
         self.0.tool("object_add_rose_window", &settings)
     }
 
-    /// Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+    /// Set mesh objects on the ground, so that nothing floats or sinks in. One undo step.
     pub fn scene_auto_place_on_ground(&self, settings: SceneAutoPlaceOnGroundTool) -> Result<ToolReply> {
         self.0.tool("scene_auto_place_on_ground", &settings)
     }

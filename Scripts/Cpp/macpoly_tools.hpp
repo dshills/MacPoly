@@ -95,6 +95,8 @@ public:
     mp_tool_reply visibility_change(mp_tool_visibility_change_settings settings) const { auto reply = mp_tool_visibility_change(raw, settings); check(raw); return reply; }
     /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
     mp_tool_reply clipboard_use(mp_tool_clipboard_use_settings settings) const { auto reply = mp_tool_clipboard_use(raw, settings); check(raw); return reply; }
+    /// Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
+    mp_tool_reply objects_join(mp_tool_objects_join_settings settings) const { auto reply = mp_tool_objects_join(raw, settings); check(raw); return reply; }
     /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
     mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
     /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
@@ -163,6 +165,10 @@ public:
     mp_tool_reply volume_bake(mp_tool_volume_bake_settings settings) const { auto reply = mp_tool_volume_bake(raw, settings); check(raw); return reply; }
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
     mp_tool_reply camera_edit(mp_tool_camera_edit_settings settings) const { auto reply = mp_tool_camera_edit(raw, settings); check(raw); return reply; }
+    /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    mp_tool_reply shape_key_edit(mp_tool_shape_key_edit_settings settings) const { auto reply = mp_tool_shape_key_edit(raw, settings); check(raw); return reply; }
+    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    mp_tool_reply face_slider_edit(mp_tool_face_slider_edit_settings settings) const { auto reply = mp_tool_face_slider_edit(raw, settings); check(raw); return reply; }
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     mp_tool_reply mesh_paint_colors(mp_tool_mesh_paint_colors_settings settings) const { auto reply = mp_tool_mesh_paint_colors(raw, settings); check(raw); return reply; }
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -177,7 +183,7 @@ public:
     mp_tool_reply game_asset_set(mp_tool_game_asset_set_settings settings) const { auto reply = mp_tool_game_asset_set(raw, settings); check(raw); return reply; }
     /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
     mp_tool_reply game_asset_check(mp_tool_game_asset_check_settings settings = {}) const { auto reply = mp_tool_game_asset_check(raw, settings); check(raw); return reply; }
-    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
     /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
     mp_tool_reply game_asset_hollow(mp_tool_game_asset_hollow_settings settings) const { auto reply = mp_tool_game_asset_hollow(raw, settings); check(raw); return reply; }
@@ -215,9 +221,9 @@ public:
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
     /// Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
     mp_tool_reply scene_diff(mp_tool_scene_diff_settings settings = {}) const { auto reply = mp_tool_scene_diff(raw, settings); check(raw); return reply; }
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus.
     mp_tool_reply object_add_primitive(mp_tool_object_add_primitive_settings settings) const { auto reply = mp_tool_object_add_primitive(raw, settings); check(raw); return reply; }
-    /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+    /// Add a camera at `position` that looks at `target`.
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
     /// Add a directional, point, spot or area light aimed at `target`.
     mp_tool_reply object_add_light(mp_tool_object_add_light_settings settings = {}) const { auto reply = mp_tool_object_add_light(raw, settings); check(raw); return reply; }
@@ -225,7 +231,7 @@ public:
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
     /// Set or offset an object's translation, rotationDegrees, and/or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
     /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }
@@ -259,11 +265,11 @@ public:
     mp_tool_reply uv_project(mp_tool_uv_project_settings settings) const { auto reply = mp_tool_uv_project(raw, settings); check(raw); return reply; }
     /// Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
     mp_tool_reply uv_unwrap_and_pack(mp_tool_uv_unwrap_and_pack_settings settings) const { auto reply = mp_tool_uv_unwrap_and_pack(raw, settings); check(raw); return reply; }
-    /// Create a PBR 2.0 material with optional studio preset and custom property overrides.
+    /// Create a material, from a preset or your own values.
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
     /// Assign a material (by name or UUID, or null to clear) to an object's material slot.
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
-    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
     /// Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
     mp_tool_reply clip_action(mp_tool_clip_action_settings settings) const { auto reply = mp_tool_clip_action(raw, settings); check(raw); return reply; }
@@ -275,7 +281,7 @@ public:
     mp_tool_reply pose_evaluate(mp_tool_pose_evaluate_settings settings = {}) const { auto reply = mp_tool_pose_evaluate(raw, settings); check(raw); return reply; }
     /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
     mp_tool_reply render_frame(mp_tool_render_frame_settings settings = {}) const { auto reply = mp_tool_render_frame(raw, settings); check(raw); return reply; }
-    /// Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+    /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }
@@ -285,7 +291,7 @@ public:
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
     /// Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
-    /// Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+    /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
     /// Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut.
     mp_tool_reply mesh_bisect(mp_tool_mesh_bisect_settings settings) const { auto reply = mp_tool_mesh_bisect(raw, settings); check(raw); return reply; }
@@ -319,7 +325,7 @@ public:
     mp_tool_reply rig_add_ik(mp_tool_rig_add_ik_settings settings) const { auto reply = mp_tool_rig_add_ik(raw, settings); check(raw); return reply; }
     /// Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
     mp_tool_reply shape_key_add(mp_tool_shape_key_add_settings settings) const { auto reply = mp_tool_shape_key_add(raw, settings); check(raw); return reply; }
-    /// Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
     mp_tool_reply shape_key_set_weight(mp_tool_shape_key_set_weight_settings settings) const { auto reply = mp_tool_shape_key_set_weight(raw, settings); check(raw); return reply; }
     /// Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.
     mp_tool_reply geo_nodes_create_scatter(mp_tool_geo_nodes_create_scatter_settings settings) const { auto reply = mp_tool_geo_nodes_create_scatter(raw, settings); check(raw); return reply; }
@@ -351,7 +357,7 @@ public:
     mp_tool_reply import_fbx(mp_tool_import_fbx_settings settings) const { auto reply = mp_tool_import_fbx(raw, settings); check(raw); return reply; }
     /// One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.
     mp_tool_reply deliver_asset_package(mp_tool_deliver_asset_package_settings settings) const { auto reply = mp_tool_deliver_asset_package(raw, settings); check(raw); return reply; }
-    /// Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+    /// Add a closed box with rounded edges and a UV map.
     mp_tool_reply object_add_rounded_box(mp_tool_object_add_rounded_box_settings settings = {}) const { auto reply = mp_tool_object_add_rounded_box(raw, settings); check(raw); return reply; }
     /// Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis.
     mp_tool_reply object_add_gear(mp_tool_object_add_gear_settings settings = {}) const { auto reply = mp_tool_object_add_gear(raw, settings); check(raw); return reply; }
@@ -375,7 +381,7 @@ public:
     mp_tool_reply rig_add_articulated_character(mp_tool_rig_add_articulated_character_settings settings = {}) const { auto reply = mp_tool_rig_add_articulated_character(raw, settings); check(raw); return reply; }
     /// Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.
     mp_tool_reply scene_align_and_distribute(mp_tool_scene_align_and_distribute_settings settings) const { auto reply = mp_tool_scene_align_and_distribute(raw, settings); check(raw); return reply; }
-    /// Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+    /// Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
     mp_tool_reply camera_frame_subject(mp_tool_camera_frame_subject_settings settings = {}) const { auto reply = mp_tool_camera_frame_subject(raw, settings); check(raw); return reply; }
     /// Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).
     mp_tool_reply export_stl(mp_tool_export_stl_settings settings) const { auto reply = mp_tool_export_stl(raw, settings); check(raw); return reply; }
@@ -515,7 +521,7 @@ public:
     mp_tool_reply object_add_pipe_organ(mp_tool_object_add_pipe_organ_settings settings = {}) const { auto reply = mp_tool_object_add_pipe_organ(raw, settings); check(raw); return reply; }
     /// Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material).
     mp_tool_reply object_add_rose_window(mp_tool_object_add_rose_window_settings settings = {}) const { auto reply = mp_tool_object_add_rose_window(raw, settings); check(raw); return reply; }
-    /// Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+    /// Set mesh objects on the ground, so that nothing floats or sinks in. One undo step.
     mp_tool_reply scene_auto_place_on_ground(mp_tool_scene_auto_place_on_ground_settings settings = {}) const { auto reply = mp_tool_scene_auto_place_on_ground(raw, settings); check(raw); return reply; }
     /// Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview.
     mp_tool_reply render_pathtraced_contact_sheet(mp_tool_render_pathtraced_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_pathtraced_contact_sheet(raw, settings); check(raw); return reply; }

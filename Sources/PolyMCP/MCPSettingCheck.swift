@@ -32,7 +32,7 @@ extension MCPToolRegistry {
         )
     }
 
-    private static func closest(to name: String, in known: Set<String>) -> String? {
+    static func closest(to name: String, in known: Set<String>) -> String? {
         if let usual = otherNames[name]?.first(where: known.contains) { return usual }
         let plain = simplified(name)
         let ranked = known.map { ($0, distance(plain, simplified($0))) }.min { ($0.1, $0.0) < ($1.1, $1.0) }
