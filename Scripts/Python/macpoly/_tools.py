@@ -81,8 +81,8 @@ class Tools:
         """
         return self._run('geo_nodes_get', {"object": object})
 
-    def geo_nodes_apply_starter(self, *, object: str, starter: Literal["vine", "fence", "scatterAvoiding"], remove_keys: bool | None = None, source: str | None = None) -> Any:
-        """Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+    def geo_nodes_apply_starter(self, *, object: str, starter: Literal["vine", "fence", "scatterAvoiding", "building"], remove_keys: bool | None = None, source: str | None = None) -> Any:
+        """Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
 
         object: Mesh object name or UUID.
         starter: Starter graph
@@ -95,7 +95,7 @@ class Tools:
         """Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.
 
         object: Mesh object name or UUID.
-        steps: Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+        steps: Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
         remove_keys: Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
         """
         return self._run('geo_nodes_edit_graph', {"object": object, "steps": steps, "removeKeys": remove_keys})
@@ -177,6 +177,31 @@ class Tools:
         object: Mesh object name or UUID.
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
+
+    def building_add(self, *, balconies: float | None = None, depth: float | None = None, floors: int | None = None, front: int | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
+        """Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+
+        balconies: Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+        depth: Depth in meters. By default 8.
+        floors: Number of floors. By default 5.
+        front: Windows in a row on the front and back. By default 5.
+        ground_color: Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
+        height: Height of one floor in meters. By default 3.2.
+        lights: Share of the windows that are lit, 0 to 1. By default 0.35.
+        name: Name of the new object. By default Building.
+        panes_across: Panes of glass side by side in a window. By default 2.
+        panes_down: Panes of glass above each other in a window. By default 1.
+        position: Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+        seed: Another number puts balconies and lights elsewhere. By default 4.
+        side: Windows in a row on each side. By default 3.
+        simple: True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+        trim_color: Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].
+        wall_color: Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].
+        width: Width of the front in meters. By default 12.
+        window_height: Height of a window in meters. By default 1.7.
+        window_width: Width of a window in meters. By default 1.2.
+        """
+        return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
     def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
@@ -781,6 +806,28 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
+    def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+
+        to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
+        clip: Name or UUID of the move. Needed when the source has more than one.
+        dry_run: Only tell how the bones match and what the result would be. Default false.
+        end_frame: Last frame of the source to use. Default its last.
+        faces_forward: Turn the move so that it begins the way the character faces. Default true.
+        fps: Frames per second of the new clip. Default as in the source, up to 60.
+        from_: Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+        loops: Whether the move starts again. By default the clip or its poses tell.
+        matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
+        name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        plant_feet: Hold standing feet to the floor. Default true.
+        replace: Make a clip anew that already has this name. Default false.
+        start_frame: First frame of the source to use. Default its first.
+        tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
+        travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
+        """
+        return self._run('move_transfer', {"to": to, "clip": clip, "dryRun": dry_run, "endFrame": end_frame, "facesForward": faces_forward, "fps": fps, "from": from_, "loops": loops, "matches": matches, "name": name, "path": path, "plantFeet": plant_feet, "replace": replace, "startFrame": start_frame, "tempo": tempo, "travel": travel})
+
     def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
         """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
 
@@ -1060,7 +1107,7 @@ class Tools:
         return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
     def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
-        """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+        """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
         objects: The meshes to color, in one undo step.
@@ -1126,6 +1173,19 @@ class Tools:
         world: mark and unmark: true for the sky, light and finish of the scene.
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "normal": normal, "object": object, "position": position, "search": search, "slot": slot, "summary": summary, "tags": tags, "world": world})
+
+    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
+        """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+
+        action: attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.
+        bone: attach and pick_up: name or ID of the bone, such as Hand.R.
+        character: Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+        clip: Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+        frame: pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+        object: Name or ID of the object to attach. Required except for list.
+        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
+        """
+        return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
     def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -1365,6 +1425,18 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
 
+    def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
+        """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+
+        object: Mesh object name or UUID.
+        triangles: Triangles to end with. The result has this many or up to a few fewer.
+        only_tell: Answer with the counts and change nothing (default false).
+        protect: Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+        protection: From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+        symmetric: Keep left and right alike when they are (default true).
+        """
+        return self._run('mesh_budget', {"object": object, "triangles": triangles, "onlyTell": only_tell, "protect": protect, "protection": protection, "symmetric": symmetric})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -1446,7 +1518,7 @@ class Tools:
         color: Linear RGB color [r,g,b] (default [1,1,1]).
         height: Height of an area light in meters (default 1.5).
         inner_cone_degrees: Spot light inner cone angle in degrees (default 20).
-        intensity: Intensity (lux for directional, candela for point/spot).
+        intensity: Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
         kind: Light kind.
         name: Optional light name.
         outer_cone_degrees: Spot light outer cone angle in degrees (default 35).
@@ -1478,15 +1550,16 @@ class Tools:
         """
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def object_duplicate(self, *, object: str, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+    def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
+        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 
         object: Object name or UUID to duplicate.
+        alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: Translation offset [dx,dy,dz] applied to the duplicate.
         """
-        return self._run('object_duplicate', {"object": object, "linked": linked, "newName": new_name, "offset": offset})
+        return self._run('object_duplicate', {"object": object, "alongside": alongside, "linked": linked, "newName": new_name, "offset": offset})
 
     def object_reparent(self, *, object: str, parent: str | None = None, preserve_world: bool | None = None) -> Any:
         """Reparent an object under another object (or null for scene root) while optionally preserving world transform.
@@ -1750,7 +1823,7 @@ class Tools:
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
     def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None) -> Any:
-        """Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+        """Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
         background_color: Linear RGB background color [r,g,b].
@@ -4882,7 +4955,7 @@ class Tools:
         """
         return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
 
-    def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
+    def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_bone: str | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
         """Add an object constraint, or edit an existing Child Of by constraintID.
 
         kind: Constraint kind.
@@ -4898,6 +4971,7 @@ class Tools:
         phase_degrees: Initial orbit angle phase in degrees (default 0.0).
         radius: Orbit radius in meters for orbitAround (default 3.0).
         speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
+        target_bone: Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
         target_object: Target name or UUID, required for a new Child Of.
         track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
         up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
@@ -4905,7 +4979,7 @@ class Tools:
         use_y: Follow the target on Y (default true).
         use_z: Follow the target on Z (default true).
         """
-        return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
+        return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetBone": target_bone, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
 
     def constraint_list(self, *, object: str) -> Any:
         """List all active Object Constraints on an object.

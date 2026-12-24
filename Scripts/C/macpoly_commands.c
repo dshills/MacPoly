@@ -354,6 +354,26 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
     return result;
 }
 
+mp_mesh_reduce_result mp_cmd_mesh_reduce(mp_scene *scene, mp_mesh_reduce_fields fields) {
+    mp_mesh_reduce_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_long(&w, "triangles", fields.triangles);
+    mp_put_texts(&w, "protect", fields.protect, false);
+    if (fields.protection.set) mp_put_double(&w, "protection", fields.protection.value);
+    if (fields.symmetric.set) mp_put_bool(&w, "symmetric", fields.symmetric.value);
+    const mp_json *reply = mp_command(scene, "mesh.reduce", mp_end(&w));
+    if (!reply) return result;
+    result.vertex_count = (long)mp_value(mp_get(reply, "vertexCount"));
+    result.edge_count = (long)mp_value(mp_get(reply, "edgeCount"));
+    result.face_count = (long)mp_value(mp_get(reply, "faceCount"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    result.before = (long)mp_value(mp_get(reply, "before"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields) {
     mp_mesh_layers_result result = {0};
     if (mp_failed(scene)) return result;
@@ -500,6 +520,64 @@ mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
     const mp_json *reply = mp_command(scene, "rigs.list", mp_end(&w));
     if (!reply) return result;
     result.rigs = mp_get(reply, "rigs");
+    return result;
+}
+
+mp_object_attach_to_bone_result mp_cmd_object_attach_to_bone(mp_scene *scene, mp_object_attach_to_bone_fields fields) {
+    mp_object_attach_to_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.attachToBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_pick_up_result mp_cmd_object_pick_up(mp_scene *scene, mp_object_pick_up_fields fields) {
+    mp_object_pick_up_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.pickUp", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_let_go_result mp_cmd_object_let_go(mp_scene *scene, mp_object_let_go_fields fields) {
+    mp_object_let_go_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.letGo", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_detach_from_bone_result mp_cmd_object_detach_from_bone(mp_scene *scene, mp_object_detach_from_bone_fields fields) {
+    mp_object_detach_from_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.detachFromBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
 
@@ -660,6 +738,41 @@ mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fiel
     const mp_json *reply = mp_command(scene, "motion.check", mp_end(&w));
     if (!reply) return result;
     result.clips = mp_get(reply, "clips");
+    return result;
+}
+
+mp_motion_transfer_result mp_cmd_motion_transfer(mp_scene *scene, mp_motion_transfer_fields fields) {
+    mp_motion_transfer_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "sourceSkeletonID", fields.source_skeleton_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_text(&w, "tempo", fields.tempo, false);
+    mp_put_text(&w, "travel", fields.travel, false);
+    if (fields.faces_forward.set) mp_put_bool(&w, "facesForward", fields.faces_forward.value);
+    if (fields.plant_feet.set) mp_put_bool(&w, "plantFeet", fields.plant_feet.value);
+    if (fields.loops.set) mp_put_bool(&w, "loops", fields.loops.value);
+    if (fields.start_frame.set) mp_put_long(&w, "startFrame", fields.start_frame.value);
+    if (fields.end_frame.set) mp_put_long(&w, "endFrame", fields.end_frame.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    mp_put_texts(&w, "bones", fields.bones, false);
+    mp_put_texts(&w, "sourceBones", fields.source_bones, false);
+    mp_put_texts(&w, "stillBones", fields.still_bones, false);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "motion.transfer", mp_end(&w));
+    if (!reply) return result;
+    result.clip_id = mp_text(mp_get(reply, "clipID"));
+    result.name = mp_text(mp_get(reply, "name"));
+    result.frames = (long)mp_value(mp_get(reply, "frames"));
+    result.fps = (long)mp_value(mp_get(reply, "fps"));
+    result.loops = mp_get(reply, "loops") && mp_get(reply, "loops")->flag;
+    result.speed = (double)mp_value(mp_get(reply, "speed"));
+    result.feet_planted = mp_get(reply, "feetPlanted") && mp_get(reply, "feetPlanted")->flag;
+    result.matches = mp_get(reply, "matches");
+    result.findings = mp_take_texts(scene, mp_get(reply, "findings"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
 
@@ -1187,6 +1300,7 @@ void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_put_double(&w, "thickness", settings.thickness);
     if (settings.depth.set) mp_put_double(&w, "depth", settings.depth.value);
+    if (settings.individual.set) mp_put_bool(&w, "individual", settings.individual.value);
     edit(object, parts, "inset", mp_end(&w));
 }
 

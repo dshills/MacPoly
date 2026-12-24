@@ -22,6 +22,14 @@ A script asks for each kind of access, and MacPoly shows you the list. This cove
 
 Safe mode in **Edit → Extensions…** also stops scripts.
 
+## Sizes, turns and colors
+
+- Lengths are in meters and Y is up. An object's position is its origin, which is the middle of a basic shape.
+- Every basic shape is **2 m** wide, and a cube, sphere, cylinder or cone is 2 m high. A scale of 0.5 makes a cube of 1 m, and at a height of 0.5 it stands on the floor.
+- A rotation is three numbers, the degrees around X, Y and Z, or a quaternion of four: x, y, z, w. Go, Rust, C++ and C take the quaternion.
+- Colors are linear red, green and blue from 0 to 1, not 0 to 255. A fourth number is the opacity.
+- In Python, names use underscores, such as `base_color`. In TypeScript they are written as `baseColor`.
+
 ## All of MacPoly's tools
 
 Commands cover objects, meshes, materials, modifiers, smoke, fire and fog, compositing, and the keys, curves and markers of animation. For everything else, such as lights, animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
@@ -50,6 +58,12 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
 
 The **light** example does the same work in all six.
 
+Three more examples, in Python and TypeScript, are good places to start:
+
+- **crates** makes ten wooden crates of different sizes, turns and shades.
+- **hero** adds a character with a walk and writes it for Godot.
+- **picture** sets up a floor, a ball, a light and a camera, and renders a picture.
+
 ## Scripts that an AI agent writes
 
 A script you run yourself is a normal program with your own rights. A script that an agent writes runs in a sandbox instead. It can work on the project, and that is all:
@@ -72,7 +86,7 @@ import macpoly
 
 with macpoly.script("Make a table", needs=["document.edit", "material.edit"]) as scene:
     oak = scene.add_material("Oak", base_color=(0.62, 0.42, 0.24, 1), roughness=0.5)
-    top = scene.add("Top", "cube", position=(0, 0.75, 0), scale=(1.2, 0.04, 0.7))
+    top = scene.add("Top", "cube", position=(0, 0.75, 0), scale=(0.6, 0.02, 0.35))
     top.set_material(oak)
 ```
 
@@ -85,7 +99,7 @@ import { run } from "macpoly";
 
 await run("Make a table", ["document.edit"], async (scene) => {
   const top = await scene.add("Top", "cube");
-  await top.place({ position: [0, 0.75, 0], scale: [1.2, 0.04, 0.7] });
+  await top.place({ position: [0, 0.75, 0], scale: [0.6, 0.02, 0.35] });
 });
 ```
 
@@ -107,7 +121,7 @@ func build(scene *macpoly.Scene) error {
 	if err != nil {
 		return err
 	}
-	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{1.2, 0.04, 0.7}})
+	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{0.6, 0.02, 0.35}})
 }
 ```
 
@@ -121,7 +135,7 @@ use macpoly::*;
 fn main() {
     run("Make a table", &[Permission::EditDocument], |scene| {
         let top = scene.add("Top", "cube")?;
-        top.place(Place { position: Some([0.0, 0.75, 0.0]), scale: Some([1.2, 0.04, 0.7]), ..Default::default() })
+        top.place(Place { position: Some([0.0, 0.75, 0.0]), scale: Some([0.6, 0.02, 0.35]), ..Default::default() })
     });
 }
 ```
@@ -135,7 +149,7 @@ Scripts use C++20 and Apple's developer tools. To install them, run `xcode-selec
 
 int main() {
     return macpoly::run("Make a table", macpoly::EditDocument, [](macpoly::Scene &scene) {
-        scene.add("Top", "cube").move({.position = {0, 0.75, 0}, .scale = {1.2, 0.04, 0.7}});
+        scene.add("Top", "cube").move({.position = {0, 0.75, 0}, .scale = {0.6, 0.02, 0.35}});
     });
 }
 ```
@@ -150,7 +164,7 @@ C needs the same tools as C++. After an error every later call does nothing, and
 int main(void) {
     mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
     mp_object top = mp_add(scene, "Top", "cube");
-    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0), .scale = mp_vec(1.2, 0.04, 0.7)});
+    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0), .scale = mp_vec(0.6, 0.02, 0.35)});
     return mp_finish(scene, "Make a table");
 }
 ```
@@ -159,7 +173,7 @@ MacPoly compiles a Rust, C++ or C script each time you run it, which takes up to
 
 ## From the command line
 
-The tool is inside the app, at `MacPoly.app/Contents/Helpers/macpoly`. It works on a copy and never changes the project you name.
+The tool is inside the app, at `MacPoly.app/Contents/Helpers/macpoly`. It works on a copy and never changes the project you name. Without `--project`, the script starts with an empty project, without a camera or a light.
 
 ```bash
 macpoly script run stool.py --project room.macpoly --output room-with-stool.macpoly \

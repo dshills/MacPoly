@@ -749,6 +749,7 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("model.quadRemesh", "Quad Remesh", "Rebuild the active mesh with quads that follow its shape."),
+            ("model.triangleBudget", "Triangle Budget", "Choose how many triangles the active mesh may have, protect parts such as a face, and watch the result."),
             ("model.quadDraw", "Quad Draw", "Draw a quad cage by hand on the surface of the selected mesh. Run again to stop."),
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip,
@@ -772,6 +773,19 @@ public final class CommandRegistry: @unchecked Sendable {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
                 if id == "animate.motionTrails" { return .enabled }
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return .enabled
+            }
+        }
+
+        for (id, title, tooltip) in [
+            ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
+            ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
+            ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),
+            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard !ctx.selection.selectedObjectIDs.isEmpty else { return .disabled(reason: "Select an object first.") }
                 return .enabled
             }
         }

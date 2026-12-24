@@ -133,7 +133,7 @@ public enum ScriptingAPI {
               returns: "total:integer! objects:records!"),
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
-        .init("object.add", .edit, "Adds a basic shape.",
+        .init("object.add", .edit, "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.",
               "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
@@ -173,6 +173,9 @@ public enum ScriptingAPI {
         .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
               "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
+        .init("mesh.reduce", .meshEdit, "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.",
+              "id:id! triangles:integer! protect:texts protection:number symmetric:flag",
+              returns: meshCounts + " triangles:integer! before:integer! notes:texts!"),
         .init("mesh.layers", .meshRead, "Lists the UV maps and color layers of a mesh.", "id:id!", returns: "uv:records! color:records!"),
         .init("mesh.addLayer", .meshEdit, "Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.",
               "id:id! layer:uv|color! name:text!", returns: "layerID:integer!"),
@@ -192,6 +195,13 @@ public enum ScriptingAPI {
         .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
         .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
+        .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.",
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+        .init("object.pickUp", .edit, "Lets a bone take objects from a frame on.",
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+        .init("object.letGo", .edit, "Lets go of objects from a frame on. They stay where they are at that frame.", "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
+        .init("object.detachFromBone", .edit, "Takes objects off their bone for the whole animation, and leaves them where they are at the frame.",
+              "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
         .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
@@ -212,6 +222,10 @@ public enum ScriptingAPI {
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
+        .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",
+              "skeletonID:id! sourceSkeletonID:id! clipID:id! name:text tempo:" + choice(MotionTransferSettings.Tempo.self) + " travel:" + choice(MotionTransferSettings.Travel.self)
+                  + " facesForward:flag plantFeet:flag loops:flag startFrame:integer endFrame:integer fps:integer bones:ids sourceBones:ids stillBones:ids replace:flag",
+              returns: "clipID:id! name:text! frames:integer! fps:integer! loops:flag! speed:number! feetPlanted:flag! matches:records! findings:texts! notes:texts!"),
         .init("key.move", .edit, "Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.",
               "frames:number value:number axes:integers" + keys),
         .init("key.scale", .edit, "Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.",
@@ -295,7 +309,7 @@ public enum ScriptingAPI {
         .init("extrude", on: "face", "Pulls faces out or pushes them in.", "distance:number! individual:flag"),
         .init("fill", on: "edge", "Closes an open border with a face."),
         .init("flipNormals", on: "face", "Turns faces inside out."),
-        .init("inset", on: "face", "Makes smaller faces inside faces.", "thickness:number! depth:number"),
+        .init("inset", on: "face", "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.", "thickness:number! depth:number individual:flag"),
         .init("loopCut", on: "edge", "Adds rings of edges across a strip of faces.", "count:integer slide:number"),
         .init("markSeam", on: "edge", "Marks edges as seams for unwrapping."),
         .init("markSharp", on: "edge", "Marks edges as sharp."),
@@ -400,12 +414,13 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
-    private static let types: [String: String] = [
+    static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
         "integers": "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.", "flag": "true or false.",
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
-        "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
+        "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
+        "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
         "numbers": "One flat list of numbers. A ramp has five for each color: position, red, green, blue, opacity. A curve has two for each point.",
         "settings": "Named settings. See meshOperations, modifiers, curveModifiers, compositeOperations, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
@@ -460,7 +475,7 @@ public enum ScriptingAPI {
                 throw ScriptError(.unknownCommand, "There is no command '\(name.prefix(64))' in this version of MacPoly.", command: index)
             }
             if let permission, !granted.contains(permission) {
-                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue).", command: index)
+                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue). Add it to the permissions the script asks for.", command: index)
             }
         }
     }

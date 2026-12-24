@@ -33,6 +33,7 @@ final class CommandCoverageTests: XCTestCase {
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
         case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups
+        case changeAttachments
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -141,6 +142,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setShaderGraph: .setShaderGraph
             case .setMaterialNodes: .setMaterialNodes
             case .selectObjects: .selectObjects
+            case .changeAttachments: .changeAttachments
             case .requireRevision: .requireRevision
             case .batch: .batch
             }
@@ -232,6 +234,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setShaderGraph: .inside("setMaterialNodes sends the graph together with its images.")
             case .setMaterialNodes: .toolOnly("material_nodes_set")
             case .selectObjects: .shared("selection.set")
+            case .changeAttachments: .shared("object.attachToBone")
             case .requireRevision: .inside("Guards other edits against an older project.")
             case .batch: .inside("Holds other edits.")
             case .updateLight, .setRenderIncluded: .shared("objects.set")

@@ -437,6 +437,9 @@ public struct NodeGraphEditorView: View {
                 GeometryNodeMenu(snapshot: editorState.snapshot, addGroup: { id, name in
                     showingNodeMenu = false
                     addGroup(id, named: name)
+                }, addEachPart: {
+                    showingNodeMenu = false
+                    addForEachPart()
                 }) { kind in
                     showingNodeMenu = false
                     addGeometryNode(kind: kind)
@@ -855,6 +858,8 @@ public struct NodeGraphEditorView: View {
                     .accessibilityIdentifier("macpoly.nodeEditor.openFields")
                 }
                 if node.kind == .group {
+                    GeometryEachPartControls(node: node, graph: graph, names: (openGroup?.root ?? graph).storedValueNames) { save($0, for: objectID) }
+                        fail: { editorState.reportTransientError($0) }
                     let users = node.group.map { editorState.snapshot.objects(usingGeometryGroup: $0).count } ?? 0
                     HStack {
                         Button("Open Group") { openGroup(node.id) }.help("Edit the nodes inside. You can also double-click the title.")
@@ -1702,6 +1707,20 @@ public struct NodeGraphEditorView: View {
         copy.pruneGroups()
         save(copy, for: object.id)
         return true
+    }
+
+    private func addForEachPart() {
+        guard let object = activeMeshObject else { return }
+        let start = NodeID(), end = NodeID()
+        var graph = openGroup?.graph ?? GeometryNodeGraph(name: "\(object.name) Nodes", nodes: [
+            GeometryNode(id: start, name: "Group Input", kind: .groupInput, canvasPosition: SIMD2(40, 120)),
+            GeometryNode(id: end, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(700, 120))
+        ], links: [NodeLink(fromNodeID: start, fromSocket: "Geometry", toNodeID: end, toSocket: "Geometry")])
+        do {
+            let node = try graph.addForEachPart(at: nextPlacementPosition(existing: graph.nodes.map(\.canvasPosition)))
+            save(graph, for: object.id)
+            session.chosen = [node]
+        } catch { editorState.reportTransientError(error.localizedDescription) }
     }
 
     private func addGroup(_ id: NodeGroupID, named name: String) {
