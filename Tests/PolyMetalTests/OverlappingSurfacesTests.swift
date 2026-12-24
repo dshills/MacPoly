@@ -59,17 +59,24 @@ final class OverlappingSurfacesTests: XCTestCase {
         }
         try add("Red", .cube(size: [1, 1, 1]), [0.9, 0.02, 0.02])
         try add("Green", MeshHandle.cube(size: [1, 1, 1]).applySubdivide(levels: 2, preserveBoundaries: true, pinBoundaryCorners: true).get().mesh, [0.02, 0.9, 0.02])
-        let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+        var fog = SceneObject(name: "Fog", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 1.4, 0]), kind: .empty)
+        fog.volume = SceneVolume(kind: .fog, size: [4, 4, 4], look: VolumeLook(density: 0.1, color: [0.5, 0.5, 0.5], anisotropy: 0), fog: FogShape(edge: 0))
+        let foggy = try DocumentReducer.apply(command: .addObject(object: fog, mesh: nil), to: doc, selection: SelectionState()).get().snapshot
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
-        var first: PathTraceTile?
-        for _ in 0..<6 {
-            let tracer = try MetalPathTracer(device: device)
-            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { tile in
-                if let first {
-                    XCTAssertEqual(tile.beauty, first.beauty)
-                    XCTAssertEqual(tile.albedo, first.albedo)
+        // Scenes with smoke or fog have a tracer of their own, which needs the same rule.
+        for scene in [doc, foggy] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+            XCTAssertEqual(packet.volumes.isEmpty, scene.objects.count == doc.objects.count)
+            var first: PathTraceTile?
+            for _ in 0..<6 {
+                let tracer = try MetalPathTracer(device: device)
+                _ = try tracer.renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { tile in
+                    if let first {
+                        XCTAssertEqual(tile.beauty, first.beauty)
+                        XCTAssertEqual(tile.albedo, first.albedo)
+                    }
+                    first = first ?? tile
                 }
-                first = first ?? tile
             }
         }
     }

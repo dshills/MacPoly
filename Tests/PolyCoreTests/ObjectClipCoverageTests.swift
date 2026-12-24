@@ -1,0 +1,55 @@
+import XCTest
+@testable import PolyCore
+
+/// Copy and paste must not lose what a project stores about an object.
+///
+/// A new stored property of a project, an object or a mesh fails here until it is named. If it belongs to objects, carry it in `ObjectClip`
+/// (both in `copyObjects` and in `paste`), check that in `ObjectClipTests`, and add it to `carried`. Otherwise say in `left` why it stays behind.
+final class ObjectClipCoverageTests: XCTestCase {
+    private let carried: Set = ["objects", "objectOrder", "meshes", "meshNames", "sculpts", "geometrySources", "materials", "paintStacks", "images", "skeletons",
+                                "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches"]
+    private let left = [
+        "documentID": "Names the project it came from.", "generation": "Counts states of the project.", "revision": "Counts states of the project.",
+        "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",
+        "rootCollectionID": "A copy goes into a collection of its new project.", "collections": "A copy goes into a collection of its new project.",
+        "sceneLayout": "Scenes and view layers belong to the project.", "libraryLinks": "A copy is no longer linked.",
+        "textBlocks": "Notes of the project.", "referencePictures": "Pictures beside the scene, not part of an object.",
+        "assets": "Marks what the project offers to others. A copy is not offered twice.", "drawing": "Drawings lie beside the objects.",
+        "shaderAOVs": "Passes of the render settings.", "filmColor": "The look of the whole picture.", "calibratedLighting": "Light units of the project.",
+        "compositeGraph": "Works on the whole picture.", "tracking": "Belongs to a filmed clip.",
+        "meshMotions": "A solved run of the whole scene. Physics settings come along and can be run again.",
+        "environment": "Light of the whole scene.", "renderSettings": "Settings of the whole picture. Paste only chooses a clip when there is none.",
+        "sequenceTimeline": "The cut of the project.", "unknownOptionalJSON": "Nobody here knows what it belongs to.",
+        "isReadOnly": "State of the open project.", "repairIssues": "State of the open project.", "isolatedObjectIDs": "What the person looks at now."
+    ]
+
+    func testEveryStoredPartOfAProjectIsCopiedOrLeftOnPurpose() {
+        let stored = Set(Mirror(reflecting: DocumentSnapshot.makeEmpty()).children.compactMap(\.label))
+        XCTAssertGreaterThan(stored.count, 30)
+        XCTAssertEqual(stored.subtracting(carried).subtracting(left.keys).sorted(), [],
+                       "New in DocumentSnapshot. If it is stored for each object, copy and paste loses it: carry it in ObjectClip.swift. Then name it in this test.")
+        XCTAssertEqual(carried.union(left.keys).subtracting(stored).sorted(), [], "No longer in DocumentSnapshot. Remove it from this test.")
+        XCTAssertEqual(carried.intersection(left.keys).sorted(), [])
+    }
+
+    /// `paste` rebuilds a few fields of an object. All others come along with the whole value.
+    func testAPastedObjectDiffersOnlyInItsPlaceInTheProject() throws {
+        var document = DocumentSnapshot.makeEmpty()
+        let id = ObjectID()
+        var object = SceneObject(id: id, name: "Plume", collectionID: document.rootCollectionID, viewportVisible: false, renderVisible: false, kind: .empty,
+                                 constraints: [ObjectConstraint(name: "Limit", kind: .limitLocation(min: [0, 0, 0], max: [1, 1, 1]))])
+        object.volume = SceneVolume(kind: .fog)
+        document.objects[id] = object
+        document.objectOrder = [id]
+        document.collections[document.rootCollectionID]?.objectIDs = [id]
+        let paste = try document.paste(document.copyObjects([id]))
+        let after = try DocumentReducer.apply(command: paste.command, to: document, selection: SelectionState()).get().snapshot
+        let copy = try XCTUnwrap(paste.objects.first.flatMap { after.objects[$0] })
+        func fields(_ object: SceneObject) throws -> [String: ValueTree] {
+            guard case .fields(let all) = try ValueTree(object) else { return [:] }
+            return all
+        }
+        let old = try fields(object), new = try fields(copy)
+        XCTAssertEqual(Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.subtracting(["id", "name", "childOrder"]).sorted(), [])
+    }
+}

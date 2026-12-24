@@ -154,7 +154,10 @@ final class AssetStorageTests: XCTestCase {
         XCTAssertNil(AssetLibraries.shippedFolder(resources: app.appending(path: "Resources"), program: nil))
         try FileManager.default.createDirectory(at: shipped.appending(path: "Wood"), withIntermediateDirectories: true)
         _ = try PackageWriter().write(snapshot: .makeDefault(), to: own)
-        _ = try PackageWriter().write(snapshot: scene, to: shipped.appending(path: "Wood/Boxes.macpoly"))
+        // MacPoly saves nothing inside an application, so the library is written outside and copied in.
+        let boxes = root.appending(path: "Boxes.macpoly")
+        _ = try PackageWriter().write(snapshot: scene, to: boxes)
+        try FileManager.default.copyItem(at: boxes, to: shipped.appending(path: "Wood/Boxes.macpoly"))
         // The app itself, and the command line tool next to it.
         let folder = try XCTUnwrap(AssetLibraries.shippedFolder(resources: app.appending(path: "Resources"), program: nil))
         let tool = AssetLibraries.shippedFolder(resources: app.appending(path: "Helpers"), program: app.appending(path: "Helpers/macpoly"))

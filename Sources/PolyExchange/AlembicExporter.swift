@@ -48,6 +48,8 @@ struct AlembicExporter {
         let objects = shown.compactMap { snapshot.objects[$0] }
         loss(.lighting, "Lighting and environment omitted.", objects.filter { $0.kind.lightData != nil }.map(\.name) + (selection == nil && snapshot.environment.preset != .transparent ? ["Environment"] : []))
         loss(.materials, "Alembic has no materials. Shapes, normals and texture maps are kept.", objects.filter { $0.kind.meshData?.materialSlots.contains { $0 != nil } == true }.map(\.name))
+        loss(.optics, "Alembic cannot say whether depth of field is on. The focus distance and f-stop are written, but check them in the other app.",
+             objects.filter { if case .perspective? = $0.kind.cameraData?.projection { return $0.kind.cameraData?.optics.focus?.isEnabled == true }; return false }.map(\.name))
         loss(.optics, "Orthographic cameras are omitted, because Alembic has none.", objects.filter { if case .orthographic? = $0.kind.cameraData?.projection { return true }; return false }.map(\.name))
         var lights = [String]()
         if frame == nil, let clip { for case .lightIntensity(let id) in clip.actionTargets(in: snapshot) where ids.contains(id) { lights.append(snapshot.objects[id]?.name ?? "") } }
@@ -135,7 +137,12 @@ struct AlembicExporter {
                         try writer.add((0..<4).flatMap { c in (0..<4).map { m[c][$0] } }, to: track.values!)
                         if let lens = track.camera, let camera = object.kind.cameraData, case .perspective(let rest) = camera.projection {
                             let aspect = max(0.01, snapshot.renderSettings.aspectRatio)
-                            try writer.add([pose.cameraFocalLengths[id] ?? rest, 3.6, 0, 3.6 / aspect, 0, 1, 0, 0, 0, 0, 5.6, 5, 0, 1 / fps / 2, camera.nearClip, camera.farClip], to: lens)
+                            let optics = CameraOptics.evaluated(camera.optics, of: id, pose: pose, worldMatrices: worlds)
+                            // Film and focus are in centimetres.
+                            let film = optics.horizontalSpanMM(aspectRatio: aspect) / 10, shift = optics.pictureShift(aspectRatio: aspect)
+                            let focus = optics.focus.flatMap { $0.isEnabled ? $0 : nil }
+                            let gate = [film / optics.squeeze, shift.x * film, film / aspect, shift.y * film / aspect, optics.squeeze], sharp = [focus?.fStop ?? 5.6, (focus?.distance).map { $0 * 100 } ?? 5]
+                            try writer.add([pose.cameraFocalLengths[id] ?? rest] + gate + [0, 0, 0, 0] + sharp + [0, 1 / fps / 2, camera.nearClip, camera.farClip], to: lens)
                         }
                     }
                     var number = [ObjectID: Int]()

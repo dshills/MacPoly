@@ -50,7 +50,7 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - Stepped keys blend over the last frame before the step.
 - Shape keys carry positions. Importers recompute their normals.
 - Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently.
-- Lights, cameras and the environment are omitted with loss codes. GLB carries lights and cameras.
+- Cameras carry their whole [lens](COMPATIBILITY.md) and its motion. Lights and the environment are omitted with loss codes. GLB carries lights.
 - An unselected parent is written as an empty transform.
 
 [Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.

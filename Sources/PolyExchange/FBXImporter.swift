@@ -66,6 +66,8 @@ public struct FBXImporter {
     /// Cameras and lights by node.
     var aims = [Int: Aim]()
     var opticsLosses = [String: [String]]()
+    /// Cameras with depth of field, but without an f-stop.
+    var unmeasured = [String]()
     private var geometries = [Int64: FBXGeometry]()
     private var meshes = [MeshKey: FBXGeometry.Built]()
     private var materials = [MaterialKey: MaterialID]()

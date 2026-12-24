@@ -49,6 +49,8 @@ final class LatticeEditingTests: XCTestCase {
         XCTAssertEqual(lattice.point(at: p, world: matrix_identity_double4x4, lens: lens), front)
         XCTAssertNil(lattice.point(at: [5, 5], world: matrix_identity_double4x4, lens: lens))
         XCTAssertEqual(lattice.points(in: CGRect(x: 0, y: 0, width: 400, height: 800), world: matrix_identity_double4x4, lens: lens), [0, 2, 4, 6])
+        let lasso = ScreenRegion(rect: CGRect(x: 0, y: 0, width: 400, height: 800))
+        XCTAssertEqual(lattice.points(world: matrix_identity_double4x4, lens: lens, where: lasso.contains), [0, 2, 4, 6])
         // In one line of sight the front one wins.
         let line = LatticeSource(resolutionU: 1, resolutionV: 1, resolutionW: 5)
         XCTAssertEqual(line.point(at: [400, 400], world: matrix_identity_double4x4, lens: lens), 4)

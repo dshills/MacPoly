@@ -145,27 +145,31 @@ public extension DocumentSnapshot {
         }
 
         let home = rig.resetting().goals
+        // Goals are measured in the armature's own space. Objects stand in the world, or below the figure that carries the armature.
+        let place = rigPlace(of: rig), carrier = rig.carrier.flatMap { objects[$0.objectID] == nil ? nil : $0 }
         var armature = rig, taken = Set(objects.values.map(\.name))
         /// Keys an object that a constraint follows. A plain point cannot be keyed, so it gets an object, as an animator would give it.
-        func follow(_ id: ObjectID?, _ points: [SIMD3<Double>], from place: SIMD3<Double>, name base: String) throws -> ObjectID {
+        func follow(_ id: ObjectID?, _ points: [SIMD3<Double>], from spot: SIMD3<Double>, name base: String) throws -> ObjectID {
             if let id {
                 guard let object = objects[id] else { throw PolyCoreError.invalidOperation("The IK goal object is missing.") }
-                let toParent = (object.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
+                let parent = (object.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
+                let toParent = carrier.flatMap { $0.objectID == object.parentID ? $0.inverse.matrix : nil } ?? place.map { parent * $0 } ?? parent
                 write(.objectTranslation(id), points.map(toParent.transformPoint))
                 return id
             }
             var name = base, number = 2
             while !taken.insert(name).inserted { name = "\(base) \(number)"; number += 1 }
-            let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: place), renderVisible: false, kind: .empty)
+            let object = SceneObject(name: name, collectionID: carrier.flatMap { objects[$0.objectID]?.collectionID } ?? rootCollectionID, parentID: carrier?.objectID,
+                                     transform: Transform(translation: carrier.map { $0.inverse.matrix.transformPoint(spot) } ?? spot), renderVisible: false, kind: .empty)
             commands.append(.addObject(object: object))
-            write(.objectTranslation(object.id), points)
+            write(.objectTranslation(object.id), carrier.map { points.map($0.inverse.matrix.transformPoint) } ?? points)
             return object.id
         }
         for index in rig.ikConstraints.indices {
             let goal = rig.ikConstraints[index]
             // Elbows and knees need a moving aim only where a move turns the body over or lifts the arms past it.
             if let fixed = goal.poleTargetPosition {
-                let object = goal.poleObjectID.flatMap { objects[$0] }, aim = object.map { worldMatrix(objectID: $0.id).transformPoint(.zero) } ?? fixed
+                let object = goal.poleObjectID.flatMap { objects[$0] }, aim = object.map { matrix(of: $0.id, asSeenBy: rig).transformPoint(.zero) } ?? fixed
                 if poses.contains(where: { $0.change.poles[goal.id].map { simd_distance($0, aim) > 1e-9 } ?? false }) {
                     armature.ikConstraints[index].poleObjectID = try follow(object?.id, poses.map { $0.change.poles[goal.id] ?? aim }, from: fixed, name: "\(goal.name) Pole")
                 }
