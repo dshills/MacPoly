@@ -168,6 +168,8 @@ final class HeldEffectsTests: XCTestCase {
 
     func testHeldEffectsArePastedOnTheHandOfTheirOwnCopy() throws {
         var s = try held().scene
+        // Copying asks that a mesh knows its own ID.
+        for (id, mesh) in s.doc.meshes { s.doc.meshes[id] = mesh.clone(withNewID: id) }
         let mesh = MeshHandle.cube(size: .one), drop = SceneObject(name: "Drop", collectionID: s.doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
         let fan = SceneObject(name: "Fan", collectionID: s.doc.rootCollectionID, kind: .empty, forceField: ForceField(kind: .wind))
         s.doc.meshes[mesh.meshID] = mesh

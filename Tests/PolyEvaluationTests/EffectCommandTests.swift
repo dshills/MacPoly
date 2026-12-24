@@ -281,6 +281,10 @@ final class ParticleNeighborTests: XCTestCase {
             change(&doc)
             return [try PhysicsSetup(doc, sourceClipID: shot.id).digest(), try ParticleInputs(doc, clipID: shot.id, emitter: tap).digest()]
         }
+        // Particles that pass through everything have nothing to notice.
+        let through = try digests { _ in }
+        XCTAssertEqual(through[1], try digests { $0.clips[own.id]?.tracks = wave(rig, 2).tracks }[1])
+        scene.doc.objects[tap]?.particles?.hit = .bounce
         let first = try digests { _ in }
         XCTAssertNotEqual(first[0], try digests { $0.clips[own.id]?.tracks = wave(rig, 2).tracks }[0])
         XCTAssertNotEqual(first[1], try digests { $0.clips[own.id]?.tracks = wave(rig, 2).tracks }[1])
