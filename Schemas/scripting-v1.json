@@ -4482,9 +4482,24 @@
       "graph.mute",
       "images.list",
       "material.slots",
+      "mesh.addLayer",
+      "mesh.layers",
       "mesh.positions",
+      "mesh.removeLayer",
+      "mesh.setLayer",
+      "physics.refine",
       "property.get",
-      "property.set"
+      "property.set",
+      "rig.driveShape",
+      "rig.get",
+      "rig.lockBone",
+      "rig.matchIK",
+      "rig.mirrorBone",
+      "rig.parentBone",
+      "rig.remove",
+      "rig.removeIK",
+      "rig.removePose",
+      "rigs.list"
     ],
     "values" : {
       "geometry" : {
