@@ -44,4 +44,42 @@ final class EditManyUITests: XCTestCase {
         app.typeText("3\r")
         XCTAssertTrue((height.value as? String)?.hasPrefix("3") == true, "\(height.value ?? "")")
     }
+
+    /// A row follows the pointer after a short or a long press, whether the hand is slow or quick.
+    @MainActor
+    func testWhenADragStarts() throws {
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let canvas = element("macpoly.viewport.canvas", app)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 15))
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        func order() -> [String] { rows.allElementsBoundByIndex.map(\.identifier) }
+        func becomes(_ wanted: [String]) -> Bool {
+            let end = Date().addingTimeInterval(3)
+            while order() != wanted { if Date() > end { return false }; RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+            return true
+        }
+        let before = order()
+        XCTAssertGreaterThan(before.count, 1)
+        let lastOnTop = [before[before.count - 1]] + before.dropLast()
+
+        for press in [0.05, 0.15, 0.4] {
+            for speed in [120.0, 250, 600] {
+                for attempt in 1...3 {
+                    canvas.hover()
+                    let from = rows.element(boundBy: before.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                    from.hover()
+                    from.click(forDuration: press, thenDragTo: rows.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.05)),
+                               withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.6)
+                    let way = "press \(press) s, speed \(Int(speed)), attempt \(attempt)"
+                    guard becomes(lastOnTop) else { XCTFail("The drag did nothing: \(way)"); continue }
+                    canvas.hover()
+                    app.typeKey("z", modifierFlags: .command)
+                    XCTAssertTrue(becomes(before), "Undo did not put the row back: \(way)")
+                }
+            }
+        }
+    }
 }
