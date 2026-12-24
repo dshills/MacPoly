@@ -1,6 +1,7 @@
 import MetalKit
 import PolyCore
 import PolyEvaluation
+import simd
 import XCTest
 @testable import PolyMetal
 
@@ -67,8 +68,45 @@ final class SkyLightTests: XCTestCase {
         return [UInt8](UnsafeRawBufferPointer(start: buffer.contents(), count: buffer.length))
     }
 
+    /// Every direction gets the light of a sun of a few pixels, as much as it should and without edges.
     @MainActor
-    func testPreparedLightLooksLikeTheSkyItself() throws {
+    func testSoftLightCountsTheWholeSky() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
+        let width = 512, height = 256, sun = (x: 300, y: 90), base: Float = 0.2, bright: Float = 4000
+        var pixels = [SIMD4<Float>](repeating: SIMD4(base, base, base, 1), count: width * height)
+        for y in 0..<2 { for x in 0..<2 { pixels[(sun.y + y) * width + sun.x + x] = SIMD4(bright, bright, bright, 1) } }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: width, height: height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        let sky = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        pixels.withUnsafeBytes { sky.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16) }
+
+        let light = try XCTUnwrap(SkyLight().texture(for: sky, queue: queue, pipelines: PipelineCatalog(device: device), cache: GPUResourceCache(device: device)))
+        let copy = try XCTUnwrap(device.makeBuffer(length: SkyLight.width * SkyLight.height * 8, options: .storageModeShared))
+        let commands = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        encoder.copy(from: light, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: SkyLight.width, height: SkyLight.height, depth: 1),
+                     to: copy, destinationOffset: 0, destinationBytesPerRow: SkyLight.width * 8, destinationBytesPerImage: copy.length)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let found = copy.contents().bindMemory(to: SIMD4<Float16>.self, capacity: SkyLight.width * SkyLight.height)
+
+        func direction(_ x: Double, _ y: Double) -> SIMD3<Double> {
+            let phi = (x - 0.5) * 2 * .pi, theta = y * .pi
+            return SIMD3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi))
+        }
+        let row = (Double(sun.y) + 1) / Double(height), angle = sin(row * .pi) * (.pi / Double(height)) * (2 * .pi / Double(width)) * 4
+        let toSun = direction((Double(sun.x) + 1) / Double(width), row), strongest = Double(bright - base) * angle / .pi
+        XCTAssertGreaterThan(strongest, 0.3, "The sun must matter")
+        for y in stride(from: 4, to: SkyLight.height, by: 12) { for x in stride(from: 4, to: SkyLight.width, by: 12) {
+            let normal = direction((Double(x) + 0.5) / Double(SkyLight.width), (Double(y) + 0.5) / Double(SkyLight.height))
+            let right = Double(base) + strongest * max(0, simd_dot(normal, toSun))
+            XCTAssertEqual(Double(found[y * SkyLight.width + x].x), right, accuracy: strongest * 0.05, "\(x) \(y)")
+        } }
+    }
+
+    /// Pictures of the old light, read from a few places for every pixel, beside the new, for people to look at.
+    @MainActor
+    func testPreparedLightKeepsTheBrightnessOfTheSky() throws {
         for preset in [EnvironmentPreset.studio, .imperialTwilight, .auroraNight, .alpineDawn] {
             var scene = spheres(preset)
             scene.environment.hdriRotationDegrees = 40
@@ -76,10 +114,10 @@ final class SkyLightTests: XCTestCase {
             let direct = try shoot(packet, prepared: false), prepared = try shoot(packet, prepared: true)
             XCTAssertGreaterThan(Set(direct).count, 60)
             let off = zip(direct, prepared).map { abs(Int($0) - Int($1)) }
-            let score = try XCTUnwrap(ImageSimilarity.score(direct, prepared, width: 960, height: 480))
-            print("SkyLight \(preset): similarity \(score), mean \(Double(off.reduce(0, +)) / Double(off.count)), most \(off.max()!)")
-            // The northern lights score lowest: read directly, matte spheres show sharp copies of the curtains, which the map softens.
-            XCTAssertGreaterThan(score, 0.99, "\(preset)")
+            // The old light missed or doubled small bright spots, so only the overall brightness can be compared.
+            func brightness(_ bytes: [UInt8]) -> Double { Double(bytes.reduce(0) { $0 + Int($1) }) / Double(bytes.count) }
+            print("SkyLight \(preset): brightness \(brightness(direct)) then \(brightness(prepared)), mean change \(Double(off.reduce(0, +)) / Double(off.count))")
+            XCTAssertEqual(brightness(direct), brightness(prepared), accuracy: 6, "\(preset)")
             if let folder = ProcessInfo.processInfo.environment["MACPOLY_SKY_PICTURES"] {
                 for (name, bytes) in [("direct", direct), ("prepared", prepared)] {
                     var rgba = bytes

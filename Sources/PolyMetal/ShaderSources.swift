@@ -2697,7 +2697,7 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
     return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
 }
 
-// Light from the sky, worked out once. Layer 0 is sampleHDRIIrradiance and the others are sampleHDRISpecular, for every direction.
+// Light from the sky, worked out once. Layer 0 is soft light and the others are sampleHDRISpecular, for every direction.
 constant int kSkyLayers = 8;
 constant float kSkySmoothest = 0.2f;
 
@@ -2705,22 +2705,73 @@ inline float skyLayerRoughness(int layer) {
     return kSkySmoothest + (1.0f - kSkySmoothest) * float(layer) / float(kSkyLayers - 1);
 }
 
+// Gathers every pixel of the sky into a coarse map, so that not even the smallest sun is missed.
+// Alpha is the solid angle of the cell. Rows near the poles cover less of the sky.
+kernel void sky_gather_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d<float, access::write> cells [[texture(1)]]
+) {
+    uint2 size = uint2(sky.get_width(), sky.get_height()), count = uint2(cells.get_width(), cells.get_height());
+    // Skies smaller than the map repeat pixels in several cells, each with the angle of its own cell.
+    uint2 first = gid * size / count, end = max((gid + 1u) * size / count, first + 1u);
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = first.y; y < end.y; ++y) {
+        float w = sin((float(y) + 0.5f) / float(size.y) * kPI);
+        for (uint x = first.x; x < end.x; ++x) {
+            sum += max(sky.read(uint2(x, y)).rgb, float3(0.0f)) * w;
+            weights += w;
+        }
+    }
+    float top = cos(float(gid.y) / float(count.y) * kPI), bottom = cos(float(gid.y + 1u) / float(count.y) * kPI);
+    cells.write(float4(sum / max(weights, 1e-8f), (top - bottom) * 2.0f * kPI / float(count.x)), gid);
+}
+
+// Soft light on a surface facing each direction: the whole sky, weighted by the cosine.
+kernel void sky_soft_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float> cells [[texture(0)]],
+    texture2d<float, access::write> soft [[texture(1)]]
+) {
+    uint2 count = uint2(cells.get_width(), cells.get_height());
+    float2 place = (float2(gid) + 0.5f) / float2(soft.get_width(), soft.get_height());
+    float phi = (place.x - 0.5f) * 2.0f * kPI, theta = place.y * kPI;
+    float3 n = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = 0u; y < count.y; ++y) {
+        float t = (float(y) + 0.5f) / float(count.y) * kPI, s = sin(t), c = cos(t);
+        for (uint x = 0u; x < count.x; ++x) {
+            float p = ((float(x) + 0.5f) / float(count.x) - 0.5f) * 2.0f * kPI;
+            float facing = dot(n, float3(s * cos(p), c, s * sin(p)));
+            if (facing <= 0.0f) continue;
+            float4 cell = cells.read(uint2(x, y));
+            sum += cell.rgb * (facing * cell.a);
+            weights += facing * cell.a;
+        }
+    }
+    // The weights add up to pi. Dividing by their sum keeps an even sky exactly even.
+    soft.write(float4(sum / max(weights, 1e-8f), 1.0f), gid);
+}
+
 kernel void sky_light_kernel(
     uint3 gid [[thread_position_in_grid]],
     texture2d<float> sky [[texture(0)]],
     texture2d_array<float, access::write> light [[texture(1)]],
+    texture2d<float> soft [[texture(2)]],
     sampler skySampler [[sampler(0)]]
 ) {
     float2 uv = (float2(gid.xy) + 0.5f) / float2(light.get_width(), light.get_height());
     float phi = (uv.x - 0.5f) * 2.0f * kPI;
     float theta = uv.y * kPI;
     float3 dir = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
-    float3 found = gid.z == 0u ? sampleHDRIIrradiance(sky, skySampler, dir, 0.0f)
+    float3 found = gid.z == 0u ? soft.sample(skySampler, uv, level(0.0f)).rgb
         : sampleHDRISpecular(sky, skySampler, dir, skyLayerRoughness(int(gid.z) - 1), 0.0f);
     light.write(float4(found, 1.0f), gid.xy, gid.z);
 }
 
-// A single pixel stands for "not prepared". Finished pictures always read the sky itself.
+// A single pixel stands for "not prepared", which only happens when there is no memory for it.
 inline float3 skyDiffuse(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 N, float rotation) {
     if (light.get_width() <= 1u) return sampleHDRIIrradiance(sky, s, N, rotation);
     return light.sample(s, directionToEquirectUV(N, rotation), 0u).rgb;

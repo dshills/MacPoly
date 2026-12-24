@@ -724,7 +724,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
         stage: StageFrame? = nil,
-        preparesSkyLight: Bool = false,
+        preparesSkyLight: Bool = true,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil

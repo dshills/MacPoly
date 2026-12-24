@@ -311,7 +311,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         didSet { if adaptsToMotion != oldValue { requestRedraw() } }
     }
     var motion = MotionDetail()
-    /// Off only to compare with a sky that is read for every pixel, as in finished pictures.
+    /// Off only to compare with a sky that is read for every pixel.
     var preparesSkyLight = true
     private var motionTimes = MotionTimes()
     private var motionTargets: MotionTargets?
@@ -719,7 +719,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 includeSelectionTint: !isShotPreview,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 stage: stageFrame,
-                preparesSkyLight: preparesSkyLight && !isShotPreview,
+                preparesSkyLight: preparesSkyLight,
                 viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)

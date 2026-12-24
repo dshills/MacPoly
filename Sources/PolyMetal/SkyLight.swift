@@ -2,11 +2,13 @@ import Metal
 import os
 
 /// The light of a sky from every direction, worked out once instead of for every pixel of every frame.
-/// Layer 0 holds the soft light on a surface that faces that way. The others hold reflections, from fairly smooth to fully rough.
+/// Layer 0 holds the soft light on a surface that faces that way, averaged over the whole sky. The others hold reflections, from fairly smooth to fully rough.
 final class SkyLight: @unchecked Sendable {
     /// Matches `kSkyLayers` in the shaders.
     static let reflections = 8
     static let width = 512, height = 256
+    /// The sky is gathered into cells of this map before it is averaged, and the soft light is worked out at the same size.
+    private static let cells = (width: 128, height: 64)
 
     private struct Ready { let sky: any MTLTexture; let light: any MTLTexture }
     private let kept = OSAllocatedUnfairLock<Ready?>(uncheckedState: nil)
@@ -23,16 +25,34 @@ final class SkyLight: @unchecked Sendable {
         descriptor.arrayLength = Self.reflections + 1
         descriptor.usage = [.shaderRead, .shaderWrite]
         descriptor.storageMode = .private
-        guard let light = cache.makeResidentTexture(descriptor), let commands = queue.makeCommandBuffer(),
+        func small(_ format: MTLPixelFormat) -> (any MTLTexture)? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: Self.cells.width, height: Self.cells.height, mipmapped: false)
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            descriptor.storageMode = .private
+            return cache.makeResidentTexture(descriptor)
+        }
+        guard let light = cache.makeResidentTexture(descriptor), let gathered = small(.rgba32Float),
+              // Half floats, because the last step reads the soft light between pixels.
+              let soft = small(.rgba16Float), let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeComputeCommandEncoder() else { return nil }
         light.label = "MacPoly.SkyLight"
         commands.label = "MacPoly.SkyLight"
+        let group = MTLSize(width: 8, height: 8, depth: 1), grid = MTLSize(width: Self.cells.width, height: Self.cells.height, depth: 1)
+        encoder.setComputePipelineState(pipelines.skyGatherPipeline)
+        encoder.setTexture(sky, index: 0)
+        encoder.setTexture(gathered, index: 1)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: group)
+        encoder.setComputePipelineState(pipelines.skySoftPipeline)
+        encoder.setTexture(gathered, index: 0)
+        encoder.setTexture(soft, index: 1)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: group)
         encoder.setComputePipelineState(pipelines.skyLightPipeline)
+        encoder.setTexture(soft, index: 2)
         encoder.setTexture(sky, index: 0)
         encoder.setTexture(light, index: 1)
         encoder.setSamplerState(cache.hdriSampler, index: 0)
         encoder.dispatchThreads(MTLSize(width: Self.width, height: Self.height, depth: descriptor.arrayLength),
-                                threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+                                threadsPerThreadgroup: group)
         encoder.endEncoding()
         commands.commit()
         kept.withLockUnchecked { $0 = Ready(sky: sky, light: light) }
