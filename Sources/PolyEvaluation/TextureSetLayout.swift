@@ -9,6 +9,8 @@ struct TextureSetPart {
     let name: String
     let meshID: MeshID
     let base: MeshHandle
+    /// These objects shared their mesh with others that look different, so they move to a copy of it.
+    let isCopy: Bool
     /// Slots that faces use.
     let slots: [Int]
     let materials: [Int: MaterialResource]
@@ -33,9 +35,10 @@ enum TextureSetLayout {
         guard !ids.isEmpty, ids.count <= TextureSetSettings.maximumObjects else {
             throw PolyCoreError.invalidOperation("Choose 1 to \(TextureSetSettings.maximumObjects) mesh objects.")
         }
-        var groups = [MeshID: [ObjectID]](), order = [MeshID]()
+        struct Look: Hashable { let mesh: MeshID, materials: [MaterialID?] }
+        var groups = [Look: [ObjectID]](), order = [Look](), slots = [MeshID: [Int]]()
         var parts = [TextureSetPart]()
-        func part(_ ids: [ObjectID], _ data: MeshObjectData) throws {
+        func part(_ ids: [ObjectID], _ data: MeshObjectData, copy: Bool = false) throws {
             guard let id = ids.first, let object = snapshot.objects[id], let mesh = snapshot.meshes[data.meshID], mesh.faceCount > 0 else {
                 throw PolyCoreError.invalidOperation("An object without faces cannot join a texture set.")
             }
@@ -45,8 +48,9 @@ enum TextureSetLayout {
                 if let id = data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : nil { materials[slot] = snapshot.materials[id] }
             }
             let largest = ids.map { snapshot.worldMatrix(objectID: $0) }.max { abs(determinant($0)) < abs(determinant($1)) }
-            parts.append(TextureSetPart(ids: ids, name: object.name, meshID: data.meshID, base: mesh, slots: slots, materials: materials,
-                                        layer: mesh.renderUVLayerID, world: largest ?? matrix_identity_double4x4, drawn: mesh,
+            let base = copy ? mesh.clone(withNewID: MeshID()) : mesh
+            parts.append(TextureSetPart(ids: ids, name: object.name, meshID: base.meshID, base: base, isCopy: copy, slots: slots, materials: materials,
+                                        layer: mesh.renderUVLayerID, world: largest ?? matrix_identity_double4x4, drawn: base,
                                         newLayer: mesh.renderUVLayerID))
         }
         for id in ids {
@@ -57,22 +61,20 @@ enum TextureSetLayout {
             guard moves else { try part([id], data); continue }
             if snapshot.geometrySources[data.meshID] != nil { throw PolyCoreError.invalidOperation("Convert ‘\(object.name)’ to a mesh first.") }
             if data.geometryGraph != nil { throw PolyCoreError.invalidOperation("Geometry nodes make the surface of ‘\(object.name)’. Apply them first.") }
-            if groups[data.meshID] == nil { order.append(data.meshID) }
-            groups[data.meshID, default: []].append(id)
+            let used = slots[data.meshID] ?? snapshot.meshes[data.meshID].map { mesh in withExtendedLifetime(mesh) { Set(mesh.faces.map { Int($0.materialSlot) }).sorted() } } ?? []
+            slots[data.meshID] = used
+            let look = Look(mesh: data.meshID, materials: used.map { data.materialSlots.indices.contains($0) ? data.materialSlots[$0] : nil })
+            if groups[look] == nil { order.append(look) }
+            groups[look, default: []].append(id)
         }
-        for mesh in order {
-            guard let users = groups[mesh], let first = users.first, let object = snapshot.objects[first], let data = object.kind.meshData else { continue }
-            if let other = snapshot.objectsUsingMesh(mesh).first(where: { !users.contains($0) }) {
+        let wanted = Set(ids)
+        var known = Set<MeshID>()
+        for look in order {
+            guard let users = groups[look], let first = users.first, let object = snapshot.objects[first], let data = object.kind.meshData else { continue }
+            if let other = snapshot.objectsUsingMesh(look.mesh).first(where: { !wanted.contains($0) }) {
                 throw PolyCoreError.invalidOperation("‘\(object.name)’ and ‘\(snapshot.objects[other]?.name ?? "")’ use the same mesh. Choose both, or make the mesh unique first.")
             }
-            try part(users, data)
-            let made = parts[parts.count - 1]
-            for id in users.dropFirst() {
-                let slots = snapshot.objects[id]?.kind.meshData?.materialSlots ?? []
-                guard made.slots.allSatisfy({ (slots.indices.contains($0) ? slots[$0] : nil) == made.look($0) }) else {
-                    throw PolyCoreError.invalidOperation("‘\(object.name)’ and ‘\(snapshot.objects[id]?.name ?? "")’ use the same mesh with different materials. Make the mesh unique first.")
-                }
-            }
+            try part(users, data, copy: !known.insert(look.mesh).inserted)
         }
         return parts
     }

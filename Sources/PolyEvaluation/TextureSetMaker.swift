@@ -54,7 +54,14 @@ public enum TextureSetMaker {
         var working = snapshot
         if settings.packs {
             parts = try TextureSetLayout.arrange(parts, settings: set, shares: false, in: snapshot, notes: &notes)
-            for part in parts { working.meshes[part.meshID] = part.drawn }
+            for part in parts {
+                working.meshes[part.meshID] = part.drawn
+                for id in part.ids {
+                    guard part.isCopy, var data = working.objects[id]?.kind.meshData else { continue }
+                    data.meshID = part.meshID
+                    working.objects[id]?.kind = .mesh(data)
+                }
+            }
             if parts.count < pairs.count { notes.append("Objects with the same mesh show the detail found for the first of them.") }
         }
         progress(0.1)
@@ -194,6 +201,9 @@ public enum TextureSetMaker {
             if single { mesh = try mesh.setFaceAttributes(faceIDs: withExtendedLifetime(mesh) { mesh.faces.map(\.id) }, materialSlot: 0).get().mesh }
             if moves {
                 if !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+                if part.isCopy, let first = part.ids.first {
+                    commands.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
+                }
                 replace.append(.replaceMesh(meshID: part.meshID, newMesh: mesh, label: label))
             }
             for id in part.ids {
@@ -213,6 +223,9 @@ public enum TextureSetMaker {
             if animation.curves.contains(where: { owners.contains($0.target.owner) }) || animation.drivers.contains(where: { owners.contains($0.target.owner) }) {
                 notes.append("An animated material was drawn with the values it has at rest.")
             }
+        }
+        if moves, parts.contains(where: \.isCopy) {
+            notes.append("Objects with the same mesh and different materials got meshes of their own, because each needs its own place in the images.")
         }
         let spacing = targets.map(\.spacing).filter { $0.isFinite && $0 > 0 }.max() ?? 0
         return TextureSetResult(command: command, materialID: material.id, images: made.images.mapValues(\.id), objectIDs: parts.flatMap(\.ids),

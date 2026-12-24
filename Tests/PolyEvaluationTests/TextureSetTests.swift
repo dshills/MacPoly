@@ -255,6 +255,28 @@ final class TextureSetTests: XCTestCase {
         }
     }
 
+    /// Copies of one crate in several colors are common. Each look needs its own place, and equal copies stay linked.
+    func testCopiesWithDifferentMaterialsGetTheirOwnMesh() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        let mesh = try cube(), colors = (0..<3).map { MaterialResource(name: "Paint \($0)", baseColorFactor: [Double($0) / 3, 0.4, 0.2, 1]) }
+        for i in 0..<6 { ids.append(scene.add("Crate \(i)", mesh, [colors[i % 3]], at: Transform(translation: [Double(i) * 3, 0, 0]))) }
+        let result = try TextureSetMaker.combine(ids, settings: settings(256), in: scene.doc)
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        XCTAssertTrue(history.commit(command: result.command).isCommitted)
+        let after = history.currentSnapshot
+        let meshes = ids.compactMap { after.objects[$0]?.kind.meshData?.meshID }
+        XCTAssertEqual(Set(meshes).count, 3)
+        for i in 0..<3 { XCTAssertEqual(meshes[i], meshes[i + 3]) }
+        for id in ids {
+            XCTAssertEqual(after.objects[id]?.kind.meshData?.materialSlots, [result.materialID])
+            XCTAssertEqual(difference(try look(scene.doc, id), try look(after, id)), 0)
+        }
+        XCTAssertTrue(result.notes.contains { $0.contains("meshes of their own") })
+        XCTAssertEqual(history.undoCount, 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.doc.semanticHash())
+    }
+
     func testSeeThroughObjectsStaySeeThrough() throws {
         var scene = Scene(), ids = [ObjectID]()
         for i in 0..<2 {
@@ -374,6 +396,27 @@ final class TextureSetTests: XCTestCase {
         XCTAssertLessThan(wanted.y, 0.95)
         for n in try look(after, low).normals { XCTAssertGreaterThan(simd_dot(n, wanted), 0.998) }
         XCTAssertEqual(after.meshes, scene.doc.meshes, "Without packing the meshes stay.")
+    }
+
+    /// A mirrored detailed model shows its picture and its bumps the other way round, and the bake has to follow.
+    func testMirroredDetailLandsWhereItIsSeen() throws {
+        let fade = try image("Fade", 64, srgb: true) { x, y in [UInt8(x * 4), UInt8(y * 4), 90, 255] }
+        let tilt = try image("Tilt", 32) { _, _ in [204, 150, 220, 255] }
+        var look = MaterialResource(name: "Picture", roughnessFactor: 0.4)
+        look.baseColorTexture = TextureBinding(imageID: fade.id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        look.normalTexture = TextureBinding(imageID: tilt.id)
+        var scene = Scene()
+        let high = scene.add("High", try plane(cells: 7), [look], images: [fade, tilt], at: Transform(translation: [3, 0.01, 0], scale: [-1, 1, 1]))
+        let low = scene.add("Low", try plane(cells: 3), [nil], at: Transform(translation: [3, 0, 0]))
+        let base = try plane(cells: 3), uv = try XCTUnwrap(base.uvCoordinates(layerID: base.renderUVLayerID))
+        let seen = scene.add("Seen", try base.replacingUVLayer(base.renderUVLayerID, coordinates: uv.map { [1 - $0.x, $0.y] }), [look])
+        for packs in [false, true] {
+            var bake = DetailBakeSettings()
+            bake.size = 256
+            bake.packs = packs
+            let after = try apply(TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc).command, scene.doc)
+            XCTAssertEqual(difference(try self.look(scene.doc, seen), try self.look(after, low)), 0, "packs \(packs)")
+        }
     }
 
     func testUnbakedMapsKeepTheirLook() throws {

@@ -32,7 +32,7 @@ MacPoly refuses these before it draws anything, and names the object or material
 * See-through materials together with solid ones. Cut-out materials are fine, and different cutoffs are matched.
 * Materials with a surface pattern or an HDR image.
 * Hair, objects with geometry nodes, and curves or text that are not a mesh yet.
-* Some of the objects that use one mesh. Choose all of them, or make the mesh unique.
+* Some of the objects that use one mesh. Choose all of them, or make the mesh unique. Copies with different materials are fine: each look gets a mesh of its own.
 
 Animated materials are drawn with the values they have at rest.
 
