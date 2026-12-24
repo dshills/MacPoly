@@ -151,10 +151,20 @@ extension InterfacePicture {
         try choose("Hide Selected", controller)
         try choose("Reveal Hidden", controller)
         try expect(state.history.undoCount == first + 4, "each is one step")
+        let wide = state.editorCamera
         try press("/", view)
-        try expect(state.snapshot.isolatedObjectIDs == [id], "/ isolates")
+        try expect(state.snapshot.isolatedObjectIDs == [id] && state.editorCamera != wide, "/ isolates and goes closer")
+        let hidden = state.hiddenCountText ?? ""
+        try expect(hidden.contains("light") && hidden.contains("camera") && !hidden.contains("object"), "lights and cameras are counted apart: \(hidden)")
         try press("/", view)
-        try expect(state.snapshot.isolatedObjectIDs == nil, "/ again shows everything")
+        try expect(state.snapshot.isolatedObjectIDs == nil && state.editorCamera == wide, "/ again shows everything, from where it was")
+        try press("/", view)
+        state.editorCamera.yaw += 0.3
+        let turned = state.editorCamera
+        try press("/", view)
+        try expect(state.editorCamera == turned, "a view that was turned meanwhile stays")
+        state.editorCamera = wide
+        state.reevaluateScene()
 
         // Move with typed numbers, then adjust and repeat.
         let start = transform().translation
@@ -248,6 +258,18 @@ extension InterfacePicture {
         try choose("Copy", controller)
         try choose("Paste", controller)
         try expect(state.snapshot.objects.count == count + 1, "a copied object is pasted")
+        let there = state.editorCamera
+        state.bringIntoView(state.selection.selectedObjectIDs)
+        try expect(state.editorCamera == there, "what is in view leaves the view alone")
+        state.editorCamera.target += SIMD3(60, 0, 0)
+        state.reevaluateScene()
+        let away = state.editorCamera
+        try choose("Paste", controller)
+        let pasted = state.evaluatedBounds(state.selection.selectedObjectIDs)
+        try expect(near(state.editorCamera.target, pasted.center) && state.editorCamera.distance >= away.distance, "the view goes to what is pasted outside of it")
+        state.performUndo()
+        state.editorCamera = there
+        state.reevaluateScene()
         try await checkAgent(state, controller)
         try press("a", .command, view)
         try choose("Snapping", controller)

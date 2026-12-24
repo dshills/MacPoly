@@ -9,9 +9,9 @@ Hide things, select with a lasso, copy between projects, correct what you just d
 | `H` | Hide Selected | Selected objects | Selected points, edges or faces |
 | `⇧H` | Hide Unselected | Everything else | Everything else |
 | `⌥H` | Reveal Hidden | Brings hidden objects back, selected | Brings hidden parts back, selected |
-| `/` | Isolate Selected | Shows only the selection. Press it again to see what was visible before | The same, for the edited objects |
+| `/` | Isolate Selected | Shows only the selection, up close. Press it again to go back to what was visible before, and to the view you had | The same, for the edited objects |
 
-A note on the canvas counts what is hidden. Hidden parts cannot be picked or edited, they are saved with the project, and they still render. The commands are also in the View menu.
+A note on the canvas counts what is hidden, with lights and cameras named apart. Hidden parts cannot be picked or edited, they are saved with the project, and they still render. The commands are also in the View menu.
 
 ## Select with a box, a lasso or a brush
 
@@ -19,7 +19,7 @@ A note on the canvas counts what is hidden. Hidden parts cannot be picked or edi
 
 ## Copy and paste
 
-`⌘C`, `⌘X` and `⌘V` work on objects, within a project or between two open projects. Materials, meshes, modifiers, children and rigs come along. Paste in Place keeps the exact position.
+`⌘C`, `⌘X` and `⌘V` work on objects, within a project or between two open projects. Materials, meshes, modifiers, children and rigs come along. Paste in Place keeps the exact position. When the pasted objects are not fully in view, the view goes to them.
 
 ## Adjust, repeat and go back
 

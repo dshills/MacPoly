@@ -83,6 +83,10 @@ public:
     mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
     /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
     mp_tool_reply selection_region(mp_tool_selection_region_settings settings) const { auto reply = mp_tool_selection_region(raw, settings); check(raw); return reply; }
+    /// Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+    mp_tool_reply objects_edit(mp_tool_objects_edit_settings settings = {}) const { auto reply = mp_tool_objects_edit(raw, settings); check(raw); return reply; }
+    /// Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+    mp_tool_reply scene_arrange(mp_tool_scene_arrange_settings settings) const { auto reply = mp_tool_scene_arrange(raw, settings); check(raw); return reply; }
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     mp_tool_reply uv_edit(mp_tool_uv_edit_settings settings) const { auto reply = mp_tool_uv_edit(raw, settings); check(raw); return reply; }
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
