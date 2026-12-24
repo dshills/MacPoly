@@ -23,8 +23,7 @@ struct LibraryBrowserView: View {
     }
 
     private var matches: [LibraryCatalogEntry] {
-        entries.filter { query.isEmpty || ([$0.name,$0.url.lastPathComponent] + $0.tags)
-            .joined(separator:" ").localizedCaseInsensitiveContains(query) }
+        entries.filter { ([$0.name,$0.url.lastPathComponent] + $0.tags).joined(separator:" ").hasWords(of: query) }
     }
 
     var body: some View {
@@ -98,9 +97,9 @@ struct LibraryBrowserView: View {
             Button("Relink…") { if let url = open() { inspect(url,mode:.resync(link.id)) } }
             Menu("Actions") {
                 Button(link.pinned ? "Unpin" : "Pin generation") {
-                    commit { try LibraryService.pin(link.id,enabled:!link.pinned,in:editor.snapshot) }
+                    commit { try LibraryService.pin(link.id,enabled:!link.pinned,in:editor.committedSnapshot) }
                 }
-                Button("Make local") { commit { try LibraryService.makeLocal(link.id,in:editor.snapshot) } }
+                Button("Make local") { commit { try LibraryService.makeLocal(link.id,in:editor.committedSnapshot) } }
             }.fixedSize()
         }
     }
@@ -229,7 +228,7 @@ struct LibraryBrowserView: View {
     }
 
     private func inspect(_ url: URL,mode: LibraryImport) {
-        let shot = editor.snapshot, file = shotURL
+        let shot = editor.committedSnapshot, file = shotURL
         perform({ try LibraryReview(url:url,mode:mode,destination:shot,shotURL:file) }) { plan in
             review = plan
             resolutions = [:]
@@ -245,7 +244,7 @@ struct LibraryBrowserView: View {
     }
 
     private func export(archive: Bool) {
-        let shot = editor.snapshot, file = shotURL
+        let shot = editor.committedSnapshot, file = shotURL
         guard let url = destination(archive ? "Shot Archive" : "Packed.macpoly") else { return }
         perform({
             if archive {

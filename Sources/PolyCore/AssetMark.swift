@@ -3,7 +3,7 @@ import Foundation
 /// What an asset offers to other projects.
 public struct AssetTarget: Hashable, Codable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case object, collection, material, world
+        case object, collection, material, world, pose, nodes
     }
 
     public let kind: Kind
@@ -134,6 +134,8 @@ public extension DocumentSnapshot {
         case .collection: target.id == rootCollectionID.rawValue ? nil : collections[CollectionID(target.id)]?.name
         case .material: materials[MaterialID(target.id)]?.name
         case .world: target == .world ? "World" : nil
+        case .pose: savedPose(target.id)?.pose.name
+        case .nodes: geometryGraphHost(NodeGraphID(rawValue: target.id)).flatMap { objects[$0]?.kind.meshData?.geometryGraph?.name }
         }
     }
 

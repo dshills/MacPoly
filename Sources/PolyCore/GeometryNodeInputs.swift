@@ -280,9 +280,13 @@ public extension GeometryNodeGraph {
     }
 
     internal func remappingReferences(object mapObject: (ObjectID) -> ObjectID, collection mapCollection: (CollectionID) -> CollectionID) -> GeometryNodeGraph {
+        followingReferences(object: { text, _ in ObjectID(uuidString: text).map { mapObject($0).uuidString } ?? text },
+                            collection: { text in CollectionID(uuidString: text).map { mapCollection($0).uuidString } ?? text })
+    }
+
+    /// Rewrites every field that names an object or a collection, also in muted nodes and in groups. An empty text clears the field.
+    internal func followingReferences(object: (String, GeometryNodeParameter.Reference) -> String, collection: (String) -> String) -> GeometryNodeGraph {
         guard readsScene || (inputs + groups.flatMap(\.inputs)).contains(where: { $0.kind == .object || $0.kind == .collection }) else { return self }
-        func object(_ text: String) -> String { ObjectID(uuidString: text).map { mapObject($0).uuidString } ?? text }
-        func collection(_ text: String) -> String { CollectionID(uuidString: text).map { mapCollection($0).uuidString } ?? text }
         var result = followingItems(object: object, collection: collection)
         for i in result.groups.indices {
             // Its own groups are followed in their own turn. Here they only tell which settings hold an item.
@@ -293,20 +297,22 @@ public extension GeometryNodeGraph {
         return result
     }
 
-    private func followingItems(object: (String) -> String, collection: (String) -> String) -> GeometryNodeGraph {
+    private func followingItems(object: (String, GeometryNodeParameter.Reference) -> String, collection: (String) -> String) -> GeometryNodeGraph {
+        // A lookup without an object has no key at all.
+        func lookup(_ key: String?) -> String? { key.map { object($0, .object) }.flatMap { $0.isEmpty ? nil : $0 } }
         var result = self
         for i in result.nodes.indices {
             for setting in parameters(of: result.nodes[i]) {
                 guard let reference = setting.reference, let text = result.nodes[i].parameters[setting.key]?.stringValue else { continue }
-                result.nodes[i].parameters[setting.key] = .string(reference == .collection ? collection(text) : object(text))
+                result.nodes[i].parameters[setting.key] = .string(reference == .collection ? collection(text) : object(text, reference))
             }
             guard result.nodes[i].fields != nil else { continue }
             for j in result.nodes[i].fields!.nodes.indices where result.nodes[i].fields!.nodes[j].op.looksUpObject {
-                result.nodes[i].fields!.nodes[j].key = result.nodes[i].fields!.nodes[j].key.map(object)
+                result.nodes[i].fields!.nodes[j].key = lookup(result.nodes[i].fields!.nodes[j].key)
             }
             for g in result.nodes[i].fields!.groups.indices {
                 for j in result.nodes[i].fields!.groups[g].nodes.indices where result.nodes[i].fields!.groups[g].nodes[j].op.looksUpObject {
-                    result.nodes[i].fields!.groups[g].nodes[j].key = result.nodes[i].fields!.groups[g].nodes[j].key.map(object)
+                    result.nodes[i].fields!.groups[g].nodes[j].key = lookup(result.nodes[i].fields!.groups[g].nodes[j].key)
                 }
             }
         }
@@ -315,7 +321,7 @@ public extension GeometryNodeGraph {
             guard input.kind == .object || input.kind == .collection else { continue }
             func moved(_ value: NodeValue) -> NodeValue {
                 guard let text = value.stringValue else { return value }
-                return .string(input.kind == .collection ? collection(text) : object(text))
+                return .string(input.kind == .collection ? collection(text) : object(text, reference(of: input) ?? .object))
             }
             result.inputs[i].value = moved(input.value)
             if let value = result.inputValues[input.id] { result.inputValues[input.id] = moved(value) }

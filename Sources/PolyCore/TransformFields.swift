@@ -60,6 +60,8 @@ public struct TransformFields: Sendable {
 
     private static func lengthFormat(_ unit: LengthUnit) -> (Double) -> String {
         { value in
+            // Turning a place into another space leaves traces far smaller than an atom.
+            guard abs(value) > 1e-12 else { return "0" }
             let text = unit.format(value, maxFractionDigits: 4, includeUnit: false)
             return value != 0 && text == "0" ? String(unit.fromMeters(value)) : text
         }

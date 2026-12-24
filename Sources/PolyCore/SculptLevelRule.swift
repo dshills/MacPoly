@@ -224,6 +224,34 @@ extension MultiresSculpt {
         } ?? binding
     }
 
+    /// Shape keys for every point of `mesh`, which is one of the surfaces of this sculpt.
+    public func carrying(_ keys: [ShapeKey], cage: MeshHandle, onto mesh: MeshHandle) -> [ShapeKey] {
+        guard activeLevel > 0, keys.contains(where: { !$0.vertexDeltas.isEmpty }) else { return keys }
+        let asked = ShapesKey(mesh: mesh.contentHashHex, cage: cageHash, offsets: keys.map(\.vertexDeltas))
+        let fine = Self.shapes.value(for: asked, keeping: 4) { () -> [[UInt64: SIMD3<Double>]]? in
+            guard let rule = levelRule(cage: cage) else { return nil }
+            let all = keys.map { rule.carry($0.vertexDeltas) }
+            if mesh === activeMesh { return all }
+            // As for the bones, a point of a surface with hidden or folded faces goes by its place.
+            var places = [SIMD3<Double>: UInt64](minimumCapacity: activeMesh.vertexCount)
+            for vertex in activeMesh.vertices { places[SIMD3(pgVec3d: vertex.position)] = vertex.id }
+            let same = mesh.vertices.compactMap { vertex in places[SIMD3(pgVec3d: vertex.position)].map { (vertex.id, $0) } }
+            return all.map { offsets in Dictionary(uniqueKeysWithValues: same.compactMap { new, old in offsets[old].map { (new, $0) } }) }
+        }
+        guard let fine else { return keys }
+        return zip(keys, fine).map { key, offsets in
+            var key = key
+            key.vertexDeltas = offsets
+            return key
+        }
+    }
+
+    private struct ShapesKey: Hashable {
+        let mesh: String, cage: String, offsets: [[UInt64: SIMD3<Double>]]
+        func hash(into hasher: inout Hasher) { hasher.combine(mesh); hasher.combine(cage) }
+    }
+    private static let shapes = Recent<ShapesKey, [[UInt64: SIMD3<Double>]]>()
+
     private struct SkinKey: Hashable {
         let mesh: String, cage: String, binding: MeshSkinBinding
         func hash(into hasher: inout Hasher) { hasher.combine(mesh); hasher.combine(cage) }
@@ -255,13 +283,14 @@ extension MultiresSculpt {
 }
 
 public extension DocumentSnapshot {
-    /// The same scene for a file: each rigged sculpt becomes one plain fine mesh with weights of its own. Other sculpts stay as they are.
+    /// The same scene for a file: each sculpt with bones or shape keys becomes one plain fine mesh with weights and shapes of its own. Other sculpts stay as they are.
     func bakingRiggedSculpts() -> DocumentSnapshot {
         guard !sculpts.isEmpty else { return self }
         var result = self
         for (id, object) in objects {
-            guard var data = object.kind.meshData, let binding = data.skinBinding, let sculpt = sculpts[data.meshID], let cage = meshes[data.meshID] else { continue }
-            data.skinBinding = sculpt.carrying(binding, cage: cage, onto: sculpt.surface)
+            guard var data = object.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty, let sculpt = sculpts[data.meshID], let cage = meshes[data.meshID] else { continue }
+            data.skinBinding = data.skinBinding.map { sculpt.carrying($0, cage: cage, onto: sculpt.surface) }
+            data.shapeKeys = sculpt.carrying(data.shapeKeys, cage: cage, onto: sculpt.surface)
             result.objects[id]?.kind = .mesh(data)
             result.meshes[data.meshID] = sculpt.surface
             result.sculpts[data.meshID] = nil

@@ -28,7 +28,7 @@ struct QuickRenderRequest: Sendable {
     let hasCamera: Bool
 
     @MainActor init(editor: DocumentEditorState, useCamera: Bool, supportsTracing: Bool) {
-        let scene = editor.snapshot
+        let scene = editor.shapes.stage == nil ? editor.snapshot : editor.committedSnapshot
         snapshot = scene
         let settings = scene.renderSettings
         func camera(_ id: ObjectID) -> Bool {

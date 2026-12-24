@@ -83,6 +83,45 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertTrue("\(modifier.kind)".contains(hole.id.uuidString), "\(modifier.kind)")
     }
 
+    func testARefusedStepNamesItsObject() async throws {
+        let made = try await build(#"[{"op":"object.add","name":"Mast","primitive":"cube"}]"#)
+        XCTAssertFalse(made.failed)
+        let scene = await host.readSnapshot(), mast = try XCTUnwrap(scene.objects.values.first { $0.name == "Mast" }).id.uuidString
+        for (steps, words) in [
+            (#"[{"op":"object.transform","id":"Mast","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.transform","id":"\#(mast)","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.add","name":"Sail","primitive":"cube"},{"op":"object.transform","id":"Sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Sail'"),
+            (#"[{"op":"object.add","id":"sail","name":"Top Sail","primitive":"cube"},{"op":"object.transform","id":"sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Top Sail'"),
+            (#"[{"op":"object.rename","id":"Mast"}]"#, "Step 1, object.rename of 'Mast'"),
+            (#"[{"op":"object.add","name":"Flag","primitive":"flag"}]"#, "Step 1, object.add of 'Flag'")
+        ] {
+            let answer = try await build(steps)
+            XCTAssertTrue(answer.failed)
+            XCTAssertTrue(answer.reply["message"]?.stringValue?.hasPrefix(words) == true, "\(answer.reply)")
+            XCTAssertFalse(answer.reply["message"]?.stringValue?.contains("(command ") == true, "\(answer.reply)")
+        }
+    }
+
+    func testOneUnknownCommandDoesNotHideTheOthers() async throws {
+        func look(_ names: String) async throws -> (reply: [String: JSONValue], failed: Bool) {
+            let given = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(#"{"names":\#(names)}"#.utf8)).objectValue)
+            let result = await tools.callTool(name: "build_commands", arguments: given)
+            guard case .text(let text)? = result.content.first else { return ([:], result.isError) }
+            return (try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)).objectValue ?? [:], result.isError)
+        }
+        let some = try await look(#"["object.add","object.tranform","mesh.transform","xyzzy"]"#)
+        XCTAssertFalse(some.failed)
+        XCTAssertEqual(some.reply["commands"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }, ["object.add"])
+        let unknown = (some.reply["unknown"]?.arrayValue ?? []).compactMap(\.objectValue)
+        XCTAssertEqual(unknown.map { $0["name"]?.stringValue }, ["object.tranform", "mesh.transform", "xyzzy"])
+        XCTAssertEqual(unknown.first?["closest"], .array([.string("object.transform")]))
+        XCTAssertTrue(unknown[1]["closest"]?.arrayValue?.contains(.string("object.transform")) == true, "\(unknown)")
+        XCTAssertEqual(unknown.last?["closest"], .array([]))
+        let none = try await look(#"["object.tranform"]"#)
+        XCTAssertTrue(none.failed)
+        XCTAssertTrue(none.reply["suggestedAction"]?.stringValue?.contains("object.transform") == true, "\(none.reply)")
+    }
+
     func testARefusedStepChangesNothingAndSaysWhich() async throws {
         let before = await host.readSnapshot()
         for (steps, code) in [

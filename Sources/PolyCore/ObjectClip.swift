@@ -349,7 +349,7 @@ public extension DocumentSnapshot {
             // Rigs that never had a figure of their own.
             for id in newRigs where twins[id] == nil {
                 guard let rig = source.skeletons[id], let skin = clip.objects.first(where: { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == id }) else { continue }
-                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, ns.map($0.id)) }), shapes: [:])
+                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, ns.map($0.id)) }))
             }
             if next.propertyAnimation == nil { next.propertyAnimation = PropertyAnimation() }
             try next.linkAttachments(copies: copies, figures: second, from: source)

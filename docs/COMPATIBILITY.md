@@ -142,19 +142,42 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 
 A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
 
-### 2.8 Vertex groups and newer modifiers need reader 1.17.0
+### 2.9 Real size and weathered surfaces need reader 1.17.0
+
+A project with a [material that keeps its real size](REAL_MATERIALS.md) has the required feature `real-size.v1`, and one with dust, drips, fingerprints or wetness has `surface-aging.v1`. Earlier versions of MacPoly refuse to open them. Projects without these are written as before.
+
+- Exported files lay the pictures out by the UV map, and the report names those materials. Wear on top of them stays in MacPoly.
+
+### 2.10 Vertex groups and newer modifiers need reader 1.17.0
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
-### 2.9 A project palette needs reader 1.17.0
+### 2.11 Shape key settings need reader 1.17.0
+
+| Required feature | Holds |
+| --- | --- |
+| `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key, have a range other than 0 to 1 or move a mesh with sculpt levels, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+
+Projects with plain shape keys are written as before.
+
+### 2.12 Links to deleted objects
+
+Deleting an object also removes the constraints, modifiers and node settings that need it. This adds nothing to the file and does not raise the reader version.
+
+- Projects saved earlier may still hold links to deleted objects. They open unchanged, and MacPoly does not clean them up. The inspector and the problem list name what is missing.
+- Smoke and fire keep their links to deleted emitters and obstacles, and library items keep what they were saved with.
+- For agents, `object_delete` also returns `notes`, plain sentences about what changed on other objects, and `changedLinks`, the same as a list. The existing fields stay as they were. The call now refuses to delete an object that something else is still carried by, moves along or reads, and says what to do first.
+
+---
+
+### 2.13 A project palette needs reader 1.17.0
 
 A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
 - A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
 - A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
-
----
+- Color settings of geometry nodes, such as the walls of a building, can follow a palette color too. The color that shows is saved with them, so they look the same if the palette is taken away.
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
 

@@ -41,6 +41,24 @@
       {"on": "scene", "call": "objects"}
     ]
   },
+  "stage": {
+    "about": "Lights and cameras are objects with settings of their own.",
+    "needs": ["document.read", "document.edit"],
+    "steps": [
+      {"on": "scene", "call": "addLight", "with": {"name": "Key", "kind": "area", "settings": {"intensity": 20, "width": 3, "color": [1, 0.9, 0.8]}}, "as": "key"},
+      {"on": "key", "call": "place", "with": {"place": {"position": [2, 3, 2]}}},
+      {"on": "key", "call": "lookAt", "with": {"point": [0, 1, 0]}},
+      {"on": "key", "call": "changeLight", "with": {"settings": {"castsShadows": false}}},
+      {"on": "key", "call": "read"},
+      {"on": "scene", "call": "addCamera", "with": {"name": "Shot", "settings": {"focalLength": 50}}, "as": "shot"},
+      {"on": "shot", "call": "lookAt", "with": {"point": [0, 1, 0]}},
+      {"on": "shot", "call": "changeCamera", "with": {"settings": {"fStop": 2.8, "blur": true}}},
+      {"on": "shot", "call": "read"},
+      {"on": "shot", "call": "place", "with": {"place": {"position": [0, 2, 6], "degrees": [0, 90, 0]}}},
+      {"on": "shot", "call": "read"},
+      {"on": "shot", "call": "changeLight", "with": {"settings": {"intensity": 1}}, "error": "invalid_command"}
+    ]
+  },
   "names": {
     "about": "Text arrives as it was written.",
     "needs": "all",

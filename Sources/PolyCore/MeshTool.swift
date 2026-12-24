@@ -126,6 +126,9 @@ public enum MeshTool: String, CaseIterable, Sendable {
         }
     }
 
+    /// These only move points. All others make or remove faces.
+    public var keepsFaces: Bool { self == .pushPull || self == .shear }
+
     public var domains: [ComponentDomain] {
         switch self {
         case .bevelVertices: return [.vertex]

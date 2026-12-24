@@ -513,9 +513,9 @@ extension MCPToolRegistry {
     /// Objects first, then skeletons and materials.
     private func curveOwner(_ name: String, in snapshot: DocumentSnapshot) throws -> UUID {
         if let id = UUID(uuidString: name) { return id }
-        if let object = try? resolveObject(name, in: snapshot) { return object.id.rawValue }
-        if let rig = snapshot.skeletons.values.filter({ $0.name == name }).min(by: { $0.id < $1.id }) { return rig.id.rawValue }
-        if let material = snapshot.materials.values.filter({ $0.name == name }).min(by: { $0.id < $1.id }) { return material.id.rawValue }
+        if let object = try oneNamed(name, "objects", in: Array(snapshot.objects.values), name: \.name, id: \.id.uuidString) { return object.id.rawValue }
+        if let rig = try oneNamed(name, "skeletons", in: Array(snapshot.skeletons.values), name: \.name, id: \.id.uuidString) { return rig.id.rawValue }
+        if let material = try oneNamed(name, "materials", in: Array(snapshot.materials.values), name: \.name, id: \.id.uuidString) { return material.id.rawValue }
         throw animationError("No object, skeleton or material is named ‘\(name)’.")
     }
 }

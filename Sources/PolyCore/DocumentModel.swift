@@ -43,6 +43,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var skinBinding: MeshSkinBinding?
     /// Optional morph targets / shape keys (V1.5 / Track A).
     public var shapeKeys: [ShapeKey]
+    /// Sliders beside a face that set several shape keys at once.
+    public var faceControls: [FaceControl]
     /// Optional procedural geometry node graph (V1.6 / Track C).
     public var geometryGraph: GeometryNodeGraph?
     /// Named areas that modifiers and other tools can work on.
@@ -54,6 +56,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers: [ModifierSpec] = [],
         skinBinding: MeshSkinBinding? = nil,
         shapeKeys: [ShapeKey] = [],
+        faceControls: [FaceControl] = [],
         geometryGraph: GeometryNodeGraph? = nil,
         vertexGroups: [VertexGroup] = []
     ) {
@@ -63,6 +66,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.modifiers = modifiers
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
+        self.faceControls = faceControls
         self.geometryGraph = geometryGraph
     }
 
@@ -79,7 +83,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph, vertexGroups
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, geometryGraph, vertexGroups
     }
 
     public init(from decoder: any Decoder) throws {
@@ -89,6 +93,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers = try c.decode([ModifierSpec].self, forKey: .modifiers)
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
+        faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
         geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
@@ -100,8 +105,9 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         try c.encode(modifiers, forKey: .modifiers)
         try c.encodeIfPresent(skinBinding, forKey: .skinBinding)
         try c.encode(shapeKeys, forKey: .shapeKeys)
-        try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
         // Left out when empty, so older data and its hashes stay as they were.
+        if !faceControls.isEmpty { try c.encode(faceControls, forKey: .faceControls) }
+        try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
         if !vertexGroups.isEmpty { try c.encode(vertexGroups, forKey: .vertexGroups) }
     }
 }
@@ -1086,6 +1092,15 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedInt64(Int64(bitPattern: id))
                         feedVec3(shape.vertexDeltas[id]!)
                     }
+                    if shape.usesShapeTools {
+                        feedTag("morphTools"); feedDouble(shape.range.lowerBound); feedDouble(shape.range.upperBound)
+                        feedBool(shape.isMuted); feedBool(shape.isSolo); feedString(shape.basis?.uuidString ?? "")
+                    }
+                }
+                for control in m.faceControls {
+                    feedTag("faceControl"); feedString(control.id.uuidString); feedString(control.name)
+                    feedVec3(control.position); feedDouble(control.value.x); feedDouble(control.value.y)
+                    for link in control.links { feedString(link.shapeKeyID.uuidString); feedString(link.direction.rawValue); feedDouble(link.amount) }
                 }
                 feedInt64(Int64(m.materialSlots.count))
                 for slot in m.materialSlots { feedOptionalID(slot) }
@@ -1253,6 +1268,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(mat.anisotropy)
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
+            }
+            if let size = mat.realSize {
+                feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
+                feedDouble(size.meters)
+                feedDouble(size.turn)
+                feedDouble(size.unwrapped ?? 0)
             }
             if let graph = mat.shaderGraph {
                 feedTag("shader")

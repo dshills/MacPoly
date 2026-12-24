@@ -1,4 +1,5 @@
 #include "pg_reach.h"
+#include "pg_folds.hpp"
 #include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <algorithm>
@@ -150,7 +151,7 @@ PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double of
         for (const auto& edge : mesh->edges) kept[EdgeKey(edge.v0, edge.v1)] = {edge.id, edge.flags};
         std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, vertices, faces, &kept, false));
         sources.carry(*candidate);
-        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
+        return publishSplittingFolds(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

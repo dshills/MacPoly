@@ -24,11 +24,26 @@
       "name" : "pack",
       "required" : false,
       "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
+      "required" : false,
+      "type" : "flag"
     }
   ],
   "cameraSettings" : [
     {
       "name" : "focalLength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "orthographicWidth",
       "required" : false,
       "type" : "number"
     },
@@ -105,6 +120,16 @@
     },
     {
       "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
       "required" : false,
       "type" : "flag"
     }
@@ -256,6 +281,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : true,
           "type" : "vector3"
@@ -310,6 +340,11 @@
             "circle",
             "geoSphere"
           ]
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "vector3"
         }
       ],
       "input" : {
@@ -338,6 +373,14 @@
               "geoSphere"
             ],
             "type" : "string"
+          },
+          "size" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           }
         },
         "required" : [
@@ -360,9 +403,14 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
-      "summary" : "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
+      "summary" : "Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -421,6 +469,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : false,
           "type" : "vector3"
@@ -429,6 +482,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "degrees" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -468,7 +529,7 @@
       "result" : [
 
       ],
-      "summary" : "Moves, turns or scales an object. Values replace the current ones."
+      "summary" : "Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."
     },
     {
       "changes" : true,
@@ -1084,6 +1145,11 @@
           "name" : "collectionID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a collection, inside another one if you name it."
@@ -1540,6 +1606,11 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds an object with its own geometry."
@@ -2379,6 +2450,323 @@
           "required" : true,
           "type" : "choice",
           "values" : [
+            "directional",
+            "point",
+            "spot",
+            "area"
+          ]
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "directional",
+              "point",
+              "spot",
+              "area"
+            ],
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "settings"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a light. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a camera. Pictures use it from then on, unless active is false."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "lookAt",
+          "required" : true,
+          "type" : "vector3"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "lookAt"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.lookAt",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
             "smoke",
             "fire",
             "fog"
@@ -2439,6 +2827,11 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."
@@ -3725,6 +4118,11 @@
           "type" : "id"
         },
         {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -4637,6 +5035,8 @@
             "jointZ",
             "jointAngle",
             "shapeWeight",
+            "faceControlX",
+            "faceControlY",
             "bevelWidth",
             "thickness",
             "deformFactor",
@@ -4788,6 +5188,8 @@
               "jointZ",
               "jointAngle",
               "shapeWeight",
+              "faceControlX",
+              "faceControlY",
               "bevelWidth",
               "thickness",
               "deformFactor",
@@ -5254,6 +5656,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a material."
@@ -5350,6 +5757,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Makes a copy of a material."
@@ -5812,9 +6224,14 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."
     },
     {
       "changes" : true,
@@ -5884,6 +6301,11 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
@@ -7445,7 +7867,42 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              },
+              {
+                "argument" : "size",
+                "field" : "size",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "object.add",
+            "name" : "addSized",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0."
           },
           {
             "bindings" : [
@@ -7500,6 +7957,64 @@
               "type" : "material"
             },
             "summary" : "Adds a material."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "kind",
+                "field" : "kind",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.add",
+            "name" : "addLight",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a light: directional, point, spot or area. It looks at the middle of the scene."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.add",
+            "name" : "addCamera",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a camera that pictures use from then on. It looks at the middle of the scene."
           },
           {
             "bindings" : [
@@ -7669,6 +8184,58 @@
             "command" : "object.transform",
             "name" : "place",
             "summary" : "Moves, turns or scales it. Parts that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "point",
+                "field" : "lookAt",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lookAt",
+            "name" : "lookAt",
+            "summary" : "Points it at a place. Lights and cameras shine and look there."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.set",
+            "name" : "changeLight",
+            "summary" : "Changes a light. Settings that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.set",
+            "name" : "changeCamera",
+            "summary" : "Changes a camera. Settings that are left out stay as they are."
           },
           {
             "bindings" : [
@@ -8253,6 +8820,7 @@
         "points" : "positions"
       },
       "place" : {
+        "degrees" : "degrees",
         "position" : "translation",
         "rotation" : "rotation",
         "scale" : "scale"
@@ -9251,7 +9819,7 @@
     "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

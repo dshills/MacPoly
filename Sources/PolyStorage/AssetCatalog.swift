@@ -54,9 +54,7 @@ public struct AssetEntry: Identifiable, Equatable, Sendable {
     }
 
     /// Every word has to appear somewhere: in the name, catalog, tags, author, description or project.
-    public func matches(_ query: String) -> Bool {
-        query.split(whereSeparator: \.isWhitespace).allSatisfy { words.localizedStandardContains($0) }
-    }
+    public func matches(_ query: String) -> Bool { words.hasWords(of: query) }
 
     /// Whether the asset is in a catalog or in one of those inside it.
     public func isIn(catalog wanted: String) -> Bool { catalog == wanted || catalog.hasPrefix(wanted + "/") }

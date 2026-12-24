@@ -1070,7 +1070,7 @@ PGStatus pg_modifier_solidify(
 
         std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, verts, faces, nullptr, false));
         sources.carry(*candidate);
-        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
+        return publishSplittingFolds(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

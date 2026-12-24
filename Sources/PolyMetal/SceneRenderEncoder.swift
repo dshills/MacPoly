@@ -1180,7 +1180,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     continue
                 }
                 // Every edge of a dense sculpt would cover the sculpt itself.
-                let isSculpted = overlayContext.sculptTint != nil && instance.isActive && !instance.hasInvalidModifier
+                let isSculpted = (overlayContext.sculptTint != nil || overlayContext.hidesSelectionWire) && instance.isActive && !instance.hasInvalidModifier
                 let drawSelectionOutline = outlines && !isSculpted && (instance.isSelected || instance.hasInvalidModifier)
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),
@@ -1237,6 +1237,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 guard let evalMesh = packet.meshes[meshKey] else { continue }
                 Self.appendEditModeComponents(
                     mesh: evalMesh.meshHandle,
+                    surface: activeInst.facesPerCageFace > 1 ? packet.meshes[activeInst.contentKey]?.meshHandle : nil,
                     instance: activeInst,
                     selection: overlayContext.selection,
                     cameraPos: camPos,
@@ -1727,6 +1728,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     private static func appendEditModeComponents(
         mesh: MeshHandle,
+        surface: MeshHandle?,
         instance: RenderInstance,
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
@@ -1807,12 +1809,30 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Translucent orange fill + center point for selected faces
         if !components.faces.isEmpty {
             let corners = mesh.corners
-            for face in mesh.faces where components.faces.contains(face.id) {
+            // On a sculpt with detail levels, the fill lies on the round surface. A flat face of the cage would stick out of it.
+            let split = instance.facesPerCageFace
+            let fine = components.faces.count * split <= 16_384 ? surface : nil
+            for (index, face) in mesh.faces.enumerated() where components.faces.contains(face.id) {
                 let isAct = (selection.domain == .face) && (active == face.id)
                 let fillCol = isAct ? activeFaceFill : selFaceFill
                 let start = Int(face.cornerStart)
                 let count = Int(face.cornerCount)
-                if count >= 3 && start >= 0 && start + count <= corners.count {
+                var middle: SIMD3<Double>?
+                if let fine {
+                    let faces = fine.faces, ring = fine.corners
+                    var sum = SIMD3<Double>.zero, n = 0.0
+                    for child in faces[(index * split)..<((index + 1) * split)] {
+                        let quad = (0..<Int(child.cornerCount)).compactMap { k in
+                            fine.findVertex(id: ring[Int(child.cornerStart) + k].vertexID).map { instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }
+                        }
+                        for p in quad { sum += p; n += 1 }
+                        let near = quad.map { nudgeTowardCamera(relPos($0, cameraPos), amount: 0.0015) }
+                        for k in near.indices.dropFirst().dropLast() {
+                            for p in [near[0], near[k], near[k + 1]] { triangles.append(OverlayVertex(position: p, color: fillCol)) }
+                        }
+                    }
+                    if n > 0 { middle = sum / n }
+                } else if count >= 3 && start >= 0 && start + count <= corners.count {
                     if let p0 = vertPos[corners[start].vertexID] {
                         let f0 = nudgeTowardCamera(p0, amount: 0.0015)
                         for k in 1..<(count - 1) {
@@ -1827,8 +1847,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     }
                 }
                 if showsFaceDots, selection.domain == .face {
-                    let fc = mesh.faceCenter(faceID: face.id)
-                    let wp = instance.worldMatrix.transformPoint(fc)
+                    let wp = middle ?? instance.worldMatrix.transformPoint(mesh.faceCenter(faceID: face.id))
                     let ptCol = isAct ? activeColor : selectedColor
                     let ptSz: Float = isAct ? 9.0 : 7.0
                     points.append(OverlayVertex(position: nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.003), color: ptCol, pointSize: ptSz))
