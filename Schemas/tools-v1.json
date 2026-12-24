@@ -5884,6 +5884,51 @@
     },
     {
       "changes" : true,
+      "name" : "volume_convert",
+      "settings" : {
+        "properties" : {
+          "detail" : {
+            "description" : "Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "Scene frame to use. Default 0, or the last baked frame of smoke and fire.",
+            "type" : "integer"
+          },
+          "hideSource" : {
+            "description" : "Hide the original (default true).",
+            "type" : "boolean"
+          },
+          "keep" : {
+            "description" : "Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.",
+            "type" : "number"
+          },
+          "objects" : {
+            "description" : "One smoke or fire object, or one or more meshes that become a single fog.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "smoothing" : {
+            "description" : "Smoke and fire: how often it is softened first, 0 to 12. Default 2.",
+            "type" : "integer"
+          },
+          "softness" : {
+            "description" : "Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume."
+    },
+    {
+      "changes" : true,
       "name" : "camera_edit",
       "settings" : {
         "properties" : {

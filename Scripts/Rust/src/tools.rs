@@ -3751,6 +3751,36 @@ impl Fields for MeshBudgetTool<'_> {
     }
 }
 
+/// The settings of `Tools::volume_convert`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeConvertTool<'a> {
+    /// One smoke or fire object, or one or more meshes that become a single fog.
+    pub objects: &'a [&'a str],
+    /// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+    pub detail: Option<i64>,
+    /// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+    pub frame: Option<i64>,
+    /// Hide the original (default true).
+    pub hide_source: Option<bool>,
+    /// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+    pub keep: Option<f64>,
+    /// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+    pub smoothing: Option<i64>,
+    /// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+    pub softness: Option<f64>,
+}
+impl Fields for VolumeConvertTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("detail", &self.detail);
+        out.optional("frame", &self.frame);
+        out.optional("hideSource", &self.hide_source);
+        out.optional("keep", &self.keep);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("softness", &self.softness);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -12750,6 +12780,11 @@ impl Tools<'_> {
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
+    }
+
+    /// Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+    pub fn volume_convert(&self, settings: VolumeConvertTool) -> Result<ToolReply> {
+        self.0.tool("volume_convert", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
