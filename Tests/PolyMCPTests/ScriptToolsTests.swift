@@ -26,6 +26,20 @@ final class ScriptToolsTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
     }
 
+    /// After a change, write the new text with `macpoly script describe --tools`, then run Scripts/scripting/generate.py.
+    func testCheckedInToolListIsCurrent() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Schemas/tools-v1.json")
+        func tools(_ data: Data) throws -> [String: JSONValue] {
+            let list = try JSONDecoder().decode(JSONValue.self, from: data).objectValue?["tools"]?.arrayValue ?? []
+            return Dictionary(uniqueKeysWithValues: list.map { ($0.objectValue?["name"]?.stringValue ?? "", $0) })
+        }
+        let saved = try Data(contentsOf: file), built = MCPScriptTools.description()
+        let old = try tools(saved), new = try tools(built)
+        XCTAssertEqual(Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.sorted(), [], "Scripts have an old description of these tools.")
+        XCTAssertTrue(saved == built, "The text differs.")
+    }
+
     /// The reply of one tool, or a failed test.
     @discardableResult
     private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {
@@ -86,6 +100,88 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
         guard case .success = history.redo() else { return XCTFail("Redo") }
         XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
+    }
+
+    /// Keys, a strip on a layer, a marker with a camera and a clip setting, all from one script.
+    func testAScriptMixesAnimationsInOneUndoStep() throws {
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
+        let camera = try XCTUnwrap(start.objects.values.first { $0.kind.cameraData != nil }).name
+        for name in ["animation_clip", "animation_curves", "animation_edit", "animation_markers", "animation_strips", "curve_draw", "curve_edit"] {
+            XCTAssertTrue(ConfinedTools.allowed.contains(name), name)
+        }
+        var session = ScriptSession(snapshot: start, selection: .init(), label: "Mix", token: "t", services: .init(), tools: MCPScriptTools(folder: nil, isConfined: true))
+        _ = try send(&session, "session.open", #"{"token":"t","protocol":1,"permissions":["document.edit","tools.run"]}"#)
+        try tool(&session, "object_add_primitive", #"{"kind":"cube","name":"Crate"}"#)
+        try tool(&session, "clip_create", #"{"name":"Wave","startFrame":0,"endFrame":24}"#)
+        try tool(&session, "animation_edit", #"{"clip":"Wave","operation":"insert","object":"Crate","channel":"position","frame":0,"newValue":[0,0,0]}"#)
+        try tool(&session, "animation_edit", #"{"clip":"Wave","operation":"insert","object":"Crate","channel":"position","frame":24,"newValue":[0,2,0]}"#)
+        try tool(&session, "clip_create", #"{"name":"Shot","startFrame":0,"endFrame":96}"#)
+        try tool(&session, "animation_strips", #"{"clip":"Shot","operation":"add","source":"Wave","frame":10}"#)
+        try tool(&session, "animation_markers", #"{"clip":"Shot","operation":"add","name":"Cut","frame":30,"camera":"\#(camera)"}"#)
+        XCTAssertTrue(try refusal(&session, "animation_strips", #"{"clip":"Shot","operation":"add","source":"Nobody"}"#).message.contains("Nobody"))
+        _ = try send(&session, "session.finish", "{}")
+        guard case .committed? = try XCTUnwrap(session.outcome()).apply(to: history) else { return XCTFail("The history refused the script.") }
+        let after = history.committedSnapshot, shot = try XCTUnwrap(after.clips.values.first { $0.name == "Shot" }), wave = try XCTUnwrap(after.clips.values.first { $0.name == "Wave" })
+        XCTAssertEqual(wave.tracks.first?.keyframes.count, 2)
+        let strip = try XCTUnwrap(shot.action?.layers.flatMap(\.strips).first { $0.clipID == wave.id })
+        XCTAssertEqual(strip.start, shot.tick(atFrame: 10))
+        XCTAssertEqual(shot.action?.markers.first?.name, "Cut")
+        XCTAssertNotNil(shot.action?.markers.first?.camera)
+        XCTAssertEqual(history.undoCount, 1)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+
+    /// Each shared animation command once, as one undo step, and the reason of each refusal is the one the tool gives.
+    func testAScriptAnimatesWithSharedCommands() throws {
+        var start = DocumentSnapshot.makeDefault()
+        let box = try XCTUnwrap(start.defaultInitialSelection.activeObjectID), second = TimeClock.ticksPerSecond
+        start.objects[box]?.name = "Crate"
+        let keys = [Keyframe(tick: 0, value: .vec3(.zero), interpolation: .cubicHermite), Keyframe(tick: second, value: .vec3(.one))]
+        let clip = AnimationClip(name: "Shot", endFrame: 96, tracks: [.init(target: .objectTranslation(box), keyframes: keys)])
+        start.clips = [clip.id: clip]
+        start.renderSettings.activeClipID = clip.id
+        let history = TransactionHistory(initialSnapshot: start), marker = UUID()
+        var session = try session(start)
+        func run(_ command: String) throws -> [String: Any] { try send(&session, "session.run", #"{"commands":[\#(command)]}"#) }
+
+        let refusals: [(command: String, tool: String, settings: String)] = [
+            (#"{"op":"key.move"}"#, "animation_edit", #"{"operation":"move"}"#),
+            (#"{"op":"key.scale","pivotFrame":1e12,"factor":2}"#, "animation_edit", #"{"operation":"scaleTime","pivotFrame":1e12,"factor":2}"#),
+            (#"{"op":"key.handle","side":"incoming","slope":1}"#, "animation_edit", #"{"operation":"handle","side":"incoming","slope":1}"#),
+            (#"{"op":"key.remove"}"#, "animation_edit", #"{"operation":"delete"}"#),
+            (#"{"op":"curve.edit","operation":"insert","curves":["Position"],"frame":3,"value":1}"#, "animation_edit", #"{"operation":"insert","curves":["Position"],"frame":3,"newValue":1}"#),
+            (#"{"op":"marker.edit","operation":"update","markerID":"\#(marker.uuidString)","frame":3}"#, "animation_markers", #"{"operation":"update","marker":"\#(marker.uuidString)","frame":3}"#),
+            (#"{"op":"clip.set","endFrame":2000000000}"#, "animation_clip", #"{"endFrame":2000000000}"#)
+        ]
+        for item in refusals {
+            let error = try XCTUnwrap(run(item.command)["error"] as? [String: Any], item.command)
+            let message = error["message"] as? String ?? "", other = try refusal(&session, item.tool, item.settings).message
+            let reason = message.components(separatedBy: ": ").dropFirst().joined(separator: ": ")
+            XCTAssertFalse(reason.isEmpty, message)
+            XCTAssertTrue(other.contains(reason), "\(message) / \(other)")
+        }
+        for command in [
+            #"{"op":"key.move","fromFrame":24,"frames":12,"value":2,"axes":[1]}"#, #"{"op":"key.scale","pivotFrame":0,"factor":0.5}"#,
+            #"{"op":"key.handle","keys":["\#(keys[0].id.uuidString)"],"side":"outgoing","slope":3}"#,
+            #"{"op":"curve.edit","operation":"insert","curves":["Position"],"frame":40,"vector":[0,5,0]}"#, #"{"op":"key.remove","fromFrame":1,"toFrame":30}"#,
+            #"{"op":"marker.edit","operation":"add","markerID":"\#(marker.uuidString)","name":"Cut","frame":30}"#, #"{"op":"clip.set","name":"Take","endFrame":48}"#
+        ] {
+            let reply = try run(command)
+            XCTAssertNotNil(reply["result"], "\(command): \(reply)")
+        }
+        _ = try send(&session, "session.finish", "{}")
+        guard case .committed? = try XCTUnwrap(session.outcome()).apply(to: history) else { return XCTFail("The history refused the script.") }
+        let after = history.committedSnapshot, take = try XCTUnwrap(after.clips[clip.id])
+        XCTAssertEqual(take.name, "Take")
+        XCTAssertEqual(take.endFrame, 48)
+        XCTAssertEqual(take.action?.markers, [.init(id: marker, name: "Cut", tick: clip.tick(atFrame: 30))])
+        XCTAssertEqual(take.tracks.first?.keyframes.map(\.tick), [0, clip.tick(atFrame: 40)])
+        XCTAssertEqual(take.tracks.first?.keyframes.first?.outTangent?.first, 3)
+        XCTAssertEqual(after.renderSettings, start.renderSettings)
+        XCTAssertEqual(history.undoCount, 1)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
     }
 
     func testAProjectThatMovedOnIsNotReplaced() throws {
@@ -169,6 +265,15 @@ final class ScriptToolsTests: XCTestCase {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
+    }
+
+    func testAScriptWaitsForItsBake() throws {
+        let tools = MCPScriptTools(folder: nil)
+        XCTAssertThrowsError(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke","wait":false}"#.utf8))) {
+            XCTAssertEqual(($0 as? ScriptError)?.code, .invalidCommand)
+            XCTAssertTrue($0.localizedDescription.contains("leave out 'wait'"), $0.localizedDescription)
+        }
+        XCTAssertNoThrow(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke"}"#.utf8)))
     }
 
     func testStopEndsALongTool() throws {

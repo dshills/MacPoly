@@ -415,16 +415,24 @@ private extension PhysicsJoint.Kind {
 }
 
 /// Checked access to the arguments of one physics tool. A misspelled or badly typed field is an error, never ignored.
-private struct PhysicsArguments {
+struct PhysicsArguments {
     let args: [String: JSONValue]
+    private var code = "INVALID_PHYSICS"
 
     static func fail(_ message: String, code: String = "INVALID_PHYSICS") -> MCPToolError { MCPToolError(code: code, message: message) }
 
-    init(_ args: [String: JSONValue], tool: String) throws {
+    /// For fields inside a list, whose names were checked already.
+    init(unchecked args: [String: JSONValue], code: String) {
         self.args = args
-        let known = MCPToolRegistry.physicsSchemas.first { $0.name == tool }?.inputSchema.objectValue?["properties"]?.objectValue ?? [:]
+        self.code = code
+    }
+
+    init(_ args: [String: JSONValue], tool: String, schemas: [MCPToolSchema] = MCPToolRegistry.physicsSchemas, code: String = "INVALID_PHYSICS") throws {
+        self.args = args
+        self.code = code
+        let known = schemas.first { $0.name == tool }?.inputSchema.objectValue?["properties"]?.objectValue ?? [:]
         if let stray = args.keys.sorted().first(where: { known[$0] == nil }) {
-            throw Self.fail("\(tool) has no field '\(stray)'. Its fields are \(known.keys.sorted().joined(separator: ", ")).")
+            throw Self.fail("\(tool) has no field '\(stray)'. Its fields are \(known.keys.sorted().joined(separator: ", ")).", code: code)
         }
     }
 
@@ -433,7 +441,7 @@ private struct PhysicsArguments {
 
     private func read<T>(_ key: String, _ what: String, _ get: (JSONValue) -> T?) throws -> T? {
         guard let raw = args[key] else { return nil }
-        guard let value = get(raw) else { throw Self.fail("Give '\(key)' as \(what).") }
+        guard let value = get(raw) else { throw Self.fail("Give '\(key)' as \(what).", code: code) }
         return value
     }
 

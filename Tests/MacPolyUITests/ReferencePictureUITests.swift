@@ -17,6 +17,9 @@ final class ReferencePictureUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(.escape, modifierFlags: [])
         app.buttons["Add"].firstMatch.click()
+        let shape = app.popovers.buttons["Cube"].firstMatch
+        XCTAssertTrue(shape.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !app.buttons["Reference Picture"].exists { app.popovers.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).scroll(byDeltaX: 0, deltaY: -160) }
         XCTAssertTrue(app.buttons["Reference Picture"].waitForExistence(timeout: 5))
     }
 }

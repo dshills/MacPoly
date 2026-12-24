@@ -157,6 +157,7 @@ public extension ModifierKind {
         case .surface(.curveArray(var s)):
             s.target = s.target.map { copies[$0] ?? $0 }
             return .surface(.curveArray(s))
+        case .surface(.shape(let s)): return .shape(s.retargeting(copies))
         default: return self
         }
     }

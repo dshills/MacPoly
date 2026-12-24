@@ -180,6 +180,13 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertTrue(done.isCut)
         XCTAssertLessThanOrEqual(done.output.utf8.count, 1003)
         XCTAssertTrue(done.output.contains("NameError"), done.output)
+        // The error comes first here, and a flood of other output after it.
+        done = try run("import sys, traceback\ntry: nothing()\nexcept NameError: traceback.print_exc()\nsys.stderr.flush()\n"
+                       + "for i in range(5000): print('line', i)\nsys.exit(1)\n", limits: .init(outputBytes: 1000))
+        guard case .failed = done.result else { return XCTFail("\(done.result)") }
+        XCTAssertEqual(done.line, 2, done.output)
+        XCTAssertTrue(done.output.contains("NameError"), done.output)
+        XCTAssertTrue(done.output.contains("line 4999"), done.output)
         // Nothing is left behind.
         done = try run("import os\nprint(os.getcwd(), end='')")
         XCTAssertTrue(done.output.contains("/macpoly-script-"), done.output)
@@ -190,7 +197,7 @@ final class ConfinedScriptTests: XCTestCase {
     func testEverySettingThatNamesAFileIsKnown() {
         let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
         // The outline of a lathe, and the shape of a wire or spline.
-        let others: Set<String> = ["profile", "profileSegments", "profileSides"]
+        let others: Set<String> = ["profile", "profileSegments", "profileSides", "profileObject", "profilePoints", "profileOpen", "profileScale"]
         func check(_ value: JSONValue, _ tool: String, depth: Int) {
             if case .array(let parts) = value { return parts.forEach { check($0, tool, depth: depth) } }
             guard let parts = value.objectValue else { return }

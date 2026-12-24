@@ -38,7 +38,9 @@ public extension AnimationEvaluator {
         }
         var baked = AnimationClip(name: clip.name + " · Baked", fps: clip.fps, startFrame: clip.startFrame,
                                   endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
-        if let rate = clip.action?.frameRate { baked.action = ActionSettings(frameRate: rate) }
+        if let action = clip.action, action.frameRate != nil || !action.markers.isEmpty {
+            baked.action = ActionSettings(frameRate: action.frameRate, markers: action.markers)
+        }
         let requested = clip.actionTargets(in: snapshot)
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
