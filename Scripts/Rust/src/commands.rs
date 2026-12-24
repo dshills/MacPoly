@@ -3158,6 +3158,28 @@ impl ModifierKind for BevelModifier<'_> {
     }
 }
 
+/// For `Object::add_modifier`. Builds a round body around the edges.
+#[derive(Clone, Copy, Default)]
+pub struct BodyModifier {
+    pub radius: Option<f64>,
+    pub detail: Option<i64>,
+    pub smoothing: Option<i64>,
+}
+
+impl Fields for BodyModifier {
+    fn write(&self, out: &mut Writer) {
+        out.optional("radius", &self.radius);
+        out.optional("detail", &self.detail);
+        out.optional("smoothing", &self.smoothing);
+    }
+}
+
+impl ModifierKind for BodyModifier {
+    fn name(&self) -> &'static str {
+        "body"
+    }
+}
+
 /// For `Object::add_modifier`. Adds, cuts out or keeps the overlap with another object.
 #[derive(Clone, Copy, Default)]
 pub struct BooleanModifier<'a> {
@@ -3176,6 +3198,40 @@ impl Fields for BooleanModifier<'_> {
 impl ModifierKind for BooleanModifier<'_> {
     fn name(&self) -> &'static str {
         "boolean"
+    }
+}
+
+/// For `Object::add_modifier`. Lets the faces appear one after another.
+#[derive(Clone, Copy, Default)]
+pub struct BuildModifier<'a> {
+    pub progress: Option<f64>,
+    pub seconds: Option<f64>,
+    pub start: Option<f64>,
+    /// rise, scatter, asMade
+    pub order: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    pub reversed: Option<bool>,
+    pub whole_parts: Option<bool>,
+    pub seed: Option<i64>,
+}
+
+impl Fields for BuildModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("progress", &self.progress);
+        out.optional("seconds", &self.seconds);
+        out.optional("start", &self.start);
+        out.optional("order", &self.order);
+        out.optional("axis", &self.axis);
+        out.optional("reversed", &self.reversed);
+        out.optional("wholeParts", &self.whole_parts);
+        out.optional("seed", &self.seed);
+    }
+}
+
+impl ModifierKind for BuildModifier<'_> {
+    fn name(&self) -> &'static str {
+        "build"
     }
 }
 
@@ -3284,6 +3340,49 @@ impl ModifierKind for DisplaceModifier {
     }
 }
 
+/// For `Object::add_modifier`. Moves with another object, such as clothing with a body.
+#[derive(Clone, Copy, Default)]
+pub struct FollowModifier<'a> {
+    pub target_object: Option<&'a str>,
+    /// surface, cage, object
+    pub manner: Option<&'a str>,
+    pub smoothing: Option<i64>,
+    pub strength: Option<f64>,
+    pub reach: Option<f64>,
+    pub fit: Option<&'a str>,
+}
+
+impl Fields for FollowModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("targetObject", &self.target_object);
+        out.optional("manner", &self.manner);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("strength", &self.strength);
+        out.optional("reach", &self.reach);
+        out.optional("fit", &self.fit);
+    }
+}
+
+impl ModifierKind for FollowModifier<'_> {
+    fn name(&self) -> &'static str {
+        "follow"
+    }
+}
+
+/// For `Object::add_modifier`. Leaves out part of the mesh.
+#[derive(Clone, Copy, Default)]
+pub struct HideModifier {}
+
+impl Fields for HideModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for HideModifier {
+    fn name(&self) -> &'static str {
+        "hide"
+    }
+}
+
 /// For `Object::add_modifier`. Mirrors the object.
 #[derive(Clone, Copy, Default)]
 pub struct MirrorModifier<'a> {
@@ -3306,6 +3405,61 @@ impl Fields for MirrorModifier<'_> {
 impl ModifierKind for MirrorModifier<'_> {
     fn name(&self) -> &'static str {
         "mirror"
+    }
+}
+
+/// For `Object::add_modifier`. Places pictures on the object as a projector would.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectModifier<'a> {
+    pub source: Option<&'a str>,
+    pub width: Option<f64>,
+    pub aspect: Option<f64>,
+    pub roll: Option<f64>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ProjectModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("source", &self.source);
+        out.optional("width", &self.width);
+        out.optional("aspect", &self.aspect);
+        out.optional("roll", &self.roll);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ProjectModifier<'_> {
+    fn name(&self) -> &'static str {
+        "project"
+    }
+}
+
+/// For `Object::add_modifier`. Raises the surface by the brightness of a picture.
+#[derive(Clone, Copy, Default)]
+pub struct ReliefModifier<'a> {
+    pub image: Option<&'a str>,
+    pub height: Option<f64>,
+    pub level: Option<f64>,
+    pub repeats: Option<f64>,
+    /// outward, x, y, z
+    pub direction: Option<&'a str>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ReliefModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("image", &self.image);
+        out.optional("height", &self.height);
+        out.optional("level", &self.level);
+        out.optional("repeats", &self.repeats);
+        out.optional("direction", &self.direction);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ReliefModifier<'_> {
+    fn name(&self) -> &'static str {
+        "relief"
     }
 }
 
@@ -3453,6 +3607,43 @@ impl ModifierKind for SolidifyModifier {
     }
 }
 
+/// For `Object::add_modifier`. Bends the object between two others, like a cable.
+#[derive(Clone, Copy, Default)]
+pub struct SpanModifier<'a> {
+    pub from_: Option<&'a str>,
+    pub to: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub leaving: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub arriving: Option<&'a str>,
+    pub stretch: Option<bool>,
+    pub bend: Option<f64>,
+    pub sag: Option<f64>,
+    pub roll: Option<f64>,
+}
+
+impl Fields for SpanModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("from", &self.from_);
+        out.optional("to", &self.to);
+        out.optional("axis", &self.axis);
+        out.optional("leaving", &self.leaving);
+        out.optional("arriving", &self.arriving);
+        out.optional("stretch", &self.stretch);
+        out.optional("bend", &self.bend);
+        out.optional("sag", &self.sag);
+        out.optional("roll", &self.roll);
+    }
+}
+
+impl ModifierKind for SpanModifier<'_> {
+    fn name(&self) -> &'static str {
+        "span"
+    }
+}
+
 /// For `Object::add_modifier`. Makes the surface smooth and round.
 #[derive(Clone, Copy, Default)]
 pub struct SubdivideModifier {
@@ -3497,6 +3688,56 @@ impl Fields for TransferModifier<'_> {
 impl ModifierKind for TransferModifier<'_> {
     fn name(&self) -> &'static str {
         "transfer"
+    }
+}
+
+/// For `Object::add_modifier`. Splits faces into triangles.
+#[derive(Clone, Copy, Default)]
+pub struct TriangulateModifier {}
+
+impl Fields for TriangulateModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for TriangulateModifier {
+    fn name(&self) -> &'static str {
+        "triangulate"
+    }
+}
+
+/// For `Object::add_modifier`. Makes waves or ripples that move with time.
+#[derive(Clone, Copy, Default)]
+pub struct WavesModifier<'a> {
+    /// rows, rings
+    pub shape: Option<&'a str>,
+    /// x, y, z
+    pub up: Option<&'a str>,
+    pub center: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub speed: Option<f64>,
+    pub shift: Option<f64>,
+    pub angle: Option<f64>,
+    pub fade: Option<f64>,
+}
+
+impl Fields for WavesModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("shape", &self.shape);
+        out.optional("up", &self.up);
+        out.optional("center", &self.center);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("speed", &self.speed);
+        out.optional("shift", &self.shift);
+        out.optional("angle", &self.angle);
+        out.optional("fade", &self.fade);
+    }
+}
+
+impl ModifierKind for WavesModifier<'_> {
+    fn name(&self) -> &'static str {
+        "waves"
     }
 }
 
