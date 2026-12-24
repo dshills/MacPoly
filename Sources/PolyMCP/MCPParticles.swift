@@ -82,7 +82,7 @@ extension MCPToolRegistry {
                     "insideMaterial": S.string("Material name or UUID for the broken faces. By default a new one."),
                     "hold": S.boolean("Pieces stay together until something hits them. Default true."),
                     "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue."),
-                    "mass": S.number("Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics.")
+                    "mass": S.number("Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.")
                 ], required: ["action"]))
         ]
     }()
@@ -320,8 +320,8 @@ extension MCPToolRegistry {
             }
             if action == "mass" {
                 guard let mass = try input.number("mass") else { throw EffectArguments.fail("Give the 'mass' in kilograms.", code: "MISSING_PARAM") }
-                guard let command = group.weighing(mass, in: snapshot) else { throw EffectArguments.fail("Mass must be from 0.0001 to 1,000,000,000 kg.") }
-                let now = try await host.applyCommand(command, label: "Set Mass of Pieces").snapshot
+                let command = DocumentCommand.setShatterMass(group: group.id, mass: mass)
+                let now = try await host.applyCommand(command, label: command.undoLabel).snapshot
                 return .json(shatterReport(now.shatterGroups.filter { $0.id == group.id }, in: now))
             }
             guard let strength = try input.number("strength") else { throw EffectArguments.fail("Give the 'strength' in newtons per square meter.", code: "MISSING_PARAM") }

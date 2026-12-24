@@ -160,6 +160,22 @@ extension DocumentSnapshot {
         return Set(shatterGroups[index].bonds.flatMap { [$0.a, $0.b] }).sorted()
     }
 
+    mutating func setShatterMass(_ mass: Double, of id: UUID) throws -> [ObjectID] {
+        guard let index = shatterGroups.firstIndex(where: { $0.id == id }) else {
+            throw PolyCoreError.invalidOperation("These shattered pieces no longer exist.")
+        }
+        let range = ObjectPhysics.massRange, group = shatterGroups[index], pieces = group.pieces, whole = group.mass(in: self)
+        guard range.contains(mass) else { throw PolyCoreError.invalidOperation("Mass must be from 0.0001 to 1,000,000,000 kg.") }
+        guard whole > 0 else { throw PolyCoreError.invalidOperation("These pieces have no physics. Choose Falls for them first.") }
+        for id in pieces {
+            guard let own = objects[id]?.physics?.mass else { continue }
+            objects[id]?.physics?.mass = min(max(own * (mass / whole), range.lowerBound), range.upperBound)
+        }
+        let factor = (group.sizeFactor ?? 1) * (group.mass(in: self) / whole), factors = ShatterGroup.sizeFactorRange
+        shatterGroups[index].sizeFactor = min(max(factor, factors.lowerBound), factors.upperBound)
+        return pieces
+    }
+
     /// The group that holds this piece.
     public func shatterGroup(of piece: ObjectID) -> ShatterGroup? {
         shatterGroups.first { $0.bonds.contains { $0.a == piece || $0.b == piece } }

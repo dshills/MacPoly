@@ -74,6 +74,8 @@ final class ParticleDocumentTests: XCTestCase {
         XCTAssertEqual(try apply(.setShatterStrength(group: id, strength: 5), doc).snapshot.shatterGroups[0].strength, 5)
         refuses(.setShatterStrength(group: id, strength: .nan), doc, "Strength")
         refuses(.setShatterStrength(group: UUID(), strength: 1), doc, "no longer")
+        for mass in [0, -1, .nan, .infinity, 1e10] { refuses(.setShatterMass(group: id, mass: mass), doc, "Mass") }
+        refuses(.setShatterMass(group: UUID(), mass: 1), doc, "no longer")
     }
 
     func testAShatteredGroupRemembersThePhysicsOfTheOriginal() throws {

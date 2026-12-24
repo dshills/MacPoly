@@ -328,6 +328,7 @@ private extension DocumentCommand {
         case .setForceField: return "Edit Force"
         case .shatter: return "Shatter"
         case .setShatterStrength: return "Edit Shatter Strength"
+        case .setShatterMass: return "Set Mass of Pieces"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton: return "Create Armature"

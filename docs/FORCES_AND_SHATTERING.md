@@ -71,7 +71,7 @@ Separate closed shells that overlap are fine. Only a shell that crosses its own 
 
 Pieces that share a broken face are bonded. An object that was going to move, because its physics is on, still does: it falls as one solid and breaks when it lands hard enough. Anything else stays where it is, even in the air, until something touches one of its pieces. That goes for objects without physics, for obstacles, and for those set to wait for a touch.
 
-A bond breaks when the force on it is above strength × size factor × shared area. The size factor is set when the object breaks: 6 × (mass / mass of the same volume of stone) × cube root of the volume in cubic meters. A brick has about 1 and a block of a cubic meter 6. With it, one strength feels the same on a cup and on a statue. The rules for the force:
+A bond breaks when the force on it is above strength × size factor × shared area. The size factor is set when the object breaks: 6 × (mass / mass of the same volume of stone) × cube root of the volume in cubic meters. A brick has about 1 and a block of a cubic meter 6. With it, one strength feels the same on a cup and on a statue, and a heavier object pushes harder but does not break sooner. Setting the mass of the pieces later changes the factor along. The rules for the force:
 
 - A pull and a sideways force count in full.
 - Pressure counts as a tenth, because brittle things are far stronger that way. Otherwise a tall column would crumble under its own weight.
@@ -80,7 +80,7 @@ A bond breaks when the force on it is above strength × size factor × shared ar
 | Strength | Holds like |
 |---|---|
 | 0 | Nothing. The first touch lets every piece go. |
-| 10,000 | Dry sand. It falls apart at a touch. |
+| 10,000 | Dry sand. It falls apart at a light bump, such as a drop of 5 centimeters. |
 | 100,000 | It stays whole when it is set down gently, and breaks when it drops from its own height, or from a meter if it is smaller. |
 | 1,000,000 | Weak mortar. It takes a much harder hit. |
 | 100,000,000 | It hardly breaks at all |

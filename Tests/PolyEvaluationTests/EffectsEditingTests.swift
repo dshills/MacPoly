@@ -346,12 +346,13 @@ final class EffectsEditingTests: XCTestCase {
     // MARK: Shattering, then simulating
 
     /// One object with the ground at height 0, shattered as the button does it, with the settings it starts with.
-    private func shattered(_ mesh: MeshHandle, _ physics: ObjectPhysics?, at place: SIMD3<Double>) async throws -> (DocumentSnapshot, ShatterGroup) {
+    private func shattered(_ mesh: MeshHandle, _ physics: ObjectPhysics?, at place: SIMD3<Double>, strength: Double = ShatterGroup.defaultStrength) async throws -> (DocumentSnapshot, ShatterGroup) {
         var doc = DocumentSnapshot.makeEmpty()
         doc.physics = ScenePhysics(world: PhysicsWorld(endFrame: 48), joints: [])
         let object = SceneObject(name: "Vase", collectionID: doc.rootCollectionID, transform: Transform(translation: place), kind: .mesh(.init(meshID: mesh.meshID)), physics: physics)
         doc = try DocumentReducer.apply(command: .addObject(object: object, mesh: mesh), to: doc, selection: SelectionState()).get().snapshot
         let host = Host(doc), effects = controller()
+        effects.shatter.strength = strength
         effects.shatter(object.id, in: host)
         try await wait("the pieces") { effects.breaking == nil }
         XCTAssertNil(effects.failure?.message)
@@ -398,9 +399,6 @@ final class EffectsEditingTests: XCTestCase {
 
     /// One setting has to feel the same on a cup and on a statue. Both are dropped from their own height or a metre.
     func testSmallAndLargeThingsBreakWhenDroppedAndHoldWhenSetDown() async throws {
-        let shapes: [(String, (Double) -> MeshHandle)] = [
-            ("cup", { .cylinder(radius: $0 * 0.4, height: $0) }), ("statue", { .cylinder(radius: $0 * 0.18, height: $0) }),
-            ("ball", { .uvSphere(radius: $0 / 2, segments: 32, rings: 16) }), ("block", { .cube(size: [$0, $0, $0]) })]
         for (shape, make) in shapes { for size in [0.1, 3.0] {
             let mesh = make(size), name = "\(shape) of \(size) m"
             var physics = ObjectPhysics()
@@ -410,6 +408,18 @@ final class EffectsEditingTests: XCTestCase {
             physics.velocity = [0, -0.1, 0]
             let (set, whole) = try await shattered(mesh, physics, at: [0, size / 2 + 0.002, 0])
             XCTAssertEqual(try Motion(bake: PhysicsRun.bake(set), group: whole).lumps(48, within: 0.02 * size), 1, "\(name) set down")
+        } }
+    }
+
+    private let shapes: [(String, (Double) -> MeshHandle)] = [
+        ("cup", { .cylinder(radius: $0 * 0.4, height: $0) }), ("statue", { .cylinder(radius: $0 * 0.18, height: $0) }),
+        ("ball", { .uvSphere(radius: $0 / 2, segments: 32, rings: 16) }), ("block", { .cube(size: [$0, $0, $0]) })]
+
+    /// The picker says that something crumbly falls apart at a light bump.
+    func testSomethingCrumblyFallsApartWhenItDropsAHandsWidth() async throws {
+        for (shape, make) in shapes { for size in [0.1, 3.0] {
+            let (doc, group) = try await shattered(make(size), ObjectPhysics(), at: [0, size / 2 + 0.05, 0], strength: ShatterFeel.crumbly.strength)
+            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).lumps(48, within: 0.002 * size), 3, "\(shape) of \(size) m")
         } }
     }
 
@@ -440,9 +450,9 @@ final class EffectsEditingTests: XCTestCase {
         let broken = host.effectsDocument, group = try XCTUnwrap(broken.shatterGroups.first)
         XCTAssertEqual(group.mass(in: broken), 12, accuracy: 1e-9)
         // Afterwards every piece keeps its share.
-        XCTAssertTrue(host.applyEffects(try XCTUnwrap(group.weighing(24, in: broken))))
+        XCTAssertTrue(host.applyEffects(.setShatterMass(group: group.id, mass: 24)))
+        XCTAssertEqual(host.effectsDocument.shatterGroups[0].holdingStrength, 2 * group.holdingStrength, accuracy: group.holdingStrength * 1e-9, "heavier, but no easier to break")
         for id in group.pieces { XCTAssertEqual(host.effectsDocument.objects[id]!.physics!.mass, 2 * broken.objects[id]!.physics!.mass, accuracy: 1e-9) }
-        XCTAssertNil(group.weighing(0, in: broken))
         _ = host.history.undo(); _ = host.history.undo()
         XCTAssertEqual(host.effectsDocument.objects, doc.objects, "breaking and its mass are one step")
     }

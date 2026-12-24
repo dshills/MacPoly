@@ -56,17 +56,6 @@ extension ShatterGroup {
     /// Kilograms of all pieces together.
     public func mass(in scene: DocumentSnapshot) -> Double { pieces.reduce(0) { $0 + (scene.objects[$1]?.physics?.mass ?? 0) } }
 
-    /// Makes all pieces together as heavy as this. Each keeps its share.
-    public func weighing(_ mass: Double, in scene: DocumentSnapshot) -> DocumentCommand? {
-        let whole = self.mass(in: scene), range = ObjectPhysics.massRange
-        guard whole > 0, range.contains(mass) else { return nil }
-        return .setObjectPhysics(settings: Dictionary(uniqueKeysWithValues: pieces.compactMap { id in
-            guard var physics = scene.objects[id]?.physics else { return nil }
-            physics.mass = min(max(physics.mass * (mass / whole), range.lowerBound), range.upperBound)
-            return (id, physics)
-        }))
-    }
-
     /// By an object that is not a piece, by an animation or driver, or by a shader pass.
     private func isUsedElsewhere(_ material: MaterialID, in scene: DocumentSnapshot) -> Bool {
         if !Set(scene.objectsUsingMaterial(material)).isSubset(of: pieces) { return true }

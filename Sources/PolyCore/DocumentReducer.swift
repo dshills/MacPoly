@@ -214,6 +214,8 @@ public enum DocumentCommand: Sendable {
     case shatter(ShatterResult)
     /// Newtons per square metre that the bonds of one shattered object withstand.
     case setShatterStrength(group: UUID, strength: Double)
+    /// Kilograms of all pieces of one shattered object together. Their bonds change along, so its strength still feels the same.
+    case setShatterMass(group: UUID, mass: Double)
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -326,6 +328,7 @@ public enum DocumentCommand: Sendable {
         case .setForceField: return "Edit Force"
         case .shatter: return "Shatter"
         case .setShatterStrength: return "Edit Shatter Strength"
+        case .setShatterMass: return "Set Mass of Pieces"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -2099,6 +2102,11 @@ public enum DocumentReducer {
             case .setShatterStrength(let group, let strength):
                 affectedObjectIDs = try next.setShatterStrength(strength, of: group)
                 try next.validateEffects()
+            case .setShatterMass(let group, let mass):
+                affectedObjectIDs = try next.setShatterMass(mass, of: group)
+                for id in affectedObjectIDs { try ensureUnlocked(id, in: next) }
+                try next.validateEffects()
+                try next.validatePhysics()
 
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
