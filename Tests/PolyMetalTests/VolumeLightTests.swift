@@ -1,4 +1,5 @@
 import Metal
+import MetalKit
 import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
@@ -364,7 +365,8 @@ final class VolumeLightTests: XCTestCase {
         XCTAssertGreaterThan(moving, 1)
         XCTAssertLessThan(nearly, moving / 3)
         XCTAssertLessThan(nearly, 1.5)
-        XCTAssertEqual(one.reduce(0, +) / Double(one.count), calm.reduce(0, +) / Double(calm.count), accuracy: 0.5)
+        func brightness(_ pixels: [Double]) -> Double { pixels.reduce(0, +) / Double(pixels.count) }
+        XCTAssertEqual(brightness(one), brightness(calm), accuracy: 0.5)
     }
 
     /// The map of how open each place is takes work, so moving the camera or changing a lamp or color must not make it again.
@@ -385,6 +387,87 @@ final class VolumeLightTests: XCTestCase {
         XCTAssertEqual(try map(packet(lights: [], eye: [4, 3, 5])), first, "camera and lamps")
         XCTAssertEqual(try map(packet(look: VolumeLook(color: [0.2, 0.3, 0.9]), lights: [sun])), first, "color")
         XCTAssertNotEqual(try map(packet(look: VolumeLook(density: 9), lights: [sun])), first, "density")
+    }
+
+    /// The average of a resting view belongs to one picture. Whatever changes that picture starts it again, and without smoke there is none.
+    func testAnyChangeStartsTheRestAgain() throws {
+        let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder, rest = VolumeRest(), side = 48
+        func target(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
+            (descriptor.storageMode, descriptor.usage) = (.private, [.renderTarget, .shaderRead])
+            return try XCTUnwrap(encoder.cache.device.makeTexture(descriptor: descriptor))
+        }
+        let color = try target(.rgba16Float), depth = try target(.depth32Float)
+        func draw(_ packet: RenderPacket, mode: ShadingMode = .sceneLit, xRay: Bool = false, shot: Bool = false) throws -> Int {
+            let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer())
+            let setup = encoder.buildLightingAndFrame(packet: packet, width: side, height: side, shadingMode: mode, xRay: xRay, forRender: shot)
+            rest.start()
+            _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: color, depthTarget: depth,
+                                        shadowMap: nil, shadingMode: mode, xRay: xRay, forRender: shot, includeSelectionTint: false, volumeRest: rest)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            return rest.count
+        }
+        let sun = (LightData(kind: .directional, intensity: 4), SIMD3(3.0, 5, 3))
+        let still = try packet(lights: [sun]), moved = try packet(lights: [sun], eye: [4, 3, 5])
+        XCTAssertEqual(try draw(still), 1)
+        XCTAssertEqual(try draw(still), 2)
+        XCTAssertEqual(try draw(moved), 1, "camera")
+        XCTAssertEqual(try draw(moved), 2)
+        XCTAssertEqual(try draw(moved, mode: .solid), 1, "shading")
+        XCTAssertEqual(try draw(moved, mode: .solid, xRay: true), 1, "X-ray")
+        XCTAssertEqual(try draw(moved, mode: .solid, shot: true), 1, "a shot")
+        // An evaluation is what an edit, another frame and a new bake have in common, even when nothing looks different.
+        XCTAssertEqual(try draw(packet(lights: [sun], eye: [4, 3, 5]), mode: .solid, shot: true), 1, "another evaluation")
+        XCTAssertNotNil(rest.average)
+
+        rest.reset()
+        let empty = SceneEvaluator().evaluate(snapshot: .makeEmpty(), clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
+        XCTAssertEqual(try draw(empty), 0)
+        XCTAssertFalse(rest.wantsMore)
+        XCTAssertNil(rest.average, "A scene without smoke needs no extra texture.")
+    }
+
+    /// The live view draws on until its smoke is smooth and then stops. A camera that moves on the way comes first, and a view without smoke draws once.
+    @MainActor
+    func testLiveViewRefinesOnlySmoke() async throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        _ = try SharedShaders.volumes(device: device)
+        let renderer = MetalViewportRenderer(device: device), view = MTKView(frame: CGRect(x: 0, y: 0, width: 96, height: 96), device: device)
+        renderer.attach(to: view)
+        renderer.shadingMode = .sceneLit
+        /// Plays the part of the screen: draws whenever the view asks for it, until it has not asked for half a second.
+        func run(atMost limit: Int = 100) async throws -> Int {
+            let start = renderer.diagnostics().renderedFrameCount
+            var quiet = 0
+            while quiet < 50, renderer.diagnostics().renderedFrameCount - start < limit {
+                if renderer.needsRedrawFlag { view.draw(); quiet = 0 } else { quiet += 1 }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return Int(renderer.diagnostics().renderedFrameCount - start)
+        }
+        let sun = (LightData(kind: .directional, intensity: 4), SIMD3(3.0, 5, 3))
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: .makeEmpty(), clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
+        renderer.requestRedraw()
+        let plain = try await run()
+        XCTAssertLessThanOrEqual(plain, 2, "Nothing to refine.")
+        XCTAssertNil(renderer.volumeRest.average)
+
+        renderer.currentPacket = try packet(lights: [sun])
+        renderer.requestRedraw()
+        _ = try await run(atMost: 4)
+        XCTAssertGreaterThan(renderer.volumeRest.count, 1)
+        renderer.currentPacket = try packet(lights: [sun], eye: [4, 3, 5])
+        view.draw()
+        XCTAssertEqual(renderer.volumeRest.count, 1, "The next picture already shows the moved camera.")
+        let smoky = try await run()
+        XCTAssertEqual(renderer.volumeRest.count, VolumeRest.pictures)
+        XCTAssertLessThanOrEqual(smoky, VolumeRest.pictures + 1)
+
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: .makeEmpty(), clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
+        view.draw()
+        XCTAssertNil(renderer.volumeRest.average, "The memory goes with the smoke.")
     }
 
     /// The light of the Golden Hour stage, as `StageLight` on claude/beautiful-view has it.

@@ -299,7 +299,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var skippedNilDrawableCount: UInt64 = 0
     private var lastFrameDurationMs: Double = 0.0
     private var lastPickDurationMs: Double = 0.0
-    private var needsRedrawFlag: Bool = true
+    private(set) var needsRedrawFlag: Bool = true
 
     /// Callback invoked when device availability changes (e.g. device loss or recovery).
     public var onDeviceStateChanged: (@MainActor (Bool, String?) -> Void)?
@@ -503,20 +503,28 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
     }
 
-    private let volumeRest = VolumeRest()
+    let volumeRest = VolumeRest()
     private var volumeRefinement: Task<Void, Never>?
+    private var refinedFrame = 0
 
-    /// Draws on while the smoke still has grain. The first time it waits a moment, so that it does not get in the way of playback or
-    /// of a moving camera.
-    private func refineVolumes(shown: Bool) {
+    /// Draws on while the smoke still has grain. Each picture starts when the one before has left the graphics chip, so input waits for
+    /// one at most. The first time it pauses a moment, to keep out of the way of playback and of a moving camera.
+    private func refineVolumes(after command: any MTLCommandBuffer, shown: Bool) {
         volumeRefinement?.cancel()
         volumeRefinement = nil
+        refinedFrame += 1
         guard shown else { return volumeRest.reset() }
         guard volumeRest.wantsMore else { return }
-        let waits = volumeRest.count == 1
-        volumeRefinement = Task { @MainActor [weak self] in
-            if waits { try? await Task.sleep(for: .milliseconds(120)) }
-            if !Task.isCancelled { self?.requestRedraw() }
+        let frame = refinedFrame, waits = volumeRest.count == 1
+        command.addCompletedHandler { [weak self] buffer in
+            guard buffer.status == .completed else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.refinedFrame == frame else { return }
+                self.volumeRefinement = Task { @MainActor [weak self] in
+                    if waits { try? await Task.sleep(for: .milliseconds(120)) }
+                    if !Task.isCancelled { self?.requestRedraw() }
+                }
+            }
         }
     }
 
@@ -805,6 +813,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
         committed = true
+        refineVolumes(after: cmdBuf, shown: !usePathTracing && !packet.volumes.isEmpty)
         cmdBuf.present(drawable)
         cmdBuf.commit()
 
@@ -817,8 +826,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             triangleCount: metrics.triangleCount,
             milliseconds: frameMs
         )
-
-        refineVolumes(shown: !usePathTracing && !packet.volumes.isEmpty)
 
         // Continue progressive viewport accumulation while refining below target SPP
         if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {

@@ -117,7 +117,7 @@ struct VolumeOpenness: @unchecked Sendable {
 final class VolumeRest: @unchecked Sendable {
     static let pictures = 12
     private var key = Data()
-    fileprivate var average: (any MTLTexture)?
+    fileprivate(set) var average: (any MTLTexture)?
     private(set) var count = 0
 
     private var grew = false
@@ -127,11 +127,14 @@ final class VolumeRest: @unchecked Sendable {
 
     func start() { grew = false }
 
-    func reset() { count = 0; key = Data() }
+    /// Forgets the average and frees its memory.
+    func reset() { (count, key, average, grew) = (0, Data(), nil, false) }
 
     /// Starts again when anything that the smoke depends on is different. Returns how many pictures the average holds.
-    fileprivate func begin(_ packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], sky: any MTLTexture, target: any MTLTexture) -> Int {
+    fileprivate func begin(_ packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], sky: any MTLTexture, target: any MTLTexture, forRender: Bool) -> Int {
+        // Every edit, every frame of the timeline and every bake makes a new packet. A shot hides objects without one.
         var now = withUnsafeBytes(of: packet.packetIdentity) { Data($0) }
+        now.append(forRender ? 1 : 0)
         withUnsafeBytes(of: frame) { now.append(contentsOf: $0) }
         lights.withUnsafeBytes { now.append(contentsOf: $0) }
         withUnsafeBytes(of: UInt(bitPattern: ObjectIdentifier(sky))) { now.append(contentsOf: $0) }
@@ -276,7 +279,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
         let descriptor = MTLRenderPassDescriptor()
-        let drawn = rest?.begin(packet, frame: frame, lights: lights, sky: sky, target: color) ?? 0, average = rest?.average
+        let drawn = rest?.begin(packet, frame: frame, lights: lights, sky: sky, target: color, forRender: forRender) ?? 0, average = rest?.average
         defer { if let average { lay(average, over: color, area: area, pipelines: scene.pipelines, commandBuffer: commandBuffer) } }
         if average != nil, drawn >= VolumeRest.pictures { return }
         descriptor.colorAttachments[0].texture = average ?? color
