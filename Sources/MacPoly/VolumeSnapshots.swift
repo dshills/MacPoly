@@ -274,12 +274,14 @@ extension InterfacePicture {
 
     // MARK: - Checks
 
-    /// What another program, such as VoiceOver or an interface test, finds in this app by that name. It asks from outside the main thread,
-    /// which has to answer.
-    private nonisolated static func reachableHandles() async -> Set<String> {
+    /// What another program, such as VoiceOver or an interface test, finds in this app by that name. Calls to the own process run right
+    /// here, so they have to come from the main thread. Each one ends what it made, as it would for another program.
+    private static func reachableHandles() -> Set<String> {
         func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+            autoreleasepool {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+            }
         }
         var found = Set<String>(), open = [AXUIElementCreateApplication(getpid())], seen = 0
         while let element = open.popLast(), seen < 20_000 {
@@ -319,13 +321,13 @@ extension InterfacePicture {
                     let hit = shown.contentView?.hitTest(view.convert(NSPoint(x: at.x, y: at.y), to: shown.contentView?.superview))
                     if hit !== view { print("VOLUME DOT \(what): \(side) lies under \(hit.map { String(describing: type(of: $0)) } ?? "nothing")") }
                 }
-                try require(await reachableHandles().count == 6, "six dots to read, \(what)")
+                try require(reachableHandles().count == 6, "six dots to read, \(what)")
                 state.clearSelection()
                 try await Task.sleep(for: .milliseconds(300))
-                try require(await reachableHandles().isEmpty, "no dots without a selection, \(what)")
+                try require(reachableHandles().isEmpty, "no dots without a selection, \(what)")
                 state.updateSelection { $0.selectSingleObject(id) }
                 try await Task.sleep(for: .milliseconds(300))
-                try require(await reachableHandles().count == 6, "six dots after selecting it again, \(what)")
+                try require(reachableHandles().count == 6, "six dots after selecting it again, \(what)")
 
                 // The top dot, which the Move arrow may cross.
                 view.renderer.treatCurrentFrameAsDisplayed()
