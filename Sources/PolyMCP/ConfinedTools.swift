@@ -14,7 +14,7 @@ enum ConfinedTools {
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
         material_nodes_remove material_nodes_set material_nodes_update material_ray_portal mesh_auto_repair mesh_bevel mesh_bisect
-        mesh_boolean mesh_cut mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
+        mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
         mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails move_transfer node_graph_validate object_add_3d_text

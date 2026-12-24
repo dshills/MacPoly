@@ -2425,6 +2425,26 @@ static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_ed
 }
 
 typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer triangles; /* Required. Triangles to end with. The result has this many or up to a few fewer. */
+    mp_flag only_tell; /* Answer with the counts and change nothing (default false). */
+    mp_texts protect; /* Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+    mp_number protection; /* From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+    mp_flag symmetric; /* Keep left and right alike when they are (default true). */
+} mp_tool_mesh_budget_settings;
+/* Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+static inline mp_tool_reply mp_tool_mesh_budget(mp_scene *scene, mp_tool_mesh_budget_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_flag(&w, "onlyTell", settings.only_tell);
+    mp_set_texts(&w, "protect", settings.protect);
+    mp_set_number(&w, "protection", settings.protection);
+    mp_set_flag(&w, "symmetric", settings.symmetric);
+    return mp_tool(scene, "mesh_budget", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */

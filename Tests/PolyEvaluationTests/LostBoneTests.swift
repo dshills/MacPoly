@@ -161,4 +161,37 @@ final class LostBoneTests: XCTestCase {
         try apply(bring("Hero Dash").command)
         XCTAssertEqual(scene.influenceCurves(of: [hero.sword]), cues)
     }
+
+    /// Fewer triangles change the mesh of one object and nothing else: the hand holds on, and the sword has its own number.
+    func testATriangleBudgetLeavesTheSwordInTheHand() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        func apply(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot }
+        let hero = ObjectID(), made = try scene.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, at: [2, 0, -1], turn: 50, moves: .init(moves: [.swordSlash]))
+        try apply(made.command)
+        let clip = made.moves[0].clipID, grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID)), hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+        let blade = try MeshHandle.cube(size: [0.05, 0.8, 0.02]).subdivideFaces(faceIDs: nil, cuts: 1).get().subdivideFaces(faceIDs: nil, cuts: 1).get()
+        let sword = SceneObject(name: "Sword", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position, rotation: .fromEulerXYZDegrees([20, 30, 40])), kind: .mesh(.init(meshID: blade.meshID)))
+        try apply(.addObject(object: sword, mesh: blade))
+        try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), in: scene, at: .init(clipID: clip, frame: 0))))
+        func triangles(_ id: ObjectID) throws -> Int { try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }).triangleCount }
+        func places() throws -> [simd_double4x4] {
+            try [0, 6, 12].map { frame in
+                let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: frame)
+                XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics.map(\.message))")
+                XCTAssertTrue(packet.instances.contains { $0.objectID == sword.id })
+                return try XCTUnwrap(packet.worldMatrices[sword.id])
+            }
+        }
+        let before = try places(), rig = scene.skeletons[made.skeletonID], constraints = scene.objects[sword.id]?.constraints
+        for (id, other, wanted) in [(hero, sword.id, 400), (sword.id, hero, 40)] {
+            let own = try triangles(id), others = try triangles(other)
+            try apply(scene.triangleBudget(.init(triangles: wanted), for: id, poses: scene.budgetPoses(for: id)).command)
+            XCTAssertLessThanOrEqual(try triangles(id), wanted)
+            XCTAssertLessThan(try triangles(id), own)
+            XCTAssertEqual(try triangles(other), others, "Only the chosen object gets fewer.")
+            XCTAssertEqual(scene.skeletons[made.skeletonID], rig)
+            XCTAssertEqual(scene.objects[sword.id]?.constraints, constraints)
+            for (now, then) in zip(try places(), before) { assertSamePlace(now, then, 1e-12) }
+        }
+    }
 }
