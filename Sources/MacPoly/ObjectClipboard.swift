@@ -9,16 +9,15 @@ enum ObjectClipboard {
     private static let kind = NSPasteboard.PasteboardType("com.macpoly.objects")
     /// Test runs have a clipboard of their own, so that they never replace what the user copied.
     private static let board = UserPreferences.shared.isIsolated ? NSPasteboard(name: .init("com.macpoly.isolated")) : NSPasteboard.general
-    private static var held: (clip: ObjectClip, change: Int)?
-    private static var pastes: [DocumentID: Int] = [:]
+    private static var held: (clip: ObjectClip, change: Int, places: [BoundingBox3d])?
 
-    static func put(_ clip: ObjectClip) {
+    /// `places` are the bounds of the copied objects at that moment.
+    static func put(_ clip: ObjectClip, places: [BoundingBox3d]) {
         board.clearContents()
         // Other apps get the names, and the marker shows whose copy this is.
         board.setString(clip.names.joined(separator: "\n"), forType: .string)
         board.setString("objects", forType: kind)
-        held = (clip, board.changeCount)
-        pastes = [:]
+        held = (clip, board.changeCount, places)
     }
 
     static var clip: ObjectClip? {
@@ -26,13 +25,8 @@ enum ObjectClipboard {
         return held.clip
     }
 
-    /// Every further copy in the same project steps aside, so that it does not hide inside the one before.
-    static func offset(in document: DocumentSnapshot) -> SIMD3<Double> {
-        guard let clip else { return .zero }
-        return SIMD3(0.5 * Double(pastes[document.documentID, default: 0] + (clip.overlapsOriginals(in: document) ? 1 : 0)), 0, 0)
-    }
-
-    static func pasted(in document: DocumentID) { pastes[document, default: 0] += 1 }
+    /// Where the copied objects stood.
+    static var places: [BoundingBox3d] { clip == nil ? [] : held?.places ?? [] }
 }
 
 extension DocumentEditorState {
@@ -54,7 +48,7 @@ extension DocumentEditorState {
         do {
             // A running preview is not part of the document yet.
             let clip = try BoneAttachmentMotion.copy(selection.selectedObjectIDs, in: committedSnapshot, at: attachmentMoment)
-            ObjectClipboard.put(clip)
+            ObjectClipboard.put(clip, places: Array(boxes(of: Array(committedSnapshot.objectSubtrees(rootedAt: Set(selection.selectedObjectIDs)))).values))
             statusBannerMessage = "Copied \(Self.counted(clip.names)). Paste here or in another open project."
             return true
         } catch { reportTransientError(error.localizedDescription); return false }
@@ -75,11 +69,10 @@ extension DocumentEditorState {
         do {
             if selection.mode != .object { setInteractionMode(.object) }
             let near = selection.activeObjectID.flatMap { snapshot.objects[$0]?.collectionID }
-            let paste = try snapshot.paste(clip, into: near, offset: inPlace ? .zero : ObjectClipboard.offset(in: snapshot))
+            let paste = try snapshot.paste(clip, into: near, offset: inPlace ? .zero : [RestingPlace.aside(ObjectClipboard.places, among: Array(boxes().values), inPlace: true), 0, 0])
             let before = Set(snapshot.objects.keys)
             guard commit(paste.command) else { return }
             bringIntoView(snapshot.objectOrder.filter { !before.contains($0) })
-            ObjectClipboard.pasted(in: snapshot.documentID)
             statusBannerMessage = (["Pasted \(Self.counted(clip.names))."] + paste.notes).joined(separator: " ")
         } catch { reportTransientError(error.localizedDescription) }
     }

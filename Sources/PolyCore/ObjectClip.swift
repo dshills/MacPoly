@@ -42,15 +42,17 @@ public struct ObjectPaste: Sendable {
 }
 
 public extension DocumentSnapshot {
-    /// `BoneAttachmentMotion.copy` calls this for objects that a character may hold. `free` is the scene without that character.
-    func copyObjects(_ selected: [ObjectID], free: DocumentSnapshot? = nil) throws -> ObjectClip {
+    /// `BoneAttachmentMotion.copy` calls this for objects that a character may hold. `free` is the scene without that character,
+    /// and `places` says where the objects it let go of are at the moment of the copy.
+    func copyObjects(_ selected: [ObjectID], free: DocumentSnapshot? = nil, places: [ObjectID: simd_double4x4] = [:]) throws -> ObjectClip {
         let left = leftBehind(by: selected), contents = try contents(of: selected, without: left)
         let copied = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil })), order = objectOrder.filter(copied.contains)
         return ObjectClip(objects: order, names: order.compactMap { objects[$0]?.name }, contents: contents,
-                          free: try free.map { try $0.contents(of: order, without: ([:], [])) }, lost: left.lost, characters: left.characters)
+                          free: try free.map { try $0.contents(of: order, without: ([:], []), places: places) }, lost: left.lost, characters: left.characters)
     }
 
-    private func contents(of selected: [ObjectID], without left: (lost: [ObjectID: Set<UUID>], characters: [ObjectID])) throws -> ObjectClip.Contents {
+    private func contents(of selected: [ObjectID], without left: (lost: [ObjectID: Set<UUID>], characters: [ObjectID]),
+                          places: [ObjectID: simd_double4x4] = [:]) throws -> ObjectClip.Contents {
         let copied = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
         guard !copied.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to copy first.") }
 
@@ -145,7 +147,7 @@ public extension DocumentSnapshot {
             kept.action = action
             clip.clips[id] = kept
         }
-        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, worldMatrix(objectID: $0)) }), looseDrivers: loose)
+        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }), looseDrivers: loose)
     }
 
     /// Removes objects with their children and what is animated on them, as one undo step.
@@ -261,7 +263,7 @@ public extension DocumentSnapshot {
             next.collections[collection]?.objectIDs.append(object.id)
             next.grooms[object.id] = source.grooms[id]
             if let mesh = original.kind.meshData?.meshID, next.meshes[ns.map(mesh)] == nil {
-                let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new)
+                let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new, followsPalette: home)
                 next.meshes[new] = bundle.mesh
                 next.sculpts[new] = bundle.sculpt
                 next.geometrySources[new] = bundle.geometry
@@ -345,7 +347,7 @@ public extension DocumentSnapshot {
             // Rigs that never had a figure of their own.
             for id in newRigs where twins[id] == nil {
                 guard let rig = source.skeletons[id], let skin = clip.objects.first(where: { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == id }) else { continue }
-                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, ns.map($0.id)) }), shapes: [:])
+                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, ns.map($0.id)) }))
             }
             if next.propertyAnimation == nil { next.propertyAnimation = PropertyAnimation() }
             try next.linkAttachments(copies: copies, figures: second, from: source)

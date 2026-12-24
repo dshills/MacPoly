@@ -2,14 +2,13 @@ import { all, lastResult, run } from "macpoly";
 
 const between = (low: number, high: number) => low + Math.random() * (high - low);
 
-await run("Ten crates", ["document.edit", "mesh.edit", "material.edit", "modifier.edit"], async (scene) => {
+await run("Ten crates", async (scene) => {
   for (let i = 0; i < 10; i++) {
     const size = between(0.6, 1.1);
     const crate = await scene.add(`Crate ${i + 1}`, "cube", {
       position: [(i % 5) * 1.5, size / 2, Math.floor(i / 5) * 1.5],
-      rotation: [0, between(0, 90), 0],
-      // A cube is 2 m wide, so half the size is the scale.
-      scale: [size / 2, size / 2, size / 2],
+      degrees: [0, between(0, 90), 0],
+      size: [size, size, size],
     });
     // A sunken panel on every side.
     await crate.mesh.inset(all, { thickness: 0.1, individual: true });

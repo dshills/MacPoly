@@ -9,7 +9,10 @@ extension DocumentEditorState {
         let scene = snapshot, name = uniqueObjectName(build.title), body = CharacterBody(build, detail: detail), place = freePlace(height: body.height)
         let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
         func finish(_ command: DocumentCommand) {
+            let isAlone = !snapshot.objects.values.contains { $0.kind.meshData?.skinBinding != nil }
             guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+            // Plain gray hides skin, hair and clothes. After the first figure the view stays as the person has it.
+            if isAlone, shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
             // The first figure in a project comes alive at once. Otherwise the clip on show stays.
             if isFirst, !isPlaying { startPlayback() }
         }
@@ -35,10 +38,17 @@ extension DocumentEditorState {
 
     /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
     func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+        // The usual moves are often made again together with one that is new, and the new one is what somebody wants to see.
+        let known = Set(snapshot.clips.values.map(\.name))
+        let figures = selection.selectedObjectIDs.filter { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }, wasInView = isInView(figures)
         var render = snapshot.renderSettings
-        render.activeClipID = made.moves.first?.clipID ?? render.activeClipID
+        render.activeClipID = (made.moves.first { !known.contains($0.name) } ?? made.moves.first)?.clipID ?? render.activeClipID
         guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
-        if !isPlaying { startPlayback() }
+        // From its beginning, also when another move was playing.
+        if isPlaying { stopPlayback() }
+        if let clip = activeClip { currentFrame = clip.startFrame }
+        startPlayback()
+        makeRoomForMove(of: figures, wasInView: wasInView)
         return true
     }
 
@@ -62,6 +72,7 @@ struct CharacterMovesPanel: View {
     @State private var moves = Set(HumanMove.basic)
     @State private var style = HumanMove.Style.natural
     @State private var speed = 1.0
+    @State private var givesGun = true
     @State private var checks: [MotionCheck]?
     @State private var revision: UInt64?
 
@@ -70,13 +81,14 @@ struct CharacterMovesPanel: View {
     var body: some View {
         let problem = problem, busy = editor.rig.job != nil
         StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 8) {
-            ForEach(HumanMove.allCases) { move in
-                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
-                    if moves.remove(move) == nil { moves.insert(move) }
-                }
-                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
-            }
+        tiles(HumanMove.allCases.filter { $0.gun == nil }, columns: 4)
+        ForEach(HumanGun.allCases, id: \.self) { gun in
+            StudioCaption(gun.rawValue.capitalized)
+            tiles(HumanMove.allCases.filter { $0.gun == gun }, columns: 5)
+        }
+        if !guns.isEmpty {
+            Toggle(guns.count == 1 ? "Put a \(guns[0].title) in the Hand" : "Put the Guns in the Hand", isOn: $givesGun).toggleStyle(.checkbox)
+                .help("Makes a simple gun that fits this body. Its slide or bolt and its magazine move in the clips").accessibilityIdentifier("macpoly.character.givesGun")
         }
         Picker("Feel", selection: $style) { ForEach(HumanMove.Style.allCases) { Text($0.title).tag($0) } }
             .pickerStyle(.segmented).accessibilityIdentifier("macpoly.character.style")
@@ -93,6 +105,20 @@ struct CharacterMovesPanel: View {
         else if let checks, revision == editor.snapshot.revision { results(checks) }
         else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }
     }
+
+    private func tiles(_ all: [HumanMove], columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 8) {
+            ForEach(all) { move in
+                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
+                    if moves.remove(move) == nil { moves.insert(move) }
+                }
+                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
+            }
+        }
+    }
+
+    /// The guns that the chosen moves need.
+    private var guns: [HumanGun] { HumanGun.allCases.filter { gun in moves.contains { $0.gun == gun } } }
 
     private var problem: String? {
         guard let rig else { return "Add a character or a human rig first." }
@@ -126,10 +152,36 @@ struct CharacterMovesPanel: View {
     private func add() {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
-        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try scene.humanMovesCommand(settings, skeletonID: rig.id) } then: { made in
+        let guns = givesGun ? guns : []
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try Self.make(settings, guns: guns, for: rig.id, in: scene) } then: { made in
             guard editor.addMoves(made) else { return }
             check()
         }
+    }
+
+    /// The chosen moves, and the guns for them. With both guns, the hand shows the one whose moves come first.
+    private nonisolated static func make(_ settings: HumanMoveSettings, guns: [HumanGun], for rig: SkeletonID, in scene: DocumentSnapshot) throws -> (command: DocumentCommand, moves: [MadeMove]) {
+        guard !guns.isEmpty else { return try scene.humanMovesCommand(settings, skeletonID: rig) }
+        var now = scene, commands = [DocumentCommand](), made = [MadeMove]()
+        func add(_ command: DocumentCommand) throws {
+            now = try DocumentReducer.apply(command: command, to: now, selection: .init()).get().snapshot
+            commands.append(command)
+        }
+        var others = settings
+        others.moves = settings.moves.filter { move in !guns.contains { $0 == move.gun } }
+        if !others.moves.isEmpty {
+            let moves = try now.humanMovesCommand(others, skeletonID: rig)
+            try add(moves.command)
+            made += moves.moves
+        }
+        for gun in guns.reversed() {
+            var own = settings
+            own.moves = settings.moves.filter { $0.gun == gun }
+            let one = try now.gunCommand(GunRequest(gun, skeletonID: rig, settings: own), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            try add(one.command)
+            made = one.moves + made // so that the first clip shows a gun in the hand
+        }
+        return (.batch(commands: commands, label: "Add Moves"), made)
     }
 
     private func check() {
@@ -167,6 +219,11 @@ private extension HumanMove {
         case .bowShot: "figure.archery"
         case .staffReady: "figure.taichi"
         case .staffStrike: "figure.lacrosse"
+        case .rifleReady, .pistolReady: "shield"
+        case .rifleAim, .pistolAim: "target"
+        case .rifleFire, .pistolFire: "burst"
+        case .rifleReload, .pistolReload: "arrow.triangle.2.circlepath"
+        case .rifleRun, .pistolRun: "figure.run"
         }
     }
     var hint: String {
@@ -187,6 +244,16 @@ private extension HumanMove {
         case .bowShot: "Draw the bow to the chin, aim and let go"
         case .staffReady: "Stand ready with a staff in both hands"
         case .staffStrike: "Bring the staff down in front"
+        case .rifleReady: "Stand ready with a rifle held low"
+        case .rifleAim: "Aim a rifle from the shoulder"
+        case .rifleFire: "Fire a rifle once, with its kick"
+        case .rifleReload: "Change the magazine of a rifle and load it"
+        case .rifleRun: "Run with a rifle across the chest"
+        case .pistolReady: "Stand ready with a pistol held low"
+        case .pistolAim: "Aim a pistol with both hands"
+        case .pistolFire: "Fire a pistol once, with its kick"
+        case .pistolReload: "Change the magazine of a pistol and pull the slide"
+        case .pistolRun: "Run with a pistol in the right hand"
         }
     }
     /// The title where there is little room.
@@ -200,6 +267,11 @@ private extension HumanMove {
         case .bowShot: "Shoot"
         case .staffReady: "Staff"
         case .staffStrike: "Strike"
+        case .rifleReady, .pistolReady: "Ready"
+        case .rifleAim, .pistolAim: "Aim"
+        case .rifleFire, .pistolFire: "Fire"
+        case .rifleReload, .pistolReload: "Reload"
+        case .rifleRun, .pistolRun: "Run"
         default: title
         }
     }

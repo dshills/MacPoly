@@ -26,7 +26,7 @@ final class BoneAttachmentTests: XCTestCase {
         func run(_ command: DocumentCommand) -> Result<Void, PolyCoreError> {
             DocumentReducer.apply(command: command, to: doc, selection: SelectionState(), nextRevision: doc.revision + 1).map { _ in }
         }
-        XCTAssertThrowsError(try run(.deleteObjects(objectIDs: [hero], keepChildren: false)).get()) { XCTAssertTrue($0.localizedDescription.contains("“Sword”")) }
+        XCTAssertThrowsError(try run(.deleteObjects(objectIDs: [hero], keepChildren: false)).get()) { XCTAssertTrue($0.localizedDescription.contains("‘Sword’")) }
         XCTAssertThrowsError(try run(.updateSkeleton(skeleton: SkeletonResource(id: rig.id, name: rig.name))).get())
         XCTAssertNoThrow(try run(.deleteObjects(objectIDs: [sword], keepChildren: false)).get())
         XCTAssertNoThrow(try run(.deleteObjects(objectIDs: [hero, sword], keepChildren: false)).get())

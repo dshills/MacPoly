@@ -204,7 +204,7 @@ extension BlendWriter {
             }
             try block("DATA","KeyBlock",first+i*16,links(i,count,first:first,stride:16).merging([
                 "pos":.f(Double(i)*0.1),"curval":.f(shape?.weight ?? 0),"totelem":.i(vertices.count),"uid":.i(i+1),
-                "data":.i(first+i*16+8),"name":.str(shape?.name ?? "Basis"),"slidermin":.f(0),"slidermax":.f(1)]) { $1 })
+                "data":.i(first+i*16+8),"name":.str(shape?.name ?? "Basis"),"slidermin":.f(shape?.range.lowerBound ?? 0),"slidermax":.f(shape?.range.upperBound ?? 1)]) { $1 })
             try raw(data,first+i*16+8)
         }
     }

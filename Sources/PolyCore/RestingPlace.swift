@@ -32,4 +32,41 @@ public enum RestingPlace {
         }
         return lift
     }
+
+    /// How far to the right copies have to go so that they stand beside the first ones, and not inside anything else.
+    /// - Parameters:
+    ///   - group: The bounds of what is copied, one box for each object. A light or a camera is a box without size.
+    ///   - taken: The bounds of everything in the scene, the copied objects included.
+    ///   - inPlace: The copies may stay where they are when nothing like them stands there, as after pasting into another project.
+    /// - Returns: The way along the x axis. A crowded scene gets the first step beside the group.
+    public static func aside(_ group: [BoundingBox3d], among taken: [BoundingBox3d], inPlace: Bool = false) -> Double {
+        let boxes = group.filter(\.isValid), whole = boxes.reduce(BoundingBox3d.empty) { $0.union($1) }
+        guard whole.isValid else { return inPlace ? 0 : 0.5 }
+        func touches(_ a: BoundingBox3d, _ b: BoundingBox3d, _ way: Double) -> Bool {
+            // Feet that dip into the ground a little do not count.
+            let slack = (a.max - a.min) * 0.02
+            return a.min.x + way + slack.x < b.max.x && a.max.x + way - slack.x > b.min.x
+                && a.min.y + slack.y < b.max.y && a.max.y - slack.y > b.min.y && a.min.z + slack.z < b.max.z && a.max.z - slack.z > b.min.z
+        }
+        /// Nearly the same box in nearly the same place: the first one, or an earlier copy, perhaps in another pose.
+        func isTwin(_ a: BoundingBox3d, _ b: BoundingBox3d) -> Bool {
+            let size = a.max - a.min, reach = max(0.01, size.max() * 0.25)
+            return simd_distance(a.center, b.center) <= reach && simd_reduce_max(simd_abs((b.max - b.min) - size)) <= reach
+        }
+        // What the group already stands on or in, such as a floor or a room, is no obstacle.
+        var isTaken = !inPlace, obstacles = [BoundingBox3d]()
+        for box in taken where box.isValid {
+            if boxes.contains(where: { isTwin($0, box) }) { isTaken = true; obstacles.append(box) }
+            else if box.min != box.max, !touches(whole, box, 0) { obstacles.append(box) }
+        }
+        guard isTaken else { return 0 }
+        let width = whole.max.x - whole.min.x, first = width > 0.0001 ? width * 1.1 : 0.5
+        // Many shapes together are looked at as one.
+        let shapes = boxes.count > 64 ? [whole] : boxes
+        for step in 0..<200 {
+            let way = first + Double(step) * first / 4
+            if !obstacles.contains(where: { box in shapes.contains { $0.min == $0.max ? isTwin(BoundingBox3d(min: $0.min + [way, 0, 0], max: $0.max + [way, 0, 0]), box) : touches($0, box, way) } }) { return way }
+        }
+        return first
+    }
 }

@@ -86,6 +86,75 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         }
     }
 
+    /// The job says so while it repeats work, and keeps a note for people, agents and scripts.
+    func testAJobTellsAboutAResetAndKeepsANote() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = RenderJobRequest(snapshot: .makeDefault(), settings: .init(width: 64, height: 48),
+            target: .sequence(startFrame: 40, endFrame: 42, outputDirectory: root, filenamePrefix: "Frame"))
+        let updates = OSAllocatedUnfairLock(initialState: [RenderJobProgress]()), outer = GraphicsResetCount()
+        let done = try GraphicsResetReport.listening({ outer.hear($0) }) {
+            RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: try RenderJobRunner.preflight(request: request),
+                                    backend: Backend(build: request.rendererBuild), onProgress: { update in updates.withLock { $0.append(update) } })
+        }
+        XCTAssertEqual(done.state, .completed)
+        XCTAssertFalse(done.isRepeatingLostWork)
+        let repeating = updates.withLock { $0.filter(\.isRepeatingLostWork) }
+        XCTAssertEqual(repeating.map(\.currentFrame), [41])
+        XCTAssertEqual(updates.withLock { $0.last { $0.currentFrame == 42 }?.isRepeatingLostWork }, false)
+        XCTAssertEqual(updates.withLock { $0.map(\.elapsedSeconds) }, updates.withLock { $0.map(\.elapsedSeconds).sorted() })
+        let notes = done.diagnostics.filter { $0.code == "RENDER_GRAPHICS_RESET" }
+        XCTAssertEqual(notes.map(\.severity), [.warning])
+        XCTAssertEqual(notes.first?.message, outer.summary(of: "frame 41"))
+        XCTAssertEqual(outer.resets, 1, "Whoever started the job hears it too.")
+
+        let queue = RenderJobQueue()
+        let id = try await queue.submit(RenderJobRequest(snapshot: request.snapshot, settings: request.settings, target: request.target, collisionPolicy: .overwrite),
+                                        backend: Backend(build: request.rendererBuild))
+        let result = await queue.waitForJob(id)
+        XCTAssertEqual(result.diagnostics.filter { $0.code == "RENDER_GRAPHICS_RESET" }.count, 1)
+        XCTAssertFalse(result.isRepeatingLostWork)
+    }
+
+    func testAPictureThatWasGivenUpSaysWhatToDo() throws {
+        struct Lost: FrameRenderBackend {
+            let rendererBuild: String
+            func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int, transparentBackground: Bool) throws -> Data {
+                try TraceRecovery(wait: { _ in }).run(cancelled: { false }) {
+                    try TraceBatchFailure.checkBuild(completed: false, error: NSError(domain: MTLCommandBufferErrorDomain,
+                        code: Int(MTLCommandBufferError.timeout.rawValue)), stage: "TLAS")
+                    return Data()
+                }
+            }
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = RenderJobRequest(snapshot: .makeDefault(), settings: .init(width: 64, height: 48),
+            target: .sequence(startFrame: 0, endFrame: 2, outputDirectory: root, filenamePrefix: "Frame"))
+        let done = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: try RenderJobRunner.preflight(request: request),
+                                           backend: Lost(rendererBuild: request.rendererBuild))
+        XCTAssertEqual(done.failedFrame, 0)
+        XCTAssertEqual(done.errorMessage, "The graphics chip was reset 6 times, so this picture could not be finished. "
+            + "Try again later. If it keeps happening, restart this Mac.")
+        XCTAssertTrue(done.diagnostics.first { $0.code == "RENDER_GRAPHICS_RESET" }?.message.contains("The last reset: TLAS build failed") == true)
+        XCTAssertEqual(done.diagnostics.map(\.code).filter { $0.hasPrefix("RENDER_") }, ["RENDER_GRAPHICS_RESET", "RENDER_GPU_FAILURE"])
+    }
+
+    func testMovieFramesKeepTheListener() async throws {
+        let count = GraphicsResetCount(), root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let backend = Backend(build: "movie"), scene = DocumentSnapshot.makeDefault()
+        let request = MovieExportRequest(outputURL: root.appendingPathComponent("m.mp4"), format: .mp4H264, width: 64, height: 48, fps: 24, overwrite: true)
+        _ = try await GraphicsResetReport.listening({ count.hear($0) }) {
+            try await MovieEncoder.encodeSequence(count: 3, request: request) { index in
+                try backend.renderFrame(packet: SceneEvaluator().evaluate(snapshot: scene, frame: index), width: 64, height: 48, samplesPerPixel: 1,
+                                        transparentBackground: false)
+            }
+        }
+        XCTAssertEqual(count.resets, 1)
+    }
+
     func testRetryBoundAndCancellationBeforePublication() {
         let limit = TraceRecovery.limitInARow + 1
         for (code,count) in [(MTLCommandBufferError.Code.timeout,limit),(.internal,limit),(.pageFault,1),(.outOfMemory,1),

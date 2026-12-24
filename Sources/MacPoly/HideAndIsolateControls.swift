@@ -1,5 +1,7 @@
 import AppKit
 import PolyCore
+import PolyEvaluation
+import simd
 import SwiftUI
 
 /// Remembers the visible part of the meshes being edited, so that a still scene does not cut it again.
@@ -44,6 +46,69 @@ extension DocumentEditorState {
                 isolatedView = nil
             }
         } catch { reportTransientError(error.localizedDescription) }
+    }
+
+    /// Whether the whole selection is in a canvas of this size, as the editor's own camera sees it.
+    private func isInView(_ bounds: BoundingBox3d, _ size: CGSize) -> Bool {
+        let matrix = editorCamera.projectionMatrix(aspectRatio: Double(size.width / size.height)) * editorCamera.viewMatrix
+        return VolumeBox(world: Transform(translation: bounds.center).matrix, size: bounds.max - bounds.min).corners.allSatisfy { corner in
+            guard let point = CameraMath.project(worldPoint: corner, viewProjection: matrix, viewportSize: SIMD2(Double(size.width), Double(size.height))) else { return false }
+            return point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
+        }
+    }
+
+    /// The canvas got another size, for example because the timeline opened. What is selected and was fully in view stays in view:
+    /// the camera steps back as far as it takes, without turning or moving to the side.
+    func resizeCanvas(to size: CGSize, from old: CGSize?) {
+        viewportSizePoints = size
+        viewportAspectRatio = Double(size.width / size.height)
+        if let old, old.width > 1, old.height > 1, workspace != .render, editorCamera.activeSceneCameraID == nil, !selection.selectedObjectIDs.isEmpty {
+            let bounds = evaluatedBounds(selection.selectedObjectIDs)
+            // The timeline often opens with a move that just began to play. Its highest pose has to fit too.
+            if bounds.isValid, isInView(bounds, old) { stepBack(to: boundsInMotion(selection.selectedObjectIDs), size) }
+        }
+        reevaluateScene()
+    }
+
+    private func stepBack(to bounds: BoundingBox3d, _ size: CGSize) {
+        guard !isInView(bounds, size) else { return }
+        let before = editorCamera
+        for _ in 0..<60 where !isInView(bounds, size) {
+            editorCamera.distance = min(editorCamera.distance * 1.04, EditorCameraState.maxDistance)
+            editorCamera.orthoWidth = min(editorCamera.orthoWidth * 1.04, EditorCameraState.maxDistance)
+        }
+        if isInView(bounds, size) { persistEditorCamera() } else { editorCamera = before }
+    }
+
+    /// The bounds of objects as they are now, and while a clip plays, with room for the highest and widest pose of each figure in it.
+    func boundsInMotion(_ ids: [ObjectID]) -> BoundingBox3d {
+        var bounds = evaluatedBounds(ids)
+        guard isPlaying, let clip = activeClip else { return bounds }
+        for id in ids {
+            guard let rig = snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID,
+                  let reach = MotionReach.bones(of: rig, clip: clip.id, at: currentFrame, in: snapshot) else { continue }
+            // Skin and hair reach a little further than the bones, in every pose about as far as in this one.
+            let skin = evaluatedBounds([id]), size = reach.now.max - reach.now.min
+            guard skin.isValid, size.max() > 0 else { continue }
+            let more = min(max((reach.now.min - skin.min).max(), (skin.max - reach.now.max).max(), 0), size.max() * 0.5)
+            // A move that leads far away is not worth a tiny figure.
+            guard (reach.whole.max - reach.whole.min).max() < size.max() * 4 else { continue }
+            bounds = bounds.union(BoundingBox3d(min: reach.whole.min - more, max: reach.whole.max + more))
+        }
+        return bounds
+    }
+
+    /// Steps back when a move that was just added would leave the canvas. A figure that was not fully in view stays as it is.
+    func makeRoomForMove(of ids: [ObjectID], wasInView: Bool) {
+        let bounds = boundsInMotion(ids)
+        guard wasInView, bounds.isValid, workspace != .render, editorCamera.activeSceneCameraID == nil, viewportSizePoints.height > 1 else { return }
+        stepBack(to: bounds, viewportSizePoints)
+        reevaluateScene()
+    }
+
+    func isInView(_ ids: [ObjectID], inMotion: Bool = false) -> Bool {
+        let bounds = inMotion ? boundsInMotion(ids) : evaluatedBounds(ids)
+        return bounds.isValid && viewportSizePoints.height > 1 && isInView(bounds, viewportSizePoints)
     }
 
     /// Moves the view to objects that are not fully in it, and never closer than it was. A look through a scene camera stays.

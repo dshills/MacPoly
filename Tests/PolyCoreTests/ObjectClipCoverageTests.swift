@@ -14,6 +14,7 @@ final class ObjectClipCoverageTests: XCTestCase {
         "rootCollectionID": "A copy goes into a collection of its new project.", "collections": "A copy goes into a collection of its new project.",
         "sceneLayout": "Scenes and view layers belong to the project.", "libraryLinks": "A copy is no longer linked.",
         "textBlocks": "Notes of the project.", "referencePictures": "Pictures beside the scene, not part of an object.",
+        "palettes": "The project's own. A copy keeps its colors and no longer follows a palette.",
         "assets": "Marks what the project offers to others. A copy is not offered twice.", "drawing": "Drawings lie beside the objects.",
         "shaderAOVs": "Passes of the render settings.", "filmColor": "The look of the whole picture.", "calibratedLighting": "Light units of the project.",
         "realisticSurfaces": "How the whole project draws final pictures.",

@@ -17,6 +17,8 @@ export interface Place {
   position?: Vector;
   /** Degrees around x, y and z, or a quaternion. */
   rotation?: Vector | Quaternion;
+  /** Degrees around x, y and z, in place of rotation. */
+  degrees?: Vector;
   scale?: Vector;
 }
 
@@ -203,6 +205,9 @@ export async function pages(next: (page: { offset: number; count: number }) => P
 
 export function only(records: readonly Json[], kind: string, name: string): string {
   const found = records.filter((record) => record.name === name);
-  if (found.length !== 1) throw new Error(`${found.length} ${kind}s are named "${name}".`);
+  if (found.length !== 1) {
+    const hint = found.length > 1 ? ` Use the ID of the one you mean: ${found.slice(0, 8).map((record) => record.id).join(", ")}` : "";
+    throw new Error(`${found.length || "No"} ${kind}s are named "${name}".${hint}`);
+  }
   return String(found[0]!.id);
 }

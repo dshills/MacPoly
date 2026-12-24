@@ -5,16 +5,18 @@ import PolyCore
 /// Swept, tapered triangular tubes keep the same silhouette in raster, the
 /// path tracer and exchange. Parallel transport avoids twisting along bends.
 enum GroomGeometry {
-    static func build(_ groom: GroomResource, on mesh: MeshHandle, broker: ResourceBroker,
+    static func build(_ groom: GroomResource, on mesh: MeshHandle, limit: Int? = nil, broker: ResourceBroker,
                       priority: ResourcePriority, documentID: DocumentID) throws -> MeshHandle? {
         guard !groom.guides.isEmpty else { return nil }
         let scratch = groom.segmentCount * 4096
         let lease = try broker.acquire(ResourceRequest(cpuScratchBytes: scratch), priority: priority, documentID: documentID)
         defer { withExtendedLifetime(lease) {} }
-        let strands = try groom.deformed(on: mesh)
+        let all = try groom.deformed(on: mesh), strands = limit.map { LiveHair.thinned(all, to: $0) } ?? all
         var vertices: [SIMD3<Double>] = []
         var corners: [UInt32] = []
         var uvs: [SIMD2<Float>] = []
+        // Hair is round, so light runs around it without edges.
+        var outs: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
         vertices.reserveCapacity(strands.reduce(0) { $0 + 3 * $1.points.count })
         let around = [SIMD2<Double>(1, 0), SIMD2(-0.5, sqrt(0.75)), SIMD2(-0.5, -sqrt(0.75))]
         for strand in strands {
@@ -34,13 +36,19 @@ enum GroomGeometry {
                 side = simd_normalize(side)
                 let up = simd_cross(tangent, side)
                 let radius = strand.radius * (1 - 0.85 * Double(i) / Double(last))
-                for uv in around { vertices.append(path[i] + (side * uv.x + up * uv.y) * radius) }
+                for uv in around {
+                    let out = side * uv.x + up * uv.y
+                    vertices.append(path[i] + out * radius)
+                    outs.append(SIMD3(out))
+                }
                 guard i > 0 else { continue }
                 let a = Float(i-1) / Float(last), b = Float(i) / Float(last)
                 for j in 0..<3 {
                     let l = UInt32(base + 3 * (i-1) + j), r = UInt32(base + 3 * (i-1) + (j+1) % 3)
                     let u = Float(j) / 3, v = Float(j+1) / 3
-                    corners.append(contentsOf: [l,r,r+3, l,r+3,l+3])
+                    let ring = [l,r,r+3, l,r+3,l+3]
+                    corners.append(contentsOf: ring)
+                    normals.append(contentsOf: ring.map { outs[Int($0)] })
                     uvs.append(contentsOf: [SIMD2(u,a), SIMD2(v,a), SIMD2(v,b), SIMD2(u,a), SIMD2(v,b), SIMD2(u,b)])
                 }
             }
@@ -49,7 +57,7 @@ enum GroomGeometry {
         let faces = corners.count / 3
         let built = try MeshHandle.buildFromRaw(id: mesh.meshID, positions: vertices,
             faceCornerCounts: Array(repeating: 3, count: faces), faceVertexIndices: corners,
-            cornerUVs: uvs, faceMaterialSlots: Array(repeating: groom.materialSlot, count: faces)).get()
+            cornerUVs: uvs, cornerNormals: normals, faceMaterialSlots: Array(repeating: groom.materialSlot, count: faces)).get()
         return built.mesh
     }
 }

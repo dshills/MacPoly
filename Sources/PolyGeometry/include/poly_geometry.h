@@ -576,6 +576,10 @@ const PGDisplaySubmesh* pg_display_mesh_submeshes(PGDisplayMeshRef dm);
 size_t pg_display_mesh_wire_index_count(PGDisplayMeshRef dm);
 const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm);
 
+// `split` is a triangulated copy of `original` that stands in for it in one frame. The diagonals it adds
+// are left out of the display lines, also after pg_mesh_deform_positions. An edited copy draws every edge.
+void pg_mesh_hide_added_edges(PGMeshRef split, PGMeshRef original);
+
 // Commit triangulation into editable mesh (required for sculpting / explicit triangulate)
 PGStatus pg_mesh_commit_triangulate(
     PGMeshRef mesh,
@@ -707,6 +711,13 @@ PGStatus pg_mesh_inset_faces(
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
+);
+
+// Inset every selected face on its own in one pass. Faces that touch get a
+// border each, need not lie in one plane, and may be slightly bent.
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
 PGStatus pg_mesh_loop_cut(

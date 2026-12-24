@@ -50,13 +50,15 @@ public enum AutomationRegistry {
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationColors.fields) { first, _ in first }
+        .merging(AutomationPalette.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
         .merging(AutomationSharing.fields) { first, _ in first }
+        .merging(AutomationStage.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
-        "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
-        "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
+        "object.add": ["id","meshID","primitive","name","size"], "object.rename": ["id","name"],
+        "object.transform": ["id","translation","rotation","degrees","scale"], "object.remove": ["ids"],
         "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
         "property.get": ["id","property"], "property.set": ["id","property","value"],
         "mesh.read": ["id","include"],
@@ -81,9 +83,9 @@ public enum AutomationRegistry {
         let meshID: MeshID?
         let nodeID: NodeID?
         let ids: [ObjectID]?
-        let property, name, primitive: String?
+        let property, name, primitive, gun: String?
         let value: Double?
-        let translation, rotation, scale: [Double]?
+        let translation, rotation, scale, size: [Double]?
         let visible, renderVisible, locked, preserveWorld, muted: Bool?
         let offset, count: Int?
         let positions, counts, indices: Data?
@@ -102,9 +104,14 @@ public enum AutomationRegistry {
         // Characters
         let build, style: String?
         let height, head, legs, width, turnDegrees, speed: Double?
-        let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
+        let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils, brows, mouth: [Double]?
+        let expressions: Bool?
+        let blinks: Bool?
         let detail: String?
         let moves: [String]?
+        let finish: String?
+        let length, volume, parting, curl, mess, density: Double?
+        let seed: Int?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
@@ -120,6 +127,16 @@ public enum AutomationRegistry {
         let color: [Double]?
         let mode: String?
         let wholeFaces, mirror: Bool?
+        let paletteColor: String?
+        // The palette of the project
+        let swatches: [PaletteEdit.Color]?
+        let looks: [PaletteEdit.Look]?
+        let look: String?
+        let links: [PaletteEdit.Link]?
+        let fills: [PaletteEdit.Fill]?
+        let collect, remove: Bool?
+        // Lights and cameras
+        let lookAt, degrees: [Double]?
         // Many objects at once
         let part, place: String?
         let collectionIDs: [CollectionID]?
@@ -373,6 +390,8 @@ public enum AutomationRegistry {
                 output["name"] = obj.name
                 output["translation"] = [t.translation.x, t.translation.y, t.translation.z]
                 output["rotation"] = [t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w]
+                let degrees = t.rotation.toEulerXYZDegrees()
+                output["degrees"] = [degrees.x, degrees.y, degrees.z]
                 output["scale"] = [t.scale.x, t.scale.y, t.scale.z]
                 output["visible"] = scene.effectiveViewportVisible(objectID: obj.id)
                 if let mesh = obj.kind.meshData { output["meshID"] = mesh.meshID.uuidString }
@@ -386,20 +405,13 @@ public enum AutomationRegistry {
                 events.append(["kind":"selection","index":index])
             case "object.add", "mesh.add":
                 guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw wrong("'id' and 'meshID' must be new UUIDs.") }
-                let title = try name(a.name)
+                let title = freeName(try name(a.name), among: scene.objects.values.lazy.map(\.name))
                 if a.op == "object.add" {
-                    let kind: PrimitiveKind
-                    switch a.primitive {
-                    case "cube": kind = .cube()
-                    case "plane": kind = .plane()
-                    case "sphere": kind = .uvSphere()
-                    case "cylinder": kind = .cylinder()
-                    case "cone": kind = .cone()
-                    case "torus": kind = .torus()
-                    case "circle": kind = .circle()
-                    case "geoSphere": kind = .geoSphere()
-                    default: throw wrong("'primitive' must be cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.")
+                    guard let shape = a.primitive, PrimitiveKind.scriptNames.contains(shape) else {
+                        throw wrong("'primitive' must be cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.")
                     }
+                    let kind: PrimitiveKind
+                    do { kind = try PrimitiveKind(shape, size: a.size.map { try vector($0, "size") }) } catch let error as PolyCoreError { throw wrong(error.localizedDescription) }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
                 } else {
                     let built = try AutomationAuthoring.buildMesh(a, id: mid, cancelled: cancelled)
@@ -410,6 +422,7 @@ public enum AutomationRegistry {
                 }
                 output["id"] = id.uuidString
                 output["meshID"] = mid.uuidString
+                output["name"] = title
             case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
             case "object.remove":
                 let ids = try selectionIDs()
@@ -423,9 +436,11 @@ public enum AutomationRegistry {
             case "object.transform":
                 let obj = try object()
                 var transform = obj.transform
-                guard a.translation != nil || a.scale != nil || a.rotation != nil else { throw wrong("give 'translation', 'rotation' or 'scale'.") }
+                guard a.translation != nil || a.scale != nil || a.rotation != nil || a.degrees != nil else { throw wrong("give 'translation', 'rotation', 'degrees' or 'scale'.") }
+                guard a.rotation == nil || a.degrees == nil else { throw wrong("give 'rotation' or 'degrees', not both.") }
                 if let v = a.translation { transform.translation = try vector(v, "translation") }
                 if let v = a.scale { transform.scale = try vector(v, "scale") }
+                if let v = a.degrees { transform.rotation = .fromEulerXYZDegrees(try vector(v, "degrees")) }
                 if let q = a.rotation {
                     // Three numbers are the degrees that the inspector shows.
                     let turn = q.count == 3 && q.allSatisfy(\.isFinite) ? Quatd.fromEulerXYZDegrees(SIMD3(q[0], q[1], q[2]))
@@ -478,8 +493,10 @@ public enum AutomationRegistry {
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
+                    ?? AutomationPalette.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationSharing.perform(a, scene: scene)
+                    ?? AutomationStage.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)
                     ?? AutomationTextures.perform(a, scene: scene, services: services)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
