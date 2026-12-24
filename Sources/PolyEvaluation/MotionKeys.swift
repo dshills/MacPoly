@@ -75,7 +75,7 @@ private struct MotionKeyMaker {
     var commands = [DocumentCommand](), closing = [DocumentCommand](), notes = [String]()
     var jobs = [Job]()
     /// Objects whose constraints go. Their place in the world is what counts.
-    var ruled = Set<ObjectID>(), rigs = Set<SkeletonID>(), solid = [ObjectID](), drivers = Set<AnimatedPath>()
+    var ruled = Set<ObjectID>(), rigs = Set<SkeletonID>(), solid = [ObjectID](), drivers = Set<AnimatedPath>(), blinks = Set<ObjectID>()
     var unchanged = [String]()
     let allowed: Double
 
@@ -99,6 +99,9 @@ private struct MotionKeyMaker {
             case .driver(let path):
                 guard scene.propertyAnimation?.drivers.contains(where: { $0.target == path }) == true else { throw Refusal("One of the chosen drivers is gone.") }
                 drivers.insert(path)
+            case .blinking(let id):
+                guard scene.objects[id]?.kind.meshData?.blinking != nil else { throw Refusal("This face does not blink by itself any more.") }
+                blinks.insert(id)
             case .physics: solid = MotionKeys.bodies(in: scene)
             }
         }
@@ -112,7 +115,7 @@ private struct MotionKeyMaker {
             default: break
             }
         }
-        for id in ruled.union(solid).union(drivers.map { ObjectID(rawValue: $0.owner) }) where scene.effectiveLocked(objectID: id) {
+        for id in ruled.union(solid).union(blinks).union(drivers.map { ObjectID(rawValue: $0.owner) }) where scene.effectiveLocked(objectID: id) {
             throw Refusal("‘\(scene.objects[id]?.name ?? "")’ is locked. Unlock it first.", alsoNeeds: nil)
         }
         let result = scene.physics?.result
@@ -250,6 +253,7 @@ private struct MotionKeyMaker {
             }
             try commit(.updateSkeleton(skeleton: rig))
         }
+        for id in blinks.sorted() { try commit(.setBlinking(objectID: id, blinking: nil)) }
         guard physics, let result = before.physics?.result, let shown = before.clips[result.clipID] else { return }
         // Cloth and soft bodies move point by point, which keys cannot hold. They stay with physics, and the solid objects push them.
         let soft = before.objects.values.filter { $0.physics.map { $0.isEnabled && $0.isDeformable } == true }.map { "‘\($0.name)’" }.sorted()
@@ -328,6 +332,7 @@ private struct MotionKeyMaker {
             guard let id = part.figure else { continue }
             for key in before.objects[id]?.kind.meshData?.shapeKeys ?? [] { add(.shapeKeyWeight(id, key.id)) }
         }
+        for id in blinks.sorted() { for key in before.objects[id]?.kind.meshData?.blinking?.keys ?? [] { add(.shapeKeyWeight(id, key)) } }
         for path in drivers.sorted(by: { $0.description < $1.description }) {
             let id = ObjectID(rawValue: path.owner)
             switch path.channel {
@@ -369,8 +374,10 @@ private struct MotionKeyMaker {
             case .track(.jointScale(let rig, let id)): return .vec3(try bone(rig, id).scale)
             case .track(.shapeKeyWeight(let object, let id)):
                 // Face sliders add their part again when the keys play.
-                let own = look.pose.ownShapeWeights[id] ?? look.pose.shapeKeyWeights[id]
-                return .scalar(own ?? scene.objects[object]?.kind.meshData?.shapeKeys.first { $0.id == id }?.weight ?? 0)
+                let data = scene.objects[object]?.kind.meshData, key = data?.shapeKeys.first { $0.id == id }
+                let own = look.pose.ownShapeWeights[id] ?? look.pose.shapeKeyWeights[id] ?? key?.weight ?? 0
+                guard blinks.contains(object), let key, data?.blinking?.keys.contains(id) == true else { return .scalar(own) }
+                return .scalar(key.limited(own + look.pose.blinkAmount(of: object, in: scene) * key.range.upperBound))
             case .track(.lightIntensity(let id)): return .scalar(look.pose.lightIntensities[id] ?? 0)
             case .track(.cameraFocalLength(let id)): return .scalar(look.pose.cameraFocalLengths[id] ?? 0)
             case .property(let path):
@@ -397,6 +404,7 @@ private struct MotionKeyMaker {
             let names = before.clips.values.filter { !main.contains($0.id) && $0.id != before.physics?.result?.clipID }.map { "‘\($0.name)’" }.sorted()
             if !names.isEmpty { notes.append("\(MotionKeys.list(names)) got no keys and may move differently now.") }
         }
+        if !blinks.isEmpty { notes.append("The eyes now close by keys. Blinking by itself is off, so that they do not blink twice.") }
         if reports.isEmpty { notes.append("Everything already looked the same without them, so no keys were needed.") }
         if let frames = options.frames { notes.append("Outside frames \(frames.lowerBound) to \(frames.upperBound), only the objects' own keys play.") }
         for command in closing { try commit(command) }

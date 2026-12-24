@@ -600,6 +600,7 @@ public enum GLBExporter {
                     if evalMesh.displayMesh.indexCount > 0 {
                         meshContentKey = instancesByID[oid]?.contentKey
                         if options.currentPoseFrame == nil {
+                            let meshData = meshData.leavingOutHiddenPoints(of: baseMesh, shown: evalMesh.meshHandle)
                             if let sb = meshData.skinBinding,
                                let skel = snapshot.skeletons[sb.skeletonID],
                                !skel.joints.isEmpty {
@@ -866,7 +867,8 @@ public enum GLBExporter {
             skeleton.carrier != nil || skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
                 skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.relations.contains(where: \.isActive) || skeleton.rigAuthoring?.correctives.isEmpty == false
         }
-        let driven = snapshot.propertyAnimation?.isEmpty == false
+        // Blinking follows from the time, so the file needs samples of it.
+        let driven = snapshot.propertyAnimation?.isEmpty == false || includedIDs.contains { snapshot.objects[$0]?.kind.meshData?.blinking != nil }
         if options.currentPoseFrame == nil {
             if (!controlled.isEmpty || driven) && sortedClips.isEmpty {
                 losses.append(ExchangeLossItem(code: .animation,

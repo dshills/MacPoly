@@ -212,6 +212,8 @@ public extension DocumentSnapshot {
                 propertyAnimation = animation.isEmpty ? nil : animation
             }
             for i in data.faceControls.indices { data.faceControls[i].links.removeAll { gone.contains($0.shapeKeyID) } }
+            data.blinking?.keys.removeAll(where: gone.contains)
+            if data.blinking?.keys.isEmpty == true { data.blinking = nil }
         }
         data.shapeKeys = keys
         object.kind = .mesh(data)
@@ -338,6 +340,7 @@ extension MeshObjectData {
                 ids[link.shapeKeyID].map { FaceControl.Link($0, link.direction, amount: link.amount) }
             }, value: old.value)
         }
+        blinking = blinking.map { Blinking(keys: $0.keys.compactMap { ids[$0] }) }
         return ids
     }
 }

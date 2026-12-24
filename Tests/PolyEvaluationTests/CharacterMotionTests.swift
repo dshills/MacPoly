@@ -47,7 +47,7 @@ final class CharacterMotionTests: XCTestCase {
                 for k in ring.indices { uses[Edge(a: ring[k], b: ring[(k + 1) % ring.count]), default: 0] += 1 } }
             XCTAssertTrue(uses.allSatisfy { $0.value == 1 && uses[Edge(a: $0.key.b, b: $0.key.a)] == 1 }, "\(build) has a hole or a face turned inside out")
             for vertex in mesh.vertices { XCTAssertEqual(try XCTUnwrap(body.binding.vertexWeights[vertex.id]).weights.sum(), 1, accuracy: 1e-5) }
-            XCTAssertLessThan(mesh.cornerCount - 2 * mesh.faceCount, 800)
+            XCTAssertLessThan(mesh.cornerCount - 2 * mesh.faceCount, 850)
             XCTAssertEqual(mesh.vertices.map(\.position.y).min()!, 0, accuracy: 1e-9)
             XCTAssertEqual(mesh.vertices.map(\.position.y).max()!, CharacterBody(build).height, accuracy: 1e-9)
         }

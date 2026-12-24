@@ -13,7 +13,7 @@ extension MCPToolRegistry {
                 "action": S.string("list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step.", enumValues: ["list", "preview", "apply"]),
                 "objects": S.array(items: S.string("Name or ID."), description: "Objects to free. A character includes its bones."),
                 "sources": S.array(items: S.string("One kind.", enumValues: SourceKind.allCases.map(\.rawValue)),
-                                   description: "Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows."),
+                                   description: "Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here."),
                 "clip": S.string("Animation name or ID. Default the active one. Without any animation, one is made."),
                 "startFrame": S.integer("First frame. Default the start of the animation. Outside the frames only the objects' own keys play."),
                 "endFrame": S.integer("Last frame. Default the end of the animation."),
@@ -25,12 +25,13 @@ extension MCPToolRegistry {
     }()
 
     enum SourceKind: String, CaseIterable {
-        case rules, bones, drivers, physics
+        case rules, bones, drivers, blinking, physics
         init(_ source: MotionKeys.Source) {
             self = switch source {
             case .rules: .rules
             case .bones: .bones
             case .driver: .drivers
+            case .blinking: .blinking
             case .physics: .physics
             }
         }
@@ -72,7 +73,7 @@ extension MCPToolRegistry {
                 return kind
             })
             items.removeAll { !wanted.contains(SourceKind($0.source)) }
-        }
+        } else if action != "list" { items.removeAll { !$0.isChosenAtFirst } }
         let list = JSONValue.array(items.map { .object(["kind": .string(SourceKind($0.source).rawValue), "text": .string($0.title)]) })
         if action == "list" { return .json(.object(["revision": .int(Int64(scene.revision)), "sources": list])) }
 

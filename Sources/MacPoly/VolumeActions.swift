@@ -63,8 +63,9 @@ extension DocumentEditorState: VolumeHost {
     /// Commands from the palette, without the "volume." in front.
     func runVolumeCommand(_ name: String) {
         if let kind = SceneVolume.Kind(rawValue: name) { return addVolume(kind) }
+        if name == "fromMesh" { return beginMeshFog() }
         guard let active = activeVolume else { return reportTransientError("Select smoke or fire first. Click the outline of its box.") }
-        guard active.volume.needsBake else { return reportTransientError("Fog needs no bake. It shows its changes at once.") }
+        guard active.volume.needsBake || name == "mesh" else { return reportTransientError("Fog needs no bake. It shows its changes at once.") }
         switch name {
         case "bake":
             showInspector = true
@@ -72,6 +73,7 @@ extension DocumentEditorState: VolumeHost {
         case "clear":
             guard snapshot.volumeBakes[active.id] != nil else { return reportTransientError("There is no bake to clear.") }
             clearVolumeBake(active.id)
+        case "mesh": beginVolumeMesh(active.id)
         default: break
         }
     }

@@ -72,11 +72,12 @@ public struct ProjectPalette: Codable, Sendable, Hashable, Identifiable {
 
     // MARK: Changes
 
-    /// Adds a color to every look and returns its slot.
+    /// Adds a color to every look and returns its slot. Slots in `taken` are used last, so that what followed a color
+    /// that goes away in the same step does not take on the new one.
     @discardableResult
-    public mutating func add(_ name: String, _ paint: Paint) throws -> Int {
+    public mutating func add(_ name: String, _ paint: Paint, avoiding taken: Set<Int> = []) throws -> Int {
         guard colors.count < Self.maximumColors else { throw PolyCoreError.invalidOperation("A palette holds up to \(Self.maximumColors) colors.") }
-        let slot = (0..<Self.maximumColors).first { slot in !colors.contains { $0.slot == slot } }!
+        let free = (0..<Self.maximumColors).filter { slot in !colors.contains { $0.slot == slot } }, slot = free.first { !taken.contains($0) } ?? free[0]
         colors.append(Swatch(slot: slot, name: Self.free(name, in: colors.map(\.name))))
         for i in looks.indices { looks[i].paints.append(paint) }
         return slot

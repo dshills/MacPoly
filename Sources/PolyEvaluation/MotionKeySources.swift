@@ -11,6 +11,8 @@ public enum MotionKeys {
         /// Goals and rules of a figure's bones.
         case bones(SkeletonID)
         case driver(AnimatedPath)
+        /// The eyes of a face that blinks by itself.
+        case blinking(ObjectID)
         /// Every solid object of the last physics run.
         case physics
     }
@@ -20,6 +22,8 @@ public enum MotionKeys {
         /// A plain sentence, such as “‘Crate’ is moved by Child Of”.
         public let title: String
         public var id: Source { source }
+        /// Blinking goes on by itself in every animation, so it becomes keys only when somebody asks for it.
+        public var isChosenAtFirst: Bool { if case .blinking = source { false } else { true } }
     }
 
     public enum Afterwards: String, Sendable, CaseIterable { case switchOff, remove }
@@ -98,6 +102,9 @@ public enum MotionKeys {
             let rules = Source.rules(ObjectID(rawValue: driver.target.owner))
             if driver.target.channel == .constraintInfluence, found.contains(where: { $0.source == rules }) { continue }
             found.append(Item(source: .driver(driver.target), title: "A driver changes \(words(driver.target, in: scene))"))
+        }
+        for id in objects where scene.objects[id]?.kind.meshData?.blinking != nil {
+            found.append(Item(source: .blinking(id), title: "‘\(scene.objects[id]?.name ?? "")’ blinks by itself"))
         }
         let solid = bodies(in: scene)
         if !chosen.isDisjoint(with: solid), scene.physics?.result != nil {

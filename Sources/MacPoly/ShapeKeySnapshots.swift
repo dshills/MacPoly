@@ -209,6 +209,24 @@ extension InterfacePicture {
         state.reevaluateScene()
     }
 
+    /// The switch for automatic blinking, and the hero with closed eyes in the middle of a blink.
+    private static func blinking(_ controller: StudioWindowController) async throws {
+        try await hero(controller, .high, close: true)
+        let state = controller.macPolyDocument.editorState
+        state.setWorkspace(.animate)
+        guard let id = state.activeObject?.id, let clip = state.activeClip else { throw CheckFailure(description: "No hero or clip") }
+        func closed(_ frame: Int) -> Double {
+            AnimationEvaluator.evaluateWithDiagnostics(snapshot: state.committedSnapshot, clipID: clip.id, frame: frame).pose.blinkAmount(of: id, in: state.committedSnapshot)
+        }
+        guard let frame = (clip.startFrame...clip.endFrame).first(where: { closed($0) == 1 }) else { throw CheckFailure(description: "The hero does not blink in \(clip.name)") }
+        state.shapes.run("shapes.blink", editor: state)
+        try expect(!state.committedSnapshot.hasBlinking, "blinking stops")
+        state.shapes.run("shapes.blink", editor: state)
+        try expect(state.committedSnapshot.hasBlinking, "blinking starts again")
+        state.currentFrame = frame
+        state.reevaluateScene()
+    }
+
     private static var heroes: [InterfacePicture] {
         let happy: [String: SIMD2<Double>] = ["Brows": [0, 0.6], "Smile": [0, 1], "Open Mouth": [0, -0.5]], raised: [String: SIMD2<Double>] = ["Brows": [0, 1]]
         let large = NSSize(width: 1728, height: 1080), small = NSSize(width: 1024, height: 700)
@@ -216,6 +234,9 @@ extension InterfacePicture {
             InterfacePicture("hero-face-low", size: large, settle: 4000) { try await hero($0, .lowPoly, look: happy, close: true) },
             InterfacePicture("hero-face-high", size: large, settle: 6000) { try await hero($0, .high, look: happy, close: true) },
             InterfacePicture("hero-face-blink", size: large, settle: 6000) { try await hero($0, .high, look: ["Blink": [0, 1]], close: true) },
+            InterfacePicture("hero-blinks", size: large, settle: 6000, prepare: blinking),
+            InterfacePicture("hero-blinks-light", size: large, appearance: .light, settle: 6000, prepare: blinking),
+            InterfacePicture("hero-blinks-small", size: small, settle: 6000, prepare: blinking),
             InterfacePicture("hero-brows-dark", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.02, 0.015, 0.012]) },
             InterfacePicture("hero-brows-blond", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.62, 0.40, 0.16]) },
             InterfacePicture("hero-whole", size: large, settle: 4000) { try await hero($0, .lowPoly, close: false) },

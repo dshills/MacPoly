@@ -249,6 +249,41 @@ final class MotionKeysTests: XCTestCase {
         try proves(s.doc, [s.sword, s.hero], clip: clip.id)
     }
 
+    /// The keys close the eyes exactly when they closed by themselves, once and not twice, and as a baked or exported animation has them.
+    func testBlinkingBecomesKeysAndIsSwitchedOff() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let hero = ObjectID(), made = try doc.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [.idle]))
+        doc = try apply(made.command, doc)
+        if doc.objects[hero]?.kind.meshData?.blinking == nil { doc = try apply(doc.blinkingCommand(true, for: hero), doc) }
+        let eyes = try XCTUnwrap(doc.objects[hero]?.kind.meshData?.blinking?.keys)
+        let long = AnimationClip(name: "Long", endFrame: 287)
+        doc.clips[long.id] = long
+        let item = try XCTUnwrap(MotionKeys.sources(of: [hero], in: doc).first { $0.source == .blinking(hero) })
+        XCTAssertFalse(item.isChosenAtFirst)
+        func closed(_ scene: DocumentSnapshot, _ frame: Int) -> [Double] {
+            let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: long.id, frame: frame)
+            return eyes.map { pose.shapeKeyWeights[$0] ?? 0 }
+        }
+        func blinks(_ scene: DocumentSnapshot) -> Int {
+            let shut = (0...287).map { closed(scene, $0)[0] > 0.5 }
+            return zip(shut, shut.dropFirst()).count { !$0 && $1 }
+        }
+        XCTAssertGreaterThanOrEqual(blinks(doc), 2)
+        let baked = try AnimationEvaluator.bakedAction(snapshot: doc, clipID: long.id)
+        for tolerance in [nil, 0.001] as [Double?] {
+            let result = try MotionKeys.make([item.source], in: doc, options: .init(clipID: long.id, tolerance: tolerance)), after = try apply(result.command, doc)
+            XCTAssertNil(after.objects[hero]?.kind.meshData?.blinking)
+            XCTAssertEqual(blinks(after), blinks(doc))
+            for frame in 0...287 {
+                for (i, pair) in zip(closed(doc, frame), closed(after, frame)).enumerated() {
+                    XCTAssertEqual(pair.0, pair.1, accuracy: tolerance == nil ? 1e-6 : 0.0101, "frame \(frame)")
+                    guard case .scalar(let old)? = baked.tracks.first(where: { $0.target == .shapeKeyWeight(hero, eyes[i]) })?.keyframes[frame].value else { return XCTFail("No baked blink") }
+                    XCTAssertEqual(old, pair.0, accuracy: 1e-9)
+                }
+            }
+        }
+    }
+
     func testPhysicsBecomesAnOrdinaryAnimation() throws {
         var s = Stage()
         s.doc.clips = [:]
