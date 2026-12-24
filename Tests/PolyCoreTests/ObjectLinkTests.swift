@@ -232,7 +232,7 @@ final class ObjectLinkTests: XCTestCase {
     func testTheSentencesAreShortAndCountObjects() throws {
         _ = try fillScene()
         let links = scene.linksLost(deleting: [crate])
-        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes]))
+        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor]))
         let text = DocumentSnapshot.sentences(about: links)
         XCTAssertEqual(text, ["2 objects no longer follow ‘Crate’.", "10 modifiers go too, because they used ‘Crate’.", "‘Arm’ no longer reaches for ‘Crate’.",
                               "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’."])
@@ -252,6 +252,24 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertEqual(nodes[0].parameters["object"], .string(crate.uuidString), "An empty field would read the rug itself")
         XCTAssertEqual(nodes[1].parameters["object"], .string(""))
         XCTAssertEqual(made.diagnostics.map(\.message), ["The nodes on ‘Rug’ no longer read ‘Crate’. The nodes on ‘Rug’ have no effect without ‘Crate’."])
+    }
+
+    /// An armature that its figure carries keeps reaching for the place where the object was. A figure that goes as a whole is not mentioned.
+    func testACarriedArmatureKeepsItsGoalsAsPoints() throws {
+        var rig = SkeletonResource.makeTwoBoneRig()
+        rig.name = "Arm"
+        rig.ikConstraints = [.init(name: "Reach", endEffectorJointID: rig.joints[2].id, targetObjectID: crate, targetWorldPosition: .zero, poleObjectID: crate)]
+        rig.carrier = RigCarrier(objectID: rug)
+        scene.skeletons[rig.id] = rig
+        try change(rug) { $0.skinBinding = MeshSkinBinding(skeletonID: rig.id) }
+        scene.objects[crate]?.transform.translation = [1, 2, 3]
+        let made = try delete([crate]), goal = try XCTUnwrap(made.snapshot.skeletons[rig.id]?.ikConstraints.first)
+        XCTAssertEqual(goal.objectIDs, [])
+        XCTAssertEqual(goal.targetWorldPosition, [1, 2, 3])
+        XCTAssertEqual(made.diagnostics.map(\.message), ["‘Arm’ keeps reaching for the place where ‘Crate’ was."])
+        XCTAssertEqual(scene.linksLost(deleting: [crate, rug]), [])
+        let both = try delete([crate, rug])
+        XCTAssertFalse(try names(crate, both.snapshot.skeletons[rig.id]!) || names(rug, both.snapshot.skeletons[rig.id]!))
     }
 
     /// A project from before may hold links to objects that are long gone. Another deletion leaves them alone.

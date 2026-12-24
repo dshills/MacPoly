@@ -9,6 +9,8 @@ public struct LostObjectLink: Sendable, Hashable {
         case modifierCenter, bonePole, nodes
         /// Nodes that read a curve. An empty field would mean their own object, so they keep the link and show it as missing.
         case curveNodes
+        /// A goal of an armature that its figure carries becomes a fixed point where the object was.
+        case boneAnchor
     }
 
     static let code = "OBJECT_LINKS_REMOVED"
@@ -97,6 +99,8 @@ public extension DocumentSnapshot {
                 case .modifier:
                     return items == 1 ? "‘\(first.name)’ on ‘\(first.ownerName)’ goes too, because it used \(what)." : "\(items) modifiers go too, because they used \(what)."
                 case .boneGoal: return owners == 1 ? "‘\(first.ownerName)’ no longer reaches for \(what)." : "\(owners) rigs no longer reach for \(what)."
+                case .boneAnchor:
+                    return "\(owners == 1 ? "‘\(first.ownerName)’ keeps" : "\(owners) rigs keep") reaching for the place where \(what) \(target == nil ? "were" : "was")."
                 case .modifierCenter:
                     return items == 1 ? "‘\(first.name)’ on ‘\(first.ownerName)’ no longer starts at \(what)." : "\(items) modifiers no longer start at \(what)."
                 case .bonePole: return owners == 1 ? "‘\(first.ownerName)’ no longer bends toward \(what)." : "\(owners) rigs no longer bend toward \(what)."
@@ -119,7 +123,7 @@ public extension DocumentSnapshot {
 extension DocumentSnapshot {
     /// Takes every link to these objects off what stays, so that the picture is the one without them. Call it while they are still there.
     ///
-    /// Not here: parents, focus, markers, game assets, joints and cloth pins are cleaned up beside their own rules. Smoke sources and the
+    /// Not here: parents, focus, markers, game assets, joints, cloth pins and armatures that a figure carries are cleaned up beside their own rules. Smoke sources and the
     /// shape that a material follows keep the name of what is gone. Child Of, Follow Curve, bone constraints, strips and drivers refuse the deletion.
     mutating func removeLinks(to gone: Set<ObjectID>) -> [LostObjectLink] {
         var lost = [LostObjectLink]()
@@ -162,6 +166,15 @@ extension DocumentSnapshot {
         }
         for id in skeletons.keys.sorted() {
             guard var rig = skeletons[id], rig.ikConstraints.contains(where: { !gone.isDisjoint(with: $0.objectIDs) }) else { continue }
+            if rig.carrier != nil {
+                // `releaseRigs` turns these into fixed points. Nobody needs to hear about a figure that goes as a whole.
+                let users = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == id }
+                guard users.isEmpty || users.contains(where: { !gone.contains($0.id) }) else { continue }
+                for goal in rig.ikConstraints {
+                    for target in goal.objectIDs where gone.contains(target) { note(.boneAnchor, target, id.rawValue, rig.name, goal.name, goal.id) }
+                }
+                continue
+            }
             rig.ikConstraints.removeAll { goal in
                 guard let target = goal.targetObjectID, gone.contains(target) else { return false }
                 note(.boneGoal, target, id.rawValue, rig.name, goal.name, goal.id)
