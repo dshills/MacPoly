@@ -122,7 +122,7 @@ struct ViewportContainerView: View {
                         .frame(width: max(200, geo.size.width - (geo.size.width >= 800 ? 170 : 120)), alignment: .topLeading)
                         .frame(width: 0, alignment: .topLeading)
                     }
-                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
+                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                     if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }

@@ -141,11 +141,13 @@ extension DocumentEditorState {
 /// The values of the action that was just made, in the place where the running tool shows them.
 struct LastActionCard: View {
     let editor: DocumentEditorState
+    /// How many values show before More. Fewer in a low window, where a tall card would cover the work.
+    let few: Int
     @Environment(\.studioColors) private var colors
 
     var body: some View {
         if let action = editor.adjustableAction, editor.lastAction.closedStep != editor.lastAction.step {
-            let fields = action.fields, few = 4
+            let fields = action.fields
             let shown = editor.lastAction.showsAll || fields.count <= few + 1 ? fields : Array(fields.prefix(few))
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

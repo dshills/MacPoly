@@ -32,6 +32,22 @@ final class CanvasPickingTests: XCTestCase {
         XCTAssertTrue(picker.bones(in: ScreenRegion(rect: CGRect(x: 0, y: 0, width: 100, height: 100))).isEmpty)
     }
 
+    /// Only the canvas leaves hidden faces out. Pictures and renders use the scene as it is.
+    func testHiddenFacesAreStillInARender() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+        let id = try XCTUnwrap(scene.objects[object]?.kind.meshData?.meshID), face = try XCTUnwrap(scene.meshes[id]?.faces.first?.id)
+        var selection = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [object], activeObjectID: object)
+        var parts = MeshComponentSelection()
+        parts.faces = [face]
+        selection.setComponents(parts, for: object)
+        let hidden = try DocumentReducer.apply(scene.visibilityCommand(.hide, selection: selection), to: scene, selection: selection).get().snapshot
+        XCTAssertEqual(hidden.meshes[id]?.hiddenFaceCount, 1)
+        func triangles(_ scene: DocumentSnapshot) -> Int { SceneEvaluator().evaluate(snapshot: scene).meshes.values.reduce(0) { $0 + $1.triangleCount } }
+        XCTAssertGreaterThan(triangles(scene), 0)
+        XCTAssertEqual(triangles(hidden), triangles(scene))
+    }
+
     func testMarkerLandsInTheMiddleOfTheFirstPart() throws {
         let place = Transform(translation: [2, 0, 1]).matrix
         let probe = try BodyProbe(mesh: .uvSphere(radius: 0.5, segments: 32, rings: 16), world: place)

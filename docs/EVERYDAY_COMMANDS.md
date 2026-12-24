@@ -33,6 +33,10 @@ After you add something, move objects or use a mesh tool, a small card shows its
 
 Going back keeps the later steps until you change something.
 
+The card works for every tool in the Mesh menu that has values, the modeling tools with a preview too. In a low window it shows the first values, and **More** shows the rest.
+
+All keys on this page can be changed in Settings.
+
 ## Snapping
 
 Click **Snap** in the tools, or press `⇧Tab` to turn snapping on or off.
@@ -58,4 +62,5 @@ The **anchor** is a point that you place. Press `P` to put it under the pointer.
 - Objects cannot be skewed. Stretching a tilted object along the world changes its own sides by their share of the stretch.
 - An action that followed a path you drew, such as a cut, cannot be repeated.
 - A move that also tilted objects to a surface can be undone, but its values cannot be changed afterwards.
+- While Record is on, a move becomes a key in the animation. Undo it instead of changing its values.
 - The anchor, the directions and the turning point belong to the window. They are not saved in the project.
