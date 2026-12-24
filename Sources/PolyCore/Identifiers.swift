@@ -68,6 +68,7 @@ public extension EntityID {
                 debugDescription: "Invalid UUID string '\(string)' for \(Self.self)"
             )
         }
+        if let references = decoder.userInfo[LibraryReferences.key] as? LibraryReferences { references.add(Self(rawValue:uuid)) }
         if let namespace = decoder.userInfo[LibraryCoding.namespaceKey] as? LibraryNamespace {
             self = namespace.map(Self(rawValue:uuid))
         } else { self.init(rawValue:uuid) }

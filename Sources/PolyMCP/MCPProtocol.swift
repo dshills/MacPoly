@@ -317,7 +317,7 @@ public struct MCPToolCallResult: Sendable {
     }
 
     public static func json(_ value: JSONValue, extraContent: [MCPContent] = []) -> MCPToolCallResult {
-        var blocks: [MCPContent] = [.text(value.toPrettyJSONString())]
+        var blocks: [MCPContent] = [.text(value.toCompactJSONString())]
         blocks.append(contentsOf: extraContent)
         return MCPToolCallResult(content: blocks, isError: false)
     }
@@ -387,7 +387,8 @@ public struct MCPToolSchema: Sendable {
         .object([
             "name": .string(name),
             "description": .string(description),
-            "inputSchema": inputSchema
+            "inputSchema": inputSchema,
+            "annotations": MCPToolGuide.annotations(for: name)
         ])
     }
 }

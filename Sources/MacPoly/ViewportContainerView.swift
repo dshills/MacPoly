@@ -102,38 +102,40 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
-                if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
-                if let pointer = editorState.toolPointer, let session = editorState.modalSession {
-                    ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
-                }
-                if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+                if editorState.agent?.isQuiet != true {
+                    if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
+                    if let pointer = editorState.toolPointer, let session = editorState.modalSession {
+                        ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
+                    }
+                    if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
-                StudioCanvasControls(editor: editorState, chrome: chrome) {
-                    if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
-                        gizmoReadoutHUD(readout: gizmoReadout, session: drag)
-                    }
-                    if let session = editorState.modalSession {
-                        // Below the top row and beside the view controls, without pushing either.
-                        ViewThatFits(in: .horizontal) {
-                            modalHUDView(session, details: true)
-                            modalHUDView(session, details: false)
+                    StudioCanvasControls(editor: editorState, chrome: chrome) {
+                        if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
+                            gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                         }
-                        .padding(.leading, besideTools(geo.size))
-                        .frame(width: max(200, geo.size.width - (geo.size.width >= 800 ? 170 : 120)), alignment: .topLeading)
-                        .frame(width: 0, alignment: .topLeading)
-                    }
-                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
-                    if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
-                    if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
-                    if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
-                    if editorState.rig.owns(editorState) || editorState.rig.job != nil {
-                        // Below the bars of the top row and beside the view controls, without pushing either.
-                        RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                        if let session = editorState.modalSession {
+                            // Below the top row and beside the view controls, without pushing either.
+                            ViewThatFits(in: .horizontal) {
+                                modalHUDView(session, details: true)
+                                modalHUDView(session, details: false)
+                            }
+                            .padding(.leading, besideTools(geo.size))
+                            .frame(width: max(200, geo.size.width - (geo.size.width >= 800 ? 170 : 120)), alignment: .topLeading)
                             .frame(width: 0, alignment: .topLeading)
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { statusBadges }.fixedSize()
-                        VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
+                        if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
+                        if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
+                        if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.rig.owns(editorState) || editorState.rig.job != nil {
+                            // Below the bars of the top row and beside the view controls, without pushing either.
+                            RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                                .frame(width: 0, alignment: .topLeading)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { statusBadges }.fixedSize()
+                            VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
                     }
                 }
 

@@ -24,12 +24,14 @@ public struct OversizedEditWarning: Sendable, Equatable {
 }
 
 public struct HistoryEntry: Sendable {
-    public let label: String
+    public fileprivate(set) var label: String
     public let changes: DocumentChangeSet
     fileprivate let delta: HistoryDelta
     public let beforeSelection: SelectionState
     public let afterSelection: SelectionState
     public let estimatedBytes: Int
+    /// The agent that made this step, or nil for the person.
+    public fileprivate(set) var author: String?
 }
 
 /// Common transforms and linked mesh edits retain just the changed values.
@@ -45,8 +47,8 @@ fileprivate enum HistoryDelta: Sendable {
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
         guard before.textBlocks == after.textBlocks,
-              before.referencePictures == after.referencePictures, before.drawing == after.drawing, before.grooms == after.grooms,
-              before.paintStacks == after.paintStacks, before.physics == after.physics, before.meshMotions == after.meshMotions, changes.domains.isSubset(of: simple),
+              before.referencePictures == after.referencePictures, before.assets == after.assets, before.drawing == after.drawing, before.grooms == after.grooms,
+              before.paintStacks == after.paintStacks, before.physics == after.physics, before.meshMotions == after.meshMotions, before.meshCaches == after.meshCaches, changes.domains.isSubset(of: simple),
               changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
               changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
               changes.meshes.keys.allSatisfy({ before.meshes[$0] != nil && after.meshes[$0] != nil }),
@@ -194,6 +196,8 @@ public final class TransactionHistory: @unchecked Sendable {
     public var redoCount: Int { redoStack.count }
     public var undoLabel: String? { undoStack.last?.label }
     public var redoLabel: String? { redoStack.last?.label }
+    public var undoAuthor: String? { undoStack.last?.author }
+    public var redoAuthor: String? { redoStack.last?.author }
 
     public var totalHistoryBytes: Int {
         undoStack.reduce(0) { $0 + $1.estimatedBytes }
@@ -403,6 +407,9 @@ public final class TransactionHistory: @unchecked Sendable {
     /// Names of the steps that can be undone, oldest first, then of those that can be redone, next first.
     public var stepLabels: (undo: [String], redo: [String]) { (undoStack.map(\.label), redoStack.reversed().map(\.label)) }
 
+    /// Who made each step, in the order of `stepLabels`. Nil stands for the person.
+    public var stepAuthors: (undo: [String?], redo: [String?]) { (undoStack.map(\.author), redoStack.reversed().map(\.author)) }
+
     /// Identifies the newest step, or nil while later steps are undone. Selecting does not change it, and redoing brings it back.
     public var newestStep: UInt64? { redoStack.isEmpty ? undoStack.last?.changes.toRevision : nil }
 
@@ -424,9 +431,9 @@ public final class TransactionHistory: @unchecked Sendable {
             guard bytes <= budgetBytes else {
                 return .requiresConfirmation(.init(label: outcome.label, estimatedBytes: bytes, budgetBytes: budgetBytes))
             }
-            undoStack[undoStack.count - 1] = HistoryEntry(label: outcome.label, changes: outcome.changes,
+            undoStack[undoStack.count - 1] = HistoryEntry(label: entry.author == nil ? outcome.label : entry.label, changes: outcome.changes,
                 delta: HistoryDelta(before: base, after: outcome.snapshot, changes: outcome.changes),
-                beforeSelection: entry.beforeSelection, afterSelection: outcome.selection, estimatedBytes: bytes)
+                beforeSelection: entry.beforeSelection, afterSelection: outcome.selection, estimatedBytes: bytes, author: entry.author)
             // What is on screen goes from the old result to the new one, not from the state before the action.
             publish(DocumentChangeSet(from: prior, to: outcome.snapshot, bytes: bytes))
             let mode = currentSelection.mode
@@ -447,6 +454,25 @@ public final class TransactionHistory: @unchecked Sendable {
         } catch {
             return .failed(.invalidOperation(error.localizedDescription))
         }
+    }
+
+    // MARK: - Steps Made by Agents
+
+    /// Says who made the last step and what it is called. Several edits of one tool call become one step.
+    public func creditLastStep(to author: String, label: String, joiningPrevious: Bool) {
+        guard var last = undoStack.popLast() else { return }
+        if joiningPrevious, let previous = undoStack.last,
+           let middle = try? last.delta.applying(to: currentSnapshot, forward: false, revision: last.changes.fromRevision),
+           let start = try? previous.delta.applying(to: middle, forward: false, revision: previous.changes.fromRevision) {
+            undoStack.removeLast()
+            let bytes = previous.estimatedBytes + last.estimatedBytes
+            let changes = DocumentChangeSet(from: start, to: currentSnapshot, bytes: bytes)
+            last = HistoryEntry(label: label, changes: changes, delta: HistoryDelta(before: start, after: currentSnapshot, changes: changes),
+                                beforeSelection: previous.beforeSelection, afterSelection: last.afterSelection, estimatedBytes: bytes)
+        }
+        last.label = label
+        last.author = author
+        undoStack.append(last)
     }
 
     // MARK: - Internal Budget Enforcement

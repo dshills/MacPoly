@@ -3,7 +3,13 @@ import CryptoKit
 
 public struct LibraryError: LocalizedError, Sendable {
     public let errorDescription: String?
-    public init(_ message: String) { errorDescription = message }
+    /// The project has its own version of something that would be reused.
+    let isReuseConflict: Bool
+    public init(_ message: String) { self.init(message,isReuseConflict:false) }
+    init(_ message: String, isReuseConflict: Bool) {
+        errorDescription = message
+        self.isReuseConflict = isReuseConflict
+    }
 }
 
 public enum LibraryKind: String, Codable, CaseIterable, Hashable, Sendable {
@@ -22,6 +28,8 @@ public struct LibraryRecord: Codable, Equatable, Sendable {
 public struct LibraryLink: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let sourceID: DocumentID
+    /// The one asset this link brings in. Nil links the whole project.
+    public var asset: AssetTarget? = nil
     public internal(set) var name: String
     public internal(set) var path: String
     public internal(set) var generation: UInt64
@@ -76,7 +84,7 @@ public struct LibraryLink: Codable, Equatable, Identifiable, Sendable {
 public extension DocumentSnapshot {
     func validateLibraryLinks() throws {
         guard libraryLinks.count <= 512, Set(libraryLinks.map(\.id)).count == libraryLinks.count,
-              Set(libraryLinks.map(\.sourceID)).count == libraryLinks.count else {
+              Set(libraryLinks.map { LinkedPart(source:$0.sourceID,asset:$0.asset) }).count == libraryLinks.count else {
             throw LibraryError("A library can be linked only once per shot. Append independent copies instead.")
         }
         var seen = [LibraryKind:Set<UUID>]()
@@ -90,6 +98,11 @@ public extension DocumentSnapshot {
             }
         }
     }
+}
+
+private struct LinkedPart: Hashable {
+    let source: DocumentID
+    let asset: AssetTarget?
 }
 
 enum LibraryCoding {
@@ -229,6 +242,7 @@ public struct LibraryPlan: Sendable {
     public let sourceGeneration: UInt64
     public let sourceHash: String
     public let linkID: UUID?
+    let namespace: LibraryNamespace
     let transition: LibraryTransition
 
     public func command() throws -> DocumentCommand {

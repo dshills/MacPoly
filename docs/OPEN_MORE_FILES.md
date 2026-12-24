@@ -1,13 +1,27 @@
-# Open FBX and USD files
+# Bring in scenes from other programs
 
-Bring in a character with its animation, a prop with its textures, or a whole USD scene.
+Bring in a character with its animation, a prop with its textures, or a whole set.
 
-1. Choose **File → Import FBX…** or **File → Import USD / USDZ…**.
-2. Choose the file. The sheet reads it and lists what comes in and what changes.
-3. If images or layers are separate files, choose their folder under **Linked files**. MacPoly reads linked files from that folder only.
-4. Open the scene in a new window, or turn on **Add to the scene that is open**. Adding is one undo step.
+1. Choose **File → Import…**, drop files on the window, or search for “Import” in command search.
+2. Choose one or more files. You see a picture of each, which moves when the file is animated, and two short lists: what comes in, and what changes or stays behind.
+3. If the lists mention missing pictures or layers, choose their folder with **Choose the Folder…**. MacPoly reads linked files from that folder only.
+4. Choose **This scene** or **A new window**, then press the button at the bottom right.
 
-Nothing in your scene changes if the file cannot be read or you cancel.
+Several files join your scene in one step that you can undo. If your scene had no animation yet, the new one starts to play. Nothing changes if you cancel or if a file cannot be read. Your settings are remembered for next time.
+
+The window opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. SVG drawings, volumes and splats open in **Exchange Profiles**.
+
+## Options
+
+| Option | What it is for |
+| --- | --- |
+| Leave out bones, shape keys and all motion | You want only the shapes. |
+| Linked files | Pictures and layers in separate files. |
+| Alembic: one unit is | Alembic files do not say how large they are. Change this if the size looks wrong. |
+| OBJ: one unit is, up is, flip pictures | OBJ files do not say these things either. |
+| glTF: frames a second | glTF counts in seconds, so you choose the frames. |
+
+If a USD file has parts in several versions, such as a car in three colors, a menu for each appears below the first list.
 
 ## FBX
 
@@ -20,34 +34,59 @@ MacPoly reads binary FBX, versions 7.3 to 7.7. Most programs from 2013 on write 
 | Materials | Base color, normal and glow images, stored in the file or in the folder you choose. PNG or JPEG. |
 | Skeletons | Each vertex keeps its four strongest bones. |
 | Shape keys | Strength from 0 to 100 percent. |
-| Animation | Each take becomes a clip. |
+| Cameras and lights | Lens, clipping and brightness. |
+| Animation | Each take becomes a clip. Its layers are blended. |
 
-Turn on **Leave out skeletons, shape keys and animation** for the plain shapes.
-
-Cameras and lights come in as empty objects. Untrimmed NURBS surfaces stay editable, see [Smooth surfaces](SMOOTH_SURFACES.md). Curves, trimmed surfaces and constraints are left out. Where a take blends several animation layers, the first layer that moves each value is read. Lower detail levels and collision meshes are recognized by name and skipped.
+Untrimmed NURBS surfaces stay editable, see [Smooth surfaces](SMOOTH_SURFACES.md). Curves, trimmed surfaces and constraints are left out. Lower detail levels and collision meshes are recognized by name and skipped.
 
 ## USD
 
-MacPoly reads USDZ, USDC, USDA and USD files, in text or binary form. The scene comes in as it stands at the start: meshes, normals, texture maps, preview materials with their images, cameras and lights. Copies share one mesh.
+MacPoly reads USDZ, USDC, USDA and USD files, in text or binary form: meshes, normals, texture maps, preview materials with their images, cameras and lights. Copies share one mesh. It also brings in:
 
-Motion, skeletons, shape keys, subdivision and built-in USD shapes such as Sphere are left out. Selected variants come in, other variants do not.
+- moving objects, skeletons with skin weights, blend shapes and moving points
+- the built-in shapes Sphere, Cube, Cylinder, Cone, Capsule and Plane
+- curves, and smoothing settings as a Subdivision Surface modifier
+- the version you choose of each variant
+
+Steps between blend shapes, animated visibility and scaled bones are left out and named.
 
 Binary files and files with several layers are read with `/usr/bin/usdcat`, which is part of macOS. If it is missing, update or reinstall macOS, or save the file as USD text (`.usda`) without other layers.
+
+## Alembic
+
+MacPoly reads and writes Alembic files of the Ogawa kind, which programs have written since 2013: moving objects, meshes with moving points, smoothed surfaces, curves and cameras. Moving points play straight from disk, so a long file does not fill the memory.
+
+A mesh whose faces change during the animation keeps its first shape. Hair with more than 64 strands, particles, NURBS surfaces and lights are left out and named.
+
+To write one, choose **File → Exchange Profiles…** and then Alembic. It holds every frame of the active clip.
+
+## Recorded motion
+
+Select a shape and open **Recorded Motion** in the inspector.
+
+- **Record Motion** stores where every point goes, so the shape plays without its bones or physics.
+- **Play a File…** plays a PC2 or MDD file on the shape it was made from. Both must have the same points in the same order.
+- **Save as File…** writes the motion to a PC2 or MDD file.
+
+Speed, start and repeating can be changed afterwards. Turn the switch off to let bones and shape keys move the shape again. Modifiers still run on top.
 
 ## Command line and automation
 
 ```sh
 macpoly exchange import Hero.fbx --output Hero.macpoly --root Textures
 macpoly exchange import Hero.fbx --output Hero.macpoly --static
-macpoly exchange import Set.usdz --output Set.macpoly
+macpoly exchange import Car.usdz --output Car.macpoly --choose "/Car{color}=red"
+macpoly exchange import Flag.abc --output Flag.macpoly --unit centimeters
+macpoly exchange motion-save Hero.macpoly --object Body --output Body.pc2
+macpoly exchange motion-open Hero.macpoly --object Body --motion Body.pc2 --output Playing.macpoly
 ```
 
-The MCP tools are `import_fbx`, which adds to the scene, and `import_usdz`, which replaces it unless `replaceScene` is false. Both return the list of what was left out.
+Agents use the MCP tools `import_scene`, which can look at files before it adds them, and `motion_cache`. `import_fbx` and `import_usdz` still work as before.
 
 ## Limits
 
-An FBX file can be up to 512 MB. A USD scene can be up to 512 MB with everything it links to, counted as text, which is often several times the size of the binary file. Either can have up to 100,000 objects. Images can be up to 8,192 pixels wide.
+An FBX file can be up to 512 MB. A USD scene can be up to 512 MB with everything it links to, counted as text, which is often several times the size of the binary file. Either can have up to 100,000 objects. Images can be up to 8,192 pixels wide. Recorded motion can be 1 GB and 10,000 frames for each shape.
 
 ## How it is checked
 
-Files written by Blender 5.3 come back with matching vertex positions, also at several frames of a skinned and animated rig. FBX files written by MacPoly come back with the same names, hierarchy, materials, skeletons and clips. Every USDZ in `Examples` is compared with the mesh count and size that the USD library in Blender reports. The scripts are `Scripts/Parity/fbx_blender.py` and `Scripts/Parity/usd_blender.py`.
+Files from another program come back with matching vertex positions, for FBX, USD and Alembic, also at several frames of skinned, animated and deforming meshes. Files written by MacPoly come back with the same names, hierarchy, materials, skeletons and clips. Every USDZ in `Examples` is compared with the mesh count and size that the USD library reports. The scripts are `fbx_blender.py`, `usd_blender.py` and `alembic_blender.py` in `Scripts/Parity`.

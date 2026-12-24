@@ -52,6 +52,7 @@ extension DocumentEditorState {
             reportTransientError("There is nothing to adjust. Use a mesh tool or add something first.")
             return
         }
+        guard personMayEdit() else { return }
         do { try correct(action.setting(field, to: value), step: step) } catch { lastAction.problem = error.localizedDescription }
     }
 
@@ -112,7 +113,8 @@ extension DocumentEditorState {
     // MARK: History
 
     /// Goes to the state after the first `count` steps, back or forward.
-    func goToHistory(step count: Int) {
+    func goToHistory(step count: Int, byAgent: Bool = false) {
+        guard byAgent || personMayEdit() else { return }
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         guard count != history.undoCount else { return }
         paint.finish()

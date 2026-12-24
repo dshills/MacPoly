@@ -176,7 +176,7 @@
           "description": "Artifact category.",
           "type": "string",
           "enum": [
-            "glb", "gltf", "usd", "usda", "usdc", "usdz", "stl", "ply", "abc", "fbx", "svg", "vdb", "macpoly", "tiff", "mov", "mp4",
+            "glb", "gltf", "usd", "usda", "usdc", "usdz", "stl", "ply", "abc", "fbx", "svg", "vdb", "pc2", "mdd", "macpoly", "tiff", "mov", "mp4",
             "obj",
             "png",
             "exr",
