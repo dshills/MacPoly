@@ -24,6 +24,9 @@ extension InterfacePicture {
             }
             state.setInteractionMode(.edit)
         },
+        InterfacePicture("tracing-stopped", size: NSSize(width: 1440, height: 900), appearance: .light) { try await stopTracing($0) },
+        InterfacePicture("tracing-stopped-small", size: NSSize(width: 1024, height: 700), appearance: .dark) { try await stopTracing($0) },
+        InterfacePicture("tracing-stopped-render", size: NSSize(width: 1440, height: 900), appearance: .dark, stage: .render) { try await stopTracing($0) },
         InterfacePicture("record-check", size: NSSize(width: 1440, height: 900), appearance: .light, stage: .animate) { try await record($0) },
     ]
 
@@ -35,6 +38,26 @@ extension InterfacePicture {
 
     private static func expectQuiet(_ holds: Bool, _ what: String) throws {
         if !holds { throw FaultFailure(description: "Check failed: \(what)") }
+    }
+
+    /// Every attempt is lost, so nothing is ever traced at the size of the window.
+    @MainActor private static func stopTracing(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        func canvases(_ view: NSView) -> [ViewportMTKView] { ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases) }
+        guard let canvas = controller.window?.contentView.map(canvases)?.first else { throw FaultFailure(description: "no canvas") }
+        canvas.renderer.loseEveryTrace()
+        func stops() async throws -> Bool {
+            for _ in 0..<150 where !state.tracingStopped { try await Task.sleep(for: .milliseconds(100)) }
+            return state.tracingStopped
+        }
+        if state.workspace == .render { state.renderEngine = .pathTracer } else { state.shadingMode = .pathTraced }
+        state.reevaluateScene()
+        try expectQuiet(!state.tracingStopped, "it tries first")
+        try expectFault(try await stops(), "ray tracing stops after the last attempt and the view says so")
+        state.onRetryTracing?()
+        try await Task.sleep(for: .milliseconds(100))
+        try expectFault(!state.tracingStopped, "a click tries again")
+        try expectFault(try await stops(), "it stops again when nothing got better")
     }
 
     @MainActor private static func record(_ controller: StudioWindowController) async throws {

@@ -222,7 +222,7 @@ public struct StudioRootView: View {
                                 Label(ViewportContainerView.tracingStopped, systemImage: "arrow.clockwise")
                             }
                             .buttonStyle(.plain)
-                            .help("Ray tracing starts again from the first pass")
+                            .help(ViewportContainerView.tracingStoppedHelp)
                             .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
                         } else if editorState.renderPreviewShading == .pathTraced {
                             Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
