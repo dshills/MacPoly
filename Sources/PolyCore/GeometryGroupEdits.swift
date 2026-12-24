@@ -73,7 +73,7 @@ public extension GeometryNodeGraph {
         var body = GeometryNodeGraph(name: name.trimmingCharacters(in: .whitespacesAndNewlines), groups: groups)
         body.nodes = (goingIn.isEmpty ? [] : [start]) + chosen.map { node in
             GeometryNode(id: node.id.inside(host), name: node.name, kind: node.kind, canvasPosition: node.canvasPosition,
-                         parameters: node.parameters, fields: node.fields, muted: node.muted, group: node.group, ports: node.ports)
+                         parameters: node.parameters, fields: node.fields, muted: node.muted, group: node.group, ports: node.ports, each: node.each)
         } + [end]
         for link in links where inside.contains(link.toNodeID) {
             if inside.contains(link.fromNodeID) {
@@ -144,6 +144,7 @@ public extension GeometryNodeGraph {
     mutating func ungroup(_ id: NodeID, keeping: Set<String> = []) throws -> [NodeID] {
         guard let i = nodes.firstIndex(where: { $0.id == id }), let group = group(of: nodes[i]) else { throw groupFailure("Choose a group to take apart.") }
         guard !nodes[i].muted else { throw groupFailure("Turn “\(nodes[i].name)” on before taking it apart.") }
+        guard nodes[i].each == nil else { throw groupFailure("“\(nodes[i].name)” runs once for each part. Set Run Once For to Everything Together before taking it apart.") }
         var next = self
         let body = group.body(with: groups)
         func outside(_ input: GeometryGraphInput) -> [GeometryGraphInput.Target] { input.targets.map { .init($0.nodeID.inside(id), $0.place, key: $0.key) } }
@@ -197,6 +198,10 @@ public extension GeometryNodeGraph {
         for i in nodes.indices where nodes[i].kind == .group {
             guard let group = group(of: nodes[i]) else { continue }
             let body = group.body(with: groups)
+            if var each = nodes[i].each {
+                each.settings = each.settings.filter { key, source in group.inputs.first { $0.id == key }.map { source.fits($0.kind) } == true }
+                nodes[i].each = each
+            }
             nodes[i].parameters = nodes[i].parameters.filter { key, value in
                 group.inputs.first { $0.id == key }.map { body.narrowed($0).accepts(value) } == true
             }

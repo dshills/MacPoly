@@ -28,7 +28,7 @@ private struct PropertyChoice: Identifiable {
             guard let object = doc.objects[id] else { continue }
             let owner = id.rawValue
             for (index, constraint) in object.constraints.enumerated() {
-                if case .childOf = constraint.kind {
+                if constraint.kind.carriesObject {
                     add(owner, object.name + " · " + constraint.name + " #\(index + 1)", [.constraintInfluence], element: constraint.id)
                 }
             }
@@ -115,6 +115,14 @@ private struct PropertyControls: View {
         if editor.commit(.setPropertyAnimation(next)) { load() }
     }
 
+    /// The first key of a scene brings its clip along, as in the timeline.
+    private func firstKey() {
+        let clip = editor.firstClip
+        var next = animation
+        next.curves.append(PropertyCurve(clipID: clip.id, target: target, keys: [.init(tick: clip.tick(atFrame: editor.currentFrame), value: .scalar(value), interpolation: mode)]))
+        if editor.commit(.batch(commands: [.createClip(clip: clip), .setPropertyAnimation(next)], label: "Key Property")) { load() }
+    }
+
     private func load() {
         expression = currentDriver?.expression ?? ""
         variables = currentDriver?.variables ?? [:]
@@ -135,7 +143,7 @@ private struct PropertyControls: View {
             if let clip = editor.activeClip {
                 keyControls(clip: clip)
             } else {
-                Text("Create a clip in the timeline to key this property.").font(.caption)
+                Button("Key frame \(editor.currentFrame)", action: firstKey)
             }
             Divider()
             driverControls(options: options)

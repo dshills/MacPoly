@@ -1,10 +1,10 @@
 """Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit."""
 from __future__ import annotations
-from typing import Any, Literal, Mapping, Sequence, Tuple
+from typing import Any, Literal, Mapping, Sequence, Tuple, Union
 
 Vector = Tuple[float, float, float]
 Quaternion = Tuple[float, float, float, float]
-Color = Tuple[float, float, float, float]
+Color = Union[Tuple[float, float, float], Tuple[float, float, float, float]]
 
 PROTOCOL = 1
 PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
@@ -39,7 +39,7 @@ class Commands:
         return self.command('object.get', **{"id": id})
 
     def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape."""
+        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
     def object_rename(self, *, id: str, name: str) -> dict:
@@ -134,6 +134,10 @@ class Commands:
         """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
         return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
 
+    def mesh_reduce(self, *, id: str, triangles: int, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> dict:
+        """Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."""
+        return self.command('mesh.reduce', **{"id": id, "triangles": triangles, "protect": protect, "protection": protection, "symmetric": symmetric})
+
     def mesh_layers(self, *, id: str) -> dict:
         """Lists the UV maps and color layers of a mesh."""
         return self.command('mesh.layers', **{"id": id})
@@ -186,6 +190,22 @@ class Commands:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
 
+    def object_attach_to_bone(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."""
+        return self.command('object.attachToBone', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_pick_up(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets a bone take objects from a frame on."""
+        return self.command('object.pickUp', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_let_go(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets go of objects from a frame on. They stay where they are at that frame."""
+        return self.command('object.letGo', **{"ids": ids, "clipID": clip_id, "frame": frame})
+
+    def object_detach_from_bone(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Takes objects off their bone for the whole animation, and leaves them where they are at the frame."""
+        return self.command('object.detachFromBone', **{"ids": ids, "clipID": clip_id, "frame": frame})
+
     def rig_get(self, *, skeleton_id: str) -> dict:
         """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
         return self.command('rig.get', **{"skeletonID": skeleton_id})
@@ -233,6 +253,10 @@ class Commands:
     def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
         """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
         return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
+
+    def motion_transfer(self, *, skeleton_id: str, source_skeleton_id: str, clip_id: str, name: str | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None, faces_forward: bool | None = None, plant_feet: bool | None = None, loops: bool | None = None, start_frame: int | None = None, end_frame: int | None = None, fps: int | None = None, bones: Sequence[str] | None = None, source_bones: Sequence[str] | None = None, still_bones: Sequence[str] | None = None, replace: bool | None = None) -> dict:
+        """Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one."""
+        return self.command('motion.transfer', **{"skeletonID": skeleton_id, "sourceSkeletonID": source_skeleton_id, "clipID": clip_id, "name": name, "tempo": tempo, "travel": travel, "facesForward": faces_forward, "plantFeet": plant_feet, "loops": loops, "startFrame": start_frame, "endFrame": end_frame, "fps": fps, "bones": bones, "sourceBones": source_bones, "stillBones": still_bones, "replace": replace})
 
     def key_move(self, *, frames: float | None = None, value: float | None = None, axes: Sequence[int] | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
         """Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip."""
@@ -311,7 +335,7 @@ class Commands:
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
@@ -407,9 +431,9 @@ class MeshOperations:
         """Turns faces inside out."""
         return self.edit('flipNormals', {}, faces, None, None, target)
 
-    def inset(self, thickness: float, *, depth: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
-        """Makes smaller faces inside faces."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth}, faces, None, None, target)
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
 
     def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""

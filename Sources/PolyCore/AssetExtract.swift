@@ -27,10 +27,14 @@ public struct AssetExtract: Sendable {
     public let snapshot: DocumentSnapshot
     /// The one object without a parent. Nil for a material, and for everything else that is not placed as a model.
     public let root: ObjectID?
+    /// What a person should know about the copy.
+    public let notes: [String]
     /// The empty that keeps the helpers of a node graph around its first object.
     let holder: ObjectID?
 
-    public init(_ target: AssetTarget, from source: DocumentSnapshot) throws {
+    public init(_ target: AssetTarget, from original: DocumentSnapshot) throws {
+        var source = original
+        notes = source.releaseFromCharacters(outside: target)
         guard let name = source.assetName(target) else { throw LibraryError("This asset is no longer in its project.") }
         var next = DocumentSnapshot(documentID: source.documentID, generation: source.generation, name: source.name,
                                     displayUnit: source.displayUnit, rootCollectionID: source.rootCollectionID,

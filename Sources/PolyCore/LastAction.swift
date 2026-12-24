@@ -235,13 +235,16 @@ public struct LastAction: Sendable {
 
     // MARK: Running
 
+    /// The objects that this moves, turns or resizes.
+    public var movedObjects: [ObjectID] { if case .objects(_, let ids) = work { ids } else { [] } }
+
     /// The command that makes this change to `scene`.
-    public func command(in scene: DocumentSnapshot, selection: SelectionState) throws -> DocumentCommand {
+    public func command(in scene: DocumentSnapshot, selection: SelectionState, frames: [ObjectID: simd_double4x4] = [:]) throws -> DocumentCommand {
         switch work {
         case .duplicate(let ids, let linked, let offset):
             return .duplicateObjects(objectIDs: ids, linked: linked, offset: offset)
         case .objects(let request, let ids):
-            return .transformObjects(transforms: try request.objectTransforms(ids, in: scene), label: label)
+            return .transformObjects(transforms: try request.objectTransforms(ids, in: scene, frames: frames), label: label)
         case .mesh(let operation, let matrices, false):
             return try operation.prepare(label: label, snapshot: scene, selection: selection, worldMatrices: matrices).command
         case .mesh(let operation, let matrices, true):

@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct BVHMotionView: View {
     @Bindable var editor: DocumentEditorState
     var source: URL?
+    /// Takes the chosen file to a figure of the project instead.
+    var bring: ((URL) -> Void)?
     let close: () -> Void
     @State private var exporting = false
     @State private var busy = false
@@ -20,6 +22,7 @@ struct BVHMotionView: View {
     @State private var incoming: BVHImport?
     @State private var outgoing: BVHExport?
     @State private var message = ""
+    @State private var chosen: URL?
 
     private var axes: BVHCoordinates { .init(up:up,unit:unit,positions:positions) }
     private var type: UTType { UTType(filenameExtension:"bvh") ?? .data }
@@ -86,6 +89,9 @@ struct BVHMotionView: View {
                 Button("Close",action:close).keyboardShortcut(.cancelAction)
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
+                if !exporting, let bring, let chosen, incoming != nil, !document.skeletons.isEmpty {
+                    Button("Bring to a Figure…") { bring(chosen) }.help("Play this motion on a figure you already have").accessibilityIdentifier("macpoly.capture.bring")
+                }
                 Button(exporting ? "Review Take" : "Choose BVH…",action:review).disabled(!canReview)
                 Button(exporting ? "Save BVH…" : "Add to Document",action:finish)
                     .keyboardShortcut(.defaultAction)
@@ -136,6 +142,7 @@ struct BVHMotionView: View {
 
     private func read(_ url: URL) {
         let settings = axes
+        chosen = url
         busy = true
         Task {
             defer { busy = false }

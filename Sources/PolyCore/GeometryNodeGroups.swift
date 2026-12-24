@@ -82,7 +82,10 @@ public extension GeometryNodeGraph {
 
     func inputPorts(of node: GeometryNode) -> [GeometryGroupPort] {
         if node.kind == .groupOutput, let ports = node.ports { return ports }
-        if node.kind == .group { return group(of: node)?.incoming ?? [] }
+        if node.kind == .group {
+            let ports = group(of: node)?.incoming ?? []
+            return ports.isEmpty && node.each != nil ? [GeometryEachPart.port] : ports
+        }
         return node.kind.inputSockets.sorted { $0.key < $1.key }.map { .init(id: $0.key, name: $0.key, type: $0.value) }
     }
 
@@ -242,14 +245,15 @@ extension GeometryNodeGraph {
 
 public extension GeometryNodeGraph {
     /// The plain graph that is evaluated: every value in place, and the nodes of every group where the group was.
-    func unfolded() -> GeometryNodeGraph {
+    /// A group that runs once for each part stays as it is, unless `parts` is false.
+    func unfolded(parts: Bool = true) -> GeometryNodeGraph {
         var result = applyingInputs()
         guard !groups.isEmpty else { return result }
-        while let i = result.nodes.firstIndex(where: { $0.kind == .group }) {
+        while let i = result.nodes.firstIndex(where: { $0.kind == .group && ($0.each == nil || $0.muted || !parts) }) {
             guard result.nodes.count <= Self.nodeLimit else { return result }
             result.unfold(at: i, named: true)
         }
-        result.groups = []
+        result.pruneGroups()
         return result
     }
 
@@ -292,7 +296,7 @@ public extension GeometryNodeGraph {
         nodes.replaceSubrange(i...i, with: inner.map { node in
             GeometryNode(id: node.id.inside(host.id), name: named ? "\(host.name) › \(node.name)" : node.name, kind: node.kind,
                          canvasPosition: host.canvasPosition + node.canvasPosition - middle, parameters: node.parameters, fields: node.fields,
-                         muted: node.muted, group: node.group, ports: node.ports)
+                         muted: node.muted, group: node.group, ports: node.ports, each: node.each)
         })
     }
 }
