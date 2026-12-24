@@ -133,6 +133,179 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertNil(scene.host.played)
     }
 
+    // MARK: - What the card says
+
+    func testTheOfferSaysWhatIsWaitingAndWhatKeepingItDoes() async throws {
+        let scene = try scene(.fire), volumes = controller(), host = scene.host
+        func text() throws -> VolumeOfferText {
+            VolumeOfferText(try XCTUnwrap(volumes.offer(of: scene.id, in: host.volumeDocument)), of: scene.id, in: host.volumeDocument)
+        }
+        XCTAssertNil(volumes.offer(of: scene.id, in: host.volumeDocument))
+        volumes.leaveOffer(try Self.made(scene.id, host.volumeDocument), of: scene.id, by: "Claude", in: host)
+        XCTAssertEqual(try text().title, "Claude finished this fire")
+        XCTAssertEqual(try text().line, "Keep it or throw it away.")
+
+        XCTAssertTrue(host.applyVolume(.setVolumeBake(objectID: scene.id, try Self.made(scene.id, host.volumeDocument, start: 9))))
+        XCTAssertEqual(try text().line, "Keep it in place of the fire you have, or throw it away.")
+
+        XCTAssertTrue(host.applyVolume(.setVolume(objectID: scene.id, scene.volume.resized(to: [4, 3, 2]))))
+        volumes.refresh(from: host, after: .zero)
+        try await wait("the look at the offer") { volumes.offer(of: scene.id, in: host.volumeDocument)?.isOutOfDate == true }
+        XCTAssertEqual(try text().line, "Something changed since, so it no longer fits the settings. Keep it or throw it away.")
+
+        volumes.useOffer(of: scene.id, in: host)
+        XCTAssertNil(volumes.offer(of: scene.id, in: host.volumeDocument))
+        XCTAssertEqual(host.volumeDocument.volumeBakes[scene.id]?.startFrame, 3)
+    }
+
+    func testClosingNamesWhatWouldBeLost() async throws {
+        let scene = try scene(.fire), gate = Gate(), host = scene.host
+        let volumes = controller { id, doc, _ in try gate.wait(); return try Self.made(id, doc) }
+        XCTAssertNil(volumes.loss(in: host.volumeDocument))
+        volumes.bake(scene.id, in: host)
+        XCTAssertEqual(volumes.loss(in: host.volumeDocument)?.text, "The fire is still being worked out. Closing now stops it.")
+        volumes.leaveOffer(try Self.made(scene.id, host.volumeDocument), of: scene.id, by: "Claude", in: host)
+        XCTAssertEqual(volumes.loss(in: host.volumeDocument)?.text,
+                       "Claude finished a fire that is not in the project yet. Closing now loses it.\n\nThe fire is still being worked out. Closing now stops it.")
+        XCTAssertNil(volumes.loss(in: .makeEmpty()), "Another project has nothing to lose.")
+        gate.release()
+        try await wait("the bake") { !volumes.isRunning }
+        XCTAssertNil(volumes.loss(in: host.volumeDocument), "The new bake is in the project and replaced the offer.")
+
+        volumes.leaveOffer(try Self.made(scene.id, host.volumeDocument), of: scene.id, by: "Claude", in: host)
+        volumes.discardOffer(of: scene.id)
+        XCTAssertNil(volumes.loss(in: host.volumeDocument))
+        volumes.leaveOffer(try Self.made(scene.id, host.volumeDocument), of: scene.id, by: "Claude", in: host)
+        XCTAssertTrue(host.applyVolume(.deleteObjects(objectIDs: [scene.id], keepChildren: false)))
+        XCTAssertNil(volumes.loss(in: host.volumeDocument), "It could not be kept anyway.")
+        volumes.abandon()
+
+        XCTAssertEqual(VolumeLoss(finished: [.init(agent: "Claude", kind: .smoke)], running: nil)?.text, "Claude finished smoke that is not in the project yet. Closing now loses it.")
+        XCTAssertEqual(VolumeLoss(finished: [.init(agent: nil, kind: .smoke)], running: nil)?.text, "The finished smoke is not in the project yet. Closing now loses it.")
+        XCTAssertEqual(VolumeLoss(finished: [.init(agent: "Claude", kind: .smoke), .init(agent: "Claude", kind: .fire)], running: nil)?.text,
+                       "2 finished bakes are not in the project yet. Closing now loses them.")
+    }
+
+    /// A bake whose gas is at the edge to this degree in its last frame, after the first look at it.
+    private func edge(_ share: Double, _ change: (inout GasSettings) -> Void = { _ in }) async throws -> (Scene, VolumeController) {
+        let scene = try scene(), volumes = controller(), looked = Flag()
+        var volume = scene.volume
+        change(&volume.simulation!)
+        XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, volume)))
+        XCTAssertTrue(scene.host.applyVolume(.setVolumeBake(objectID: scene.id, try Self.made(scene.id, scene.host.volumeDocument))))
+        volumes.engine.atEdge = { _, sides in
+            XCTAssertTrue(!sides.contains(.top))
+            looked.raise()
+            return [0, share]
+        }
+        volumes.refresh(from: scene.host, after: .zero)
+        // Without a side to look at there is nothing to wait for.
+        try await wait("the status") { volumes.state(of: scene.id, in: scene.host.volumeDocument) == .current }
+        if !scene.volume.simulation!.openSides.isSubset(of: [.top]) { try await wait("the look at the edge") { looked.isRaised } }
+        try await Task.sleep(for: .milliseconds(100))
+        return (scene, volumes)
+    }
+
+    func testABoxThatIsTooSmallSaysSoAndGrowsInOneUndoStep() async throws {
+        let (scene, volumes) = try await edge(1), host = scene.host
+        let bake = host.volumeDocument.volumeBakes[scene.id], steps = host.history.undoCount
+        XCTAssertTrue(volumes.needsLargerBox(scene.id, in: host.volumeDocument))
+        volumes.makeBoxLarger(scene.id, in: host)
+        XCTAssertEqual(scene.volume.size, [2.5, 3.75, 2.5])
+        XCTAssertEqual(scene.object.transform.translation, [0, 0.375, 0], "The floor stays.")
+        XCTAssertEqual(host.volumeDocument.volumeBakes[scene.id], bake)
+        XCTAssertEqual(host.history.undoCount, steps + 1)
+        XCTAssertFalse(volumes.needsLargerBox(scene.id, in: host.volumeDocument), "A second click must not make it larger again.")
+        volumes.makeBoxLarger(scene.id, in: host)
+        XCTAssertEqual(host.history.undoCount, steps + 1)
+        try await wait("the status") { volumes.state(of: scene.id, in: host.volumeDocument) == .outOfDate }
+        XCTAssertFalse(volumes.needsLargerBox(scene.id, in: host.volumeDocument))
+        _ = host.history.undo()
+        XCTAssertEqual(scene.volume.size, [2, 3, 2])
+        volumes.refresh(from: host, after: .zero)
+        try await wait("the hint") { volumes.needsLargerBox(scene.id, in: host.volumeDocument) }
+    }
+
+    func testTheHintStaysAwayWhenItWouldNotHelp() async throws {
+        for (name, share, sides) in [("little gas", 0.01, Set(GasSettings.Side.allCases)), ("closed", 1, []), ("open top only", 1, [.top])] as [(String, Double, Set<GasSettings.Side>)] {
+            let (scene, volumes) = try await edge(share) { $0.openSides = sides }
+            XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), name)
+        }
+        let (scene, volumes) = try await edge(1)
+        XCTAssertTrue(scene.host.applyVolume(.setLocked(objectIDs: [scene.id], locked: true)))
+        let steps = scene.host.history.undoCount
+        volumes.makeBoxLarger(scene.id, in: scene.host)
+        XCTAssertEqual(scene.host.history.undoCount, steps)
+        XCTAssertTrue(scene.host.applyVolume(.setLocked(objectIDs: [scene.id], locked: false)))
+        XCTAssertTrue(scene.host.applyVolume(.setVolumeBake(objectID: scene.id, nil)))
+        XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), "Nothing is baked.")
+        XCTAssertTrue(VolumeService.live.atEdge(try Self.made(scene.id, scene.host.volumeDocument), [.left]).isEmpty, "Not measured yet, so the app says nothing.")
+    }
+
+    func testTheEdgeIsLookedAtOncePerBake() async throws {
+        let (scene, volumes) = try await edge(1), looks = Counter(), again = Flag()
+        volumes.engine.atEdge = { _, _ in looks.add(); again.raise(); return [0] }
+        var volume = scene.volume
+        volume.look.density = 9
+        XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, volume)))
+        volumes.refresh(from: scene.host, after: .zero)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertFalse(again.isRaised, "A new look keeps the bake.")
+        XCTAssertTrue(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument))
+        XCTAssertTrue(scene.host.applyVolume(.setVolumeBake(objectID: scene.id, try Self.made(scene.id, scene.host.volumeDocument, start: 9))))
+        XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), "This bake was not looked at yet.")
+        volumes.refresh(from: scene.host, after: .zero)
+        try await wait("the second look") { again.isRaised }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(looks.count, 1)
+        XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument))
+    }
+
+    func testEditingDoesNotStartTheLookAgain() async throws {
+        let scene = try scene(), host = scene.host, volumes = controller(), gate = Gate(), starts = Counter()
+        XCTAssertTrue(host.applyVolume(.setVolumeBake(objectID: scene.id, try Self.made(scene.id, host.volumeDocument))))
+        volumes.engine.atEdge = { _, _ in starts.add(); try? gate.wait(); return [1] }
+        volumes.refresh(from: host, after: .zero)
+        try await wait("the look") { starts.count == 1 }
+        for step in 1...3 {
+            var volume = scene.volume
+            volume.look.density = Double(step)
+            XCTAssertTrue(host.applyVolume(.setVolume(objectID: scene.id, volume)))
+            volumes.refresh(from: host, after: .zero)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        gate.release()
+        try await wait("the hint") { volumes.needsLargerBox(scene.id, in: host.volumeDocument) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(starts.count, 1)
+    }
+
+    func testOnlyOpenSidesMakeRoom() throws {
+        let scene = try scene(), host = scene.host
+        var volume = scene.volume
+        volume.simulation?.openSides = [.right]
+        XCTAssertTrue(host.applyVolume(.setVolume(objectID: scene.id, volume)))
+        XCTAssertTrue(host.applyVolume(try XCTUnwrap(VolumeResize.larger(scene.id, in: host.volumeDocument))))
+        XCTAssertEqual(scene.volume.size, [2.5, 3, 2])
+        XCTAssertEqual(scene.object.transform.translation, [0.25, 0, 0], "The left side stays.")
+        var open = scene.volume
+        open.simulation?.openSides = [.bottom]
+        XCTAssertTrue(host.applyVolume(.setVolume(objectID: scene.id, open)))
+        XCTAssertTrue(host.applyVolume(try XCTUnwrap(VolumeResize.larger(scene.id, in: host.volumeDocument))))
+        XCTAssertEqual(scene.volume.size, [2.5, 3.75, 2])
+        XCTAssertEqual(scene.object.transform.translation, [0.25, -0.375, 0], "The top stays.")
+        volume = scene.volume.resized(to: [100, 3, 2])
+        volume.simulation?.openSides = [.right]
+        XCTAssertTrue(host.applyVolume(.setVolume(objectID: scene.id, volume)))
+        XCTAssertNil(VolumeResize.larger(scene.id, in: host.volumeDocument), "It is as large as it may be.")
+    }
+
+    private final class Counter: Sendable {
+        private let value = Mutex(0)
+        func add() { value.withLock { $0 += 1 } }
+        var count: Int { value.withLock { $0 } }
+    }
+
     private final class Flag: Sendable {
         private let value = Mutex(false)
         func raise() { value.withLock { $0 = true } }

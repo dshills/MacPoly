@@ -60,6 +60,8 @@ final class VolumeController {
     private var offers = [ObjectID: Offer]()
     private var statuses = [ObjectID: VolumeRun.Status]()
     private var problems = [ObjectID: [PhysicsProblem]]()
+    /// Whether the gas reaches the open sides of its box. Looking takes a while, so the answer is kept for each bake.
+    private var edges = [ObjectID: Edge]()
 
     @MainActor
     enum Starter {
@@ -83,6 +85,8 @@ final class VolumeController {
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var check: Task<Void, Never>?
     @ObservationIgnored private var checked: Checked?
+    @ObservationIgnored private var edgeLook: Task<Void, Never>?
+    @ObservationIgnored private var edgesToSee = [(ObjectID, VolumeBake, Set<GasSettings.Side>, SIMD3<Double>)]()
     /// There is something new to look at, though the document is the same.
     @ObservationIgnored private var looksAgain = false
 
@@ -90,6 +94,10 @@ final class VolumeController {
     fileprivate struct Checked: Equatable {
         let document: DocumentID, revision: UInt64
         init(_ snapshot: DocumentSnapshot) { (document, revision) = (snapshot.documentID, snapshot.revision) }
+    }
+
+    private struct Edge {
+        let digest: String, sides: Set<GasSettings.Side>, size: SIMD3<Double>, isReached: Bool
     }
 
     /// A message stays until the document changes.
@@ -123,6 +131,25 @@ final class VolumeController {
 
     func discardOffer(of id: ObjectID) { offers[id] = nil }
 
+    /// What closing the project now would throw away. Nil for nearly every project, and then it costs nothing.
+    func loss(in snapshot: DocumentSnapshot) -> VolumeLoss? {
+        guard isRunning || !offers.isEmpty else { return nil }
+        // An offer for something that is gone cannot be kept anyway.
+        func kind(_ id: ObjectID) -> SceneVolume.Kind? { snapshot.objects[id]?.volume.flatMap { $0.needsBake ? $0.kind : nil } }
+        var finished = offers.compactMap { id, offer in
+            offer.at.document == snapshot.documentID ? kind(id).map { VolumeLoss.Finished(agent: offer.agentName, kind: $0) } : nil
+        }
+        let working = running.flatMap(kind)
+        if isHeld, let working { finished.append(.init(agent: starter.agentName, kind: working)) }
+        return VolumeLoss(finished: finished, running: isHeld ? nil : working)
+    }
+
+    /// The person closes the project without them.
+    func abandon() {
+        cancel()
+        offers = [:]
+    }
+
 #if DEBUG
     /// For pictures of the interface: a bake that an agent left behind.
     func leaveOffer(_ bake: VolumeBake, of id: ObjectID, by name: String, in host: some VolumeHost) {
@@ -150,6 +177,21 @@ final class VolumeController {
         return statuses[id] == .outOfDate ? .outOfDate : .current
     }
 
+    /// The gas reaches the sides of its box. Said only about a bake that matches its settings, because any other needs a new one anyway.
+    func needsLargerBox(_ id: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
+        guard let found = edges[id], found.isReached, state(of: id, in: snapshot) == .current, VolumeResize.larger(id, in: snapshot) != nil else { return false }
+        let volume = snapshot.objects[id]?.volume
+        return found.digest == snapshot.volumeBakes[id]?.digest && found.size == volume?.size && found.sides == volume?.simulation.map(Self.sidesThatCount)
+    }
+
+    /// One undo step. The bake stays and says that it is out of date.
+    func makeBoxLarger(_ id: ObjectID, in host: some VolumeHost) {
+        guard !isRunning, needsLargerBox(id, in: host.volumeDocument), let command = VolumeResize.larger(id, in: host.volumeDocument) else { return }
+        if let reason = refusal(of: id, in: host) { return fail(.init(message: reason), id, in: host) }
+        guard host.applyVolume(command) else { return fail(.init(message: "The box could not be made larger."), id, in: host) }
+        refresh(from: host, after: .zero)
+    }
+
     /// What the engine would say about a volume right now, warnings included.
     func notes(of id: ObjectID) -> [PhysicsProblem] {
         running == id ? [] : (problems[id] ?? []).filter { $0.message != failures[id]?.reason.message }
@@ -161,13 +203,17 @@ final class VolumeController {
         guard checked != now || looksAgain else { return }
         looksAgain = false
         let isFirst = checked?.document != now.document
-        if isFirst { (statuses, problems) = ([:], [:]) }
+        if isFirst {
+            (statuses, problems) = ([:], [:])
+            forgetEdges()
+        }
         checked = now
         if !failures.isEmpty { failures = failures.filter { $0.value.at == now } }
         check?.cancel()
         let ids = document.objects.values.filter { $0.volume?.needsBake == true }.map(\.id)
         guard !ids.isEmpty else {
             if !statuses.isEmpty || !problems.isEmpty { (statuses, problems) = ([:], [:]) }
+            forgetEdges()
             return
         }
         let engine = engine, offers = offers.filter { $0.value.at.document == now.document }.mapValues(\.bake)
@@ -194,7 +240,44 @@ final class VolumeController {
             guard let self, !Task.isCancelled, self.checked == now else { return }
             (self.statuses, self.problems) = (found.0, found.1)
             for id in offers.keys { self.offers[id]?.isOutOfDate = found.2.contains(id) }
+            self.lookAtEdges(ids.filter { found.0[$0] == .current }, in: document, with: engine)
         }
+    }
+
+    /// Reads every frame, so nothing waits for it, and one look at a time goes on while the artist keeps editing.
+    private func lookAtEdges(_ ids: [ObjectID], in document: DocumentSnapshot, with engine: VolumeService) {
+        edgesToSee = ids.compactMap { id in
+            guard let bake = document.volumeBakes[id], let volume = document.objects[id]?.volume, let gas = volume.simulation else { return nil }
+            let sides = Self.sidesThatCount(gas)
+            if let known = edges[id], known.digest == bake.digest, known.sides == sides, known.size == volume.size { return nil }
+            return (id, bake, sides, volume.size)
+        }
+        guard edgeLook == nil, !edgesToSee.isEmpty else { return }
+        edgeLook = Task { [weak self] in
+            while let (id, bake, sides, size) = self?.nextEdge() {
+                let isReached = await Task.detached(priority: .utility) { !sides.isEmpty && engine.atEdge(bake, sides).contains { $0 > VolumeService.mostAtEdge } }.value
+                guard let self, !Task.isCancelled else { return }
+                self.edges[id] = Edge(digest: bake.digest, sides: sides, size: size, isReached: isReached)
+            }
+            // Cancelled looks were replaced already.
+            if !Task.isCancelled { self?.edgeLook = nil }
+        }
+    }
+
+    /// Smoke that leaves at the top is what most people want, so only the other open sides count.
+    private static func sidesThatCount(_ gas: GasSettings) -> Set<GasSettings.Side> { gas.openSides.subtracting([.top]) }
+
+    private func nextEdge() -> (ObjectID, VolumeBake, Set<GasSettings.Side>, SIMD3<Double>)? {
+        while let next = edgesToSee.popLast() {
+            if let known = edges[next.0], known.digest == next.1.digest, known.sides == next.2, known.size == next.3 { continue }
+            return next
+        }
+        return nil
+    }
+
+    private func forgetEdges() {
+        edgeLook?.cancel()
+        (edgeLook, edges, edgesToSee) = (nil, [:], [])
     }
 
     /// Stops the bake. The bake from before stays.
@@ -219,6 +302,7 @@ final class VolumeController {
         cancel()
         check?.cancel()
         check = nil
+        forgetEdges()
         offers = [:]
     }
 
