@@ -314,8 +314,8 @@ targets:
             chmod +x "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
           fi
           if [ -d "${SRCROOT}/Examples" ]; then
-            mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"
-            cp -Rf "${SRCROOT}/Examples/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples/" 2>/dev/null || true
+            "${SRCROOT}/Scripts/app_examples.sh" "${SRCROOT}/Examples" \
+              "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples" "${DERIVED_FILE_DIR}/examples.sha256"
           fi
           # Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.
           # Ones that were taken out must not stay behind.
@@ -339,13 +339,14 @@ targets:
           cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
           cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
           if [ -d "${SRCROOT}/docs" ]; then
+            # The milestones are records of how the app was made, for the repository only.
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
-            cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
+            /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones "${SRCROOT}/docs/" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/"
           fi
           # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
           stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
-          copied=$(for folder in Examples docs Scripts/Python Scripts/Go Libraries .build/Libraries; do
-            if [ -d "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
+          copied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Libraries .build/Libraries; do
+            if [ -e "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
           done | sort | shasum -a 256)
           if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi
     settings:
