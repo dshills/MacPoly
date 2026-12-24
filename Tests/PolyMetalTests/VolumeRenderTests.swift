@@ -661,6 +661,12 @@ final class VolumeRenderTests: XCTestCase {
                 try tracer().renderFrame(packet: packet, width: 256, height: 256, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: denoise))
                     .pngData.write(to: url.appendingPathComponent("real-metal-\(kind)\(light ? "-light" : "")\(denoise ? "-denoised" : "").png"))
             }
+            guard !light, kind == .smoke else { continue }
+            // As large as a window, and wide enough in the path tracer to fill its longest command buffers.
+            try OffscreenRenderer().renderFrame(packet: packet, settings: RenderSettings(width: 1440, height: 900, samplesPerPixel: 4)).pngData
+                .write(to: url.appendingPathComponent("window-raster-smoke.png"))
+            try tracer().renderFrame(packet: packet, width: 480, height: 270, settings: PathTracerSettings(samplesPerPixel: 16, maxBounces: 4, enableDenoiser: true)).pngData
+                .write(to: url.appendingPathComponent("window-metal-smoke.png"))
         }
     }
 }

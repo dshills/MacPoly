@@ -320,12 +320,15 @@ final class VolumeBakeTests: XCTestCase {
             let doc = scene.doc, smoke = scene.smoke
             let work = Task.detached { try VolumeRun.bake(smoke, in: doc, threads: threads) }
             try await Task.sleep(for: .milliseconds(wait))
-            let start = ContinuousClock.now
+            // Work of all threads together, since time on the clock also counts waiting for other programs.
+            let clock = ContinuousClock.now, start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
             work.cancel()
             let result = await work.result
-            let took = ContinuousClock.now - start
+            let worked = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start) / 1e9
             XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
-            XCTAssertLessThan(took, .milliseconds(500), "\(threads) threads")
+            XCTAssertLessThan(ContinuousClock.now - clock, .seconds(10), "\(threads) threads")
+            print("CANCEL \(threads) threads: \(worked) s of work after it")
+            XCTAssertLessThan(worked, 0.5, "\(threads) threads")
         }
     }
 }
