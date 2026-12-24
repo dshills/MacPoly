@@ -1,0 +1,210 @@
+import Foundation
+import Metal
+import PolyCore
+import simd
+
+/// A picture and its surface layers from one independent set of samples.
+public struct FilmHalf: Sendable {
+    /// Linear light with alpha.
+    public var color: [SIMD4<Float>]
+    /// Surface color. The fourth number is ignored.
+    public var albedo: [SIMD4<Float>]
+    /// World normal, zero where nothing was hit. The fourth number is ignored.
+    public var normal: [SIMD4<Float>]
+    /// Distance from the camera, zero where nothing was hit.
+    public var depth: [Float]
+
+    public init(color: [SIMD4<Float>], albedo: [SIMD4<Float>], normal: [SIMD4<Float>], depth: [Float]) {
+        self.color = color
+        self.albedo = albedo
+        self.normal = normal
+        self.depth = depth
+    }
+
+    /// Reads the layers that `render-tiles --passes --no-denoise` writes.
+    public init(film: LinearFilm, layer: String = "ViewLayer") throws {
+        func plane(_ name: String) throws -> [Float] {
+            guard case .float(let values)? = film.channels[layer + "." + name] else {
+                throw FilmDenoiserError("The film has no \(name) layer. Render it with --passes.")
+            }
+            return values
+        }
+        func join(_ name: String, _ parts: String) throws -> [SIMD4<Float>] {
+            var result = [SIMD4<Float>](repeating: .zero, count: film.width * film.height)
+            for (index, part) in parts.enumerated() {
+                let values = try plane(name + "." + String(part))
+                for i in result.indices { result[i][index] = values[i] }
+            }
+            return result
+        }
+        try self.init(color: join("Combined", "RGBA"), albedo: join("Albedo", "RGB"),
+                      normal: join("Normal", "XYZ"), depth: plane("Depth.Z"))
+    }
+}
+
+public struct FilmDenoiserError: Error, LocalizedError, Sendable {
+    public let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+public struct FilmDenoiserSettings: Sendable, Equatable {
+    /// Pixels to each side that may contribute.
+    public var windowRadius = 8
+    /// Pixels to each side compared when judging whether two places look alike.
+    public var patchRadius = 1
+    /// How much difference in color, measured in noise, still counts as alike.
+    public var colorStrength: Float = 0.6
+    /// How strongly a change of surface separates two places.
+    public var featureStrength: Float = 4
+    /// Keeps the fit steady where the surface layers say nothing.
+    public var ridge: Float = 0.001
+    public init() {}
+}
+
+/// Removes noise from a finished path traced picture.
+///
+/// It works on two halves of the samples. Their difference shows how much noise
+/// each place has, so clean areas are left alone and noisy ones get more help.
+/// Each pixel becomes a straight-line fit of nearby color against surface color,
+/// direction, distance and position. A fit keeps texture and shading that a plain
+/// average would wash out. Based on nonlinearly weighted first-order regression
+/// (Bitterli and others, 2016), written for one pass per pixel on the graphics chip.
+public final class FilmDenoiser: @unchecked Sendable {
+    private struct Uniforms {
+        var width, height, windowRadius, patchRadius: Int32
+        var colorStrength, featureStrength, ridge: Float
+        var padding: Float = 0
+    }
+
+    /// Rows per command buffer. Short buffers keep the screen responsive.
+    private static let rows = 32
+    private let device: any MTLDevice
+    private let queue: any MTLCommandQueue
+    private let pipelines: [String: any MTLComputePipelineState]
+
+    public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
+        guard let device, let queue = device.makeCommandQueue() else {
+            throw FilmDenoiserError("Denoising needs a graphics device.")
+        }
+        let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
+        var pipelines = [String: any MTLComputePipelineState]()
+        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress", "film_finish"] {
+            guard let function = library.makeFunction(name: name) else {
+                throw FilmDenoiserError("The denoiser has no \(name) step.")
+            }
+            pipelines[name] = try device.makeComputePipelineState(function: function)
+        }
+        self.device = device
+        self.queue = queue
+        self.pipelines = pipelines
+    }
+
+    /// Both halves need the same number of samples and no samples in common.
+    public func denoise(_ first: FilmHalf, _ second: FilmHalf, width: Int, height: Int,
+                        settings: FilmDenoiserSettings = .init(),
+                        isCancelled: () -> Bool = { false }) throws -> [SIMD4<Float>] {
+        let count = width * height
+        guard (1...16384).contains(width), (1...16384).contains(height),
+              [first, second].allSatisfy({ $0.color.count == count && $0.albedo.count == count
+                  && $0.normal.count == count && $0.depth.count == count }) else {
+            throw FilmDenoiserError("Both halves need the same size, up to 16,384 pixels a side.")
+        }
+        guard (0...16).contains(settings.windowRadius), (0...4).contains(settings.patchRadius),
+              settings.colorStrength > 0, settings.featureStrength >= 0, settings.ridge > 0 else {
+            throw FilmDenoiserError("Denoiser settings are out of range.")
+        }
+        var uniforms = Uniforms(width: Int32(width), height: Int32(height),
+            windowRadius: Int32(settings.windowRadius), patchRadius: Int32(settings.patchRadius),
+            colorStrength: settings.colorStrength, featureStrength: settings.featureStrength, ridge: settings.ridge)
+
+        let nearness = Self.nearnessScale(first.depth, second.depth)
+        let colors = try [first, second].map { half in
+            try texture(half.color.map { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 : [0, 0, 0, $0.w] },
+                        width, height)
+        }
+        let surfaces = try [first, second].map { half in
+            try (texture(Self.surface(half, nearness), width, height), texture(Self.direction(half), width, height))
+        }
+        func blank() throws -> any MTLTexture { try texture(nil, width, height) }
+        let a = try blank(), b = try blank(), rough = try blank(), variance = try blank()
+        let f0 = try blank(), f1 = try blank(), fitA = try blank(), fitB = try blank(), result = try blank()
+
+        func run(_ name: String, _ textures: [any MTLTexture], strips: Bool = false) throws {
+            let pipeline = pipelines[name]!
+            var row = 0
+            while row < height {
+                if isCancelled() { throw CancellationError() }
+                let lines = strips ? min(Self.rows, height - row) : height
+                guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
+                    throw FilmDenoiserError("The graphics chip took no more work.")
+                }
+                commands.label = "MacPoly.Denoise." + name
+                encoder.setComputePipelineState(pipeline)
+                encoder.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+                var start = Int32(row)
+                encoder.setBytes(&start, length: 4, index: 1)
+                for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
+                encoder.dispatchThreads(MTLSize(width: width, height: lines, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
+                encoder.endEncoding()
+                commands.commit()
+                commands.waitUntilCompleted()
+                guard commands.status == .completed else {
+                    throw FilmDenoiserError(commands.error?.localizedDescription ?? "Denoising stopped early.")
+                }
+                row += lines
+            }
+        }
+        try run("film_prepare", [colors[0], colors[1], a, b, rough])
+        try run("film_smooth_variance", [rough, variance])
+        try run("film_clean_features", [surfaces[0].0, surfaces[1].0, surfaces[0].1, surfaces[1].1, f0, f1])
+        try run("film_regress", [a, b, variance, f0, f1, fitA, fitB], strips: true)
+        try run("film_finish", [fitA, fitB, f0, f1, result])
+
+        var output = [SIMD4<Float>](repeating: .zero, count: count)
+        output.withUnsafeMutableBytes {
+            result.getBytes($0.baseAddress!, bytesPerRow: width * 16,
+                            from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        return output
+    }
+
+    /// Flat surfaces are straight lines in one over distance. The middle distance maps to one half.
+    private static func nearnessScale(_ a: [Float], _ b: [Float]) -> Float {
+        let step = max(1, a.count / 4096)
+        var hits = stride(from: 0, to: a.count, by: step).map { (a[$0] + b[$0]) / 2 }.filter { $0 > 0 && $0.isFinite }
+        hits.sort()
+        return hits.isEmpty ? 1 : hits[hits.count / 2]
+    }
+
+    private static func surface(_ half: FilmHalf, _ scale: Float) -> [SIMD4<Float>] {
+        half.albedo.indices.map { i in
+            let depth = half.depth[i]
+            let color = half.albedo[i]
+            return [color.x, color.y, color.z, depth > 0 && depth.isFinite ? scale / (scale + depth) : 0]
+        }
+    }
+
+    private static func direction(_ half: FilmHalf) -> [SIMD4<Float>] {
+        half.normal.map { n in
+            let v = SIMD3(n.x, n.y, n.z)
+            // The length tells how much of the pixel is covered.
+            return SIMD4(v * 0.5, min(1, simd_length(v)))
+        }
+    }
+
+    private func texture(_ values: [SIMD4<Float>]?, _ width: Int, _ height: Int) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: width,
+                                                                  height: height, mipmapped: false)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw FilmDenoiserError("There is not enough memory to denoise this picture.")
+        }
+        values?.withUnsafeBytes {
+            texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                            withBytes: $0.baseAddress!, bytesPerRow: width * 16)
+        }
+        return texture
+    }
+}

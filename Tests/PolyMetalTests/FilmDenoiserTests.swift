@@ -1,0 +1,85 @@
+import Metal
+@testable import PolyMetal
+import simd
+import XCTest
+
+final class FilmDenoiserTests: XCTestCase {
+    private let width = 96, height = 64
+
+    override func setUpWithError() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "Needs a graphics device.")
+    }
+
+    /// Left: a lit wall with thin dark lettering-like stripes in its surface color. Right: a second wall
+    /// that faces another way. The top rows are open sky.
+    private func scene(noise: Float, seed: UInt64) -> (half: FilmHalf, truth: [SIMD4<Float>]) {
+        var state = seed
+        func random() -> Float {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Float(state >> 40) / Float(1 << 24)
+        }
+        var truth = [SIMD4<Float>](), color = [SIMD4<Float>](), albedo = [SIMD4<Float>]()
+        var normal = [SIMD4<Float>](), depth = [Float]()
+        for y in 0..<height { for x in 0..<width {
+            if y < 8 {
+                truth.append([0.3, 0.5, 0.9, 1]); color.append([0.3, 0.5, 0.9, 1])
+                albedo.append(.zero); normal.append(.zero); depth.append(0)
+                continue
+            }
+            let left = x < width / 2
+            let surface: SIMD3<Float> = left && x % 6 < 2 ? [0.1, 0.1, 0.1] : [0.8, 0.7, 0.6]
+            let light = (left ? 0.4 : 1.0) + 0.4 * Float(y) / Float(height)
+            let value = surface * light
+            let factor = 1 + noise * (random() + random() + random() - 1.5) * 2
+            truth.append(SIMD4(value, 1)); color.append(SIMD4(value * factor, 1))
+            albedo.append(SIMD4(surface, 1)); normal.append(left ? [0, 0, 1, 0] : [1, 0, 0, 0])
+            depth.append(4 + Float(x) / 50)
+        } }
+        return (FilmHalf(color: color, albedo: albedo, normal: normal, depth: depth), truth)
+    }
+
+    private func error(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Float {
+        (zip(a, b).reduce(0) { $0 + simd_length_squared($1.0 - $1.1) } / Float(a.count)).squareRoot()
+    }
+
+    func testRemovesNoiseAndKeepsStripes() throws {
+        let a = scene(noise: 0.5, seed: 1), b = scene(noise: 0.5, seed: 2)
+        let result = try FilmDenoiser().denoise(a.half, b.half, width: width, height: height)
+        let noisy = zip(a.half.color, b.half.color).map { ($0 + $1) / 2 }
+        XCTAssertLessThan(error(result, a.truth), error(noisy, a.truth) / 4)
+        // The stripes keep their contrast.
+        let row = 40 * width
+        XCTAssertGreaterThan(result[row + 4].x / result[row + 0].x, 6.5)
+        // Brightness stays the same overall.
+        let ratio = result.reduce(0) { $0 + $1.x } / a.truth.reduce(0) { $0 + $1.x }
+        XCTAssertEqual(ratio, 1, accuracy: 0.02)
+    }
+
+    func testLeavesCleanPictureAlone() throws {
+        let clean = scene(noise: 0, seed: 1)
+        let result = try FilmDenoiser().denoise(clean.half, clean.half, width: width, height: height)
+        XCTAssertLessThan(error(result, clean.truth), 0.002)
+    }
+
+    func testStrayBrightSampleDoesNotSpread() throws {
+        var a = scene(noise: 0.2, seed: 1)
+        let b = scene(noise: 0.2, seed: 2)
+        a.half.color[40 * width + 70] = [500, 500, 500, 1]
+        let result = try FilmDenoiser().denoise(a.half, b.half, width: width, height: height)
+        XCTAssertLessThan(result.map(\.x).max()!, 1.6)
+    }
+
+    func testBadNumbersAndSizes() throws {
+        var a = scene(noise: 0.2, seed: 1)
+        let b = scene(noise: 0.2, seed: 2)
+        a.half.color[2000] = [.nan, .infinity, 0, 1]
+        let denoiser = try FilmDenoiser()
+        XCTAssertTrue(try denoiser.denoise(a.half, b.half, width: width, height: height).allSatisfy {
+            $0.x.isFinite && $0.y.isFinite && $0.z.isFinite
+        })
+        XCTAssertThrowsError(try denoiser.denoise(a.half, b.half, width: width + 1, height: height))
+        XCTAssertThrowsError(try denoiser.denoise(a.half, b.half, width: width, height: height, isCancelled: { true })) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+    }
+}
