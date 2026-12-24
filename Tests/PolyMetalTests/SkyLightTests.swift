@@ -80,6 +80,7 @@ final class SkyLightTests: XCTestCase {
         let sky = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
         pixels.withUnsafeBytes { sky.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16) }
 
+        let start = Date()
         let light = try XCTUnwrap(SkyLight().texture(for: sky, queue: queue, pipelines: PipelineCatalog(device: device), cache: GPUResourceCache(device: device)))
         let copy = try XCTUnwrap(device.makeBuffer(length: SkyLight.width * SkyLight.height * 8, options: .storageModeShared))
         let commands = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(commands.makeBlitCommandEncoder())
@@ -88,6 +89,7 @@ final class SkyLightTests: XCTestCase {
         encoder.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
+        print("SkyLight ready after \(Date().timeIntervalSince(start) * 1000) ms, pipelines included")
         let found = copy.contents().bindMemory(to: SIMD4<Float16>.self, capacity: SkyLight.width * SkyLight.height)
 
         func direction(_ x: Double, _ y: Double) -> SIMD3<Double> {

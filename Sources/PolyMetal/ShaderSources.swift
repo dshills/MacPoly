@@ -2700,6 +2700,8 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
 // Light from the sky, worked out once. Layer 0 is soft light and the others are sampleHDRISpecular, for every direction.
 constant int kSkyLayers = 8;
 constant float kSkySmoothest = 0.2f;
+// Reflections from this one on are averaged over the whole sky. Smoother ones see too little of it to miss anything.
+constant int kSkyFirstRough = 2;
 
 inline float skyLayerRoughness(int layer) {
     return kSkySmoothest + (1.0f - kSkySmoothest) * float(layer) / float(kSkyLayers - 1);
@@ -2728,16 +2730,18 @@ kernel void sky_gather_kernel(
     cells.write(float4(sum / max(weights, 1e-8f), (top - bottom) * 2.0f * kPI / float(count.x)), gid);
 }
 
-// Soft light on a surface facing each direction: the whole sky, weighted by the cosine.
+// Light on a surface facing each direction, from the whole sky. Layer 0 is soft light, weighted by the cosine.
+// The others are reflections of a rough surface seen from straight ahead, weighted by how many of its facets mirror each cell.
 kernel void sky_soft_kernel(
-    uint2 gid [[thread_position_in_grid]],
+    uint3 gid [[thread_position_in_grid]],
     texture2d<float> cells [[texture(0)]],
-    texture2d<float, access::write> soft [[texture(1)]]
+    texture2d_array<float, access::write> soft [[texture(1)]]
 ) {
     uint2 count = uint2(cells.get_width(), cells.get_height());
-    float2 place = (float2(gid) + 0.5f) / float2(soft.get_width(), soft.get_height());
+    float2 place = (float2(gid.xy) + 0.5f) / float2(soft.get_width(), soft.get_height());
     float phi = (place.x - 0.5f) * 2.0f * kPI, theta = place.y * kPI;
     float3 n = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float roughness = gid.z == 0u ? 1.0f : skyLayerRoughness(int(gid.z) - 1 + kSkyFirstRough), a2 = pow(roughness, 4.0f);
     float3 sum = 0.0f;
     float weights = 0.0f;
     for (uint y = 0u; y < count.y; ++y) {
@@ -2747,26 +2751,33 @@ kernel void sky_soft_kernel(
             float facing = dot(n, float3(s * cos(p), c, s * sin(p)));
             if (facing <= 0.0f) continue;
             float4 cell = cells.read(uint2(x, y));
-            sum += cell.rgb * (facing * cell.a);
-            weights += facing * cell.a;
+            float weight = facing * cell.a;
+            if (gid.z > 0u) {
+                // The facet lies halfway, so the square of its cosine is (1 + facing) / 2.
+                float spread = (a2 - 1.0f) * (0.5f + 0.5f * facing) + 1.0f;
+                weight *= a2 / (spread * spread);
+            }
+            sum += cell.rgb * weight;
+            weights += weight;
         }
     }
-    // The weights add up to pi. Dividing by their sum keeps an even sky exactly even.
-    soft.write(float4(sum / max(weights, 1e-8f), 1.0f), gid);
+    // For soft light the weights add up to pi. Dividing by their sum keeps an even sky exactly even.
+    soft.write(float4(sum / max(weights, 1e-8f), 1.0f), gid.xy, gid.z);
 }
 
 kernel void sky_light_kernel(
     uint3 gid [[thread_position_in_grid]],
     texture2d<float> sky [[texture(0)]],
     texture2d_array<float, access::write> light [[texture(1)]],
-    texture2d<float> soft [[texture(2)]],
+    texture2d_array<float> soft [[texture(2)]],
     sampler skySampler [[sampler(0)]]
 ) {
     float2 uv = (float2(gid.xy) + 0.5f) / float2(light.get_width(), light.get_height());
     float phi = (uv.x - 0.5f) * 2.0f * kPI;
     float theta = uv.y * kPI;
     float3 dir = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
-    float3 found = gid.z == 0u ? soft.sample(skySampler, uv, level(0.0f)).rgb
+    int rough = int(gid.z) - 1 - kSkyFirstRough;
+    float3 found = gid.z == 0u || rough >= 0 ? soft.sample(skySampler, uv, uint(max(rough + 1, 0)), level(0.0f)).rgb
         : sampleHDRISpecular(sky, skySampler, dir, skyLayerRoughness(int(gid.z) - 1), 0.0f);
     light.write(float4(found, 1.0f), gid.xy, gid.z);
 }
