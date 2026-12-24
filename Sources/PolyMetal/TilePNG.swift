@@ -26,7 +26,7 @@ public final class TilePNG {
         header.append(contentsOf: [8, 6, 0, 0, 0])
         try chunk("IHDR", header)
         try chunk("sRGB", Data([0]))
-        guard deflateInit_(&stream, Z_BEST_SPEED, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+        guard deflateInit_(&stream, ParallelPNG.level, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
             throw PolyCoreError.invalidOperation("Could not initialize PNG compression.")
         }
         initialized = true
@@ -77,6 +77,11 @@ public final class TilePNG {
             var input = band
             band = []
             try input.withUnsafeMutableBytes { bytes in
+                let first = bytes.bindMemory(to: UInt8.self).baseAddress!
+                for row in 0..<bytes.count / stride {
+                    first[row * stride] = 1
+                    ParallelPNG.subtractLeft(first + row * stride + 1, count: stride - 1, channels: 4)
+                }
                 stream.next_in = bytes.bindMemory(to: UInt8.self).baseAddress
                 stream.avail_in = UInt32(bytes.count)
                 defer { stream.next_in = nil; stream.next_out = nil }

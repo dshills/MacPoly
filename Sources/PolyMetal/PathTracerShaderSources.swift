@@ -4505,8 +4505,8 @@ kernel void atrous_denoise_kernel(
 // half a level hides them. The shift depends only on the place in the whole picture, so it is the same every time and in every
 // tile, and colors that already are a whole level stay exact. FineDither.swift does the same on the CPU.
 inline float ptFineDither(uint2 pixel) {
-    uint h = pixel.x * 3242174889u + pixel.y * 2447445414u;
-    return ((float(h >> 24u) + 0.5f) / 256.0f - 0.5f) / 255.0f;
+    uint place = (pixel.x * 118u + pixel.y * 81u) & 255u;
+    return ((float(place) + 0.5f) / 256.0f - 0.5f) / 255.0f;
 }
 
 kernel void pathtrace_resolve_srgb_kernel(
