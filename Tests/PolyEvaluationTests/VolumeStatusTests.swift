@@ -129,7 +129,11 @@ final class VolumeStatusTests: XCTestCase {
 
         func heights(_ doc: DocumentSnapshot) throws -> [Double] {
             var shapes = try VolumeShapes(VolumeSetup(try id("Plume", in: doc), in: doc))
-            return try [0, 4].map { frame in try Double(XCTUnwrap(shapes.frame(frame).shapes.first).points.map(\.y).max() ?? 0) }
+            // Points count in cells.
+            return try [0, 4].map { number in
+                let frame = try shapes.frame(number)
+                return try XCTUnwrap(XCTUnwrap(frame.shapes.first).points.map(\.y).max()) * frame.cell.y
+            }
         }
         let moving = try heights(playing), resting = try heights(paused)
         XCTAssertEqual(moving[1] - moving[0], 0.4, accuracy: 1e-5)

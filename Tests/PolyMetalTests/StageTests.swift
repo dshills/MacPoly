@@ -299,13 +299,11 @@ final class StageTests: XCTestCase {
         fix(view)
         renderer.shadingMode = .materialPreview
         renderer.stage = ViewStage(look: .goldenHour, isDark: false)
-        // Only baked smoke is drawn.
-        let bake = try VolumeBake.synthetic(dimensions: [16, 16, 16]) { _, _ in (1, 0, 0) }
         renderer.currentPacket = packet { scene in
-            var smoke = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, kind: .empty)
-            smoke.volume = SceneVolume(kind: .smoke, size: [3, 3, 3], look: VolumeLook())
+            var smoke = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, transform: .init(), kind: .empty)
+            // Fog is drawn as smoke is, and needs no bake.
+            smoke.volume = SceneVolume(kind: .fog, size: [3, 3, 3], look: VolumeLook(density: 0.6), fog: FogShape(edge: 0))
             scene.objects[smoke.id] = smoke
-            scene.volumeBakes[smoke.id] = bake
             scene.objectOrder.append(smoke.id)
             scene.collections[scene.rootCollectionID]?.objectIDs.append(smoke.id)
         }
