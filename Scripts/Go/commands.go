@@ -3,8 +3,6 @@
 
 package macpoly
 
-import "fmt"
-
 const protocol = 1
 
 // What a script can ask for.
@@ -68,6 +66,7 @@ type ObjectGetResult struct {
 	Name        string     `json:"name"`
 	Translation Vector     `json:"translation"`
 	Rotation    Quaternion `json:"rotation"`
+	Degrees     Vector     `json:"degrees"`
 	Scale       Vector     `json:"scale"`
 	Visible     bool       `json:"visible"`
 	MeshID      *string    `json:"meshID,omitempty"`
@@ -83,19 +82,21 @@ func (s *Scene) ObjectGet(fields ObjectGetFields) (ObjectGetResult, error) {
 
 // ObjectAddFields are the fields of object.add.
 type ObjectAddFields struct {
-	ID        string `json:"id"`
-	MeshID    string `json:"meshID"`
-	Name      string `json:"name"`
-	Primitive string `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
+	ID        string  `json:"id"`
+	MeshID    string  `json:"meshID"`
+	Name      string  `json:"name"`
+	Primitive string  `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
+	Size      *Vector `json:"size,omitempty"`
 }
 
 // ObjectAddResult is what object.add returns.
 type ObjectAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
-// ObjectAdd: Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+// ObjectAdd: Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
 func (s *Scene) ObjectAdd(fields ObjectAddFields) (ObjectAddResult, error) {
 	var result ObjectAddResult
 	err := s.Command("object.add", fields, &result)
@@ -118,10 +119,11 @@ type ObjectTransformFields struct {
 	ID          string      `json:"id"`
 	Translation *Vector     `json:"translation,omitempty"`
 	Rotation    *Quaternion `json:"rotation,omitempty"`
+	Degrees     *Vector     `json:"degrees,omitempty"`
 	Scale       *Vector     `json:"scale,omitempty"`
 }
 
-// ObjectTransform: Moves, turns or scales an object. Values replace the current ones.
+// ObjectTransform: Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
 func (s *Scene) ObjectTransform(fields ObjectTransformFields) error {
 	return s.Command("object.transform", fields, nil)
 }
@@ -290,6 +292,7 @@ type CollectionAddFields struct {
 // CollectionAddResult is what collection.add returns.
 type CollectionAddResult struct {
 	CollectionID string `json:"collectionID"`
+	Name         string `json:"name"`
 }
 
 // CollectionAdd: Adds a collection, inside another one if you name it.
@@ -423,6 +426,7 @@ type MeshAddFields struct {
 type MeshAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
 // MeshAdd: Adds an object with its own geometry.
@@ -640,6 +644,86 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// LightAddFields are the fields of light.add.
+type LightAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // directional, point, spot, area
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// LightAddResult is what light.add returns.
+type LightAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LightAdd: Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+func (s *Scene) LightAdd(fields LightAddFields) (LightAddResult, error) {
+	var result LightAddResult
+	err := s.Command("light.add", fields, &result)
+	return result, err
+}
+
+// LightSetFields are the fields of light.set.
+type LightSetFields struct {
+	ID       string `json:"id"`
+	Settings any    `json:"settings"`
+}
+
+// LightSet: Changes a light. Settings that are left out stay as they are.
+func (s *Scene) LightSet(fields LightSetFields) error {
+	return s.Command("light.set", fields, nil)
+}
+
+// CameraAddFields are the fields of camera.add.
+type CameraAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Active      *bool   `json:"active,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// CameraAddResult is what camera.add returns.
+type CameraAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CameraAdd: Adds a camera. Pictures use it from then on, unless active is false.
+func (s *Scene) CameraAdd(fields CameraAddFields) (CameraAddResult, error) {
+	var result CameraAddResult
+	err := s.Command("camera.add", fields, &result)
+	return result, err
+}
+
+// CameraSetFields are the fields of camera.set.
+type CameraSetFields struct {
+	ID       string `json:"id"`
+	Active   *bool  `json:"active,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// CameraSet: Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+func (s *Scene) CameraSet(fields CameraSetFields) error {
+	return s.Command("camera.set", fields, nil)
+}
+
+// ObjectLookAtFields are the fields of object.lookAt.
+type ObjectLookAtFields struct {
+	ID     string `json:"id"`
+	LookAt Vector `json:"lookAt"`
+}
+
+// ObjectLookAt: Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+func (s *Scene) ObjectLookAt(fields ObjectLookAtFields) error {
+	return s.Command("object.lookAt", fields, nil)
+}
+
 // VolumeAddFields are the fields of volume.add.
 type VolumeAddFields struct {
 	ID          string  `json:"id"`
@@ -651,7 +735,8 @@ type VolumeAddFields struct {
 
 // VolumeAddResult is what volume.add returns.
 type VolumeAddResult struct {
-	ID string `json:"id"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
@@ -960,6 +1045,7 @@ type CharacterAddFields struct {
 // CharacterAddResult is what character.add returns.
 type CharacterAddResult struct {
 	ID         string           `json:"id"`
+	Name       string           `json:"name"`
 	SkeletonID string           `json:"skeletonID"`
 	Clips      []map[string]any `json:"clips"`
 	Grip       map[string]any   `json:"grip,omitempty"`
@@ -1291,6 +1377,7 @@ type MaterialAddFields struct {
 // MaterialAddResult is what material.add returns.
 type MaterialAddResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialAdd: Adds a material.
@@ -1322,6 +1409,7 @@ type MaterialCopyFields struct {
 // MaterialCopyResult is what material.copy returns.
 type MaterialCopyResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialCopy: Makes a copy of a material.
@@ -1409,12 +1497,13 @@ type TexturesCombineFields struct {
 
 // TexturesCombineResult is what textures.combine returns.
 type TexturesCombineResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1431,9 +1520,10 @@ type TexturesBakeFields struct {
 
 // TexturesBakeResult is what textures.bake returns.
 type TexturesBakeResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
 // TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
@@ -1611,10 +1701,42 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
-// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
+// LightSettings can leave out settings, which then keep their values.
+type LightSettings struct {
+	Color        *Vector  `json:"color,omitempty"`
+	Intensity    *float64 `json:"intensity,omitempty"`
+	Range        *float64 `json:"range,omitempty"`
+	CastsShadows *bool    `json:"castsShadows,omitempty"`
+	InnerCone    *float64 `json:"innerCone,omitempty"`
+	OuterCone    *float64 `json:"outerCone,omitempty"`
+	Width        *float64 `json:"width,omitempty"`
+	Height       *float64 `json:"height,omitempty"`
+}
+
+// CameraSettings can leave out settings, which then keep their values.
+type CameraSettings struct {
+	FocalLength       *float64 `json:"focalLength,omitempty"`
+	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
+	SensorWidth       *float64 `json:"sensorWidth,omitempty"`
+	SensorHeight      *float64 `json:"sensorHeight,omitempty"`
+	ShiftRight        *float64 `json:"shiftRight,omitempty"`
+	ShiftUp           *float64 `json:"shiftUp,omitempty"`
+	Squeeze           *float64 `json:"squeeze,omitempty"`
+	Blur              *bool    `json:"blur,omitempty"`
+	FStop             *float64 `json:"fStop,omitempty"`
+}
+
+// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
 	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape})
+	return made, err
+}
+
+// AddSized: Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0.
+func (s *Scene) AddSized(name string, shape string, size Vector) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape, Size: &size})
 	return made, err
 }
 
@@ -1630,6 +1752,20 @@ func (s *Scene) AddMesh(name string, geometry Geometry) (Object, error) {
 func (s *Scene) AddMaterial(name string, settings MaterialSettings) (Material, error) {
 	made := Material{NewID(), s}
 	_, err := s.MaterialAdd(MaterialAddFields{MaterialID: made.ID, Name: name, Settings: settings})
+	return made, err
+}
+
+// AddLight: Adds a light: directional, point, spot or area. It looks at the middle of the scene.
+func (s *Scene) AddLight(name string, kind string, settings LightSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.LightAdd(LightAddFields{ID: made.ID, Name: name, Kind: kind, Settings: settings})
+	return made, err
+}
+
+// AddCamera: Adds a camera that pictures use from then on. It looks at the middle of the scene.
+func (s *Scene) AddCamera(name string, settings CameraSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.CameraAdd(CameraAddFields{ID: made.ID, Name: name, Settings: settings})
 	return made, err
 }
 
@@ -1667,7 +1803,7 @@ func (s *Scene) Find(name string) (Object, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Object{}, fmt.Errorf("%d objects are named %q", len(found), name)
+		return Object{}, wrongCount("objects", name, found, func(item Object) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1688,7 +1824,7 @@ func (s *Scene) FindMaterial(name string) (Material, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Material{}, fmt.Errorf("%d materials are named %q", len(found), name)
+		return Material{}, wrongCount("materials", name, found, func(item Material) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1725,7 +1861,7 @@ func (s *Scene) FindCollection(name string) (Collection, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Collection{}, fmt.Errorf("%d collections are named %q", len(found), name)
+		return Collection{}, wrongCount("collections", name, found, func(item Collection) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1769,7 +1905,22 @@ func (o Object) Read() (ObjectGetResult, error) {
 
 // Place: Moves, turns or scales it. Parts that are left out stay as they are.
 func (o Object) Place(place Place) error {
-	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Degrees: place.Degrees, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+}
+
+// LookAt: Points it at a place. Lights and cameras shine and look there.
+func (o Object) LookAt(point Vector) error {
+	return o.scene.ObjectLookAt(ObjectLookAtFields{ID: o.ID, LookAt: point})
+}
+
+// ChangeLight: Changes a light. Settings that are left out stay as they are.
+func (o Object) ChangeLight(settings LightSettings) error {
+	return o.scene.LightSet(LightSetFields{ID: o.ID, Settings: settings})
+}
+
+// ChangeCamera: Changes a camera. Settings that are left out stay as they are.
+func (o Object) ChangeCamera(settings CameraSettings) error {
+	return o.scene.CameraSet(CameraSetFields{ID: o.ID, Settings: settings})
 }
 
 // Rename: Changes its name.

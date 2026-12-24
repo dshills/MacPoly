@@ -117,7 +117,9 @@ extension ViewportMTKView {
         switch editorState.selection.mode {
         case .object:
             switch renderer.boxSelectObjects(rect: region.bounds, region: region, expectedContext: token) {
-            case .hit(let ids): tool.objects += ids.filter { !tool.objects.contains($0) }
+            case .hit(let ids):
+                let quiet = editorState.snapshot.quietHelpers
+                tool.objects += ids.filter { quiet[$0] == nil && !tool.objects.contains($0) }
             case .empty: break
             case .stale: return false
             }

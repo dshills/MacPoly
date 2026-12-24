@@ -966,6 +966,11 @@ public final class SceneEvaluator: Sendable {
                 usedReducedViewportLevel: stackResult.usedViewportReducedLevel,
                 editCageContentKey: editCageKey
             ))
+            // Every detail level splits each face into four, in order.
+            if editCageKey != nil, snapshot.sculpts[meshData.meshID] != nil, meshData.geometryGraph == nil, !meshData.modifiers.contains(where: \.enabled) {
+                let fine = stackResult.mesh.faceCount, coarse = max(1, baseMesh.faceCount)
+                if let levels = (1...6).first(where: { coarse << (2 * $0) == fine }) { instances[instances.count - 1].facesPerCageFace = 1 << (2 * levels) }
+            }
         }
 
         // Smoke, fire and fog count for framing and shadows like the objects of this quality.
@@ -1202,7 +1207,8 @@ public final class SceneEvaluator: Sendable {
             } else {
                 deformation = .computed
                 let deformed = SkinningEvaluator.deformForEvaluation(
-                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
+                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
+                    shapeKeys: sculpt?.carrying(meshData.shapeKeys, cage: cage, onto: baseMesh) ?? meshData.shapeKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
@@ -1339,7 +1345,7 @@ public final class SceneEvaluator: Sendable {
                     evaluated.instanceSets = geoResult.instanceSets
                     evaluated.realizedSources = geoResult.realizedSources
                     if case .success(let scene) = nodeScene { evaluated.materialSlots = scene.materialSlots }
-                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot):
+                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot) || geoGraph.awaitsSource:
                     // The nodes do nothing. The modifiers below them still run.
                     evaluated = ModifierStackEvaluator.evaluateStages(
                         baseMesh: effectiveBaseMesh, modifiers: meshData.modifiers, quality: quality, maxTriangles: maxTriangles,

@@ -111,6 +111,259 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
     return image.sample(state, uv, slice, level(0.0f));
 }
 
+// MARK: Real size
+// A material with a real size is laid over the object in meters, from the three
+// sides, instead of along its UV map. The record sits in the tile table and
+// closure.w holds its index plus one, so ordinary materials never come here.
+struct RealSize {
+    float meters;
+    uint way, count, along, flags;   // way: 0 tile, 1 blend, 2 lanes, 3 courses
+    float3 extent;
+    float unwrapped, turn;
+};
+
+struct RealSurface {
+    float4 color;
+    float3 packed;
+    float3 slope;    // how the relief leans, along the surface
+    float spread;    // relief too small to see at this distance
+    float3 across;   // across brushed lines and threads, where shine spreads widest
+};
+
+constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u;
+
+inline RealSize realSize(float4 closure, device const uint2* tiles) {
+    device const uint2* r = tiles + (uint(closure.w) - 1u);
+    RealSize s;
+    s.meters = as_type<float>(r[0].x);
+    s.way = r[0].y & 0xFu;
+    s.flags = (r[0].y >> 4u) & 0xFu;
+    s.count = max((r[0].y >> 8u) & 0xFFFu, 1u);
+    s.along = max(r[0].y >> 20u, 1u);
+    s.extent = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
+    s.unwrapped = as_type<float>(r[2].y);
+    s.turn = as_type<float>(r[3].x);
+    return s;
+}
+
+inline uint3 realHash(int2 cell) {
+    uint3 v = uint3(uint(cell.x), uint(cell.y), 0x9E3779B9u);
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+inline float realNoise(float2 p) {
+    float2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0f - 2.0f * f);
+    int2 c = int2(cell);
+    float4 h = float4(realHash(c).x, realHash(c + int2(1, 0)).x, realHash(c + int2(0, 1)).x, realHash(c + 1).x) / 4294967295.0f;
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y) * 2.0f - 1.0f;
+}
+
+// Up to three places in the picture whose mix stands for one place on the
+// wall, so that no knot, stain or stone comes back at a regular distance.
+inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float* weights,
+                      thread float& joint) {
+    joint = 1e9f;
+    places[0] = p;
+    weights[0] = 1.0f;
+    if (s.way == 1u) {
+        float2 g = p * 2.6f;
+        float2 skew = float2(g.x - 0.57735027f * g.y, 1.15470054f * g.y);
+        float2 base = floor(skew);
+        float3 b = float3(skew - base, 0.0f);
+        b.z = 1.0f - b.x - b.y;
+        bool up = b.z > 0.0f;
+        int2 c = int2(base);
+        int2 cells[3] = { up ? c : c + 1, up ? c + int2(0, 1) : c + int2(1, 0), up ? c + int2(1, 0) : c + int2(0, 1) };
+        float3 w = up ? float3(b.z, b.y, b.x) : float3(-b.z, 1.0f - b.y, 1.0f - b.x);
+        w = pow(max(w, 0.0f), 6.0f);
+        w /= w.x + w.y + w.z;
+        for (int i = 0; i < 3; ++i) {
+            places[i] = p + float2(realHash(cells[i]).xy) / 4294967295.0f;
+            weights[i] = w[i];
+        }
+        return 3;
+    }
+    if (s.way == 2u) {
+        float lane = floor(p.x * float(s.count));
+        // Each lane is a row of boards, end to end. Every board comes from another place.
+        float along = p.y + float(realHash(int2(int(lane), 71)).y) / 4294967295.0f;
+        float board = floor(along);
+        uint3 h = realHash(int2(int(lane), int(board) + 4099));
+        joint = min(along - board, board + 1.0f - along) * s.meters;
+        places[0] = float2((p.x * float(s.count) - lane + float(h.x % s.count)) / float(s.count),
+                           along + float(h.y) / 4294967295.0f);
+    } else if (s.way == 3u) {
+        // Every second course is shifted by half a brick, so a course only
+        // trades places with one of the same kind.
+        float row = floor(p.y * float(s.count));
+        uint3 h = realHash(int2(int(row), 72));
+        uint odd = uint(int(row)) & 1u;
+        uint source = s.count > 1u ? (h.x % (s.count / 2u)) * 2u + odd : 0u;
+        places[0] = float2(p.x + float(h.y % s.along) / float(s.along),
+                           (p.y * float(s.count) - row + float(source)) / float(s.count));
+    }
+    return 1;
+}
+
+// pick < 0 mixes every place, as the live view does. The path tracer passes a
+// random number and reads a single place, which averages to the same picture.
+inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
+                               texture2d_array<float> colorImage, texture2d_array<float> packedImage,
+                               texture2d_array<float> normalImage,
+                               float3 p, float3 px, float3 py, float3 n, float3x3 frame, float3 scale,
+                               float2 uv, float2 ux, float2 uy, float3 uvT, float3 uvB, float pick) {
+    constexpr sampler image(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    RealSurface out;
+    out.color = float4(0.0f);
+    out.packed = float3(0.0f);
+    out.slope = float3(0.0f);
+    out.spread = 0.0f;
+    out.across = float3(0.0f);
+    float3 sides = float3(1.0f, 0.0f, 0.0f);
+    bool unwrapped = (s.flags & kRealUnwrapped) != 0u;
+    if (!unwrapped) {
+        sides = pow(abs(n), 8.0f);
+        sides /= max(sides.x + sides.y + sides.z, 1e-12f);
+        sides = max(sides - 0.08f, 0.0f);
+        sides /= max(sides.x + sides.y + sides.z, 1e-12f);
+        if (pick >= 0.0f) {
+            // Reuse what is left of the random number for the next choice.
+            if (pick < sides.x) { pick /= sides.x; sides = float3(1, 0, 0); }
+            else if (pick < sides.x + sides.y) { pick = (pick - sides.x) / sides.y; sides = float3(0, 1, 0); }
+            else { pick = (pick - sides.x - sides.y) / max(sides.z, 1e-6f); sides = float3(0, 0, 1); }
+        }
+    }
+    float cosT = cos(s.turn), sinT = sin(s.turn);
+    float3 size = s.extent * scale;
+    float3 normalSum = float3(0.0f);
+    for (int side = 0; side < 3; ++side) {
+        float share = sides[side];
+        if (share <= 0.0f) continue;
+        float2 q, dx, dy;
+        float3 T, B;
+        if (unwrapped) {
+            q = uv * s.unwrapped; dx = ux * s.unwrapped; dy = uy * s.unwrapped;
+            T = uvT; B = uvB;
+        } else {
+            // Down the picture is down the wall. On top, it is toward the front.
+            int a = side == 0 ? 2 : 0, b = side == 1 ? 2 : 1;
+            float down = side == 1 ? 1.0f : -1.0f;
+            q = float2(p[a], p[b] * down); dx = float2(px[a], px[b] * down); dy = float2(py[a], py[b] * down);
+            T = frame[a]; B = frame[b] * down;
+            if ((s.flags & kRealGrain) != 0u && size[a] > size[b] * 1.05f) {
+                q = float2(q.y, -q.x); dx = float2(dx.y, -dx.x); dy = float2(dy.y, -dy.x);
+                float3 old = T; T = B; B = -old;
+            }
+            q += float(side) * float2(3.17f, 7.31f);
+        }
+        float2x2 turn = float2x2(float2(cosT, -sinT), float2(sinT, cosT));
+        q = turn * q; dx = turn * dx; dy = turn * dy;
+        float3 oldT = T;
+        T = oldT * cosT + B * sinT;
+        B = B * cosT - oldT * sinT;
+
+        float2 places[3];
+        float weights[3];
+        float joint;
+        int number = realPlaces(s, q / s.meters, places, weights, joint);
+        if (pick >= 0.0f && number > 1) {
+            int chosen = pick < weights[0] ? 0 : pick < weights[0] + weights[1] ? 1 : 2;
+            places[0] = places[chosen];
+            weights[0] = 1.0f;
+            number = 1;
+        }
+        float2 gx = dx / s.meters, gy = dy / s.meters;
+        float2 lean = float2(0.0f);
+        for (int i = 0; i < number; ++i) {
+            float w = weights[i] * share;
+            if (w < 0.004f) continue;
+            if (maps.base.w != 0xffffffffu)
+                out.color += w * colorImage.sample(image, places[i], maps.base.w, gradient2d(gx, gy));
+            if (maps.combined.w != 0xffffffffu)
+                out.packed += w * packedImage.sample(image, places[i], maps.combined.w, gradient2d(gx, gy)).rgb;
+            if (maps.normal.w != 0xffffffffu) {
+                float3 t = normalImage.sample(image, places[i], maps.normal.w, gradient2d(gx, gy)).xyz * 2.0f - 1.0f;
+                out.spread += w * max(0.98f - length(t), 0.0f);
+                lean += w * t.xy / max(t.z, 0.2f);
+            }
+            normalSum.x += w;
+        }
+
+        // Closer than the picture has pixels, fine pores or fibers take over.
+        float seen = max(length(dx), length(dy));
+        float texel = s.meters / float(max(colorImage.get_width(), 1u));
+        float close = saturate(log2(texel / max(seen, 1e-9f)) * 0.5f);
+        if (close > 0.0f) {
+            float2 fine = q / (texel * 1.7f);
+            if ((s.flags & kRealGrain) != 0u) fine.y *= 0.08f;
+            float2 e = float2(0.0f);
+            float tone = 0.0f, size2 = 1.0f, power = 1.0f;
+            for (int octave = 0; octave < 3; ++octave) {
+                float2 at = fine * size2;
+                float h = realNoise(at);
+                e += power * (float2(realNoise(at + float2(0.35f, 0.0f)), realNoise(at + float2(0.0f, 0.35f))) - h);
+                tone += power * h;
+                size2 *= 2.17f; power *= 0.6f;
+            }
+            if ((s.flags & kRealGrain) != 0u) e.y *= 0.08f;
+            float strength = close * saturate(out.packed.g / max(normalSum.x, 1e-4f));
+            lean -= share * e * 0.22f * strength;
+            out.color.rgb *= 1.0f + tone * 0.07f * strength;
+            out.packed.g *= 1.0f + tone * 0.06f * close;
+        }
+        if (joint < 0.1f) {
+            float width = 0.0011f, gap = (1.0f - smoothstep(0.0f, max(width, seen), joint)) * min(1.0f, width / max(seen, 1e-9f));
+            out.color.rgb *= 1.0f - 0.7f * gap * share;
+            out.packed.r *= 1.0f - 0.6f * gap * share;
+        }
+        // Slow changes over half a meter and more keep a large wall alive.
+        float slow = realNoise(q * 1.3f + 11.0f) * 0.6f + realNoise(q * 3.1f + 5.0f) * 0.4f;
+        out.color.rgb *= 1.0f + 0.05f * slow * share;
+        out.packed.g *= 1.0f + 0.05f * slow * share;
+        out.slope += T * lean.x + B * lean.y;
+        out.across += B * share;
+    }
+    float total = max(normalSum.x, 1e-4f);
+    out.color = maps.base.w != 0xffffffffu ? max(out.color / total, 0.0f) : float4(1.0f);
+    out.packed = maps.combined.w != 0xffffffffu ? saturate(out.packed / total) : float3(1.0f);
+    out.slope /= total;
+    out.spread /= total;
+    return out;
+}
+
+// Dust, dirt, marks, water and bare edges that lie over the pattern. `tint` holds their color, already multiplied
+// by its strength, and in w one minus half their metal. `film` holds roughness, its strength and the color's strength.
+struct RealCover { float4 tint; float3 film; };
+
+inline void realCoverRelief(thread RealSurface& r, RealCover c) {
+    float filled = 1.0f - 0.7f * c.film.g;
+    r.slope *= filled;
+    r.spread *= filled * filled;
+}
+
+inline void realCoverLook(RealCover c, thread float3& color, thread float& roughness, thread float& metal) {
+    color = color * (1.0f - c.film.b) + c.tint.rgb;
+    roughness = saturate(roughness * (1.0f - c.film.g) + c.film.r);
+    metal = saturate(metal * (1.0f - c.film.b) + 2.0f * (1.0f - c.tint.w));
+}
+
+inline float3 realNormal(RealSurface r, float3 N, float amount) {
+    float3 lean = (r.slope - N * dot(r.slope, N)) * amount;
+    return normalize(N + lean);
+}
+
+// Relief that has shrunk below a pixel still scatters light, so it moves into
+// the roughness instead of turning distant metal and stone into a mirror.
+inline float realRoughness(RealSurface r, float roughness, float amount) {
+    float a = roughness * roughness;
+    return min(sqrt(sqrt(a * a + 2.0f * r.spread * amount * amount)), 1.0f);
+}
+
 inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
                                  float3 halfVector, float roughness, float anisotropy) {
     float stretch = sqrt(max(0.1f, 1.0f - 0.9f * saturate(anisotropy)));
@@ -2856,9 +3109,34 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    const bool sized = maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
+    RealSurface real;
+    RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
+    if (sized) {
+        float3x3 model = extractModel3x3(inst);
+        float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
+        float3x3 axes = float3x3(model[0] / scale.x, model[1] / scale.y, model[2] / scale.z);
+        float3 wx = dfdx(in.worldPos), wy = dfdy(in.worldPos);
+        float2 ux = dfdx(in.uv), uy = dfdy(in.uv);
+        float det = ux.x * uy.y - ux.y * uy.x;
+        float turn = abs(det) > 1e-14f ? 1.0f / det : 0.0f;
+        const RealSize size = realSize(maps.closure, tiles);
+        real = realSurface(size, maps, baseColorTex, metallicRoughnessTex, normalTex,
+                           in.localPos, dfdx(in.localPos), dfdy(in.localPos),
+                           normalize(transpose(axes) * in.worldNormal), axes, scale, in.uv, ux, uy,
+                           safeNormalize((wx * uy.y - wy * ux.y) * turn, axes[0]),
+                           safeNormalize((wy * ux.x - wx * uy.x) * turn, axes[1]), -1.0f);
+        if ((size.flags & kRealCovered) != 0u) {
+            cover.tint = sampleSurfaceMap(emissiveTex, emissiveSampler, in.emissionUV, maps.emission, tiles);
+            cover.film = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).rgb;
+            realCoverRelief(real, cover);
+        }
+    }
     if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
+    } else if (sized) {
+        baseColor *= real.color;
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
         float4 texSample = sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles);
         baseColor *= texSample;
@@ -2874,7 +3152,9 @@ fragment float4 pbr_fragment_instanced(
 
     // 2. Sample packed linear PBR channels (R = occlusion, G = roughness, B = metallic)
     float4 mrSample = float4(1.0f, 1.0f, 1.0f, 1.0f);
-    if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
+    if (sized) {
+        mrSample.rgb = real.packed;
+    } else if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
         mrSample = sampleSurfaceMap(metallicRoughnessTex, metallicRoughnessSampler, in.combinedUV, maps.combined, tiles);
     }
     float occlusionRaw = 1.0f;
@@ -2885,6 +3165,12 @@ fragment float4 pbr_fragment_instanced(
     }
     float metallic = saturate(mat.pbrParams.x * mrSample.b);
     float roughness = saturate(mat.pbrParams.y * mrSample.g);
+    if (sized) {
+        roughness = realRoughness(real, roughness, mat.pbrParams.z);
+        float3 covered = baseColor.rgb;
+        realCoverLook(cover, covered, roughness, metallic);
+        baseColor.rgb = covered;
+    }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
     uint procPatternCode = (mat.flags >> 8u) & 0xFFu;
@@ -2913,7 +3199,11 @@ fragment float4 pbr_fragment_instanced(
         }
     }
     float3 N = geomN;
-    if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
+    if (sized) {
+        N = realNormal(real, geomN, mat.pbrParams.z);
+        T = safeNormalize(real.across - N * dot(real.across, N), T);
+        B = cross(N, T);
+    } else if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
         float3 nTS = sampleSurfaceMap(normalTex, normalSampler, in.normalUV, maps.normal, tiles).xyz * 2.0f - 1.0f;
         nTS.xy *= mat.pbrParams.z;
         N = safeNormalize(T * nTS.x + B * nTS.y + geomN * nTS.z, geomN);
@@ -2957,6 +3247,7 @@ fragment float4 pbr_fragment_instanced(
     float clearcoatFactor = saturate(mat.clearcoatTransmissionParams.x);
     float clearcoatRoughness = max(saturate(mat.clearcoatTransmissionParams.y), 0.04f);
     float transmissionFactor = saturate(mat.clearcoatTransmissionParams.z);
+    if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
     float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
@@ -3082,6 +3373,8 @@ fragment float4 pbr_fragment_instanced(
                 continue;
             }
 
+            // Relief on a side that faces away from the light must not catch it.
+            if (sized) shadowFactor *= smoothstep(0.0f, 0.12f, dot(geomN, L));
             float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
             float3 directContrib = float3(0.0f);
 
@@ -3199,11 +3492,11 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 8. Emissive
-    float3 emissive = mat.emissiveFactor.rgb + procEmissive;
+    float3 emissive = mat.emissiveFactor.rgb;
     if ((mat.flags & kMatFlagEmissiveTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
         emissive *= sampleSurfaceMap(emissiveTex, emissiveSampler, in.emissionUV, maps.emission, tiles).rgb;
     }
-    Lo += emissive;
+    Lo += emissive + procEmissive; // The glow image colors the material's own glow, not the pattern's, as in final pictures.
 
     // Homogeneous single-slab attenuation, with a grazing-angle fiber lobe.
     if (maps.closure.y > 0) {

@@ -2358,7 +2358,7 @@ extension PolyMetalTests {
         func frame(_ id: UInt64) -> SubmittedFrame {
             SubmittedFrame(documentID: packet.documentID, revision: packet.documentRevision,
                            packetIdentity: packet.packetIdentity, quality: packet.quality,
-                           tick: packet.evaluatedTick, token: token, serial: id,
+                           tick: packet.evaluatedTick, token: token, packet: packet, serial: id,
                            inputSerial: serial, inputTime: 100, drawTime: 100.002,
                            renderGeneration: viewport.renderGeneration, meshUploadBytes: 128, meshBlitBytes: 0, textureUploadBytes: 0,
                            instanceUploadBytes: 144, overlayUploadBytes: 0)
@@ -2399,7 +2399,7 @@ extension PolyMetalTests {
         func frame(_ packet: RenderPacket, _ serial: UInt64) throws -> SubmittedFrame {
             renderer.currentPacket = packet
             return SubmittedFrame(documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
-                                  quality: packet.quality, tick: packet.evaluatedTick, token: try XCTUnwrap(renderer.currentPickContextToken()),
+                                  quality: packet.quality, tick: packet.evaluatedTick, token: try XCTUnwrap(renderer.currentPickContextToken()), packet: packet,
                                   serial: serial, inputSerial: 0, inputTime: nil, drawTime: 100 + Double(serial), renderGeneration: renderer.renderGeneration,
                                   meshUploadBytes: 0, meshBlitBytes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, overlayUploadBytes: 0)
         }
@@ -2431,6 +2431,18 @@ extension PolyMetalTests {
         renderer.presented(four, at: 104.01)
         XCTAssertFalse(takesInput(), "Frame 4 is out of date now.")
         renderer.presented(five, at: 0)
+        XCTAssertTrue(takesInput())
+        // While a clip plays, the next packet is always on its way. Input counts for the picture on screen.
+        let still = DocumentSnapshot.makeDefault()
+        let start = SceneEvaluator().evaluate(snapshot: still, tick: 0), later = SceneEvaluator().evaluate(snapshot: still, tick: 4_000)
+        renderer.presented(try frame(start, 6), at: 0)
+        let onScreen = renderer.selectableContext()
+        renderer.currentPacket = later
+        XCTAssertNotNil(onScreen)
+        XCTAssertEqual(renderer.selectableContext(), onScreen, "Only time has moved on.")
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: still, tick: 0)
+        XCTAssertFalse(takesInput(), "The same moment again is something else that changed, such as the view.")
+        renderer.presented(try frame(first, 7), at: 0)
         XCTAssertTrue(takesInput())
         renderer.backingPropertiesChanged()
         XCTAssertFalse(takesInput(), "A new surface needs a new frame.")

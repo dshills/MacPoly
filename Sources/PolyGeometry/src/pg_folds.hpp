@@ -58,4 +58,7 @@ std::unique_ptr<PGMeshOpaque> splitFolds(const PGMeshOpaque& mesh);
 // pg_mesh_validate for a detail level. Marks a level that has folds.
 PGStatus validateLevel(PGMeshRef mesh, PGDiagnosticList* diagnostics);
 
+// validateAndPublish for a surface that moves: where a pose folds a quad over itself, the quad is split in two instead of refused.
+PGStatus publishSplittingFolds(PGMeshOpaque* candidate, PGMeshRef* outMesh, PGDiagnosticList* diagnostics);
+
 } // namespace pg

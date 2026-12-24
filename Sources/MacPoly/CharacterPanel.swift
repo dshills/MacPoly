@@ -9,7 +9,10 @@ extension DocumentEditorState {
         let scene = snapshot, name = uniqueObjectName(build.title), body = CharacterBody(build, detail: detail), place = freePlace(height: body.height)
         let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
         func finish(_ command: DocumentCommand) {
+            let isAlone = !snapshot.objects.values.contains { $0.kind.meshData?.skinBinding != nil }
             guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+            // Plain gray hides skin, hair and clothes. After the first figure the view stays as the person has it.
+            if isAlone, shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
             // The first figure in a project comes alive at once. Otherwise the clip on show stays.
             if isFirst, !isPlaying { startPlayback() }
         }
@@ -35,10 +38,17 @@ extension DocumentEditorState {
 
     /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
     func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+        // The usual moves are often made again together with one that is new, and the new one is what somebody wants to see.
+        let known = Set(snapshot.clips.values.map(\.name))
+        let figures = selection.selectedObjectIDs.filter { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }, wasInView = isInView(figures)
         var render = snapshot.renderSettings
-        render.activeClipID = made.moves.first?.clipID ?? render.activeClipID
+        render.activeClipID = (made.moves.first { !known.contains($0.name) } ?? made.moves.first)?.clipID ?? render.activeClipID
         guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
-        if !isPlaying { startPlayback() }
+        // From its beginning, also when another move was playing.
+        if isPlaying { stopPlayback() }
+        if let clip = activeClip { currentFrame = clip.startFrame }
+        startPlayback()
+        makeRoomForMove(of: figures, wasInView: wasInView)
         return true
     }
 

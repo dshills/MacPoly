@@ -62,4 +62,32 @@ final class SurfaceWearExchangeTests: XCTestCase {
         doc = try DocumentReducer.apply(command: SurfaceWearBaker.removal(of: doc.objectOrder), to: doc, selection: SelectionState()).get().snapshot
         XCTAssertFalse(BlendSave.preflight(snapshot: doc).losses.contains { $0.contains("Wear and dirt") })
     }
+
+    /// Its emission and occlusion pictures hold dust and wetness, which other apps would show as glow and shadow.
+    func testWearOverARealSizeNeverBecomesGlow() throws {
+        var doc = try worn(mapped: true)
+        doc = try DocumentReducer.apply(command: SurfaceWearBaker.removal(of: doc.objectOrder), to: doc, selection: SelectionState()).get().snapshot
+        let object = try XCTUnwrap(doc.objectOrder.first), paint = try XCTUnwrap(doc.objects[object]?.kind.meshData?.materialSlots.first ?? nil)
+        doc.materials[paint]?.realSize = RealSize(meters: 0.5)
+        func check(_ doc: DocumentSnapshot, wear: Bool) throws {
+            let report = GLBExporter.preflightGLBExport(snapshot: doc)
+            XCTAssertTrue(report.informationalNotes.contains { $0.contains("Real size stays in MacPoly") })
+            XCTAssertEqual(report.informationalNotes.contains { $0.contains("dust and wetness") }, wear)
+            let back = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data).snapshot
+            let material = try XCTUnwrap(back.materials.values.first { $0.baseColorTexture != nil })
+            XCTAssertNil(material.emissiveTexture)
+            XCTAssertNil(material.occlusionTexture)
+            let usd = USDExporter.preflightUSDExport(snapshot: doc)
+            XCTAssertTrue(usd.informationalNotes.contains { $0.contains("Real size stays in MacPoly") })
+            let text = try USDExporter.exportUSDA(snapshot: doc, options: USDExportOptions(approvedLosses: usd.requiredLossCodes)).usdaString
+            XCTAssertFalse(text.contains("inputs:emissiveColor.connect"))
+            XCTAssertTrue(BlendSave.preflight(snapshot: doc).losses.contains { $0.contains("real size stays in MacPoly") })
+        }
+        try check(doc, wear: false)
+        let made = try SurfaceWearBaker.bake(objects: [object], recipe: .init(dust: 0.8, wetness: 0.5, resolution: 256), in: doc, unwrap: true)
+        doc = try DocumentReducer.apply(command: made.command, to: doc, selection: SelectionState()).get().snapshot
+        let covered = try XCTUnwrap(doc.materials.values.first { $0.realSize?.covered == true })
+        XCTAssertNotNil(covered.emissiveTexture)
+        try check(doc, wear: true)
+    }
 }

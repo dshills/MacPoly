@@ -143,7 +143,7 @@ extension MCPToolRegistry {
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
-        let name = try requireString("name", in: args), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
+        let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
         var colors = [CharacterBody.Part: SIMD3<Double>]()
         for (key, value) in args["colors"]?.objectValue ?? [:] {
             guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
