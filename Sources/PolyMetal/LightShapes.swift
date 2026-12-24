@@ -40,14 +40,70 @@ struct LightShapes: Sendable {
 
     let shapes: [Shape]
     private let lights: [EvaluatedLight]
+    private let clusters: [Cluster]
 
-    /// Lights that show in the picture, in the order that the tracer numbers them.
+    /// Lights that hang close together. Lights far away are then judged together. Matches PTLightCluster.
+    struct Cluster: Sendable {
+        var center = SIMD3<Float>.zero
+        var radius: Float = 0
+        /// Negative for suns, which are equally close to everything.
+        var power: Float = 0
+        /// Meters, or 0 when a light reaches without end.
+        var range: Float = 0
+        var first: Int, count: Int
+    }
+
+    /// Lights that show in the picture, in the order that the tracer numbers them. A long list is sorted by place.
     static func used(in packet: RenderPacket, forRender: Bool) -> [EvaluatedLight] {
-        Array(packet.lights.lazy.filter { (forRender ? $0.renderVisible : $0.viewportVisible) && $0.intensity > 0 }.prefix(limit))
+        let lights = Array(packet.lights.lazy.filter { (forRender ? $0.renderVisible : $0.viewportVisible) && $0.intensity > 0 }.prefix(limit))
+        return lights.count > ShaderConstants.maxLights ? grouped(lights).flatMap { $0 } : lights
+    }
+
+    /// Suns first, then groups that halve the longest side of the space they hang in until each is small.
+    private static func grouped(_ lights: [EvaluatedLight]) -> [[EvaluatedLight]] {
+        func isSun(_ light: EvaluatedLight) -> Bool { if case .directional = light.kind { true } else { false } }
+        let suns = lights.filter(isSun), others = lights.filter { !isSun($0) }
+        // The kernel holds 64 groups. Halving can leave them half full.
+        let size = max(8, (others.count + 27) / 28)
+        func split(_ part: [EvaluatedLight]) -> [[EvaluatedLight]] {
+            guard part.count > size else { return part.isEmpty ? [] : [part] }
+            var low = part[0].worldPosition, high = low
+            for light in part { low = simd_min(low, light.worldPosition); high = simd_max(high, light.worldPosition) }
+            let sides = high - low, axis = sides.x >= max(sides.y, sides.z) ? 0 : sides.y >= sides.z ? 1 : 2
+            let sorted = part.sorted { ($0.worldPosition[axis], $0.objectID.uuidString) < ($1.worldPosition[axis], $1.objectID.uuidString) }
+            return split(Array(sorted[..<(part.count / 2)])) + split(Array(sorted[(part.count / 2)...]))
+        }
+        let sunGroups = stride(from: 0, to: suns.count, by: max(8, (suns.count + 7) / 8)).map { Array(suns[$0..<min(suns.count, $0 + max(8, (suns.count + 7) / 8))]) }
+        return sunGroups + split(others)
+    }
+
+    private static func cluster(_ group: [EvaluatedLight], first: Int) -> Cluster {
+        var made = Cluster(first: first, count: group.count)
+        let place = group.reduce(SIMD3<Float>.zero) { $0 + $1.cameraRelativePosition } / Float(group.count)
+        for light in group {
+            var power = Float(light.linearColor.max() * light.intensity)
+            var extent: Float = Float(light.shaping.sourceRadius)
+            if case .area(let width, let height) = light.kind {
+                power *= Float(width * height)
+                extent = Float((width * width + height * height).squareRoot() / 2)
+            }
+            if case .directional = light.kind { made.power -= power; continue }
+            made.power += power
+            made.radius = max(made.radius, simd_distance(light.cameraRelativePosition, place) + extent)
+        }
+        made.center = place
+        let ranges = group.map { Float($0.range ?? 0) }
+        made.range = ranges.contains { $0 <= 0 } ? 0 : ranges.max() ?? 0
+        return made
     }
 
     init(_ lights: [EvaluatedLight], images: [ImageID: ImageResource]) {
         self.lights = lights
+        var first = 0
+        clusters = lights.count > ShaderConstants.maxLights ? Self.grouped(lights).map { group in
+            defer { first += group.count }
+            return Self.cluster(group, first: first)
+        } : []
         shapes = lights.map { Self.shape($0, images: images) }
     }
 
@@ -133,9 +189,13 @@ struct LightShapes: Sendable {
             known[row] = UInt32(rows.count)
             masks[object] = UInt32(rows.count)
         }
-        let first = 4 + rows.count * count, shapeWords = 20
-        var words: [UInt32] = [UInt32(count), 4, UInt32(first), UInt32(ShaderConstants.maxLights)]
+        let clusterStart = 8 + rows.count * count, first = clusterStart + clusters.count * 8, shapeWords = 20
+        var words: [UInt32] = [UInt32(count), 8, UInt32(first), UInt32(ShaderConstants.maxLights), UInt32(clusters.count), UInt32(clusterStart), 0, 0]
         for row in rows { words += row }
+        for cluster in clusters {
+            for number in [cluster.center.x, cluster.center.y, cluster.center.z, cluster.radius, cluster.power, cluster.range] { words.append(number.bitPattern) }
+            words += [UInt32(cluster.first), UInt32(cluster.count)]
+        }
         var cells = [UInt32]()
         for shape in shapes {
             let start = UInt32(first + shapes.count * shapeWords + cells.count)

@@ -2968,7 +2968,8 @@ struct PTLightShape {
     float pad[3];
 };
 
-// lightExtra starts with: words in a mask row, first word of the masks, first word of the shapes, lights to choose for each point.
+// lightExtra starts with: words in a mask row, first word of the masks, first word of the shapes, the longest list that is used whole,
+// number of clusters, first word of the clusters.
 inline device const PTLightShape& ptLightShape(device const uint* extra, uint light) {
     return ((device const PTLightShape*)(extra + extra[2]))[light];
 }
@@ -3064,38 +3065,72 @@ inline float ptLightGuess(PTLightUniform light, device const PTLightShape& shape
     return power * size.x * size.y * (0.1f + saturate(facing)) / (square + 0.25f * dot(size, size));
 }
 
-// Goes through the lights of a point and says how much each one counts. With a long list only some do, brighter ones more
-// often, and those count for the others too. The average stays exact.
+// Lights that hang close together. Suns have a group of their own without a place. 8 words, made by LightShapes.swift.
+struct PTLightCluster {
+    packed_float3 center;
+    float radius;
+    float power; // Negative for suns
+    float range; // 0 = without end
+    uint first, count;
+};
+
+// The lights that shine on one point: all of a short list, or a few of a long one. Brighter ones are chosen more often, and
+// each chosen one counts for the others too, so the average stays exact.
 struct PTLightChoice {
     bool some;
-    float step, next, sum;
+    uint count;
+    uint light[8];
+    float share[8];
 };
+
+inline float ptClusterGuess(PTLightCluster cluster, float3 place, float3 normal) {
+    if (cluster.power < 0.0f) return -cluster.power;
+    float3 offset = float3(cluster.center) - place;
+    float away = length(offset);
+    // As if the lights hung on the near side, so a point never overlooks one that is close.
+    float near = max(away - cluster.radius, 0.15f * cluster.radius), guess = cluster.power / max(near * near, 1e-4f);
+    if (cluster.range > 0.0f && near > cluster.range) guess *= 1e-3f;
+    if (dot(normal, normal) > 0.0f && dot(normal, offset) < -cluster.radius) guess *= 0.1f;
+    return guess;
+}
 
 inline PTLightChoice ptChooseLights(device const uint* extra, device const PTLightUniform* lights, uint count, uint row,
                                     bool calibrated, float3 place, float3 normal, uint wanted, float draw) {
     PTLightChoice choice;
     choice.some = count > extra[3];
-    choice.step = choice.next = choice.sum = 0.0f;
+    choice.count = 0u;
     if (!choice.some) return choice;
-    float total = 0.0f;
-    for (uint i = 0u; i < count; ++i) {
-        if (ptReceives(extra, row, i)) total += ptLightGuess(lights[i], ptLightShape(extra, i), calibrated, place, normal);
+    device const PTLightCluster* clusters = (device const PTLightCluster*)(extra + extra[5]);
+    uint groups = min(extra[4], 64u);
+    float guesses[64], total = 0.0f;
+    for (uint i = 0u; i < groups; ++i) total += guesses[i] = ptClusterGuess(clusters[i], place, normal);
+    if (total <= 0.0f) return choice;
+    float step = total / float(wanted), next = draw * step, sum = 0.0f;
+    for (uint i = 0u; i < groups; ++i) {
+        float before = sum;
+        sum += guesses[i];
+        if (next >= sum || guesses[i] <= 0.0f) continue;
+        uint first = clusters[i].first, end = first + clusters[i].count;
+        float inside = 0.0f;
+        for (uint li = first; li < end; ++li) {
+            if (ptReceives(extra, row, li)) inside += ptLightGuess(lights[li], ptLightShape(extra, li), calibrated, place, normal);
+        }
+        // The rest of the same random number picks inside the group.
+        float reached = 0.0f, scale = inside / guesses[i];
+        for (uint li = first; li < end && next < sum; ++li) {
+            if (inside <= 0.0f || !ptReceives(extra, row, li)) continue;
+            float guess = ptLightGuess(lights[li], ptLightShape(extra, li), calibrated, place, normal);
+            reached += guess;
+            while (guess > 0.0f && next < sum && choice.count < 8u && (next - before) * scale < reached) {
+                choice.light[choice.count] = li;
+                choice.share[choice.count++] = step / guesses[i] * inside / guess;
+                next += step;
+            }
+        }
+        // Rounding, or a group without light for this object.
+        while (next < sum) next += step;
     }
-    choice.step = total / float(wanted);
-    choice.next = draw * choice.step;
     return choice;
-}
-
-inline float ptLightShare(thread PTLightChoice& choice, device const uint* extra, PTLightUniform light, uint index,
-                          bool calibrated, float3 place, float3 normal) {
-    if (!choice.some) return 1.0f;
-    float guess = ptLightGuess(light, ptLightShape(extra, index), calibrated, place, normal);
-    if (guess <= 0.0f || choice.step <= 0.0f) return 0.0f;
-    choice.sum += guess;
-    float times = ceil((choice.sum - choice.next) / choice.step);
-    if (times <= 0.0f) return 0.0f;
-    choice.next += times * choice.step;
-    return times * choice.step / guess;
 }
 
 // A transmitted ray can see an analytic emitter even though it is absent
@@ -3292,14 +3327,12 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
     float3 sum = float3(0.0f);
     PTLightChoice choice;
     if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, set.volumes[index].mask.x, calibrated, position, float3(0.0f), 4u, smokeRandom(random));
-    for (uint li = 0u; li < (kShapedLights ? params.lightCount : min(params.lightCount, 16u)); ++li) {
+    const uint rounds = kShapedLights && choice.some ? choice.count : min(params.lightCount, 16u);
+    for (uint n = 0u; n < rounds; ++n) {
+        const uint li = kShapedLights && choice.some ? choice.light[n] : n;
         if (kShapedLights ? !ptReceives(lightExtra, set.volumes[index].mask.x, li) : (set.volumes[index].mask.x & (1u << li)) == 0u) continue;
         PTLightUniform light = lights[li];
-        if (kShapedLights) {
-            float share = ptLightShare(choice, lightExtra, light, li, calibrated, position, float3(0.0f));
-            if (share <= 0.0f) continue;
-            light.colorAndIntensity.rgb *= share;
-        }
+        if (kShapedLights && choice.some) light.colorAndIntensity.rgb *= choice.share[n];
         uint kind = uint(light.positionAndKind.w + 0.5f);
         float power = light.colorAndIntensity.w;
         if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
@@ -4049,7 +4082,9 @@ kernel void pathtrace_rows_kernel(
         if (allowNEE && params.lightCount > 0u) {
             PTLightChoice choice;
             if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, calibrated, worldP, N, bounce == 0u ? 8u : 4u, rngNextFloat(rng));
-            for (uint li = 0u; li < params.lightCount; ++li) {
+            const uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
+            for (uint n = 0u; n < rounds; ++n) {
+                const uint li = kShapedLights && choice.some ? choice.light[n] : n;
                 if (kShapedLights ? !ptReceives(lightExtra, sm.lightMask, li) : (sm.lightMask & (1u << li)) == 0u) continue;
                 PTLightUniform light = lights[li];
                 uint kind = uint(light.positionAndKind.w + 0.5f);
@@ -4058,9 +4093,7 @@ kernel void pathtrace_rows_kernel(
                 if (calibrated) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
                 float panelShare = 1.0f;
                 if (kShapedLights) {
-                    float share = ptLightShare(choice, lightExtra, light, li, calibrated, worldP, N);
-                    if (share <= 0.0f) continue;
-                    lightColor *= share;
+                    if (choice.some) lightColor *= choice.share[n];
                     if (kind == 3u) panelShare = ptPanelShare(ptLightShape(lightExtra, li));
                     if (calibrated) intensity /= panelShare;
                 }
