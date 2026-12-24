@@ -119,6 +119,49 @@ final class ScriptRunnerTests: XCTestCase {
         XCTAssertEqual(noise.text.utf8.count, 3_000_000)
     }
 
+    /// A stand-in that answers like a Python program.
+    private func fake(_ name: String, _ body: String) throws -> URL {
+        let file = folder.appending(path: name)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
+    func testFindsEveryPython() throws {
+        let first = try fake("bin/python3", "echo Python 3.12.1")
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "bin/python3.12"), withDestinationURL: first)
+        for (name, version) in [("3.10", "3.10.2"), ("3.14", "3.14.0rc1"), ("3.8", "3.8.9")] { _ = try fake("bin/python\(name)", "echo Python \(version)") }
+        for name in ["python3-config", "python3.12-intel64"] { _ = try fake("bin/\(name)", "echo Python 3.13.0") }
+        let all = InstalledPython.all(environment: ["PATH": folder.appending(path: "bin").path])
+        let mine = all.filter { $0.program.path.hasPrefix(folder.path) }
+        // The usual one leads. The rest are newest first, and links and old versions are left out.
+        XCTAssertEqual(all.first?.version, "3.12.1")
+        XCTAssertEqual(mine.map(\.version), ["3.12.1", "3.14.0rc1", "3.10.2"])
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        XCTAssertEqual(mine[0].title, "Python 3.12.1")
+    }
+
+    func testChecksAChosenPython() throws {
+        for (body, word) in [("echo Python 3.8.1", "3.9 or later"), ("echo hello", "not a Python"), ("exit 1", "not a Python"), ("sleep 20", "did not answer")] {
+            let program = try fake("odd", body)
+            XCTAssertThrowsError(try InstalledPython(program: program, limit: 1)) { XCTAssertTrue($0.localizedDescription.contains(word), "\($0)") }
+        }
+        let program = try fake("studio/bin/python3", "echo Python 3.13.2")
+        try Data().write(to: folder.appending(path: "studio/pyvenv.cfg"))
+        XCTAssertEqual(try InstalledPython(program: program).title, "Python 3.13.2 (studio)")
+        // The choice wins over the file's own first line, and only for Python files.
+        let script = try fake("tool.py", "true"), shell = try fake("tool.sh", "true")
+        let run = try ScriptProgram(script: script, arguments: ["a"], libraries: nil, python: program)
+        XCTAssertEqual(run.executable.path, program.path)
+        XCTAssertEqual(run.arguments, [script.path, "a"])
+        XCTAssertEqual(try ScriptProgram(script: shell, libraries: nil, python: program).executable.path, shell.path)
+        try FileManager.default.removeItem(at: program)
+        XCTAssertThrowsError(try ScriptProgram(script: script, libraries: nil, python: program)) {
+            XCTAssertTrue($0.localizedDescription.contains("no longer"))
+        }
+    }
+
     func testStartingFiles() throws {
         let file = folder.appending(path: "tool.py"), odd = folder.appending(path: "tool.xyz")
         for url in [file, odd] { try Data("x".utf8).write(to: url) }
@@ -136,6 +179,11 @@ final class ScriptRunnerTests: XCTestCase {
         XCTAssertTrue(python.environment["PATH"]?.hasSuffix("/usr/bin:/bin:/usr/sbin:/sbin") == true)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: odd.path)
         XCTAssertEqual(try ScriptProgram(script: odd, libraries: nil, environment: home).executable.lastPathComponent, "tool.xyz")
+        // Compiled files never run as they are, even on a disk where every file is executable.
+        let source = try fake("tool.c", "")
+        let compiled = try ScriptProgram(script: source, arguments: ["a"], libraries: libraries, environment: home)
+        XCTAssertEqual(compiled.executable.path, "/bin/sh")
+        XCTAssertEqual(compiled.arguments, ["/Library/Scripting/compile.sh", source.path, "a"])
         // The file is executable but names no program.
         XCTAssertThrowsError(try ScriptRunner.run(ScriptProgram(script: odd, libraries: nil), snapshot: scene, selection: .init(), label: "x",
             services: .init(), approve: { _ in true }, output: { _, _ in }, cancelled: { false }))
