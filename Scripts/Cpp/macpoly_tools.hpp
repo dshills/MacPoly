@@ -41,6 +41,18 @@ public:
     mp_tool_reply geo_nodes_share(mp_tool_geo_nodes_share_settings settings) const { auto reply = mp_tool_geo_nodes_share(raw, settings); check(raw); return reply; }
     /// Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.
     mp_tool_reply geo_nodes_key_input(mp_tool_geo_nodes_key_input_settings settings) const { auto reply = mp_tool_geo_nodes_key_input(raw, settings); check(raw); return reply; }
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    mp_tool_reply geo_group_list() const { auto reply = mp_tool_geo_group_list(raw); check(raw); return reply; }
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    mp_tool_reply geo_group_get(mp_tool_geo_group_get_settings settings) const { auto reply = mp_tool_geo_group_get(raw, settings); check(raw); return reply; }
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    mp_tool_reply geo_group_create(mp_tool_geo_group_create_settings settings) const { auto reply = mp_tool_geo_group_create(raw, settings); check(raw); return reply; }
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    mp_tool_reply geo_group_edit(mp_tool_geo_group_edit_settings settings) const { auto reply = mp_tool_geo_group_edit(raw, settings); check(raw); return reply; }
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    mp_tool_reply geo_group_use(mp_tool_geo_group_use_settings settings) const { auto reply = mp_tool_geo_group_use(raw, settings); check(raw); return reply; }
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    mp_tool_reply geo_group_ungroup(mp_tool_geo_group_ungroup_settings settings) const { auto reply = mp_tool_geo_group_ungroup(raw, settings); check(raw); return reply; }
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     mp_tool_reply mesh_groom(mp_tool_mesh_groom_settings settings) const { auto reply = mp_tool_mesh_groom(raw, settings); check(raw); return reply; }
     /// Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
@@ -83,10 +95,18 @@ public:
     mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
     /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
     mp_tool_reply selection_region(mp_tool_selection_region_settings settings) const { auto reply = mp_tool_selection_region(raw, settings); check(raw); return reply; }
+    /// Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+    mp_tool_reply objects_edit(mp_tool_objects_edit_settings settings = {}) const { auto reply = mp_tool_objects_edit(raw, settings); check(raw); return reply; }
+    /// Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+    mp_tool_reply scene_arrange(mp_tool_scene_arrange_settings settings) const { auto reply = mp_tool_scene_arrange(raw, settings); check(raw); return reply; }
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     mp_tool_reply uv_edit(mp_tool_uv_edit_settings settings) const { auto reply = mp_tool_uv_edit(raw, settings); check(raw); return reply; }
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
     mp_tool_reply uv_layout_image(mp_tool_uv_layout_image_settings settings) const { auto reply = mp_tool_uv_layout_image(raw, settings); check(raw); return reply; }
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    mp_tool_reply texture_set(mp_tool_texture_set_settings settings) const { auto reply = mp_tool_texture_set(raw, settings); check(raw); return reply; }
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    mp_tool_reply detail_bake(mp_tool_detail_bake_settings settings = {}) const { auto reply = mp_tool_detail_bake(raw, settings); check(raw); return reply; }
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     mp_tool_reply scene_reference_picture(mp_tool_scene_reference_picture_settings settings) const { auto reply = mp_tool_scene_reference_picture(raw, settings); check(raw); return reply; }
     /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
@@ -137,6 +157,12 @@ public:
     mp_tool_reply volume_bake(mp_tool_volume_bake_settings settings) const { auto reply = mp_tool_volume_bake(raw, settings); check(raw); return reply; }
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
     mp_tool_reply camera_edit(mp_tool_camera_edit_settings settings) const { auto reply = mp_tool_camera_edit(raw, settings); check(raw); return reply; }
+    /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    mp_tool_reply shape_key_edit(mp_tool_shape_key_edit_settings settings) const { auto reply = mp_tool_shape_key_edit(raw, settings); check(raw); return reply; }
+    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    mp_tool_reply face_slider_edit(mp_tool_face_slider_edit_settings settings) const { auto reply = mp_tool_face_slider_edit(raw, settings); check(raw); return reply; }
+    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+    mp_tool_reply mesh_paint_colors(mp_tool_mesh_paint_colors_settings settings) const { auto reply = mp_tool_mesh_paint_colors(raw, settings); check(raw); return reply; }
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
@@ -165,6 +191,14 @@ public:
     mp_tool_reply object_set_shape(mp_tool_object_set_shape_settings settings) const { auto reply = mp_tool_object_set_shape(raw, settings); check(raw); return reply; }
     /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
     mp_tool_reply surface_edit(mp_tool_surface_edit_settings settings) const { auto reply = mp_tool_surface_edit(raw, settings); check(raw); return reply; }
+    /// Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there.
+    mp_tool_reply modifier_shape(mp_tool_modifier_shape_settings settings) const { auto reply = mp_tool_modifier_shape(raw, settings); check(raw); return reply; }
+    /// Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+    mp_tool_reply modifier_limit(mp_tool_modifier_limit_settings settings) const { auto reply = mp_tool_modifier_limit(raw, settings); check(raw); return reply; }
+    /// Copy modifiers from one mesh object to others in one undo step. Reports what could not come along.
+    mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
+    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -259,7 +293,7 @@ public:
     mp_tool_reply object_add_lathe(mp_tool_object_add_lathe_settings settings) const { auto reply = mp_tool_object_add_lathe(raw, settings); check(raw); return reply; }
     /// Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines.
     mp_tool_reply object_add_3d_text(mp_tool_object_add_3d_text_settings settings) const { auto reply = mp_tool_object_add_3d_text(raw, settings); check(raw); return reply; }
-    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
     mp_tool_reply bake_maps(mp_tool_bake_maps_settings settings) const { auto reply = mp_tool_bake_maps(raw, settings); check(raw); return reply; }
     /// Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults.
     mp_tool_reply material_ray_portal(mp_tool_material_ray_portal_settings settings) const { auto reply = mp_tool_material_ray_portal(raw, settings); check(raw); return reply; }
@@ -277,7 +311,7 @@ public:
     mp_tool_reply rig_add_ik(mp_tool_rig_add_ik_settings settings) const { auto reply = mp_tool_rig_add_ik(raw, settings); check(raw); return reply; }
     /// Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
     mp_tool_reply shape_key_add(mp_tool_shape_key_add_settings settings) const { auto reply = mp_tool_shape_key_add(raw, settings); check(raw); return reply; }
-    /// Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
     mp_tool_reply shape_key_set_weight(mp_tool_shape_key_set_weight_settings settings) const { auto reply = mp_tool_shape_key_set_weight(raw, settings); check(raw); return reply; }
     /// Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.
     mp_tool_reply geo_nodes_create_scatter(mp_tool_geo_nodes_create_scatter_settings settings) const { auto reply = mp_tool_geo_nodes_create_scatter(raw, settings); check(raw); return reply; }

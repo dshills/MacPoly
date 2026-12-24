@@ -133,6 +133,10 @@ public extension DocumentSnapshot {
                 guard let control = faceControl(path) else { return "Missing Slider" }
                 let (x, y) = control.reach, both = x.lowerBound < x.upperBound && y.lowerBound < y.upperBound
                 return both ? "\(control.name) · \(path.channel.displayName)" : control.name
+            case .modifierNumber:
+                let label = objects[ObjectID(rawValue: path.owner)]?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?
+                    .numbers.first { $0.key == path.key }?.label
+                return "\(element ?? "Missing Modifier") · \(label ?? path.channel.displayName)"
             default: return [element, path.channel.displayName].compactMap { $0 }.joined(separator: " · ")
             }
         }
@@ -169,6 +173,7 @@ public extension DocumentSnapshot {
             case .shapeWeight: return host?.kind.meshData?.shapeKeys.first { $0.id.rawValue == path.element }?.name
             case .faceControlX, .faceControlY: return faceControl(path)?.name
             case .constraintInfluence: return host?.constraints.first { $0.id == path.element }?.name
+            case .modifierNumber: return host?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?.name
             default: return nil
             }
         }
@@ -256,6 +261,7 @@ public extension DocumentSnapshot {
             if path.channel == .shapeWeight { element = shape?.rawValue }
             if path.channel.isFaceControl { element = object.kind.meshData?.faceControls.first { $0.name == channel.element }?.id }
             if path.channel == .constraintInfluence { element = object.constraints.first { $0.name == channel.element }?.id }
+            if path.channel == .modifierNumber { element = object.kind.meshData?.modifiers.first { $0.name == channel.element }?.id.rawValue }
             if !path.channel.isObjectProperty {
                 guard let material = object.kind.meshData?.materialSlots.first ?? nil else { return .failure(missing) }
                 owner = material.rawValue

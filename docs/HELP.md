@@ -46,7 +46,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Physics:** Select a shape, open **Physics** and choose Falls, Obstacle, Cloth or Soft, then press **Simulate**. See [Make things fall, hang and drape](#make-things-fall-hang-and-drape).
 - **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
 - **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package**. Choose a parent folder and approve the listed losses. The background job creates a new `<name>_Delivery` folder with GLB, USDZ, OBJ and a SHA-256 manifest. Showcase adds the editable document and Beauty PNG in `<name>_ShowcaseBundle`. Existing destinations are never replaced. Cancel in the progress panel before publication. MacPoly finishes the current conversion step and discards the staged output.
-- **Native MCP Control (`macpoly mcp`):** **367 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`). Connect Claude, Codex, Cursor, Antigravity or another agent in **Settings → Agents**, then watch it build, pause it, or take over.
+- **Native MCP Control (`macpoly mcp`):** **369 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`). Connect Claude, Codex, Cursor, Antigravity or another agent in **Settings → Agents**, then watch it build, pause it, or take over.
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 
@@ -132,6 +132,10 @@ Drop pictures, models or projects on the window, or use the **File** menu.
 
 Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
 
+### Shape with modifiers
+
+**Add** in the Modifiers section shows every modifier as a picture of what it does. Use **Where** on its card to limit it to a selection, a painted area, a height, or the surroundings of another object. See [Modifiers and groups](MODIFIERS.md).
+
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
@@ -148,6 +152,17 @@ Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV
 
 Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
 
+### Color a shape without images
+
+Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors belong to the shape, so it needs no unwrapping. They suit low-poly game models and go along to GLB and FBX.
+
+- **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
+- Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
+- Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
+- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+
+For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
+
 ### Sculpt with stamps and face sets
 
 Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
@@ -163,6 +178,10 @@ Add a shape under **Shape Keys**, move its points, mirror it to the other side a
 ### Build materials from nodes
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
+
+### Share textures between objects
+
+Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
 
 ### Scripts
 

@@ -137,6 +137,7 @@ public extension AnimatedChannel {
         case .bevelWidth: "Bevel Width"
         case .thickness: "Thickness"
         case .deformFactor: "Deform Amount"
+        case .modifierNumber: "Modifier Setting"
         case .geometryInput: "Geometry Input"
         case .shaderInput: "Material Input"
         case .custom: "Custom Property"

@@ -20,7 +20,7 @@ struct StudioGuide: Equatable {
 
     enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, other }
 
-    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
+    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), area(gradient: Bool), human }
 
     enum Curve: Equatable { case drawing(points: Int, freehand: Bool), adjusting, editing(CurveSituation) }
 
@@ -32,6 +32,10 @@ struct StudioGuide: Equatable {
         var subject: Subject = .nothing
         var sceneIsEmpty = false
         var toolPreview: String?
+        /// False for a tool without a number to drag or type.
+        var toolTakesValue = true
+        /// The tool has choices in the panel.
+        var toolHasChoices = false
         /// The number of points clicked while the knife is out.
         var knifePoints: Int?
         /// What releasing the outline does, while a sculpt outline tool is out.
@@ -63,11 +67,15 @@ struct StudioGuide: Equatable {
 
     var steps: [Step]
 
+    /// "1 edge" or "6 edges".
+    static func count(_ number: Int, _ word: String) -> String { "\(number) \(word)\(number == 1 ? "" : "s")" }
+
     init(_ now: Situation) {
         func command(_ text: String, _ id: String) -> Step { Step(text, key: now.shortcut(id), command: id) }
 
         if let tool = now.toolPreview {
-            steps = [Step("Move the pointer or type a value to set \(tool)"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+            steps = [Step(now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
+                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
         } else if let points = now.knifePoints {
             let text = points == 0 ? "Click a point, edge or face where the cut starts"
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
@@ -172,6 +180,8 @@ struct StudioGuide: Equatable {
             return [Step(verb), command("Add Key", "animate.insertKey"), Step("Done", key: "⎋")]
         case .weights(let gradient):
             return [Step(gradient ? "Drag from full weight to no weight" : "Drag on the skin to paint. Hold Command and click to choose a bone"), Step("Done", key: "⎋")]
+        case .area(let gradient):
+            return [Step(gradient ? "Drag from inside the area to outside it" : "Drag on the mesh to paint the area"), Step("Done", key: "⎋")]
         case .human: return [Step("Drag each dot into the middle of its joint, then choose Add Rig"), Step("Cancel", key: "⎋")]
         }
     }
