@@ -19,9 +19,15 @@ struct FittingBody {
     let crotch: Double, trunk: Double
     /// From the soles to the crown.
     let height: Double
+    let headBone: Int
+    /// The shape of the head, and the points of the hair on it, for a hat.
+    let skull: HairHead?, hair: [V]
 
-    init(_ mesh: MeshHandle, binding: MeshSkinBinding, rig: SkeletonResource, world: simd_double4x4) throws {
+    init(_ mesh: MeshHandle, binding: MeshSkinBinding, rig: SkeletonResource, world: simd_double4x4, skull: HairHead? = nil, hair: [V] = []) throws {
+        self.skull = skull
+        self.hair = hair
         let bones = try HumanBones(rig), rest = rig.restWorldMatrices(), back = world.inverse
+        headBone = rig.joints.firstIndex { $0.id == bones.head } ?? 0
         func place(_ id: JointID) -> V { back.transformPoint(rest[id]?.transformPoint(.zero) ?? .zero) }
         func below(_ first: [JointID]) -> Set<Int> {
             var all = Set(first)
@@ -169,9 +175,12 @@ extension Garment {
         func tall(_ p: V) -> Double { simd_dot(p, up) }
         func nearest(_ limbs: [[V]], _ p: V) -> [V] { simd_distance(p, limbs[0][1]) < simd_distance(p, limbs[1][1]) ? limbs[0] : limbs[1] }
         switch kind {
-        case .shirt:
-            let lean = simd_normalize(up + body.forward * 0.15), collar = body.collar(square: lean)
-            let reach = 0.16 + sleeves * 1.72, hem = body.crotch + body.trunk * (0.12 - 0.10 * (length - 1))
+        case .shirt, .jacket:
+            let isJacket = kind == .jacket, lean = simd_normalize(up + body.forward * 0.15)
+            var collar = body.collar(square: lean)
+            // A jacket starts a little lower than a shirt, whose collar looks out.
+            if isJacket { collar.place -= lean * (u * 0.003) }
+            let reach = 0.16 + sleeves * (isJacket ? 1.75 : 1.72), hem = body.crotch + body.trunk * ((isJacket ? 0.115 : 0.12) - (isJacket ? 0.20 : 0.10) * (length - 1))
             return { p, arm, _ in
                 let limb = nearest(body.arms, p), size = simd_distance(limb[0], limb[1])
                 var t = FittingBody.along(limb, p)
@@ -191,13 +200,24 @@ extension Garment {
                 if leg < 0.5 { t = min(t, 0.2) }
                 return max((t - reach) * size, tall(p) - waist)
             }
+        case .boots:
+            let reach = 2 - 0.62 * length
+            return { p, _, leg in
+                guard leg > 0.5 else { return u }
+                let limb = nearest(body.legs, p)
+                return (reach - FittingBody.along(limb, p)) * simd_distance(limb[1], limb[2])
+            }
+        case .hat:
+            guard let line = body.skull.map(HatLine.init) else { return { _, _, _ in u } }
+            return { p, _, _ in -line.height(p) }
         }
     }
 
     /// Cuts the piece out of the body, moves it outward and finishes its edges.
     func fitted(to body: FittingBody, over worn: [FittedGarment] = []) throws -> FittedGarment {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
-        let u = body.height
+        if kind == .hat { return try fittedHat(to: body) }
+        let u = body.height, isTop = kind == .shirt || kind == .jacket
         let place = cut(body)
         var side = body.points.indices.map { place(body.points[$0], body.arm[$0], body.leg[$0]) }, slid = [Int: (Int, Double)]()
         struct Edge: Hashable { let a, b: Int; init(_ a: Int, _ b: Int) { self.a = min(a, b); self.b = max(a, b) } }
@@ -273,18 +293,27 @@ extension Garment {
         let least = u * (0.006 + 0.004 * looseness), room = least + u * 0.012 * looseness, skin = points
         // What is worn already lies between the skin and this piece.
         let under = ClothSearch(worn.map { ($0.points, $0.faces) }, cell: u * 0.03)
-        var below = worn.isEmpty ? [Double](repeating: 0, count: points.count) : points.indices.map { under.reach(from: skin[$0], along: normals[$0], within: u * 0.08) }
+        var below = worn.isEmpty ? [Double](repeating: 0, count: points.count) : points.indices.map { i in
+            // Only a shirt hangs far from the body. Anywhere else, cloth that far out belongs to the other leg or the shoulder.
+            let isWaist = isTop && body.shares(pulls[i]).arm < 0.5 && simd_dot(skin[i], body.up) < body.crotch + body.trunk * 0.7
+            return under.reach(from: skin[i], along: normals[i], within: u * (isWaist ? 0.08 : 0.03))
+        }
         var near = around.map { $0.sorted() }
         // The edge of a band below must not cut through, so the room it needs reaches a little further.
         if !worn.isEmpty {
             let size = Self.usualEdge(faces, points)
             for _ in 0..<max(1, min(4, Int((u * 0.025 / size).rounded()))) { below = below.indices.map { i in near[i].reduce(below[i]) { max($0, below[$1]) } } }
         }
-        // The hem of a shirt stands off a little, which leaves room for thighs that are drawn up.
-        if kind == .shirt { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) < -0.5 { for i in loop { below[i] += u * 0.006 } } }
+        // The hem of a shirt or jacket stands off a little, which leaves room for thighs that are drawn up.
+        if isTop { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) < -0.5 { for i in loop { below[i] += u * (kind == .jacket ? 0.012 : 0.006) } } }
+        if kind == .jacket { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) > 0.5 { for i in loop { below[i] += u * 0.002 } } }
         for i in onEdge { near[i] = near[i].filter { onEdge.contains($0) && (after[i] == $0 || after[$0] == i) } }
         for i in points.indices { points[i] += normals[i] * (room + below[i]) }
-        if kind == .shirt { hang(&points, body) }
+        if isTop { hang(&points, body) }
+        // A boot stands on the ground that the foot stood on.
+        let floor = kind == .boots ? body.points.map { simd_dot($0, body.up) }.min()! : -.infinity
+        func stand(_ p: V) -> V { p + body.up * max(0, floor - simd_dot(p, body.up)) }
+        if kind == .boots { points = points.map(stand) }
         for _ in 0..<max(4, min(24, Int((u * 0.16 / Self.usualEdge(faces, skin)).rounded()))) {
             let old = points
             for i in points.indices where !near[i].isEmpty {
@@ -292,12 +321,16 @@ extension Garment {
                 var p = old[i] + (middle - old[i]) * 0.5
                 let out = simd_dot(p - skin[i], normals[i])
                 if out < least + below[i] { p += normals[i] * (least + below[i] - out) }
-                points[i] = p
+                points[i] = kind == .boots ? stand(p) : p
             }
         }
 
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
+        if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
+        if kind == .jacket {
+            result.paint(result.points.map { p in simd_dot(p - body.neck, body.forward) < 0 ? u : abs(simd_dot(p - body.neck, body.across)) - u * 0.0065 })
+        }
         result.dropLoosePoints()
         result.splitBentFaces()
         return result
@@ -361,7 +394,7 @@ extension Garment {
     /// A band around an edge, thicker than the cloth, that turns inward and ends just above the skin.
     private func finish(_ loop: [Int], _ way: V, skin: [V], normals: [V], height u: Double, body: FittingBody, into cloth: inout FittedGarment) {
         let n = loop.count
-        let thick = u * 0.0035, wide = u * (kind == .shirt && simd_dot(way, body.up) > 0.5 ? 0.017 : 0.014), inside = u * 0.0015
+        let thick = u * 0.0035, wide = u * (simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * 0.0015
         // The far end of the band bends with the skin that it lies over, not with the skin at the cut.
         let further = Dictionary(uniqueKeysWithValues: loop.map { ($0, body.pull(near: skin[$0] + way * wide) ?? cloth.pulls[$0]) })
         func row(_ isFar: Bool, _ place: (Int) -> V) -> [Int] {
@@ -398,6 +431,17 @@ extension FittedGarment {
         let fields = pieces.map { $0.cut(body) }
         let deep = points.indices.map { i in let share = body.shares(pulls[i]); return -depth - fields.map { $0(points[i], share.arm, share.leg) }.min()! }
         keep(deep)
+        // An edge that the band of the outer piece covers all around is never seen, such as a cuff inside a sleeve.
+        var leader = Array(points.indices), seen = Set<Int>()
+        func top(_ i: Int) -> Int { var i = i; while leader[i] != i { leader[i] = leader[leader[i]]; i = leader[i] }; return i }
+        for face in faces { for i in face.dropFirst() { leader[top(i)] = top(face[0]) } }
+        for i in Set(faces.joined()) {
+            let share = body.shares(pulls[i])
+            if fields.map({ $0(points[i], share.arm, share.leg) }).min()! > body.height * 0.0155 { seen.insert(top(i)) }
+        }
+        let shown = faces.map { seen.contains(top($0[0])) }
+        slots = zip(slots, shown).filter(\.1).map(\.0)
+        faces = zip(faces, shown).filter(\.1).map(\.0)
         dropLoosePoints()
     }
 
@@ -423,6 +467,34 @@ extension FittedGarment {
             if part.count > 2 { kept.append(part); parts.append(slot) }
         }
         faces = kept
+        slots = parts
+    }
+
+    /// Everything where the value is below zero becomes trim. Faces are cut there.
+    mutating func paint(_ value: [Double]) {
+        var between = [SIMD2<Int>: Int](), all = [[Int]](), parts = [UInt32]()
+        for (face, slot) in zip(faces, slots) {
+            guard face.contains(where: { value[$0] < 0 }) else { all.append(face); parts.append(slot); continue }
+            var low = [Int](), high = [Int]()
+            for k in face.indices {
+                let a = face[k], b = face[(k + 1) % face.count]
+                if value[a] <= 0 { low.append(a) }
+                if value[a] >= 0 { high.append(a) }
+                guard value[a] * value[b] < 0 else { continue }
+                let edge = SIMD2(min(a, b), max(a, b))
+                if between[edge] == nil {
+                    let t = min(0.98, max(0.02, value[edge.x] / (value[edge.x] - value[edge.y])))
+                    between[edge] = points.count
+                    points.append(points[edge.x] + (points[edge.y] - points[edge.x]) * t)
+                    pulls.append(Garment.mix(pulls[edge.x], pulls[edge.y], t))
+                }
+                low.append(between[edge]!)
+                high.append(between[edge]!)
+            }
+            if low.count > 2 { all.append(low); parts.append(1) }
+            if high.count > 2 { all.append(high); parts.append(slot) }
+        }
+        faces = all
         slots = parts
     }
 

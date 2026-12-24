@@ -10,7 +10,7 @@ final class OutfitMotionTests: XCTestCase {
         var scene = DocumentSnapshot.makeEmpty()
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
         try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
-        try run(scene.dressCommand([Garment(.shirt), Garment(.trousers)], on: id).command)
+        try run(scene.dressCommand(Garment.Kind.allCases.map { Garment($0) }, on: id).command)
         let found = try OutfitCheck.findings(for: id, every: every, in: scene)
         for f in found { print("POKE \(detail) \(build)", f.clip, f.under, "through", f.piece, f.bone, "frame \(f.frame)", String(format: "%.1f mm", f.depth * 1000), "\(f.count) of \(f.places)") }
         print("POKES \(detail) \(build) \(found.count) of \(moves.count) clips", String(format: "%.1f s", Date().timeIntervalSince(start)))
@@ -19,4 +19,7 @@ final class OutfitMotionTests: XCTestCase {
 
     func testLowPolyClothesCoverEveryMove() throws { for build in CharacterBody.Build.allCases { try check(build, .lowPoly, moves: HumanMove.allCases, every: 3) } }
     func testDetailedClothesCoverEveryMove() throws { try check(.hero, .medium, moves: HumanMove.allCases, every: 12) }
+    func testDetailedClothesCoverOtherBuilds() throws {
+        for build in [CharacterBody.Build.tall, .small, .stocky, .realistic] { try check(build, .medium, moves: [.run, .jump, .attack, .backFlip, .bowShot, .rifleReload, .swordSlash], every: 9) }
+    }
 }

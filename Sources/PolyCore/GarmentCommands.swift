@@ -23,7 +23,13 @@ public extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")
         }
         guard Set(pieces.map(\.kind)).count == pieces.count else { throw PolyCoreError.invalidOperation("Choose each piece of clothing once.") }
-        let form = try FittingBody(body, binding: binding, rig: rig, world: matrix(of: wearer, asSeenBy: rig))
+        let world = matrix(of: wearer, asSeenBy: rig), locks = hair(on: wearer), hasHat = pieces.contains { $0.kind == .hat }
+        // Hair as it lies in the space of the figure.
+        let strands = !hasHat ? [] : locks.map { id -> [(id: UInt64, place: SIMD3<Double>)] in
+            let into = world.inverse * matrix(of: id, asSeenBy: rig)
+            return (objects[id]?.kind.meshData).flatMap { meshes[$0.meshID] }?.vertices.map { ($0.id, into.transformPoint(SIMD3(pgVec3d: $0.position))) } ?? []
+        }
+        let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) })
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
         var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment]()
         let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
@@ -35,7 +41,7 @@ public extension DocumentSnapshot {
         for (order, piece) in pieces.enumerated() {
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
             var fit = worn[order]
-            fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * 0.014)
+            fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * (piece.kind == .shirt ? 0.008 : 0.010))
             // Skin that ends under the cloth keeps the materials of the body.
             let skin = under.skin[order], colors = Set(skin?.slots ?? []).sorted()
             if let skin {
@@ -75,6 +81,13 @@ public extension DocumentSnapshot {
             result.append((piece.kind, id, fit.faces.reduce(0) { $0 + $1.count - 2 }))
         }
         commands += hiding(under.points, on: wearer, data)
+        // Hair inside a hat is left out as well.
+        let line = hasHat ? form.skull.map(HatLine.init) : nil
+        for (i, id) in locks.enumerated() {
+            guard let data = objects[id]?.kind.meshData else { continue }
+            let inside = line.map { line in strands[i].filter { line.height($0.place) > form.height * 0.012 }.map(\.id) } ?? []
+            commands += hiding(Set(inside), on: id, data)
+        }
         return (.batch(commands: commands, label: label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")), result)
     }
 
