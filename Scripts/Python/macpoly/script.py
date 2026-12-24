@@ -355,10 +355,11 @@ class Scene(Commands):
 
 
 @contextmanager
-def script(label: str, needs: Sequence[str]) -> Iterator[Scene]:
+def script(label: str, needs: Sequence[str] = ()) -> Iterator[Scene]:
     """Opens the project MacPoly started this script for.
 
     `label` names the undo step. `needs` lists permissions, such as "mesh.edit".
+    Leave it out, and MacPoly works the list out from the script.
     """
     unknown = set(needs) - set(PERMISSIONS)
     if unknown:
@@ -368,7 +369,8 @@ def script(label: str, needs: Sequence[str]) -> Iterator[Scene]:
         raise SystemExit("Run this script in MacPoly, or with: macpoly script run <script> --project <project> --preview")
     connection = _Connection(path)
     try:
-        opened = connection.call("session.open", {"token": token, "protocol": PROTOCOL, "client": "python", "permissions": list(needs)})
+        asked = {"permissions": list(needs)} if needs else {}
+        opened = connection.call("session.open", {"token": token, "protocol": PROTOCOL, "client": "python", **asked})
         yield Scene(connection, opened["project"])
         connection.call("session.finish", {"label": label})
     except (ScriptError, LookupError, TypeError) as error:

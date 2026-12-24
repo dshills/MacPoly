@@ -1,7 +1,7 @@
 import random
 import macpoly
 
-with macpoly.script("Ten crates", needs=["document.edit", "mesh.edit", "material.edit", "modifier.edit"]) as scene:
+with macpoly.script("Ten crates") as scene:
     for i in range(10):
         size = random.uniform(0.6, 1.1)
         crate = scene.add(f"Crate {i + 1}", "cube", position=(i % 5 * 1.5, size / 2, i // 5 * 1.5),

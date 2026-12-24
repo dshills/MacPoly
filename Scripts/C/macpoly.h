@@ -93,7 +93,8 @@ mp_parts mp_vertices(const int *numbers, size_t count);
 extern const mp_parts MP_ALL;         /* The whole mesh. */
 extern const mp_parts MP_LAST_RESULT; /* What the previous operation on the object made. */
 
-/* The script. `needs` joins permissions with |. Ask only for what the script needs. */
+/* The script. `needs` joins permissions with |. Ask only for what the script needs.
+   With 0, MacPoly works that out from the script. */
 mp_scene *mp_open(unsigned needs);
 int mp_finish(mp_scene *scene, const char *label);
 bool mp_failed(const mp_scene *scene);

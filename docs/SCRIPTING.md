@@ -18,9 +18,11 @@ You can edit a saved script in another app. Run always uses the newest version. 
 
 ## What scripts may do
 
-A script asks for each kind of access, and MacPoly shows you the list. This covers the project only. A script is a full program that can read and change files on your Mac, so run only scripts you trust. MacPoly asks once before it runs a file you opened.
+MacPoly reads what a script will need from its text and asks you once, before it runs. What you allow covers the project only. A script is a full program that can read and change files on your Mac, so run only scripts you trust. MacPoly asks once before it runs a file you opened.
 
 Safe mode in **Edit → Extensions…** also stops scripts.
+
+A script can also hold the list itself, as the examples below do. Then it gets exactly that list. Write it out in the opening call, such as `needs=["document.edit", "mesh.edit"]`, and not as something the script works out, because MacPoly shows it before anything runs. Whatever is not on the list stops the script, nothing changes, and the message names all that is missing.
 
 ## Sizes, turns and colors
 

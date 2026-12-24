@@ -106,7 +106,7 @@ extension ScriptRunner {
         }
         let start = chain.start(libraries: sandbox.libraries, folder: folder.url)
         let result = try run({ try sandbox.program(start, for: .running(socket: $0)) }, snapshot: snapshot, selection: selection, label: label,
-                             services: services, tools: tools, approve: approve, output: note, watch: watch)
+                             services: services, tools: tools, needs: ScriptNeeds(text: text, language: language), approve: approve, output: note, watch: watch)
         return ended(result)
     }
 

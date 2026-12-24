@@ -421,7 +421,9 @@ impl Fields for Open<'_> {
         out.field("token", &self.0);
         out.field("protocol", &PROTOCOL);
         out.field("client", &"rust");
-        out.field("permissions", &self.1);
+        if !self.1.is_empty() {
+            out.field("permissions", &self.1);
+        }
     }
 }
 struct Label<'a>(&'a str);
@@ -437,7 +439,8 @@ fn text(fields: &dyn Fields) -> String {
 }
 
 /// Opens the project MacPoly started this program for and calls `work`. The
-/// label names the undo step.
+/// label names the undo step. With an empty list, MacPoly works out from the
+/// script what it needs.
 pub fn try_run(label: &str, needs: &[Permission], work: impl FnOnce(&Scene) -> Result<()>) -> Result<()> {
     let (Ok(path), Ok(token)) = (std::env::var("MACPOLY_SOCKET"), std::env::var("MACPOLY_TOKEN")) else {
         return Err("Run this script in MacPoly, or with: macpoly script run <script> --project <project> --preview".into());

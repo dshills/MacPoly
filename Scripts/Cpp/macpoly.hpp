@@ -161,4 +161,7 @@ template <class Work> int run(const std::string &label, unsigned needs, Work wor
     return status;
 }
 
+/// Without a list, MacPoly works out from the script what it needs.
+template <class Work> int run(const std::string &label, Work work) { return run(label, 0u, work); }
+
 } // namespace macpoly

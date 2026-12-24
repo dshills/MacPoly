@@ -1,6 +1,6 @@
 import macpoly
 
-with macpoly.script("Light and picture", needs=["document.edit", "material.edit", "tools.run"]) as scene:
+with macpoly.script("Light and picture") as scene:
     scene.add("Floor", "plane", size=(20, 0, 20))
     ball = scene.add("Ball", "sphere", position=(0, 1, 0))
     ball.set_material(scene.add_material("Red", base_color=(0.8, 0.1, 0.1), roughness=0.3))

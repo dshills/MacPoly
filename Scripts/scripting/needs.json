@@ -1,0 +1,739 @@
+[
+ {
+  "name": "The list a script holds",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\", needs=[\"document.edit\", \"mesh.read\", \"mesh.edit\", \"material.edit\", \"modifier.edit\"]) as scene:\n    box = scene.add(\"Box\", \"cube\", position=(0, 1, 0))\n    points, faces = box.mesh.read()\n    box.mesh.inset(0.1, faces=[0])\n    box.modifiers.bevel(width=0.01)\n    box.set_material(scene.add_material(\"Red\", base_color=(1, 0, 0)))\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    box = scene.add(\"Box\", \"cube\", position=(0, 1, 0))\n    points, faces = box.mesh.read()\n    box.mesh.inset(0.1, faces=[0])\n    box.modifiers.bevel(width=0.01)\n    box.set_material(scene.add_material(\"Red\", base_color=(1, 0, 0)))\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\", needs=[\"document.edit\"]) as scene:\n    box = scene.add(\"Box\", \"cube\", position=(0, 1, 0))\n    points, faces = box.mesh.read()\n    box.mesh.inset(0.1, faces=[0])\n    box.modifiers.bevel(width=0.01)\n    box.set_material(scene.add_material(\"Red\", base_color=(1, 0, 0)))\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    scene.tools.environment_set(preset=\"studio\")\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\", needs=[\"document.edit\"]) as scene:\n    # scene.tools.render_frame() and needs=[\"tools.run\"]\n    print(\"tools.run, box.mesh.inset(1)\")\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    # scene.tools.render_frame() and needs=[\"tools.run\"]\n    print(\"tools.run, box.mesh.inset(1)\")\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "The list a script holds",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", [\"document.edit\", \"mesh.read\", \"mesh.edit\", \"material.edit\", \"modifier.edit\"], async (scene) => {\n  const box = await scene.add(\"Box\", \"cube\", { position: [0, 1, 0] });\n  const { points } = await box.mesh.read();\n  await box.mesh.inset(all, { thickness: 0.1 });\n  await box.addBevel({ width: 0.01 });\n  await box.setMaterial(await scene.addMaterial(\"Red\", { baseColor: [1, 0, 0] }));\n});\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  const box = await scene.add(\"Box\", \"cube\", { position: [0, 1, 0] });\n  const { points } = await box.mesh.read();\n  await box.mesh.inset(all, { thickness: 0.1 });\n  await box.addBevel({ width: 0.01 });\n  await box.setMaterial(await scene.addMaterial(\"Red\", { baseColor: [1, 0, 0] }));\n});\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", [\"document.edit\"], async (scene) => {\n  const box = await scene.add(\"Box\", \"cube\", { position: [0, 1, 0] });\n  const { points } = await box.mesh.read();\n  await box.mesh.inset(all, { thickness: 0.1 });\n  await box.addBevel({ width: 0.01 });\n  await box.setMaterial(await scene.addMaterial(\"Red\", { baseColor: [1, 0, 0] }));\n});\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  await scene.tools.environmentSet({ preset: \"studio\" });\n});\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", [\"document.edit\"], async (scene) => {\n  // scene.tools().tool(\"x\") RunTools \"tools.run\"\n  console.log(\"tools.run\", `scene.tools.x() ${1 + 1}`);\n});\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  // scene.tools().tool(\"x\") RunTools \"tools.run\"\n  console.log(\"tools.run\", `scene.tools.x() ${1 + 1}`);\n});\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "The list a script holds",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build, macpoly.EditDocument, macpoly.ReadMesh, macpoly.EditMesh, macpoly.EditMaterial, macpoly.EditModifier)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tbox, err := scene.Add(\"Box\", \"cube\")\n\tshape, err := box.Mesh().Read()\n\terr = box.Mesh().Inset(macpoly.All, macpoly.InsetSettings{Thickness: 0.1})\n\t_, err = box.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.01)})\n\tred, err := scene.AddMaterial(\"Red\", macpoly.MaterialSettings{})\n\treturn nil\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tbox, err := scene.Add(\"Box\", \"cube\")\n\tshape, err := box.Mesh().Read()\n\terr = box.Mesh().Inset(macpoly.All, macpoly.InsetSettings{Thickness: 0.1})\n\t_, err = box.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.01)})\n\tred, err := scene.AddMaterial(\"Red\", macpoly.MaterialSettings{})\n\treturn nil\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build, macpoly.EditDocument)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tbox, err := scene.Add(\"Box\", \"cube\")\n\tshape, err := box.Mesh().Read()\n\terr = box.Mesh().Inset(macpoly.All, macpoly.InsetSettings{Thickness: 0.1})\n\t_, err = box.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.01)})\n\tred, err := scene.AddMaterial(\"Red\", macpoly.MaterialSettings{})\n\treturn nil\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tscene.Tools().EnvironmentSet(macpoly.EnvironmentSetSettings{})\n\treturn nil\n}\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build, macpoly.EditDocument)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\t// scene.tools().tool(\"x\") RunTools \"tools.run\"\n\tfmt.Println(`tools.run macpoly.RunTools scene.Tools()`)\n\treturn nil\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\t// scene.tools().tool(\"x\") RunTools \"tools.run\"\n\tfmt.Println(`tools.run macpoly.RunTools scene.Tools()`)\n\treturn nil\n}\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "The list a script holds",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[Permission::EditDocument, Permission::ReadMesh, Permission::EditMesh, Permission::EditMaterial, Permission::EditModifier], |scene| {\n        let cube = scene.add(\"Box\", \"cube\")?;\n        let (points, faces) = cube.read_mesh()?;\n        cube.edit(Parts::All, &Inset { thickness: 0.1, ..Default::default() })?;\n        cube.add_modifier(&BevelModifier { width: Some(0.01), ..Default::default() })?;\n        cube.set_material(&scene.add_material(\"Red\", MaterialSettings::default())?)?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[], |scene| {\n        let cube = scene.add(\"Box\", \"cube\")?;\n        let (points, faces) = cube.read_mesh()?;\n        cube.edit(Parts::All, &Inset { thickness: 0.1, ..Default::default() })?;\n        cube.add_modifier(&BevelModifier { width: Some(0.01), ..Default::default() })?;\n        cube.set_material(&scene.add_material(\"Red\", MaterialSettings::default())?)?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[Permission::EditDocument], |scene| {\n        let cube = scene.add(\"Box\", \"cube\")?;\n        let (points, faces) = cube.read_mesh()?;\n        cube.edit(Parts::All, &Inset { thickness: 0.1, ..Default::default() })?;\n        cube.add_modifier(&BevelModifier { width: Some(0.01), ..Default::default() })?;\n        cube.set_material(&scene.add_material(\"Red\", MaterialSettings::default())?)?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[], |scene| {\n        scene.tools().environment_set(EnvironmentSetSettings::default())?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[Permission::EditDocument], |scene| {\n        // scene.tools().tool(\"x\") RunTools \"tools.run\"\n        println!(\"{}\", r#\"tools.run \"scene.tools()\" \"#);\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[], |scene| {\n        // scene.tools().tool(\"x\") RunTools \"tools.run\"\n        println!(\"{}\", r#\"tools.run \"scene.tools()\" \"#);\n        Ok(())\n    });\n}\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "The list a script holds",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", macpoly::EditDocument | macpoly::ReadMesh | macpoly::EditMesh | macpoly::EditMaterial | macpoly::EditModifier, [](macpoly::Scene &scene) {\n        auto box = scene.add(\"Box\", \"cube\");\n        auto shape = box.read_mesh();\n        box.inset(macpoly::All, {.thickness = 0.1});\n        box.add_bevel({.width = 0.01});\n        box.set_material(scene.add_material(\"Red\"));\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", [](macpoly::Scene &scene) {\n        auto box = scene.add(\"Box\", \"cube\");\n        auto shape = box.read_mesh();\n        box.inset(macpoly::All, {.thickness = 0.1});\n        box.add_bevel({.width = 0.01});\n        box.set_material(scene.add_material(\"Red\"));\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        auto box = scene.add(\"Box\", \"cube\");\n        auto shape = box.read_mesh();\n        box.inset(macpoly::All, {.thickness = 0.1});\n        box.add_bevel({.width = 0.01});\n        box.set_material(scene.add_material(\"Red\"));\n    });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", [](macpoly::Scene &scene) {\n        scene.tools().environment_set({.preset = \"studio\"});\n    });\n}\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        // scene.tools().tool(\"x\") RunTools \"tools.run\"\n        std::puts(R\"(RunTools \"scene.tools()\" )\");\n    });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", [](macpoly::Scene &scene) {\n        // scene.tools().tool(\"x\") RunTools \"tools.run\"\n        std::puts(R\"(RunTools \"scene.tools()\" )\");\n    });\n}\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "The list a script holds",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(MP_EDIT_DOCUMENT | MP_READ_MESH | MP_EDIT_MESH | MP_EDIT_MATERIAL | MP_EDIT_MODIFIER);\n    mp_object box = mp_add(scene, \"Box\", \"cube\");\n    mp_mesh shape = mp_read_mesh(box);\n    mp_inset(box, MP_ALL, (mp_inset_settings){.thickness = 0.1});\n    mp_add_bevel(box, (mp_bevel_modifier){.width = mp_num(0.01)});\n    mp_set_material(box, mp_add_material(scene, \"Red\", (mp_material_settings){0}));\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No list, so its calls say what it needs",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    mp_object box = mp_add(scene, \"Box\", \"cube\");\n    mp_mesh shape = mp_read_mesh(box);\n    mp_inset(box, MP_ALL, (mp_inset_settings){.thickness = 0.1});\n    mp_add_bevel(box, (mp_bevel_modifier){.width = mp_num(0.01)});\n    mp_set_material(box, mp_add_material(scene, \"Red\", (mp_material_settings){0}));\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list that is too short",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);\n    mp_object box = mp_add(scene, \"Box\", \"cube\");\n    mp_mesh shape = mp_read_mesh(box);\n    mp_inset(box, MP_ALL, (mp_inset_settings){.thickness = 0.1});\n    mp_add_bevel(box, (mp_bevel_modifier){.width = mp_num(0.01)});\n    mp_set_material(box, mp_add_material(scene, \"Red\", (mp_material_settings){0}));\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": [
+   "mesh.read",
+   "mesh.edit",
+   "material.edit",
+   "modifier.edit"
+  ]
+ },
+ {
+  "name": "Tools",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    mp_tool_environment_set(scene, (mp_environment_set_settings){.preset = \"studio\"});\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "tools.run"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);\n    /* mp_tool_render_frame(scene); MP_RUN_TOOLS */\n    puts(\"MP_RUN_TOOLS mp_tool(scene)\");\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Comments and texts do not count without a list",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    /* mp_tool_render_frame(scene); MP_RUN_TOOLS */\n    puts(\"MP_RUN_TOOLS mp_tool(scene)\");\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A list with a name",
+  "language": "py",
+  "script": "import macpoly\n\nwanted = [\"document.edit\",\n          \"mesh.edit\"]\nwith macpoly.script(\"Test\", needs=wanted) as scene:\n    scene.add(\"Box\")\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with the name needs",
+  "language": "py",
+  "script": "import macpoly\n\nneeds = [\"document.edit\", \"mesh.edit\"]\nwith macpoly.script(\"Test\", needs=needs) as scene:\n    scene.add(\"Box\")\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with a name",
+  "language": "ts",
+  "script": "import { run } from \"macpoly\";\n\nconst needs = [\"document.edit\", \"mesh.edit\"] as const;\nawait run(\"Test\", needs, async (scene) => { await scene.add(\"Box\", \"cube\"); });\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with a name",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    let needs = [\n        Permission::EditDocument,\n        Permission::EditMesh,\n    ];\n    run(\"Test\", &needs, |scene| scene.add(\"Box\", \"cube\").map(|_| ()));\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with a name",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\nusing namespace macpoly;\n\nint main() {\n    const auto needs = EditDocument | EditMesh;\n    return run(\"Test\", needs, [&](Scene &scene) { scene.add(\"Box\", \"cube\"); });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with a name",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    unsigned needs = MP_EDIT_DOCUMENT | MP_EDIT_MESH;\n    mp_scene *scene = mp_open(needs);\n    mp_add(scene, \"Box\", \"cube\");\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list from many names cannot be read",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build, wanted()...)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\t_, err := scene.Add(\"Box\", \"cube\")\n\treturn err\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list worked out while it runs",
+  "language": "py",
+  "script": "import macpoly, sys\n\nwith macpoly.script(\"Test\", needs=sys.argv[1:]) as scene:\n    scene.add(\"Box\")\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list that grows",
+  "language": "py",
+  "script": "import macpoly\n\nneeds = [\"document.edit\"]\nneeds.append(\"tools\" + \".run\")\nwith macpoly.script(\"Test\", needs=needs) as scene:\n    scene.add(\"Box\")\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list with one part worked out",
+  "language": "ts",
+  "script": "import { run } from \"macpoly\";\n\nawait run(\"Test\", [\"document.edit\", more()], async (scene) => { await scene.add(\"Box\", \"cube\"); });\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list worked out while it runs",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &wanted(), |scene| scene.add(\"Box\", \"cube\").map(|_| ()));\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list worked out while it runs",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", 1u << 3, [](macpoly::Scene &scene) { scene.add(\"Box\", \"cube\"); });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "A list worked out while it runs",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(int count, char **words) {\n    mp_scene *scene = mp_open(~0u);\n    mp_add(scene, \"Box\", \"cube\");\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "No opening call",
+  "language": "py",
+  "script": "import helper\n\nhelper.build()\n",
+  "permissions": [],
+  "certain": false,
+  "written": true,
+  "missing": []
+ },
+ {
+  "name": "Commands by name",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    scene.command(\"volume.add\", name=\"Fog\", kind=\"fog\")\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "A command worked out while it runs",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    for name in names:\n        scene.command(name)\n",
+  "permissions": [],
+  "certain": false,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Code inside a text counts",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    print(f\"{len(scene.objects())} objects\")\n",
+  "permissions": [
+   "document.read"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Code inside a text counts",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  console.log(`${(await scene.objects()).length} objects`);\n});\n",
+  "permissions": [
+   "document.read"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Moving and reading a place",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    box = scene.find(\"Box\")\n    box.position = (0, 1, 0)\n",
+  "permissions": [
+   "document.read",
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Other things called add, split and find",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    seen = set()\n    seen.add(1)\n    \"a b\".split(\" \")\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Other things called add, split and map",
+  "language": "ts",
+  "script": "import { all, run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  const seen = new Set();\n  seen.add(1);\n  \"a/b\".split(\"/\").find((x) => /[\"(]/.test(x));\n});\n",
+  "permissions": [],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Changing a material",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    oak = scene.find_material(\"Oak\")\n    oak.set(roughness=0.5)\n",
+  "permissions": [
+   "material.read",
+   "material.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Commands under their own names",
+  "language": "go",
+  "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"Test\", build)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tmade, err := scene.VolumeAdd(macpoly.VolumeAddFields{ID: macpoly.NewID()})\n\treturn nil\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Commands under their own names",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[], |scene| {\n        let first = 'a';\n        scene.volume_add(VolumeAddFields::default())?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Commands under their own names",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    mp_cmd_materials_list(scene, (mp_materials_list_fields){0});\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "material.read"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ }
+]

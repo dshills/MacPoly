@@ -483,7 +483,7 @@ mp_scene *mp_open(unsigned needs) {
     mp_put_text(&w, "token", token, true);
     mp_put_long(&w, "protocol", MP_PROTOCOL);
     mp_put_text(&w, "client", "c", true);
-    mp_put_texts(&w, "permissions", permissions, true);
+    if (permissions.count) mp_put_texts(&w, "permissions", permissions, true);
     call(scene, "session.open", mp_end(&w), NULL);
     return scene;
 }

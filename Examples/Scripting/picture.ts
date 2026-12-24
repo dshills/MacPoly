@@ -1,6 +1,6 @@
 import { run } from "macpoly";
 
-await run("Light and picture", ["document.edit", "material.edit", "tools.run"], async (scene) => {
+await run("Light and picture", async (scene) => {
   await scene.add("Floor", "plane", { size: [20, 0, 20] });
   const ball = await scene.add("Ball", "sphere", { position: [0, 1, 0] });
   await ball.setMaterial(await scene.addMaterial("Red", { baseColor: [0.8, 0.1, 0.1], roughness: 0.3 }));
