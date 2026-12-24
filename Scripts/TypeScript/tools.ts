@@ -85,7 +85,7 @@ export interface GeoNodesApplyStarterTool {
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Starter graph */
-  readonly starter: "vine" | "fence" | "scatterAvoiding";
+  readonly starter: "vine" | "fence" | "scatterAvoiding" | "building";
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
   /** Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
@@ -95,7 +95,7 @@ export interface GeoNodesApplyStarterTool {
 export interface GeoNodesEditGraphTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
   readonly steps: readonly Json[];
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
@@ -128,6 +128,90 @@ export interface GeoNodesKeyInputTool {
   readonly clip?: string;
   /** Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value. */
   readonly value?: unknown;
+}
+
+export interface GeoGroupGetTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+}
+
+export interface GeoGroupCreateTool {
+  /** Name of the group. */
+  readonly name: string;
+  /** The nodes to put in the group. The input and output of the graph stay outside. */
+  readonly nodes: readonly string[];
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface GeoGroupEditTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** New name for the group. */
+  readonly name?: string;
+  /** Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+  /** Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}. */
+  readonly steps?: readonly Json[];
+}
+
+export interface GeoGroupUseTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** The objects that get the group. */
+  readonly objects: readonly string[];
+  /** through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. */
+  readonly placement?: "through" | "add" | "replace";
+  /** Setting ID or name to value, the same for every object listed. */
+  readonly values?: Json;
+}
+
+export interface GeoGroupUngroupTool {
+  /** Name or UUID of the group's node in the graph. */
+  readonly node: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface BuildingAddTool {
+  /** Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
+  readonly balconies?: number;
+  /** Depth in meters. By default 8. */
+  readonly depth?: number;
+  /** Number of floors. By default 5. */
+  readonly floors?: number;
+  /** Windows in a row on the front and back. By default 5. */
+  readonly front?: number;
+  /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
+  readonly groundColor?: readonly [number, number, number, number];
+  /** Height of one floor in meters. By default 3.2. */
+  readonly height?: number;
+  /** Share of the windows that are lit, 0 to 1. By default 0.35. */
+  readonly lights?: number;
+  /** Name of the new object. By default Building. */
+  readonly name?: string;
+  /** Panes of glass side by side in a window. By default 2. */
+  readonly panesAcross?: number;
+  /** Panes of glass above each other in a window. By default 1. */
+  readonly panesDown?: number;
+  /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+  readonly position?: Vector;
+  /** Another number puts balconies and lights elsewhere. By default 4. */
+  readonly seed?: number;
+  /** Windows in a row on each side. By default 3. */
+  readonly side?: number;
+  /** True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
+  readonly simple?: boolean;
+  /** Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1]. */
+  readonly trimColor?: readonly [number, number, number, number];
+  /** Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1]. */
+  readonly wallColor?: readonly [number, number, number, number];
+  /** Width of the front in meters. By default 12. */
+  readonly width?: number;
+  /** Height of a window in meters. By default 1.7. */
+  readonly windowHeight?: number;
+  /** Width of a window in meters. By default 1.2. */
+  readonly windowWidth?: number;
 }
 
 export interface MeshGroomTool {
@@ -305,6 +389,10 @@ export interface ObjectWearTool {
   readonly dirtColor?: Vector;
   /** Reach of dirt in meters, before the object's scale. */
   readonly dirtWidth?: number;
+  /** Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off. */
+  readonly drips?: number;
+  /** Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off. */
+  readonly dust?: number;
   /** Opacity of worn edges, 0 to 1. */
   readonly edgeAmount?: number;
   /** 0 is an even band, 1 leaves scattered chips. */
@@ -315,6 +403,8 @@ export interface ObjectWearTool {
   readonly edgeWidth?: number;
   /** Show worn edges. */
   readonly edges?: boolean;
+  /** Finger-size marks that dull the shine, 0 to 1. 0 turns them off. */
+  readonly fingerprints?: number;
   /** Also apply to or remove from the other unlocked objects with the same original material. Default false. */
   readonly includeSharing?: boolean;
   /** Starting point. Widths follow the object's size. */
@@ -325,10 +415,35 @@ export interface ObjectWearTool {
   readonly seed?: number;
   /** Allow a new UV layout when the object has none that works. Default false. */
   readonly unwrap?: boolean;
+  /** Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off. */
+  readonly wetness?: number;
   /** Metalness of worn edges, 0 to 1. */
   readonly wornMetalness?: number;
   /** Roughness of worn edges, 0 to 1. */
   readonly wornRoughness?: number;
+}
+
+export interface MaterialRealSizeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Bricks in one row of the picture, for rows, 1 to 4000. */
+  readonly along?: number;
+  /** Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number. */
+  readonly count?: number;
+  /** Run the pattern along the longer side of the object, for wood. */
+  readonly followsLength?: boolean;
+  /** Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size. */
+  readonly meters?: number;
+  /** Lay the pictures by the UV map at their real size, for characters and other shapes that bend. */
+  readonly movesWithShape?: boolean;
+  /** How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. */
+  readonly spread?: "repeat" | "scatter" | "boards" | "rows";
+  /** Turn of the pattern in degrees, clockwise, -360 to 360. */
+  readonly turn?: number;
+  /** Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
+  readonly uvMeters?: number;
 }
 
 export interface MaterialNodesCatalogTool {
@@ -557,6 +672,91 @@ export interface MeshCutTool {
   readonly through?: boolean;
 }
 
+export interface VisibilityChangeTool {
+  /** What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. */
+  readonly action: "hide" | "hideOthers" | "reveal" | "isolate" | "endIsolation";
+  /** Act on mesh parts of this kind. Needs exactly one mesh object. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it. */
+  readonly ids?: readonly number[];
+  /** Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'. */
+  readonly objects?: readonly string[];
+}
+
+export interface ClipboardUseTool {
+  /** What to do. */
+  readonly action: "copy" | "cut" | "paste";
+  /** Copy and cut: the objects. Default: the current selection. */
+  readonly objects?: readonly string[];
+  /** Paste: how far to move the copy, as x, y and z. Default: none. */
+  readonly offset?: readonly number[];
+}
+
+export interface ObjectsJoinTool {
+  /** Two or more mesh objects. The others go into the first one. */
+  readonly objects: readonly string[];
+  /** Name for the joined object. Default: the name of the first one. */
+  readonly newName?: string;
+}
+
+export interface SelectionTransformTool {
+  /** What to do. */
+  readonly action: "move" | "turn" | "resize";
+  /** Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
+  readonly amount: readonly number[];
+  /** Puts the anchor at this x, y and z first. Default: where it is. */
+  readonly anchor?: readonly number[];
+  /** The point that turn and resize work around. Default: middle. */
+  readonly around?: "middle" | "box" | "each" | "last" | "anchor";
+  /** Which directions X, Y and Z follow. Default: world. */
+  readonly directions?: "world" | "object" | "parent" | "surface" | "anchor";
+  /** Whole objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+}
+
+export interface SelectionRegionTool {
+  /** At least three points. */
+  readonly outline: readonly (readonly number[])[];
+  /** What happens to the selection. Default: replace. */
+  readonly combine?: "replace" | "add" | "subtract";
+  /** Also select what other surfaces cover. Default: false. */
+  readonly covered?: boolean;
+  /** Which parts. Default: face. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Mesh object whose parts to select, by name or UUID. Leave out to select whole objects. */
+  readonly object?: string;
+}
+
+export interface ObjectsEditTool {
+  /** For cameras. Lens and sensor in millimeters. */
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly orthographicWidth?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
+  /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+  readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
+  /** Lock them against changes. */
+  readonly locked?: boolean;
+  /** Material of one slot. A material changes on every object that uses it. */
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  /** One modifier that they already have. */
+  readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
+  /** Objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+  /** Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+  readonly place?: { readonly positionX?: number; readonly positionY?: number; readonly positionZ?: number; readonly rotationX?: number; readonly rotationY?: number; readonly rotationZ?: number; readonly scaleX?: number; readonly scaleY?: number; readonly scaleZ?: number; readonly world?: boolean; };
+  /** Include them in renders. */
+  readonly renderVisible?: boolean;
+  /** Show them in the view. */
+  readonly visible?: boolean;
+}
+
+export interface SceneArrangeTool {
+  /** What to move, in the order wanted. Children come along. */
+  readonly items: readonly string[];
+  /** Where it goes, seen from 'target'. */
+  readonly place: "before" | "after" | "inside";
+  /** Object or collection, by name or UUID. */
+  readonly target: string;
+}
+
 export interface UVEditTool {
   /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
   readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
@@ -629,6 +829,54 @@ export interface UVLayoutImageTool {
   readonly size?: number;
   /** UDIM tile, 1001 to 2000 (default 1001). */
   readonly tile?: number;
+}
+
+export interface TextureSetTool {
+  /** 1 to 256 objects. Include every object that uses the same mesh. */
+  readonly objects: readonly string[];
+  /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
+  readonly cut?: boolean;
+  /** even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). */
+  readonly detail?: "even" | "asBefore";
+  /** Keep the earlier UV maps beside the new one (default true). */
+  readonly keepMaps?: boolean;
+  /** Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
+  readonly name?: string;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** How pieces may turn to fit (default any). */
+  readonly rotation?: "none" | "quarter" | "any";
+  /** Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
+  readonly sharePlaces?: boolean;
+  /** Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+  readonly size?: number;
+  /** Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
+  readonly trim?: boolean;
+}
+
+export interface DetailBakeTool {
+  /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
+  readonly cut?: boolean;
+  /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
+  readonly distance?: number;
+  /** What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
+  readonly maps?: readonly ("color" | "roughness" | "metal" | "glow" | "normal" | "occlusion" | "curvature" | "height")[];
+  /** Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
+  readonly matchNames?: readonly string[];
+  /** Name of the material (default Baked Textures). */
+  readonly name?: string;
+  /** Rays for each occlusion pixel, 4 to 256 (default 32). */
+  readonly occlusionSamples?: number;
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  readonly pack?: boolean;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** Which detailed models belong to which low-poly object. */
+  readonly pairs?: readonly ({ readonly high: readonly string[]; readonly low: string; })[];
+  /** Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+  readonly size?: number;
+  /** Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
+  readonly trim?: boolean;
 }
 
 export interface SceneReferencePictureTool {
@@ -827,7 +1075,9 @@ export interface CharacterAddTool {
   readonly name: string;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly bottom?: string; readonly eyes?: string; readonly hair?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
+  readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -836,8 +1086,8 @@ export interface CharacterAddTool {
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -855,8 +1105,8 @@ export interface CharacterMovesTool {
   readonly skeleton: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
   /** Make clips anew that already have these names. Default false. */
@@ -874,6 +1124,41 @@ export interface MotionCheckTool {
   readonly skeleton?: string;
   /** Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
   readonly speed?: number;
+}
+
+export interface MoveTransferTool {
+  /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+  readonly to: string;
+  /** Name or UUID of the move. Needed when the source has more than one. */
+  readonly clip?: string;
+  /** Only tell how the bones match and what the result would be. Default false. */
+  readonly dryRun?: boolean;
+  /** Last frame of the source to use. Default its last. */
+  readonly endFrame?: number;
+  /** Turn the move so that it begins the way the character faces. Default true. */
+  readonly facesForward?: boolean;
+  /** Frames per second of the new clip. Default as in the source, up to 60. */
+  readonly fps?: number;
+  /** Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+  readonly from?: string;
+  /** Whether the move starts again. By default the clip or its poses tell. */
+  readonly loops?: boolean;
+  /** Corrections. All other bones are matched by name and by the shape of the skeleton. */
+  readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
+  /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+  readonly name?: string;
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  readonly path?: string;
+  /** Hold standing feet to the floor. Default true. */
+  readonly plantFeet?: boolean;
+  /** Make a clip anew that already has this name. Default false. */
+  readonly replace?: boolean;
+  /** First frame of the source to use. Default its first. */
+  readonly startFrame?: number;
+  /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
+  readonly tempo?: "natural" | "recorded";
+  /** keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. */
+  readonly travel?: "keep" | "onTheSpot" | "overGround";
 }
 
 export interface RigAnimateTool {
@@ -912,7 +1197,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "faceControlX" | "faceControlY" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1189,6 +1474,204 @@ export interface PhysicsSimulateTool {
   readonly sourceClip?: string;
 }
 
+export interface SceneVolumeTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "inspect";
+  /** Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
+  readonly anisotropy?: number;
+  /** How fast the hottest gas speeds up, meters per second squared. */
+  readonly buoyancy?: number;
+  /** Fuel burnt per second. */
+  readonly burn?: number;
+  /** Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box. */
+  readonly cells?: number;
+  /** Linear red, green and blue from 0 to 1. The share of light that scatters on. */
+  readonly color?: Vector;
+  /** Share of heat lost per second. */
+  readonly cooling?: number;
+  /** Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000. */
+  readonly density?: number;
+  /** Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. */
+  readonly detail?: "draft" | "normal" | "fine" | "finest";
+  /** Fog: how the noise moves, meters per second. */
+  readonly drift?: Vector;
+  /** Fog: share of the box over which it fades in from its sides, 0 to 1. */
+  readonly edge?: number;
+  /** Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly emitters?: readonly unknown[];
+  /** Last baked frame. Default 119. At most 2000 frames. */
+  readonly endFrame?: number;
+  /** Share of smoke that disappears per second. */
+  readonly fade?: number;
+  /** Fog: the same everywhere, or thinner higher up. */
+  readonly falloff?: "uniform" | "height";
+  /** add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
+  readonly fit?: boolean;
+  /** Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
+  readonly flameDetail?: number;
+  /** Brightness of flames. 0 is dark. */
+  readonly glow?: number;
+  /** Fog with height falloff: meters over which it thins to about a third. */
+  readonly height?: number;
+  /** update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle. */
+  readonly keep?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. */
+  readonly kind?: "smoke" | "fire" | "fog";
+  /** add: name of the new object. By default the kind, numbered when taken. */
+  readonly name?: string;
+  /** Fog: how much noise thins it, 0 to 1. */
+  readonly noise?: number;
+  /** Fog: size of its patches in meters. */
+  readonly noiseSize?: number;
+  /** Volume object name or UUID. Required for update and remove. */
+  readonly object?: string;
+  /** Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly obstacles?: readonly unknown[];
+  /** Sides of the box that gas leaves through. */
+  readonly openSides?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
+  readonly position?: Vector;
+  /** Another number gives other whirls or patches. */
+  readonly seed?: number;
+  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  readonly size?: Vector;
+  /** First baked frame. Default 0. */
+  readonly startFrame?: number;
+  /** Keeps small whirls alive, 0 to 10. */
+  readonly swirl?: number;
+  /** Color of the hottest flames in kelvin, 500 to 20000. */
+  readonly temperature?: number;
+  /** Strength of random pushes, meters per second squared. */
+  readonly turbulence?: number;
+  /** How fast smoke of density 1 pulls itself down, meters per second squared. */
+  readonly weight?: number;
+}
+
+export interface VolumeBakeTool {
+  /** Operation */
+  readonly action: "run" | "cancel" | "clear" | "status";
+  /** Smoke or fire object, by name or UUID. */
+  readonly object: string;
+  /** run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true. */
+  readonly wait?: boolean;
+}
+
+export interface CameraEditTool {
+  /** set changes the camera. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Camera name or UUID. */
+  readonly camera: string;
+  /** Blur what is out of focus. Shows in Realistic pictures. */
+  readonly blur?: boolean;
+  /** 0.1 to 1024. Smaller blurs more. Portraits use about 1.8. */
+  readonly fStop?: number;
+  /** Lens in millimeters. Switches a camera without perspective to one with perspective. */
+  readonly focalLength?: number;
+  /** Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint. */
+  readonly focusDistance?: number;
+  /** Object name or UUID that stays sharp as it moves. null keeps the present distance. */
+  readonly focusObject?: string | null;
+  /** A world position to keep sharp. With focusObject the point moves with that object. */
+  readonly focusPoint?: Vector;
+  /** Lines in the camera view. Replaces the present ones. They never show in renders. */
+  readonly guides?: readonly ("thirds" | "center" | "diagonals" | "actionSafe" | "titleSafe")[];
+  /** The camera follows orbiting and panning while the app looks through it. */
+  readonly moveWithView?: boolean;
+  /** The side of the picture that the sensor spans. automatic is the longer side. */
+  readonly sensorFit?: "automatic" | "horizontal" | "vertical";
+  /** Sensor height in millimeters, 1 to 1000. Full frame is 24. */
+  readonly sensorHeight?: number;
+  /** Sensor width in millimeters, 1 to 1000. Full frame is 36. */
+  readonly sensorWidth?: number;
+  /** Lens shift, as a part of the side that the sensor spans. -10 to 10. */
+  readonly shiftRight?: number;
+  /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+  readonly shiftUp?: number;
+  /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
+  readonly squeeze?: number;
+}
+
+export interface ShapeKeyEditTool {
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Shape key name or UUID. */
+  readonly shapeKey: string;
+  /** Share to blend. Default 1. */
+  readonly amount?: number;
+  /** For move_points without points: middle of the area, in the object's space. */
+  readonly center?: Vector;
+  /** Highest weight for range, up to 10. Default: as it is. */
+  readonly maximum?: number;
+  /** Lowest weight for range, from -10. Default: as it is. */
+  readonly minimum?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** How far the middle of the area moves. */
+  readonly offset?: Vector;
+  /** For mute and solo. Default true. */
+  readonly on?: boolean;
+  /** Other shape key for build_on and blend. Leave out for the base shape. */
+  readonly other?: string;
+  /** Position in the list for reorder, from 0. */
+  readonly place?: number;
+  /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+  readonly points?: Json;
+  /** Size of that area. The move fades out toward its edge. */
+  readonly radius?: number;
+  /** Objects that get the key with copy. They need the same points. */
+  readonly targets?: readonly string[];
+}
+
+export interface FaceSliderEditTool {
+  /** add makes sliders for keys that have none. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** With move: write a keyframe into this clip. */
+  readonly clip?: string;
+  /** Frame of the keyframe. Needs clip. */
+  readonly frame?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** New place in the object's space for place. */
+  readonly position?: Vector;
+  /** Shape keys for add. Default all. A left and a right key share one pad. */
+  readonly shapeKeys?: readonly string[];
+  /** Slider name or UUID. Needed for every action but add. */
+  readonly slider?: string;
+  /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+  readonly x?: number;
+  /** Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+  readonly y?: number;
+}
+
+export interface MeshPaintColorsTool {
+  /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
+  readonly action: "fill" | "stroke" | "inspect";
+  /** The meshes to color, in one undo step. */
+  readonly objects: readonly string[];
+  /** sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
+  readonly color?: Vector;
+  /** Color only these faces. Works with one object. */
+  readonly faceIDs?: readonly number[];
+  /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+  readonly hardness?: number;
+  /** For stroke: paint the other side too, across the object's X axis (default false). */
+  readonly mirror?: boolean;
+  /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
+  readonly mode?: "paint" | "erase" | "smooth";
+  /** For stroke: 1 to 4096 points in meters, in order. */
+  readonly points?: readonly Vector[];
+  /** For stroke: brush radius in meters. */
+  readonly radius?: number;
+  /** For stroke: 0 to 1 (default 1). */
+  readonly strength?: number;
+  /** For stroke: give each face one flat color, the usual low-poly look (default false). */
+  readonly wholeFaces?: boolean;
+}
+
 export interface ImportSceneTool {
   /** Files to read, at most 64. */
   readonly paths: readonly string[];
@@ -1246,14 +1729,20 @@ export interface AssetLibraryTool {
   readonly material?: string;
   /** use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. */
   readonly method?: "reuse" | "append" | "link";
+  /** mark and unmark: object whose geometry nodes are meant. */
+  readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark and unmark: name or ID of a saved pose of an armature. */
+  readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
   readonly position?: Vector;
   /** list: words that all have to appear in the name, tags, catalog, author or project. */
   readonly search?: string;
+  /** use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
+  readonly skeleton?: string;
   /** use: material slot of the object, from 0. Default 0. */
   readonly slot?: number;
   /** mark: a short description. */
@@ -1262,6 +1751,23 @@ export interface AssetLibraryTool {
   readonly tags?: readonly string[];
   /** mark and unmark: true for the sky, light and finish of the scene. */
   readonly world?: boolean;
+}
+
+export interface ObjectAttachToBoneTool {
+  /** attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. */
+  readonly action: "attach" | "detach" | "pick_up" | "let_go" | "list";
+  /** attach and pick_up: name or ID of the bone, such as Hand.R. */
+  readonly bone?: string;
+  /** Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+  readonly character?: string;
+  /** Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+  readonly clip?: string;
+  /** pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+  readonly frame?: number;
+  /** Name or ID of the object to attach. Required except for list. */
+  readonly object?: string;
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
+  readonly place?: "keep" | "bone";
 }
 
 export interface GameAssetSetTool {
@@ -1291,6 +1797,8 @@ export interface GameAssetExportTool {
   readonly engine: "gltf" | "unreal" | "unity" | "godot";
   /** Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
   readonly objects: readonly string[];
+  /** Write no file when one object is refused. Default false. */
+  readonly allOrNothing?: boolean;
   /** Losses you accept, by the codes that game_asset_check reports. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
@@ -1318,6 +1826,308 @@ export interface GameAssetPaletteTool {
   readonly palette?: string;
 }
 
+export interface MeshBevelTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Bevel width in meters. */
+  readonly width: number;
+  /** Angle tolerance when using faceDirection (default 35). */
+  readonly angleToleranceDegrees?: number;
+  /** How strips meet at a corner (default smooth). */
+  readonly corner?: "smooth" | "flat" | "point";
+  /** Explicit edge IDs to bevel. */
+  readonly edgeIDs?: readonly number[];
+  /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+  readonly faceDirection?: string;
+  /** Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
+  readonly profile?: number;
+  /** Number of bevel profile segments, 1 to 32 (default 1). */
+  readonly segments?: number;
+}
+
+export interface MeshReshapeTool {
+  /** push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them. */
+  readonly action: "push_pull" | "shear" | "solidify_faces" | "wireframe_faces" | "bevel_vertices";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** shear: World axis along which the movement grows. Default y. */
+  readonly across?: "x" | "y" | "z";
+  /** shear: How far the selection leans. Degrees from -89 to 89, default 15.0. */
+  readonly angle?: number;
+  /** shear: World axis along which the points move. Default x. */
+  readonly axis?: "x" | "y" | "z";
+  /** bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth. */
+  readonly corner?: "smooth" | "flat";
+  /** push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
+  readonly distance?: number;
+  /** Edges for push_pull, shear. Without IDs the current selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+  readonly faceIDs?: readonly number[];
+  /** bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
+  readonly profile?: number;
+  /** bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
+  readonly segments?: number;
+  /** solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
+  readonly thickness?: number;
+  /** Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08. */
+  readonly width?: number;
+}
+
+export interface MeshOpenTool {
+  /** rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges. */
+  readonly action: "rip" | "intersect" | "offset_edge_loops";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** rip: Choose another pair of edges to open at the point. From 0 to 63, default 0. */
+  readonly direction?: number;
+  /** rip: How far one side moves. A negative value moves the other side. Meters, default 0.05. */
+  readonly distance?: number;
+  /** Edges for rip, offset_edge_loops. Without IDs the current selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Faces for intersect. Without IDs the current selection is used. */
+  readonly faceIDs?: readonly number[];
+  /** rip: Close the gap with new faces. Default false. */
+  readonly fill?: boolean;
+  /** intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. */
+  readonly keep?: "cut" | "combine" | "subtract" | "keep overlap";
+  /** intersect: Also open the surface along the cut. Works with Cut. Default false. */
+  readonly separate?: boolean;
+  /** Vertices for rip. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
+  readonly width?: number;
+  /** intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false. */
+  readonly within?: boolean;
+}
+
+export interface MeshSimplifyTool {
+  /** collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh. */
+  readonly action: "collapse" | "delete_loop" | "dissolve_flat" | "triangles_to_quads" | "reduce_subdivision";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0. */
+  readonly angle?: number;
+  /** triangles_to_quads: Keep edges where the vertex colors do not meet. Default true. */
+  readonly compareColors?: boolean;
+  /** triangles_to_quads: Keep edges between materials. Default true. */
+  readonly compareMaterials?: boolean;
+  /** triangles_to_quads: Keep seam edges. Default true. */
+  readonly compareSeams?: boolean;
+  /** triangles_to_quads: Keep sharp edges. Default true. */
+  readonly compareSharp?: boolean;
+  /** triangles_to_quads: Keep edges where the UVs do not meet. Default true. */
+  readonly compareUVs?: boolean;
+  /** Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+  readonly edgeIDs?: readonly number[];
+  /** triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0. */
+  readonly faceAngle?: number;
+  /** Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
+  readonly faceIDs?: readonly number[];
+  /** dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
+  readonly keepBorders?: boolean;
+  /** reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+  readonly levels?: number;
+  /** triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
+  readonly shapeAngle?: number;
+  /** Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+  readonly vertexIDs?: readonly number[];
+  /** delete_loop: Follow each selected edge around its loop. Default true. */
+  readonly whole?: boolean;
+}
+
+export interface EdgeSetValuesTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** From 0 to 1. Share of the width of a Bevel modifier whose filter is weight. */
+  readonly bevelWeight?: number;
+  /** From 0 to 1. How sharp the edges stay under Subdivide. */
+  readonly crease?: number;
+  /** Edges to change. Without IDs the current edge selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Length of every edge in meters. Connected edges stay centered. */
+  readonly length?: number;
+}
+
+export interface ObjectSetShapeTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Closed Ends (cylinder, cone). */
+  readonly capEnds?: boolean;
+  /** Depth in meters (cube, plane). */
+  readonly depth?: number;
+  /** Detail, 1 to 64 (geoSphere). */
+  readonly divisions?: number;
+  /** Triangles from Center (circle). */
+  readonly fan?: boolean;
+  /** Height in meters (cube, cylinder, cone). */
+  readonly height?: number;
+  /** Turns it into another basic shape, which starts from its usual settings. */
+  readonly kind?: "cube" | "plane" | "circle" | "uvSphere" | "geoSphere" | "cylinder" | "cone" | "torus";
+  /** Radius in meters (torus). */
+  readonly majorRadius?: number;
+  /** Thickness in meters (torus). */
+  readonly minorRadius?: number;
+  /** Sides, 3 to 256 (torus). */
+  readonly minorSegments?: number;
+  /** Radius in meters (circle, uvSphere, geoSphere, cylinder). */
+  readonly radius?: number;
+  /** Bottom Radius in meters (cone). */
+  readonly radiusBottom?: number;
+  /** Top Radius in meters (cone). */
+  readonly radiusTop?: number;
+  /** Rings, 2 to 256 (uvSphere). */
+  readonly rings?: number;
+  /** Columns, 1 to 512 (plane). */
+  readonly segX?: number;
+  /** Rows, 1 to 512 (plane). */
+  readonly segZ?: number;
+  /** Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus). */
+  readonly segments?: number;
+  /** Width in meters (cube, plane). */
+  readonly width?: number;
+}
+
+export interface SurfaceEditTool {
+  /** add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh. */
+  readonly action: "add" | "read" | "set_points" | "add_row" | "remove_row" | "adjust" | "convert";
+  /** add with positions: points in each row. */
+  readonly acrossCount?: number;
+  /** 1 to 8 across, below the number of points. 1 is straight, 3 is usual. */
+  readonly acrossSmoothness?: number;
+  /** 1 to 8 along, below the number of rows. 1 is straight, 3 is usual. */
+  readonly alongSmoothness?: number;
+  /** Mesh faces between two rows of points, 1 to 64, default 8. */
+  readonly detail?: number;
+  /** add_row and remove_row: which way the rows are counted. */
+  readonly direction?: "across" | "along";
+  /** adjust: turn the front to the other side. */
+  readonly flipped?: boolean;
+  /** add: material name or UUID. */
+  readonly material?: string;
+  /** add: object name. */
+  readonly name?: string;
+  /** Surface name or UUID. Needed for every action except add. */
+  readonly object?: string;
+  /** set_points: point numbers from 0, counted across first, as read returns them. */
+  readonly points?: readonly number[];
+  /** add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points. */
+  readonly positions?: readonly Vector[];
+  /** add_row: the row before the new one, from 0. remove_row: the row to take out. */
+  readonly row?: number;
+  /** add: starting shape, default patch. */
+  readonly shape?: "patch" | "cylinder" | "sphere" | "torus";
+  /** add: object position [x,y,z] in meters. */
+  readonly translation?: Vector;
+  /** One weight per position or point. Above 1 pulls the surface closer. */
+  readonly weights?: readonly number[];
+}
+
+export interface ModifierShapeTool {
+  /** What to add. With 'modifier', the kind it already has. */
+  readonly kind: "body" | "build" | "follow" | "hide" | "project" | "relief" | "span" | "triangulate" | "waves";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Name or UUID of an existing modifier to change instead of adding one. */
+  readonly modifier?: string;
+  /** Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID. */
+  readonly settings?: Json;
+}
+
+export interface ModifierLimitTool {
+  /** Name or UUID of the modifier. */
+  readonly modifier: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Where it works. Omit to leave that as it is. */
+  readonly area?: "whole" | "group" | "bone" | "mask" | "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** bone: name or UUID of a bone that moves this mesh. */
+  readonly bone?: string;
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** group: name or UUID of the vertex group. */
+  readonly group?: string;
+  /** Places that leave the modifier out. An empty list shows it everywhere. */
+  readonly hiddenIn?: readonly ("canvas" | "editMode" | "finalRender")[];
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** Work everywhere outside the area instead (default false). */
+  readonly inverted?: boolean;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+}
+
+export interface ModifierCopyTool {
+  /** Object that has the modifiers. */
+  readonly from: string;
+  /** Objects that receive them, by name or UUID. */
+  readonly to: readonly string[];
+  /** Names or UUIDs of the modifiers to copy. Omit for all of them. */
+  readonly modifiers?: readonly string[];
+  /** Remove the modifiers that the other objects have (default false). */
+  readonly replace?: boolean;
+}
+
+export interface GroupEditTool {
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
+  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** fill: what to measure. */
+  readonly area?: "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** Name or UUID of the group. */
+  readonly group?: string;
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** rename: the new name. */
+  readonly name?: string;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+  /** assign: the vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
+  readonly weight?: number;
+}
+
+export interface MeshBudgetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Triangles to end with. The result has this many or up to a few fewer. */
+  readonly triangles: number;
+  /** Answer with the counts and change nothing (default false). */
+  readonly onlyTell?: boolean;
+  /** Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+  readonly protect?: readonly string[];
+  /** From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+  readonly protection?: number;
+  /** Keep left and right alike when they are (default true). */
+  readonly symmetric?: boolean;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -1343,23 +2153,27 @@ export interface SceneDiffTool {
 }
 
 export interface ObjectAddPrimitiveTool {
-  /** Primitive geometry kind. */
-  readonly kind: "cube" | "plane" | "uvSphere" | "cylinder" | "cone" | "torus";
+  /** Shape. */
+  readonly kind: "cube" | "plane" | "uvSphere" | "geoSphere" | "circle" | "cylinder" | "cone" | "torus";
   /** Cap cylinder/cone ends (default true). */
   readonly capEnds?: boolean;
   /** Plane depth in meters. */
   readonly depth?: number;
+  /** Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4). */
+  readonly divisions?: number;
+  /** Circle: triangles around the center instead of one face (default false). */
+  readonly fan?: boolean;
   /** Cylinder or cone height in meters. */
   readonly height?: number;
-  /** Torus major radius in meters. */
+  /** Torus ring radius in meters. */
   readonly majorRadius?: number;
-  /** Optional material name or UUID to assign to slot 0. */
+  /** Material name or UUID. */
   readonly material?: string;
-  /** Torus minor tube radius in meters. */
+  /** Torus tube radius in meters. */
   readonly minorRadius?: number;
-  /** Torus minor segment count. */
+  /** Segments around the torus tube. */
   readonly minorSegments?: number;
-  /** Optional object name. */
+  /** Object name. */
   readonly name?: string;
   /** Radius in meters (sphere, cylinder, cone bottom, torus major). */
   readonly radius?: number;
@@ -1369,19 +2183,19 @@ export interface ObjectAddPrimitiveTool {
   readonly radiusTop?: number;
   /** Sphere ring count. */
   readonly rings?: number;
-  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz] in degrees. */
   readonly rotationDegrees?: Vector;
-  /** Scale [sx,sy,sz] or uniform scalar. */
+  /** [sx,sy,sz] or one number. */
   readonly scale?: unknown;
   /** Plane X subdivisions. */
   readonly segX?: number;
   /** Plane Z subdivisions. */
   readonly segZ?: number;
-  /** Radial/major segment count. */
+  /** Segments around. */
   readonly segments?: number;
-  /** Cube dimensions [x,y,z] or uniform scalar; or plane size. */
+  /** Cube size [x,y,z] or one number, or plane size. */
   readonly size?: unknown;
-  /** World/local translation [x,y,z] in meters. */
+  /** Place [x,y,z] in meters. */
   readonly translation?: Vector;
   /** Plane width in meters. */
   readonly width?: number;
@@ -1390,46 +2204,46 @@ export interface ObjectAddPrimitiveTool {
 export interface ObjectAddCameraTool {
   /** Far clip distance in meters (default 1000). */
   readonly farClip?: number;
-  /** 35mm-equivalent perspective focal length in mm (default 36). */
+  /** 35mm-equivalent focal length in mm (default 36). */
   readonly focalLengthMM?: number;
-  /** Optional camera name. */
+  /** Camera name. */
   readonly name?: string;
   /** Near clip distance in meters (default 0.05). */
   readonly nearClip?: number;
-  /** If set, creates an orthographic camera with this horizontal width in meters. */
+  /** Makes an orthographic camera this many meters wide. */
   readonly orthographicWidth?: number;
-  /** Camera world position [x,y,z]. */
+  /** Place [x,y,z]. */
   readonly position?: Vector;
-  /** Set as active render camera (default true). */
+  /** Render through it (default true). */
   readonly setActive?: boolean;
-  /** Look-at target point [x,y,z] (default [0,0,0]). */
+  /** Point [x,y,z] to look at (default [0,0,0]). */
   readonly target?: Vector;
 }
 
 export interface ObjectAddLightTool {
-  /** Whether light casts shadows. */
+  /** Cast shadows. */
   readonly castsShadows?: boolean;
   /** Linear RGB color [r,g,b] (default [1,1,1]). */
   readonly color?: Vector;
-  /** Height of an area light in meters (default 1.5). */
+  /** Area: height in meters (default 1.5). */
   readonly height?: number;
-  /** Spot light inner cone angle in degrees (default 20). */
+  /** Spot: inner cone in degrees (default 20). */
   readonly innerConeDegrees?: number;
-  /** Intensity (lux for directional, candela for point/spot). */
+  /** Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
   readonly intensity?: number;
   /** Light kind. */
   readonly kind?: "directional" | "point" | "spot" | "area";
-  /** Optional light name. */
+  /** Light name. */
   readonly name?: string;
-  /** Spot light outer cone angle in degrees (default 35). */
+  /** Spot: outer cone in degrees (default 35). */
   readonly outerConeDegrees?: number;
-  /** Light world position [x,y,z]. */
+  /** Place [x,y,z]. */
   readonly position?: Vector;
-  /** Optional finite attenuation range in meters for punctual lights. */
+  /** Point and spot: how far the light reaches in meters. */
   readonly range?: number;
-  /** Target point [x,y,z] the light aims toward (default [0,0,0]). */
+  /** Point [x,y,z] to aim at (default [0,0,0]). */
   readonly target?: Vector;
-  /** Width of an area light in meters (default 2). */
+  /** Area: width in meters (default 2). */
   readonly width?: number;
 }
 
@@ -1460,11 +2274,13 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
+  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
   readonly newName?: string;
-  /** Translation offset [dx,dy,dz] applied to the duplicate. */
+  /** How far to move the copy [dx,dy,dz] in meters (default: not at all). */
   readonly offset?: Vector;
 }
 
@@ -1521,9 +2337,9 @@ export interface MeshExtrudeTool {
   readonly object: string;
   /** Angle tolerance when using faceDirection (default 35). */
   readonly angleToleranceDegrees?: number;
-  /** Optional custom extrusion direction vector [dx,dy,dz]. */
+  /** Direction [dx,dy,dz] instead of the normals. */
   readonly customDirection?: Vector;
-  /** AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+  /** Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all. */
   readonly faceDirection?: string;
   /** Explicit face IDs to extrude. */
   readonly faceIDs?: readonly number[];
@@ -1544,21 +2360,6 @@ export interface MeshInsetTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to inset. */
   readonly faceIDs?: readonly number[];
-}
-
-export interface MeshBevelTool {
-  /** Mesh object name or UUID. */
-  readonly object: string;
-  /** Bevel width in meters. */
-  readonly width: number;
-  /** Angle tolerance when using faceDirection (default 35). */
-  readonly angleToleranceDegrees?: number;
-  /** Explicit edge IDs to bevel. */
-  readonly edgeIDs?: readonly number[];
-  /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
-  readonly faceDirection?: string;
-  /** Number of bevel profile segments (default 1). */
-  readonly segments?: number;
 }
 
 export interface MeshLoopCutTool {
@@ -1635,55 +2436,57 @@ export interface ModifierAddTool {
   readonly kind: "mirror" | "array" | "bevel" | "solidify" | "subdivide" | "simpleDeform" | "displace" | "shrinkwrap" | "transfer" | "lattice" | "weightedNormal" | "weld" | "boolean" | "remesh" | "decimate" | "smooth" | "wireframe" | "screw" | "curve" | "curveArray";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Bevel: angle threshold in degrees (default 30). */
+  /** Bevel: smallest angle in degrees (default 30). */
   readonly angleDegrees?: number;
-  /** Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). */
+  /** Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). */
   readonly axis?: "x" | "y" | "z";
   /** Try both projection directions (default true). */
   readonly bidirectional?: boolean;
-  /** Mirror: bisect negative side before mirroring (default true). */
+  /** Mirror: cut off the negative side first (default true). */
   readonly bisect?: boolean;
-  /** Boolean modifier op. */
+  /** Boolean operation. */
   readonly booleanOp?: "union" | "difference" | "intersect";
   /** Weld only connected vertices. */
   readonly connectedOnly?: boolean;
-  /** Array: total copy count (default 3). curveArray with count spacing (default 8). */
+  /** Bevel: how strips meet at a corner (default smooth). */
+  readonly corner?: "smooth" | "flat" | "point";
+  /** Array: copies in all (default 3). curveArray: with count spacing (default 8). */
   readonly count?: number;
-  /** Solidify: generate connecting rim faces (default true). */
+  /** Solidify: close the rim (default true). */
   readonly createRim?: boolean;
   /** curve and curveArray: meters along the curve before the start (default 0). */
   readonly curveOffset?: number;
-  /** SimpleDeform mode. */
+  /** simpleDeform mode. */
   readonly deformMode?: "twist" | "bend" | "taper";
   /** curveArray: meters between copies with distance spacing (default 1). */
   readonly distance?: number;
-  /** Enable modifier immediately (default true). */
+  /** Turned on (default true). */
   readonly enabled?: boolean;
-  /** SimpleDeform taper factor or Smooth factor [0..1]. */
+  /** simpleDeform taper or smooth strength, 0 to 1. */
   readonly factor?: number;
   /** Bevel: edge filter. */
-  readonly filter?: "all" | "angle" | "sharp";
+  readonly filter?: "all" | "angle" | "sharp" | "weight";
   /** curveArray: meters between fitted copies (default 0). Negative overlaps them. */
   readonly gap?: number;
-  /** Smooth modifier Laplacian iterations 1..50 (default 3). */
+  /** Smooth: passes, 1 to 50 (default 3). */
   readonly iterations?: number;
   /** Preserve sharp edges. */
   readonly keepSharp?: boolean;
-  /** Control index in the fitted 2 by 2 by 2 cage, 0 through 7. */
+  /** Lattice: corner of the 2 by 2 by 2 cage, 0 to 7. */
   readonly latticeIndex?: number;
-  /** Control displacement in lattice coordinates. */
+  /** Lattice: how far that corner moves. */
   readonly latticeOffset?: Vector;
-  /** Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget. */
+  /** Subdivide: levels (0-32, default 1), within the mesh budget. */
   readonly levels?: number;
-  /** Maximum surface search distance. Zero is unlimited. */
+  /** Longest search distance. 0 is unlimited. */
   readonly maxDistance?: number;
-  /** Remesh max grid resolution 16..192 (default 96). */
+  /** Remesh: largest grid, 16 to 192 (default 96). */
   readonly maxResolution?: number;
-  /** Optional custom modifier name. */
+  /** Modifier name. */
   readonly name?: string;
   /** Project along the negative axis. */
   readonly negativeDirection?: boolean;
-  /** Displace 3D fBM noise frequency scale (default 2.5). */
+  /** Displace: noise frequency (default 2.5). */
   readonly noiseScale?: number;
   /** Normal weighting. */
   readonly normalMode?: "faceArea" | "cornerAngle" | "faceAreaAndAngle";
@@ -1691,29 +2494,33 @@ export interface ModifierAddTool {
   readonly normalThreshold?: number;
   /** Weight from 1 to 100. */
   readonly normalWeight?: number;
-  /** Displace noise octaves 1..8 (default 4). */
+  /** Displace: octaves, 1 to 8 (default 4). */
   readonly octaves?: number;
-  /** Array: per-copy translation offset [dx,dy,dz]. */
+  /** Array: step per copy [dx,dy,dz]. */
   readonly offset?: Vector;
   /** Same as booleanOp. */
   readonly operation?: "union" | "difference" | "intersection";
   /** Subdivide: hold corner vertices on open boundaries. */
   readonly pinBoundaryCorners?: boolean;
+  /** Bevel: cut the corners where edges meet instead of the edges (default false). */
+  readonly points?: boolean;
   /** Subdivide: keep open boundaries sharp (default true). */
   readonly preserveBoundaries?: boolean;
-  /** Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
+  /** Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
+  readonly profile?: number;
+  /** Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
   readonly ratio?: number;
-  /** Wireframe modifier: replace original faces with struts (default true). */
+  /** Wireframe: struts replace the faces (default true). */
   readonly replaceOriginal?: boolean;
   /** curve and curveArray: turn around the curve in degrees (default 0). */
   readonly rollDegrees?: number;
-  /** Array: per-copy Euler rotation [rx,ry,rz] in degrees. */
+  /** Array: turn per copy [rx,ry,rz] in degrees. */
   readonly rotationDegrees?: Vector;
-  /** Array: per-copy scale [sx,sy,sz]. */
+  /** Array: scale per copy [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Screw modifier helical axial pitch in meters (default 0.0). */
+  /** Spin (screw): rise in meters (default 0). */
   readonly screwOffset?: number;
-  /** Displace deterministic seed (default 421). */
+  /** Displace: seed (default 421). */
   readonly seed?: number;
   /** Bevel: segment count (default 2). */
   readonly segments?: number;
@@ -1721,13 +2528,13 @@ export interface ModifierAddTool {
   readonly solidifyOffset?: number;
   /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
-  /** Screw modifier angular steps 3..128 (default 24). */
+  /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
-  /** Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
+  /** Displace: meters. Shrinkwrap and lattice: 0 to 1. */
   readonly strength?: number;
   /** curve: scale the mesh to the whole length of the curve (default false). */
   readonly stretch?: boolean;
-  /** Shrinkwrap offset along the target normal. */
+  /** Shrinkwrap: distance from the surface. */
   readonly surfaceOffset?: number;
   /** Same as targetObject. */
   readonly target?: string;
@@ -1737,13 +2544,13 @@ export interface ModifierAddTool {
   readonly thickness?: number;
   /** Surface attribute. */
   readonly transferChannel?: "uv" | "normal" | "mask" | "materialSlot";
-  /** Subdivide: optional reduced viewport levels. */
+  /** Subdivide: levels in the viewport. */
   readonly viewportLevels?: number;
-  /** Remesh modifier voxel size in meters (default 0.08). */
+  /** Remesh: voxel size in meters (default 0.08). */
   readonly voxelSize?: number;
-  /** Mirror: weld center seam vertices (default true). */
+  /** Mirror: join the seam (default true). */
   readonly weldCenter?: boolean;
-  /** Mirror: center weld tolerance in meters (default 0.001). */
+  /** Mirror: how close points join, in meters (default 0.001). */
   readonly weldTolerance?: number;
   /** Bevel: width in meters (default 0.05). */
   readonly width?: number;
@@ -1796,7 +2603,7 @@ export interface MaterialCreateTool {
   readonly clearcoat?: number;
   /** Clearcoat roughness in [0, 1]. */
   readonly clearcoatRoughness?: number;
-  /** V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+  /** Rainbow fire, as in a diamond, 0 to 1 (default 0). */
   readonly dispersion?: number;
   /** Render both sides of faces (default false). */
   readonly doubleSided?: boolean;
@@ -1804,27 +2611,27 @@ export interface MaterialCreateTool {
   readonly emissive?: Vector;
   /** Index of refraction (default 1.5). */
   readonly ior?: number;
-  /** V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
+  /** Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
   readonly iridescence?: number;
-  /** V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+  /** Thin-film thickness in nanometers [100..1200] (default 420.0). */
   readonly iridescenceThicknessNM?: number;
   /** Metallic factor in [0, 1]. */
   readonly metallic?: number;
   /** Material name. */
   readonly name?: string;
-  /** V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
+  /** Pattern frequency, 0.05 to 100 (default 2.5). */
   readonly patternScale?: number;
-  /** Optional material preset. */
+  /** Material preset. */
   readonly preset?: "brushedAluminum" | "clearcoatRed" | "frostedGlass" | "matteCeramic" | "warmOak" | "darkStone" | "gold" | "chrome";
   /** Roughness factor in [0, 1]. */
   readonly roughness?: number;
-  /** V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
+  /** Light through skin, wax or leaves, 0 to 1 (default 0). */
   readonly subsurface?: number;
-  /** V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
+  /** Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
   readonly subsurfaceColor?: Vector;
-  /** V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). */
+  /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
-  /** Glass/dielectric transmission factor in [0, 1]. */
+  /** Light through glass, 0 to 1. */
   readonly transmission?: number;
 }
 
@@ -1900,50 +2707,52 @@ export interface PoseEvaluateTool {
 }
 
 export interface RenderFrameTool {
-  /** Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+  /** Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
   readonly aovDir?: string;
-  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+  /** f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
   readonly apertureFStop?: number;
-  /** Path tracer maximum bounces (1-16, default 6). */
+  /** Path tracer bounces (1-16, default 6). */
   readonly bounces?: number;
-  /** Optional camera object name or UUID. */
+  /** Camera name or UUID. */
   readonly camera?: string;
-  /** Optional clip name or UUID. */
+  /** Clip name or UUID. */
   readonly clip?: string;
-  /** Enable À-Trous wavelet denoiser for path tracer (default true). */
+  /** Path tracer: remove noise (default true). */
   readonly denoise?: boolean;
-  /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
+  /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
   readonly engine?: "raster" | "pathtracer";
-  /** Thin-lens focus distance in meters (default 6.0). */
+  /** Focus distance in meters. Defaults to the camera's, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
   /** Render height in pixels (16-4096, default 512). */
   readonly height?: number;
-  /** Include inline MCP image content block (default true). */
+  /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
   /** Optional file path to save the rendered PNG. */
   readonly outputPath?: string;
-  /** Raster spatial supersampling count: 1 or 4 (default 1). */
+  /** Path tracer quality for this picture. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
+  /** Raster samples: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Path tracer samples per pixel (1-4096, default 32). */
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
-  /** Transparent alpha background (default false). */
+  /** Transparent background (default false). */
   readonly transparent?: boolean;
   /** Render width in pixels (16-4096, default 512). */
   readonly width?: number;
 }
 
 export interface RenderMultiviewContactSheetTool {
-  /** Optional clip name or UUID. */
+  /** Clip name or UUID. */
   readonly clip?: string;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
-  /** Total contact sheet height in pixels (default 1024). */
+  /** Whole height in pixels (default 1024). */
   readonly height?: number;
-  /** Include inline MCP image content block (default true). */
+  /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
   /** Optional file path to save the contact sheet PNG. */
   readonly outputPath?: string;
@@ -1951,7 +2760,7 @@ export interface RenderMultiviewContactSheetTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
-  /** Total contact sheet width in pixels (default 1024). */
+  /** Whole width in pixels (default 1024). */
   readonly width?: number;
 }
 
@@ -2016,13 +2825,13 @@ export interface ExportUsdzTool {
 }
 
 export interface MeshBooleanTool {
-  /** Primary target mesh object name or UUID (modified in place). */
+  /** Mesh to change, by name or UUID. */
   readonly objectA: string;
-  /** Secondary operand/cutter mesh object name or UUID. */
+  /** Second mesh or cutter, by name or UUID. */
   readonly objectB: string;
   /** Boolean operation to perform. */
   readonly operation: "union" | "difference" | "intersection";
-  /** Delete objectB after Boolean completes (default false). */
+  /** Delete objectB afterwards (default false). */
   readonly deleteB?: boolean;
 }
 
@@ -2172,7 +2981,7 @@ export interface BakeMapsTool {
   readonly mapType: "tangentNormal" | "ambientOcclusion" | "curvature" | "height";
   /** Cosine-hemisphere ray count for ambientOcclusion (default 32). */
   readonly aoSamples?: number;
-  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project. */
   readonly assignToMaterial?: boolean;
   /** Ray projection cage offset distance in meters (default 0.15). */
   readonly cageDistance?: number;
@@ -2307,7 +3116,7 @@ export interface ShapeKeySetWeightTool {
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
-  /** Target blend weight in [0, 1]. */
+  /** Weight inside the range of the key. */
   readonly weight: number;
 }
 
@@ -2400,7 +3209,7 @@ export interface AddAreaLightTool {
 }
 
 export interface ConfigurePostProcessTool {
-  /** V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+  /** Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
   readonly anamorphicGlare?: number;
   /** Enable linear HDR physically-based bloom. */
   readonly bloomEnabled?: boolean;
@@ -2408,13 +3217,13 @@ export interface ConfigurePostProcessTool {
   readonly bloomIntensity?: number;
   /** Linear HDR luminance threshold for bloom [0.1..10]. */
   readonly bloomThreshold?: number;
-  /** V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+  /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
   readonly chromaticAberration?: number;
   /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
   readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
   /** Optional camera exposure compensation in EV stops [-6..6]. */
   readonly exposureStops?: number;
-  /** V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+  /** Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
   readonly filmGrain?: number;
   /** Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
   readonly fxaaEnabled?: boolean;
@@ -2426,7 +3235,7 @@ export interface ConfigurePostProcessTool {
   readonly ssaoIntensity?: number;
   /** SSAO world-space hemisphere radius in meters [0.05..4]. */
   readonly ssaoRadius?: number;
-  /** V4.2 view transform / filmic tone mapper (default 'aces'). */
+  /** View transform / filmic tone mapper (default 'aces'). */
   readonly toneMapper?: "aces" | "agx" | "neutral";
   /** Subtle radial studio vignette [0..1]. */
   readonly vignetteIntensity?: number;
@@ -2534,25 +3343,25 @@ export interface DeliverAssetPackageTool {
 }
 
 export interface ObjectAddRoundedBoxTool {
-  /** Corner fillet radius in meters (default 0.22). */
+  /** Radius of the rounded edges in meters (default 0.22). */
   readonly bevelRadius?: number;
-  /** Box depth along Z in meters (default 1.6). */
+  /** Along Z in meters (default 1.6). */
   readonly depth?: number;
-  /** Box height along Y in meters (default 1.2). */
+  /** Along Y in meters (default 1.2). */
   readonly height?: number;
-  /** Optional material name or UUID to assign. */
+  /** Material name or UUID. */
   readonly material?: string;
-  /** Optional object name (default 'RoundedBox'). */
+  /** Object name (default 'RoundedBox'). */
   readonly name?: string;
-  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz] in degrees. */
   readonly rotationDegrees?: Vector;
-  /** Scale [sx, sy, sz]. */
+  /** [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Fillet smoothness segments 1..6 (default 3). */
+  /** Segments across each rounded edge, 1 to 6 (default 3). */
   readonly segments?: number;
-  /** World translation [x, y, z] in meters. */
+  /** Place [x,y,z] in meters. */
   readonly translation?: Vector;
-  /** Box width along X in meters (default 2.0). */
+  /** Along X in meters (default 2). */
   readonly width?: number;
 }
 
@@ -2772,21 +3581,21 @@ export interface SceneAlignAndDistributeTool {
 }
 
 export interface CameraFrameSubjectTool {
-  /** Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32). */
+  /** Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
   readonly azimuthDegrees?: number;
-  /** Optional existing camera name or UUID to update (creates a new camera if omitted). */
+  /** Camera to change, by name or UUID. Without it a new one is made. */
   readonly camera?: string;
   /** Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
   readonly distanceScale?: number;
-  /** Vertical elevation angle in degrees (-60..85, default 24). */
+  /** Angle above the ground in degrees (-60 to 85, default 24). */
   readonly elevationDegrees?: number;
-  /** Perspective focal length in mm (default 50). */
+  /** Focal length in mm (default 50). */
   readonly focalLengthMM?: number;
-  /** Camera name when creating a new camera (default 'HeroCamera'). */
+  /** Name of a new camera (default 'HeroCamera'). */
   readonly name?: string;
-  /** Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes). */
+  /** Object names or UUIDs (default: all visible meshes except a studio backdrop). */
   readonly objects?: readonly string[];
-  /** Set as the active render camera (default true). */
+  /** Render through it (default true). */
   readonly setActive?: boolean;
 }
 
@@ -4207,9 +5016,9 @@ export interface ObjectAddRoseWindowTool {
 }
 
 export interface SceneAutoPlaceOnGroundTool {
-  /** Target floor elevation in meters (default 0.0). */
+  /** Height of the ground in meters (default 0). */
   readonly groundY?: number;
-  /** Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects. */
+  /** Objects to set down. Without it, all mesh objects except flat ones. */
   readonly objects?: readonly string[];
 }
 
@@ -5988,6 +6797,8 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
+  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
   /** Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. */
@@ -6218,7 +7029,7 @@ export class Tools {
     return this.session.tool("geo_nodes_get", settings);
   }
 
-  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
   geoNodesApplyStarter(settings: GeoNodesApplyStarterTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_apply_starter", settings);
   }
@@ -6243,6 +7054,41 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
+  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  geoGroupList(): Promise<ToolReply> {
+    return this.session.tool("geo_group_list");
+  }
+
+  /** Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out. */
+  geoGroupGet(settings: GeoGroupGetTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_get", settings);
+  }
+
+  /** Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group. */
+  geoGroupCreate(settings: GeoGroupCreateTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_create", settings);
+  }
+
+  /** Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit. */
+  geoGroupEdit(settings: GeoGroupEditTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_edit", settings);
+  }
+
+  /** Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object. */
+  geoGroupUse(settings: GeoGroupUseTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_use", settings);
+  }
+
+  /** Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
+  geoGroupUngroup(settings: GeoGroupUngroupTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_ungroup", settings);
+  }
+
+  /** Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */
+  buildingAdd(settings: BuildingAddTool = {}): Promise<ToolReply> {
+    return this.session.tool("building_add", settings);
+  }
+
   /** Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */
   meshGroom(settings: MeshGroomTool): Promise<ToolReply> {
     return this.session.tool("mesh_groom", settings);
@@ -6263,9 +7109,14 @@ export class Tools {
     return this.session.tool("curve_edit", settings);
   }
 
-  /** Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+  /** Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
   objectWear(settings: ObjectWearTool): Promise<ToolReply> {
     return this.session.tool("object_wear", settings);
+  }
+
+  /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
+  materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
+    return this.session.tool("material_real_size", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */
@@ -6328,6 +7179,41 @@ export class Tools {
     return this.session.tool("mesh_cut", settings);
   }
 
+  /** Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step. */
+  visibilityChange(settings: VisibilityChangeTool): Promise<ToolReply> {
+    return this.session.tool("visibility_change", settings);
+  }
+
+  /** Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone. */
+  clipboardUse(settings: ClipboardUseTool): Promise<ToolReply> {
+    return this.session.tool("clipboard_use", settings);
+  }
+
+  /** Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
+  objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
+    return this.session.tool("objects_join", settings);
+  }
+
+  /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
+  selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
+    return this.session.tool("selection_transform", settings);
+  }
+
+  /** Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
+  selectionRegion(settings: SelectionRegionTool): Promise<ToolReply> {
+    return this.session.tool("selection_region", settings);
+  }
+
+  /** Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+  objectsEdit(settings: ObjectsEditTool = {}): Promise<ToolReply> {
+    return this.session.tool("objects_edit", settings);
+  }
+
+  /** Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+  sceneArrange(settings: SceneArrangeTool): Promise<ToolReply> {
+    return this.session.tool("scene_arrange", settings);
+  }
+
   /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
   uvEdit(settings: UVEditTool): Promise<ToolReply> {
     return this.session.tool("uv_edit", settings);
@@ -6336,6 +7222,16 @@ export class Tools {
   /** Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app. */
   uvLayoutImage(settings: UVLayoutImageTool): Promise<ToolReply> {
     return this.session.tool("uv_layout_image", settings);
+  }
+
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
+  textureSet(settings: TextureSetTool): Promise<ToolReply> {
+    return this.session.tool("texture_set", settings);
+  }
+
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
+    return this.session.tool("detail_bake", settings);
   }
 
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
@@ -6378,7 +7274,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -6391,6 +7287,11 @@ export class Tools {
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
+  }
+
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
+    return this.session.tool("move_transfer", settings);
   }
 
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
@@ -6448,6 +7349,36 @@ export class Tools {
     return this.session.tool("physics_simulate", settings);
   }
 
+  /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+  sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
+    return this.session.tool("scene_volume", settings);
+  }
+
+  /** Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes. */
+  volumeBake(settings: VolumeBakeTool): Promise<ToolReply> {
+    return this.session.tool("volume_bake", settings);
+  }
+
+  /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
+  cameraEdit(settings: CameraEditTool): Promise<ToolReply> {
+    return this.session.tool("camera_edit", settings);
+  }
+
+  /** Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+  shapeKeyEdit(settings: ShapeKeyEditTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_edit", settings);
+  }
+
+  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
+    return this.session.tool("face_slider_edit", settings);
+  }
+
+  /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+  meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_paint_colors", settings);
+  }
+
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
@@ -6458,9 +7389,14 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
+  }
+
+  /** Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+  objectAttachToBone(settings: ObjectAttachToBoneTool): Promise<ToolReply> {
+    return this.session.tool("object_attach_to_bone", settings);
   }
 
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
@@ -6473,7 +7409,7 @@ export class Tools {
     return this.session.tool("game_asset_check", settings);
   }
 
-  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
   }
@@ -6481,6 +7417,66 @@ export class Tools {
   /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
   gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_palette", settings);
+  }
+
+  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+  meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
+    return this.session.tool("mesh_bevel", settings);
+  }
+
+  /** Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces. */
+  meshReshape(settings: MeshReshapeTool): Promise<ToolReply> {
+    return this.session.tool("mesh_reshape", settings);
+  }
+
+  /** Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges. */
+  meshOpen(settings: MeshOpenTool): Promise<ToolReply> {
+    return this.session.tool("mesh_open", settings);
+  }
+
+  /** Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision. */
+  meshSimplify(settings: MeshSimplifyTool): Promise<ToolReply> {
+    return this.session.tool("mesh_simplify", settings);
+  }
+
+  /** Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
+  edgeSetValues(settings: EdgeSetValuesTool): Promise<ToolReply> {
+    return this.session.tool("edge_set_values", settings);
+  }
+
+  /** Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay. */
+  objectSetShape(settings: ObjectSetShapeTool): Promise<ToolReply> {
+    return this.session.tool("object_set_shape", settings);
+  }
+
+  /** Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
+  surfaceEdit(settings: SurfaceEditTool): Promise<ToolReply> {
+    return this.session.tool("surface_edit", settings);
+  }
+
+  /** Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there. */
+  modifierShape(settings: ModifierShapeTool): Promise<ToolReply> {
+    return this.session.tool("modifier_shape", settings);
+  }
+
+  /** Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown. */
+  modifierLimit(settings: ModifierLimitTool): Promise<ToolReply> {
+    return this.session.tool("modifier_limit", settings);
+  }
+
+  /** Copy modifiers from one mesh object to others in one undo step. Reports what could not come along. */
+  modifierCopy(settings: ModifierCopyTool): Promise<ToolReply> {
+    return this.session.tool("modifier_copy", settings);
+  }
+
+  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  groupEdit(settings: GroupEditTool): Promise<ToolReply> {
+    return this.session.tool("group_edit", settings);
+  }
+
+  /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+  meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
+    return this.session.tool("mesh_budget", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
@@ -6503,12 +7499,12 @@ export class Tools {
     return this.session.tool("scene_diff", settings);
   }
 
-  /** Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material. */
+  /** Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus. */
   objectAddPrimitive(settings: ObjectAddPrimitiveTool): Promise<ToolReply> {
     return this.session.tool("object_add_primitive", settings);
   }
 
-  /** Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera. */
+  /** Add a camera at `position` that looks at `target`. */
   objectAddCamera(settings: ObjectAddCameraTool = {}): Promise<ToolReply> {
     return this.session.tool("object_add_camera", settings);
   }
@@ -6528,7 +7524,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -6573,11 +7569,6 @@ export class Tools {
     return this.session.tool("mesh_inset", settings);
   }
 
-  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
-  meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
-    return this.session.tool("mesh_bevel", settings);
-  }
-
   /** Insert one or more edge loop cuts across a quad ring starting at `edgeID`. */
   meshLoopCut(settings: MeshLoopCutTool): Promise<ToolReply> {
     return this.session.tool("mesh_loop_cut", settings);
@@ -6618,7 +7609,7 @@ export class Tools {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
 
-  /** Create a PBR 2.0 material with optional studio preset and custom property overrides. */
+  /** Create a material, from a preset or your own values. */
   materialCreate(settings: MaterialCreateTool = {}): Promise<ToolReply> {
     return this.session.tool("material_create", settings);
   }
@@ -6628,7 +7619,7 @@ export class Tools {
     return this.session.tool("material_assign", settings);
   }
 
-  /** Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+  /** Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
   environmentSet(settings: EnvironmentSetTool = {}): Promise<ToolReply> {
     return this.session.tool("environment_set", settings);
   }
@@ -6653,12 +7644,12 @@ export class Tools {
     return this.session.tool("pose_evaluate", settings);
   }
 
-  /** Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+  /** Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
   renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
     return this.session.tool("render_frame", settings);
   }
 
-  /** Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG. */
+  /** Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective. */
   renderMultiviewContactSheet(settings: RenderMultiviewContactSheetTool = {}): Promise<ToolReply> {
     return this.session.tool("render_multiview_contact_sheet", settings);
   }
@@ -6683,7 +7674,7 @@ export class Tools {
     return this.session.tool("export_usdz", settings);
   }
 
-  /** Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA. */
+  /** Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result. */
   meshBoolean(settings: MeshBooleanTool): Promise<ToolReply> {
     return this.session.tool("mesh_boolean", settings);
   }
@@ -6723,7 +7714,7 @@ export class Tools {
     return this.session.tool("object_add_3d_text", settings);
   }
 
-  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake. */
   bakeMaps(settings: BakeMapsTool): Promise<ToolReply> {
     return this.session.tool("bake_maps", settings);
   }
@@ -6768,7 +7759,7 @@ export class Tools {
     return this.session.tool("shape_key_add", settings);
   }
 
-  /** Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+  /** Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
   shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
     return this.session.tool("shape_key_set_weight", settings);
   }
@@ -6848,7 +7839,7 @@ export class Tools {
     return this.session.tool("deliver_asset_package", settings);
   }
 
-  /** Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs. */
+  /** Add a closed box with rounded edges and a UV map. */
   objectAddRoundedBox(settings: ObjectAddRoundedBoxTool = {}): Promise<ToolReply> {
     return this.session.tool("object_add_rounded_box", settings);
   }
@@ -6908,7 +7899,7 @@ export class Tools {
     return this.session.tool("scene_align_and_distribute", settings);
   }
 
-  /** Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF. */
+  /** Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field. */
   cameraFrameSubject(settings: CameraFrameSubjectTool = {}): Promise<ToolReply> {
     return this.session.tool("camera_frame_subject", settings);
   }
@@ -7258,7 +8249,7 @@ export class Tools {
     return this.session.tool("object_add_rose_window", settings);
   }
 
-  /** Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command. */
+  /** Set mesh objects on the ground, so that nothing floats or sinks in. One undo step. */
   sceneAutoPlaceOnGround(settings: SceneAutoPlaceOnGroundTool = {}): Promise<ToolReply> {
     return this.session.tool("scene_auto_place_on_ground", settings);
   }

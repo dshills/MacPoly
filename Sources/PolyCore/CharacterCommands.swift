@@ -39,12 +39,15 @@ public extension DocumentSnapshot {
         guard objects[objectID] == nil, skeletons[skeletonID] == nil else { throw PolyCoreError.invalidOperation("This ID is already in use.") }
         guard place.isFinite, turn.isFinite else { throw PolyCoreError.invalidOperation("Give finite numbers for the place and the turn.") }
         let spot = Transform(translation: place, rotation: Quatd(axis: [0, 1, 0], angleDegrees: turn))
-        let made = try body.make(name: "\(name) Rig"), rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        let made = try body.make(name: "\(name) Rig")
+        // The figure takes its bones along wherever it goes from here.
+        var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
         for part in made.slots {
             let color = body.colors[part] ?? .one
-            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part == .eyes ? 0.35 : 0.85)
+            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
         }
@@ -96,12 +99,15 @@ public extension DocumentSnapshot {
         return (.batch(commands: commands, label: made.count == 1 ? "Add \(made[0].name)" : "Add Moves to \(owner)"), made)
     }
 
-    /// Where the handle of a weapon goes in the right hand at rest, and which way its blade points, in world space.
-    func weaponGrip(skeletonID: SkeletonID) throws -> (bone: String, position: SIMD3<Double>, direction: SIMD3<Double>, palm: SIMD3<Double>)? {
+    /// Where the handle of a weapon goes at rest, and which way its blade points, in world space. A bow goes in the left hand, with its upper
+    /// limb along `direction` and its arrow along `fingers`. Everything else goes in the right hand.
+    func weaponGrip(skeletonID: SkeletonID, isBow: Bool = false) throws -> (bone: String, position: SIMD3<Double>, direction: SIMD3<Double>, palm: SIMD3<Double>, fingers: SIMD3<Double>)? {
         guard let rig = skeletons[skeletonID] else { return nil }
-        let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self))
-        guard let bone = rig.joints.first(where: { $0.id == body.right.hand }) else { return nil }
-        return (bone.name, hold.place, hold.blade, hold.palm)
+        let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self), isLeft: isBow)
+        guard let bone = rig.joints.first(where: { $0.id == body.side(isLeft: isBow).hand }) else { return nil }
+        guard let place = rigPlace(of: rig) else { return (bone.name, hold.place, hold.blade, hold.palm, hold.fingers) }
+        func way(_ v: SIMD3<Double>) -> SIMD3<Double> { place.transformDirection(v).normalized() ?? v }
+        return (bone.name, place.transformPoint(hold.place), way(hold.blade), way(hold.palm), way(hold.fingers))
     }
 
     /// The figure that follows this armature, or the armature's own name without "Rig".
@@ -112,7 +118,9 @@ public extension DocumentSnapshot {
         return rig.name
     }
 
-    private func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+    /// Cues for picking up and letting go are curves in the clip as well.
+    internal func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+        guard propertyAnimation?.curves.contains(where: { $0.clipID == clip.id }) != true else { return false }
         let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
             switch track.target {
@@ -125,12 +133,20 @@ public extension DocumentSnapshot {
 }
 
 public extension CharacterBody.Part {
-    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var title: String { self == .eyeWhites ? "Eye Whites" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    internal var roughness: Double {
+        switch self {
+        case .eyes: 0.35
+        case .eyeWhites, .pupils: 0.2
+        case .lips: 0.6
+        default: 0.85
+        }
+    }
 }
 
 extension SkeletonResource {
     func copy(id: SkeletonID) -> SkeletonResource {
-        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring)
+        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring, carrier: carrier)
     }
 
     /// The same armature standing somewhere else.

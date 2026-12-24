@@ -92,6 +92,38 @@ final class AssetTests: XCTestCase {
         XCTAssertLessThan(simd_distance(place, SIMD3(1, 0, 2)), 1e-9)
     }
 
+    /// Modifiers name other objects, pictures and vertex groups. A copy has to use its own.
+    func testAModelBringsWhatItsModifiersNeed() throws {
+        var shop = try shop()
+        let bumps = try image(90), mask = try image(30), group = VertexGroup(name: "Edge", weights: VertexWeights([1: 0.5, 2: 1]))
+        shop.scene.images[bumps.id] = bumps
+        shop.scene.images[mask.id] = mask
+        var data = try XCTUnwrap(shop.scene.objects[shop.chair]?.kind.meshData)
+        data.vertexGroups = [group]
+        data.modifiers = [ModifierSpec(kind: .shape(.span(SpanSettings(from: shop.lamp, to: nil))), reach: .init(.group(group.id), inverted: true), hiddenIn: .editMode),
+                          ModifierSpec(kind: .shape(.relief(PictureReliefSettings(image: bumps.id))), reach: .init(.near(.init(object: shop.lamp)))),
+                          ModifierSpec(kind: .shape(.waves(WaveSettings())), reach: .init(.picture(.init(image: mask.id))))]
+        shop.scene.objects[shop.chair]?.kind = .mesh(data)
+
+        for method in [AssetMethod.append, .link] {
+            let made = try bring(.object(shop.chair), shop.scene, method, into: .makeEmpty(name: "Room")).scene
+            let copy = try XCTUnwrap(made.objects.values.first { $0.name == "Chair" && $0.kind.meshData != nil }?.kind.meshData, "\(method)")
+            let lamp = try XCTUnwrap(made.objects.values.first { $0.name == "Lamp" }, "\(method)")
+            let own = try XCTUnwrap(copy.vertexGroups.first)
+            XCTAssertEqual(own.name, "Edge")
+            XCTAssertEqual(own.weights, group.weights)
+            XCTAssertEqual(copy.modifiers.count, 3)
+            guard copy.modifiers.count == 3, case .span(let span)? = copy.modifiers[0].kind.shaping, case .near(let near) = copy.modifiers[1].reach?.source else { return XCTFail("\(method)") }
+            XCTAssertEqual(copy.modifiers[0].reach, .init(.group(own.id), inverted: true))
+            XCTAssertEqual(copy.modifiers[0].hiddenIn, .editMode)
+            XCTAssertEqual(span.from, lamp.id)
+            XCTAssertEqual(near.object, lamp.id)
+            let pictures = copy.modifiers.flatMap(\.imageIDs)
+            XCTAssertEqual(pictures.count, 2)
+            for id in pictures { XCTAssertNotNil(made.images[id], "\(method)") }
+        }
+    }
+
     func testAModelKeepsItsRecordedMotion() throws {
         var shop = try shop()
         let mesh = MeshHandle.cube(), rest = mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
@@ -103,6 +135,28 @@ final class AssetTests: XCTestCase {
         for method in AssetMethod.allCases {
             let made = try bring(.object(shop.lamp), shop.scene, method, into: .makeEmpty(name: "Room"))
             XCTAssertEqual(made.scene.meshCaches[try XCTUnwrap(made.result.objectID)]?.name, "Swing", "\(method)")
+        }
+    }
+
+    /// Smoke arrives with its settings, what feeds it and its frames. Something that only stands in the smoke stays apart.
+    func testSmokeBringsItsSettingsItsEmitterAndItsBake() throws {
+        var shop = try shop()
+        let plume = ObjectID(), bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 0, 0) }
+        var volume = SceneVolume(kind: .smoke)
+        volume.look.density = 7
+        volume.simulation!.emitters = [GasEmitter(objectID: shop.lamp)]
+        shop.scene = try applied(.addObject(object: SceneObject(id: plume, name: "Plume", collectionID: shop.scene.rootCollectionID, kind: .empty, volume: volume)), to: shop.scene)
+        shop.scene = try applied(.setVolumeBake(objectID: plume, bake), to: shop.scene)
+        XCTAssertFalse(try AssetExtract(.object(shop.chair), from: shop.scene).snapshot.usesVolumes)
+        for method in AssetMethod.allCases {
+            let made = try bring(.object(plume), shop.scene, method, into: .makeEmpty(name: "Room"), at: [3, 0, 0])
+            let smoke = try XCTUnwrap(made.scene.objects.values.first { $0.volume != nil }, "\(method)")
+            XCTAssertEqual(smoke.volume?.look.density, 7)
+            XCTAssertEqual(made.scene.volumeBakes, [smoke.id: bake], "\(method)")
+            let emitter = try XCTUnwrap(smoke.volume?.sourceIDs.first)
+            XCTAssertNotNil(made.scene.objects[emitter], "\(method)")
+            let apart = try world(plume, in: shop.scene) - world(shop.lamp, in: shop.scene)
+            XCTAssertLessThan(simd_distance(try world(smoke.id, in: made.scene) - world(emitter, in: made.scene), apart), 1e-9, "\(method)")
         }
     }
 
@@ -281,6 +335,20 @@ final class AssetTests: XCTestCase {
         let (again, _) = try bring(target, shop.scene, .link, into: deleted)
         XCTAssertEqual(again.libraryLinks.count, 1)
         XCTAssertNotEqual(again.libraryLinks[0].id, link.id)
+    }
+
+    func testALinkedModelGetsAFreeNameAndKeepsItWhenItUpdates() throws {
+        var shop = try shop()
+        let start = try bring(.object(shop.chair), shop.scene, .append, into: .makeEmpty(name: "Room")).scene
+        let (scene, result) = try bring(.object(shop.chair), shop.scene, .link, into: start), id = try XCTUnwrap(result.objectID)
+        XCTAssertEqual(scene.objects[id]?.name, "Chair.001")
+        shop.scene.generation += 1
+        shop.scene.materials[shop.oak]?.roughnessFactor = 0.11
+        let update = try LibraryService.prepare(.resync(XCTUnwrap(scene.libraryLinks.first).id), source: shop.scene, path: "Shop.macpoly", destination: scene)
+        XCTAssertTrue(update.conflicts.isEmpty)
+        XCTAssertEqual(try applied(update.command(), to: scene).objects[id]?.name, "Chair.001")
+        let third = try bring(.object(shop.chair), shop.scene, .link, into: scene)
+        XCTAssertEqual(Set(third.scene.objects.values.map(\.name).filter { $0.hasPrefix("Chair") }).count, 3)
     }
 
     func testTwoAssetsOfOneProjectLinkSideBySideAndAMissingOneIsReported() throws {

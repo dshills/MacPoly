@@ -51,11 +51,28 @@ Bevel accepts corners where any number of selected edges meet, and selected edge
 
 Edges that are not selected keep their sharp mark, seam and crease when a bevel moves their ends.
 
+The tool and the modifier share these choices:
+
+| Choice | What it does |
+| --- | --- |
+| **Segments** | Faces across the curve, from 1 to 32 |
+| **Profile** | The curve from edge to edge. 0 is hollow, 0.25 straight, 0.5 round and 1 square |
+| **Corner** | How strips meet where edges come together. Smooth makes a rounded patch, part of a sphere on a cube. Flat cuts the corner off with one face. Point lets the strips run on until they meet in a sharp corner |
+
+To round corners instead of edges, use **More > Bevel Points**, or set the modifier to **Corners**. The modifier leaves places alone where an edge only runs straight through, unless it works **Everywhere**. A bevel with these choices keeps textures in place.
+
 When a width does not fit, nothing changes. The message names the place and a width that works there, found by trying smaller ones.
 
 Some selections cannot be beveled at any width. This happens at very sharp angles between neighboring edges, such as next to the pole of a sphere or at the slivers a Boolean can leave. The message names the place to leave out.
 
-At a flat corner of three beveled edges, many segments can still make small faces that overlap slightly, as before.
+A nearly square Smooth profile can be too tight for a slanted corner. That corner is then cut straight, which looks almost the same. Where no flat face or clean point fits, the corner is rounded. The bevel always works, and a note says how many corners differ: at the bottom of the window for the tool, in the modifier's own panel, and for agents in the `notes` of `mesh_bevel` or, for a modifier, in `scene_validate`.
+
+Known limits:
+
+- A hollow profile, below 0.25, is limited at corners that are sharper than those of a box, because the curves would reach past each other. The note then says how many corners are less hollow. With 8 or more segments, a few faces can still overlap at a Flat corner of six edges, or at a Point corner between very different widths.
+- Where three edges meet, widths up to about two to one give clean corners. Where one edge is much wider than another, or where four or more edges of different widths meet, a corner can still show a notch or be rounded instead.
+
+Bevel modifiers saved by versions before 1.17 keep the corners they had. **Use Rounder Corners** in the modifier gives them the new ones. Scripts do the same by setting `earlierCorners` to false.
 
 ## MCP
 

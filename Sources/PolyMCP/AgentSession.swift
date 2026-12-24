@@ -48,6 +48,8 @@ public struct AgentSession: Sendable {
     private var home: DocumentID?
     /// What the person did that the agent has not been told.
     private var news: [SceneChanges] = []
+    /// What the person did before work that ended between two calls. The next call tells it.
+    private var owed: [SceneChanges] = []
     private var stepsMade = 0
     /// Whether the agent changed this project yet.
     public private(set) var hasBuilt = false
@@ -92,7 +94,8 @@ public struct AgentSession: Sendable {
         home = project
         nextID += 1
         current = AgentStep(id: nextID, text: text, state: .running)
-        (planned, atStart, news, stepsMade) = (nil, nil, [], 0)
+        (planned, atStart, news, stepsMade) = (nil, nil, owed, 0)
+        owed = []
     }
 
     /// The call itself opened or started this project, so it goes on there.
@@ -143,6 +146,39 @@ public struct AgentSession: Sendable {
         hasBuilt = true
     }
 
+    /// A script the agent sent has finished. Returns what the person changed since the agent last looked.
+    public mutating func didRunScript(from before: DocumentSnapshot, to after: DocumentSnapshot, text: String) -> [String] {
+        var theirs = [String]()
+        if let seen, seen.documentID == before.documentID, seen.revision != before.revision { theirs = SceneChanges(from: seen, to: before).lines }
+        // A call that only looks may be going on. Its own view of the project moves along, so the script is not taken for the person's work.
+        if planned != nil { planned = after }
+        seen = after
+        if after.revision != before.revision { hasBuilt = true }
+        nextID += 1
+        remember(AgentStep(id: nextID, text: text, state: .done))
+        return theirs
+    }
+
+    public mutating func didFailScript(_ text: String) {
+        nextID += 1
+        remember(AgentStep(id: nextID, text: text, state: .failed))
+    }
+
+    /// Work that ended on its own, such as a long bake, perhaps after its call. It is a step of the agent, not news from the person.
+    public mutating func didFinish(_ text: String, from before: DocumentSnapshot, to after: DocumentSnapshot) {
+        if let known = planned {
+            // A call that planned on an older project is still refused.
+            if known.revision == before.revision { planned = after }
+        } else if let known = seen, known.documentID == before.documentID {
+            let theirs = SceneChanges(from: known, to: before)
+            if known.revision != before.revision, !theirs.isEmpty { if current == nil { owed.append(theirs) } else { news.append(theirs) } }
+            seen = after
+        }
+        hasBuilt = true
+        nextID += 1
+        remember(AgentStep(id: nextID, text: text, state: .done))
+    }
+
     /// The agent undid or repeated its own step.
     public mutating func didStep(to scene: DocumentSnapshot) { planned = scene }
 
@@ -167,7 +203,9 @@ public struct AgentSession: Sendable {
 
     /// The agent moves to another project, where it has seen nothing yet. A running call still belongs to its own.
     public mutating func forgetProject() {
-        (seen, planned, atStart, news, stepsMade, hasBuilt) = (nil, nil, nil, [], 0, false)
+        // The list tells what happened in the project that is on screen.
+        if hasBuilt { steps = [] }
+        (seen, planned, atStart, news, owed, stepsMade, hasBuilt) = (nil, nil, nil, [], [], 0, false)
     }
 
     public mutating func start(_ control: AgentControl) {

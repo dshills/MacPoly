@@ -172,4 +172,46 @@ final class AnimationToolTests: XCTestCase {
         for args in bad { _ = try await call("animation_edit", args, fails: true) }
         _ = try await call("animation_curves", ["object": .string("Nobody")], fails: true)
     }
+
+    func testAnAnimatedObjectCanBeDeleted() async throws {
+        var doc = await host.readSnapshot()
+        let speed = CustomProperty(objectID: box, key: "Speed", value: 2)
+        let other = try XCTUnwrap(doc.objects.values.first { $0.name == "Other" }).id
+        doc.propertyAnimation = .init(curves: [box, other].map { .init(clipID: clip, target: .init($0.rawValue, .scaleX), keys: [.init(tick: 0, value: .scalar(2))]) },
+                                      drivers: [.init(target: .init(box.rawValue, .locationY), expression: "s", variables: ["s": speed.path])], custom: [speed])
+        doc.propertyAnimation?.drivers.append(.init(target: .init(other.rawValue, .locationZ), expression: "x", variables: ["x": .init(box.rawValue, .locationX)]))
+        host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let refused = await registry.callTool(name: "object_delete", arguments: ["object": .string("Crate")])
+        XCTAssertTrue(refused.isError)
+        XCTAssertTrue("\(refused.content)".contains("‘Other’ reads Position X of ‘Crate’ in a driver. Remove that driver first, then delete ‘Crate’."), "\(refused.content)")
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.semanticHash(), doc.semanticHash())
+        doc.propertyAnimation?.drivers.removeLast()
+        host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let reply = try await call("object_delete", ["object": .string("Crate")])
+        XCTAssertEqual(reply["deletedObjectID"]?.stringValue, box.uuidString)
+        let made = await host.readSnapshot()
+        XCTAssertNil(made.objects[box])
+        XCTAssertEqual(made.propertyAnimation, .init(curves: [doc.propertyAnimation!.curves[1]]))
+        XCTAssertEqual(made.clips[clip]?.tracks, [])
+        _ = try await host.undo()
+        let back = await host.readSnapshot()
+        XCTAssertEqual(back.semanticHash(), doc.semanticHash())
+    }
+
+    func testDeletingTellsWhatChangedOnOthers() async throws {
+        var doc = await host.readSnapshot()
+        let other = try XCTUnwrap(doc.objects.values.first { $0.name == "Other" }).id
+        doc.objects[other]?.constraints = [.init(kind: .copyLocation(targetObjectID: box, useX: true, useY: true, useZ: true, offset: .zero))]
+        host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let reply = try await call("object_delete", ["object": .string("Crate")])
+        XCTAssertEqual(reply["notes"]?.arrayValue?.compactMap(\.stringValue), ["‘Other’ no longer follows ‘Crate’."])
+        let link = reply["changedLinks"]?.arrayValue?.first?.objectValue
+        XCTAssertEqual(link?["kind"]?.stringValue, "constraint")
+        XCTAssertEqual(link?["owner"]?.stringValue, "Other")
+        XCTAssertEqual(link?["removed"]?.boolValue, true)
+    }
 }

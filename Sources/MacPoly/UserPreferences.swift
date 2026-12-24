@@ -75,6 +75,8 @@ public final class UserPreferences {
         static let highContrastOverlays = "macpoly.accessibility.highContrastOverlays"
         static let reduceMotionOverride = "macpoly.accessibility.reduceMotionOverride"
         static let mcpBridgeEnabled = "macpoly.mcp.bridgeEnabled"
+        static let agentScripts = "macpoly.mcp.scripts"
+        static let snapping = "macpoly.viewport.snapping"
         static let openDocumentsInTabs = "macpoly.window.openDocumentsInTabs"
     }
 
@@ -147,6 +149,15 @@ public final class UserPreferences {
         }
     }
 
+    /// New windows start with the snapping that was used last, but never bound to one object.
+    public var snapSettings: SnapSettings {
+        didSet {
+            var kept = snapSettings
+            kept.targetObjectID = nil
+            if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: Keys.snapping) }
+        }
+    }
+
     public var keymap: Keymap {
         didSet {
             if let data = try? JSONEncoder().encode(keymap) {
@@ -165,6 +176,11 @@ public final class UserPreferences {
 
     public var mcpBridgeEnabled: Bool {
         didSet { defaults.set(mcpBridgeEnabled, forKey: Keys.mcpBridgeEnabled) }
+    }
+
+    /// Whether agents may send scripts. Off until the person turns it on. A script still asks, unless the person allowed exactly that one.
+    public var agentScripts: Bool {
+        didSet { defaults.set(agentScripts, forKey: Keys.agentScripts) }
     }
 
     /// When true (default), new and opened documents join the active window as native macOS tabs.
@@ -253,9 +269,13 @@ public final class UserPreferences {
             self.lastEditorCamera = .default
         }
 
+        self.snapSettings = defaults.data(forKey: Keys.snapping).flatMap { try? JSONDecoder().decode(SnapSettings.self, from: $0) } ?? SnapSettings()
+
         if let kmData = defaults.data(forKey: Keys.keymapData),
            let decoded = try? JSONDecoder().decode(Keymap.self, from: kmData) {
-            self.keymap = decoded
+            var keymap = decoded
+            keymap.addNewCommands(from: registry)
+            self.keymap = keymap
         } else {
             self.keymap = Keymap.makeDefault(from: registry)
         }
@@ -263,6 +283,7 @@ public final class UserPreferences {
         self.highContrastOverlays = defaults.bool(forKey: Keys.highContrastOverlays)
         self.reduceMotionOverride = defaults.bool(forKey: Keys.reduceMotionOverride)
 
+        self.agentScripts = defaults.bool(forKey: Keys.agentScripts)
         if defaults.object(forKey: Keys.mcpBridgeEnabled) != nil {
             self.mcpBridgeEnabled = defaults.bool(forKey: Keys.mcpBridgeEnabled)
         } else {

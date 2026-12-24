@@ -64,6 +64,7 @@ public extension View {
 /// A titled group in a side panel. Every section opens and closes the same way and remembers its state.
 struct StudioSection<Trailing: View, Content: View>: View {
     @Environment(\.studioColors) private var colors
+    @Environment(\.isOnlyActive) private var isOnlyActive
     @AppStorage private var isOpen: Bool
     let title: String
     let systemImage: String
@@ -83,6 +84,8 @@ struct StudioSection<Trailing: View, Content: View>: View {
         _isOpen = AppStorage(wrappedValue: open, "macpoly.section.open.\(identifier ?? title)", store: StudioSectionStore.defaults)
     }
 
+    private var name: some View { Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -97,15 +100,23 @@ struct StudioSection<Trailing: View, Content: View>: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(isOpen ? colors.accent : Color.secondary)
                             .frame(width: 18)
-                        Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                        if let count, count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Color.primary.opacity(0.08), in: Capsule())
+                        // The whole title matters more than the number beside it.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                name.fixedSize()
+                                if let count, count > 0 {
+                                    Text("\(count)")
+                                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize()
+                                        .padding(.horizontal, 6).padding(.vertical, 1)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                }
+                            }
+                            name
                         }
                         Spacer(minLength: 4)
+                        if isOpen, isOnlyActive { OnlyActiveNote() }
                     }
                     .frame(height: 34)
                     .contentShape(Rectangle())
@@ -255,6 +266,24 @@ struct StudioPrimaryButtonStyle: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
     }
+}
+
+/// Beside a primary button on a card over the canvas, where the system's own button can hardly be seen in the dark.
+struct StudioQuietButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+            .padding(.horizontal, 11).frame(minHeight: 22)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.24 : 0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(Rectangle())
+    }
+}
+
+extension ButtonStyle where Self == StudioQuietButtonStyle {
+    static var studioQuiet: StudioQuietButtonStyle { StudioQuietButtonStyle() }
 }
 
 extension ButtonStyle where Self == StudioPrimaryButtonStyle {

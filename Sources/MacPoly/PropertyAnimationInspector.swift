@@ -19,16 +19,16 @@ private struct PropertyChoice: Identifiable {
 
     static func list(in doc: DocumentSnapshot, host: ObjectID) -> [Self] {
         var items = [Self]()
-        func add(_ owner: UUID, _ name: String, _ channels: [AnimatedChannel], element: UUID? = nil, key: String? = nil) {
+        func add(_ owner: UUID, _ name: String, _ channels: [AnimatedChannel], element: UUID? = nil, key: String? = nil, label: String? = nil) {
             for channel in channels {
-                items.append(Self(id: .init(owner, channel, element: element, key: key), label: "\(name) · \(key ?? channel.rawValue)"))
+                items.append(Self(id: .init(owner, channel, element: element, key: key), label: "\(name) · \(label ?? key ?? channel.rawValue)"))
             }
         }
         for id in [host] + doc.objectOrder.filter({ $0 != host }) {
             guard let object = doc.objects[id] else { continue }
             let owner = id.rawValue
             for (index, constraint) in object.constraints.enumerated() {
-                if case .childOf = constraint.kind {
+                if constraint.kind.carriesObject {
                     add(owner, object.name + " · " + constraint.name + " #\(index + 1)", [.constraintInfluence], element: constraint.id)
                 }
             }
@@ -37,9 +37,15 @@ private struct PropertyChoice: Identifiable {
             case .light: add(owner, object.name, [.lightIntensity, .lightRed, .lightGreen, .lightBlue])
             case .camera(let camera):
                 if case .perspective = camera.projection { add(owner, object.name, [.cameraFocalLength]) }
+                add(owner, object.name, CameraOptics.animatedChannels.filter { camera.optics.value(of: $0) != nil })
             case .mesh(let data):
                 for shape in data.shapeKeys {
                     add(owner, object.name + " · " + shape.name, [.shapeWeight], element: shape.id.rawValue)
+                }
+                for control in data.faceControls {
+                    let reach = control.reach
+                    let channels = [(AnimatedChannel.faceControlX, reach.x), (.faceControlY, reach.y)].filter { $0.1.lowerBound < $0.1.upperBound }.map(\.0)
+                    add(owner, object.name + " · " + control.name, channels, element: control.id)
                 }
                 for (i, modifier) in data.modifiers.enumerated() {
                     let name = object.name + " · Modifier \(i+1)"
@@ -48,6 +54,9 @@ private struct PropertyChoice: Identifiable {
                     case .solidify: add(owner, name, [.thickness], element: modifier.id.rawValue)
                     case .simpleDeform: add(owner, name, [.deformFactor], element: modifier.id.rawValue)
                     default: break
+                    }
+                    for number in modifier.numbers {
+                        add(owner, object.name + " · " + modifier.name, [.modifierNumber], element: modifier.id.rawValue, key: number.key, label: number.label)
                     }
                 }
                 if let graph = data.geometryGraph {
@@ -111,6 +120,14 @@ private struct PropertyControls: View {
         if editor.commit(.setPropertyAnimation(next)) { load() }
     }
 
+    /// The first key of a scene brings its clip along, as in the timeline.
+    private func firstKey() {
+        let clip = editor.firstClip
+        var next = animation
+        next.curves.append(PropertyCurve(clipID: clip.id, target: target, keys: [.init(tick: clip.tick(atFrame: editor.currentFrame), value: .scalar(value), interpolation: mode)]))
+        if editor.commit(.batch(commands: [.createClip(clip: clip), .setPropertyAnimation(next)], label: "Key Property")) { load() }
+    }
+
     private func load() {
         expression = currentDriver?.expression ?? ""
         variables = currentDriver?.variables ?? [:]
@@ -131,7 +148,7 @@ private struct PropertyControls: View {
             if let clip = editor.activeClip {
                 keyControls(clip: clip)
             } else {
-                Text("Create a clip in the timeline to key this property.").font(.caption)
+                Button("Key frame \(editor.currentFrame)", action: firstKey)
             }
             Divider()
             driverControls(options: options)

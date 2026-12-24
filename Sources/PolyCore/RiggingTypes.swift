@@ -111,6 +111,7 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
     /// Number of bones in the IK chain (2 = analytic 2-bone IK; >= 3 = FABRIK).
     public var chainLength: Int
     public var targetObjectID: ObjectID?
+    /// In the armature's own space, which is the world as long as nothing carries the armature.
     public var targetWorldPosition: SIMD3<Double>
     public var poleTargetPosition: SIMD3<Double>?
     /// The elbow or knee points at this object instead of `poleTargetPosition`, so the direction can be keyed.
@@ -161,6 +162,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     public var poseOverrides: [JointID: Transform]
     public var ikConstraints: [IKConstraint]
     public var rigAuthoring: RigAuthoring?
+    /// Takes the armature along when it moves. Without one, the armature stays where it is in the world.
+    public var carrier: RigCarrier?
 
     public init(
         id: SkeletonID = SkeletonID(),
@@ -168,7 +171,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         joints: [JointNode] = [],
         poseOverrides: [JointID: Transform] = [:],
         ikConstraints: [IKConstraint] = [],
-        rigAuthoring: RigAuthoring? = nil
+        rigAuthoring: RigAuthoring? = nil,
+        carrier: RigCarrier? = nil
     ) {
         self.id = id
         self.name = name
@@ -176,6 +180,7 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         self.poseOverrides = poseOverrides
         self.ikConstraints = ikConstraints
         self.rigAuthoring = rigAuthoring
+        self.carrier = carrier
     }
 
     /// Recomputes every joint's inverseBindMatrix from its rest hierarchy.
@@ -461,26 +466,5 @@ public struct WeightPaintResult: Sendable, Hashable, Codable {
         self.affectedVertexCount = affectedVertexCount
         self.averageWeight = averageWeight
         self.maxWeight = maxWeight
-    }
-}
-
-public struct ShapeKey: Sendable, Hashable, Codable, Identifiable {
-    public let id: ShapeKeyID
-    public var name: String
-    /// Blend weight in [0, 1].
-    public var weight: Double
-    /// Position offset deltas keyed by persistent 64-bit vertex ID.
-    public var vertexDeltas: [UInt64: SIMD3<Double>]
-
-    public init(
-        id: ShapeKeyID = ShapeKeyID(),
-        name: String,
-        weight: Double = 0.0,
-        vertexDeltas: [UInt64: SIMD3<Double>] = [:]
-    ) {
-        self.id = id
-        self.name = name
-        self.weight = max(0.0, min(1.0, weight))
-        self.vertexDeltas = vertexDeltas
     }
 }

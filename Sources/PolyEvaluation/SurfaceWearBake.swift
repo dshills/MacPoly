@@ -45,7 +45,7 @@ public enum SurfaceWearBaker {
         }
         if data.modifiers.allSatisfy({ !$0.enabled }) && data.geometryGraph == nil && source.sculpts[data.meshID] == nil { return base }
         var scene = source
-        if data.geometryGraph == nil && data.modifiers.allSatisfy({ $0.kind.targetObjectID == nil }) {
+        if data.geometryGraph == nil && data.modifiers.allSatisfy(\.targetObjectIDs.isEmpty) {
             // Nothing else can influence this mesh, so leave the rest of the scene out.
             var alone = object
             alone.parentID = nil
@@ -153,7 +153,7 @@ public enum SurfaceWearBaker {
         var current = false
         if let wear = snapshot.objects[id]?.surfaceWear, wear.isShown, wear.slots.allSatisfy({ $0.worn != nil }),
            target.layer == wear.uvLayerID {
-            current = try digest(target, id: id, in: snapshot) == wear.source
+            current = try digest(target, id: id, in: snapshot, recipe: wear.recipe) == wear.source
         }
         return Inspection(readiness: readiness, isCurrent: current, size: max(extent.x, extent.y, extent.z),
                           notes: target.notes, sharing: sharing(id, slots: target.slots, in: snapshot))
@@ -163,13 +163,24 @@ public enum SurfaceWearBaker {
         snapshot.unwornMaterialID(objectID: id, slot: slot).flatMap { snapshot.materials[$0] }
     }
 
-    private static func digest(_ target: Target, id: ObjectID, in snapshot: DocumentSnapshot) throws -> String {
+    /// Which way is up for the shape itself, and how much its transform enlarges it. Dust and water depend on both.
+    private static func stand(_ id: ObjectID, in snapshot: DocumentSnapshot) -> (up: SIMD3<Double>, scale: Double) {
+        let turn = snapshot.worldMatrix(objectID: id).upperLeft3x3, volume = abs(simd_determinant(turn))
+        guard volume > 1e-30 else { return ([0, 1, 0], 1) }
+        let up = simd_normalize(turn.inverse * SIMD3(0, 1, 0))
+        return (up.x.isFinite && up.y.isFinite && up.z.isFinite ? up : [0, 1, 0], cbrt(volume))
+    }
+
+    private static func digest(_ target: Target, id: ObjectID, in snapshot: DocumentSnapshot, recipe: SurfaceWear.Recipe) throws -> String {
         let originals = target.slots.map { (slot: $0, material: original(id, $0, in: snapshot)) }
         var layers = Set(originals.flatMap { $0.material?.allTextureBindings.compactMap(\.uvLayerID) ?? [] })
         layers.insert(target.mesh.renderUVLayerID)
         if let layer = target.layer { layers.insert(layer) }
-        return try SurfaceWear.source(mesh: target.mesh, layers: layers.intersection(target.mesh.uvLayers.map(\.id)),
-                                      originals: originals, images: snapshot.images)
+        let source = try SurfaceWear.source(mesh: target.mesh, layers: layers.intersection(target.mesh.uvLayers.map(\.id)),
+                                            originals: originals, images: snapshot.images)
+        guard recipe.weathers else { return source }
+        let stand = stand(id, in: snapshot), up = stand.up * 50
+        return source + " \(Int(up.x.rounded())) \(Int(up.y.rounded())) \(Int(up.z.rounded())) \(Int((log2(stand.scale) * 20).rounded()))"
     }
 
     private static func sharing(_ id: ObjectID, slots: [Int], in snapshot: DocumentSnapshot) -> [ObjectID] {
@@ -359,6 +370,17 @@ public enum SurfaceWearBaker {
         settings.dirtWidth = recipe.dirt?.width ?? 0
         settings.dirtBreakup = recipe.dirt?.breakup ?? 0
         settings.seed = recipe.seed
+        settings.dust = recipe.dust ?? 0
+        settings.drips = recipe.drips ?? 0
+        settings.fingerprints = recipe.fingerprints ?? 0
+        settings.wetness = recipe.wetness ?? 0
+        if recipe.weathers {
+            // Weather needs to know which way is up and how large the object really is.
+            let extent = mesh.bounds.max - mesh.bounds.min, stand = stand(id, in: snapshot)
+            settings.up = stand.up
+            settings.size = max(extent.x, extent.y, extent.z, 1e-9)
+            settings.fingertip = 0.017 / stand.scale
+        }
         let sampler = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer), settings: settings)
         let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * band)
         defer { texels.deallocate() }
@@ -387,14 +409,16 @@ public enum SurfaceWearBaker {
                 let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: srgb, preserveAlpha: alpha).get()
                 return ImageResource(name: "\(name) \(suffix).png", format: .png, width: size, height: size, encodedBytes: png)
             }
-            let color = try image(canvas.color, "color", srgb: true, alpha: !source.material.alphaMode.isOpaque)
+            let color = try image(canvas.color, "color", srgb: true, alpha: source.isCovered || !source.material.alphaMode.isOpaque)
             let finish = try image(canvas.finish, "metal and roughness", srgb: false, alpha: false)
             images += [color, finish]
             // Keep the identity while nobody else shows it, so animation and selections stay attached.
             let previous = old?.slots.first { $0.index == slot }?.worn
             let wornID = previous.flatMap { snapshot.objectsUsingMaterial($0) == [id] ? $0 : nil } ?? MaterialID()
-            materials.append(SurfaceWear.wornMaterial(from: source.material, id: wornID, name: name, baseColor: color.id,
-                                                      metallicRoughness: finish.id, uvLayerID: binding))
+            materials.append(source.isCovered
+                ? SurfaceWear.coveredMaterial(from: source.material, id: wornID, name: name, tint: color.id, film: finish.id, uvLayerID: binding)
+                : SurfaceWear.wornMaterial(from: source.material, id: wornID, name: name, baseColor: color.id,
+                                           metallicRoughness: finish.id, uvLayerID: binding))
             let originalID = snapshot.unwornMaterialID(objectID: id, slot: slot)
             slots.append(.init(index: slot, original: originalID, worn: wornID, images: [color.id, finish.id]))
             notes += source.notes
@@ -411,7 +435,7 @@ public enum SurfaceWearBaker {
             notes.append("Hair on this object uses a worn material. Give the hair a material slot of its own.")
         }
         let wear = SurfaceWear(recipe: recipe, slots: slots, slotCount: old?.slotCount ?? data.materialSlots.count, uvLayerID: layer,
-                               source: try digest(target, id: id, in: snapshot))
+                               source: try digest(target, id: id, in: snapshot, recipe: recipe))
         return Part(command: .setSurfaceWear(objectID: id, wear: wear, materials: materials, images: images), notes: notes,
                     images: images.count, worn: worn, dirty: dirty, covered: covered, texelSize: texelSize)
     }
@@ -450,6 +474,19 @@ struct SurfaceCanvas {
                             for x in 0..<size {
                                 let texel = texels[row * size + x]
                                 guard texel.corner.0 != .max else { continue }
+                                let pixel = (first + row) * size + x, i = pixel * 4
+                                if source.isCovered {
+                                    var film = SurfaceFilm(), surface = source.average
+                                    film.add(texel, recipe, over: &surface)
+                                    covered[pixel] = 1
+                                    for c in 0..<3 { color[i + c] = ColorService.linearToSRGB8(Float(film.color[c])) }
+                                    color[i + 3] = ColorService.linearToUInt8(Float(1 - film.metalness / 2))
+                                    finish[i] = ColorService.linearToUInt8(Float(film.roughness))
+                                    finish[i + 1] = ColorService.linearToUInt8(Float(film.strength))
+                                    finish[i + 2] = ColorService.linearToUInt8(Float(film.hiding))
+                                    counts[row] &+= film.counts
+                                    continue
+                                }
                                 var look = source.look(at: texel, registers: &registers)
                                 let edge = Double(texel.edge) * edgeAmount, dirt = Double(texel.dirt) * dirtAmount
                                 if edge > 0 {
@@ -463,9 +500,9 @@ struct SurfaceCanvas {
                                     look.roughness += (0.95 - look.roughness) * dirt
                                     look.metalness -= look.metalness * dirt
                                 }
+                                if recipe.weathers { SurfaceFilm.weather(texel, recipe) { $0.lay(on: &look) } }
                                 if edge > 0.02 { counts[row].x += 1 }
                                 if dirt > 0.02 { counts[row].y += 1 }
-                                let pixel = (first + row) * size + x, i = pixel * 4
                                 covered[pixel] = 1
                                 for c in 0..<3 { color[i + c] = ColorService.linearToSRGB8(Float(look.color[c])) }
                                 color[i + 3] = ColorService.linearToUInt8(Float(look.alpha))
@@ -505,6 +542,84 @@ struct SurfaceCanvas {
     }
 }
 
+/// One thin layer on a surface, and what a stack of them adds up to.
+struct SurfaceFilm {
+    /// Already multiplied by `hiding`.
+    var color = SIMD3<Double>.zero
+    var metalness = 0.0
+    var hiding = 0.0
+    /// Already multiplied by `strength`.
+    var roughness = 0.0
+    var strength = 0.0
+    var counts = SIMD2<Int>.zero
+
+    struct Layer {
+        var color: SIMD3<Double>
+        /// How much of the color below it hides.
+        var hiding: Double
+        var roughness: Double
+        /// How much of the shine below it replaces.
+        var strength: Double
+        var metalness = 0.0
+        /// Water darkens what soaks it up. Metal and polished surfaces stay as they are.
+        var soaks = false
+
+        func lay(on look: inout SurfaceSource.Look) {
+            let hiding = soaks ? hiding * Self.thirst(look) : hiding
+            look.color += (color - look.color) * hiding
+            if !soaks { look.metalness += (metalness - look.metalness) * hiding }
+            look.roughness += (roughness - look.roughness) * strength
+        }
+
+        static func thirst(_ look: SurfaceSource.Look) -> Double {
+            (1 - look.metalness) * min(1, max(0, (look.roughness - 0.15) / 0.5))
+        }
+    }
+
+    /// From the lowest to the highest.
+    static func weather(_ texel: PGWearTexel, _ recipe: SurfaceWear.Recipe, _ lay: (Layer) -> Void) {
+        let wet = Double(texel.wetness)
+        if texel.drips > 0 {
+            let run = Double(texel.drips)
+            lay(Layer(color: recipe.dirt.map { $0.color * 1.3 } ?? SIMD3(0.075, 0.055, 0.036), hiding: 0.72 * run, roughness: 0.75, strength: 0.85 * run))
+        }
+        if texel.prints > 0 {
+            let print = Double(texel.prints)
+            lay(Layer(color: SIMD3(0.3, 0.28, 0.25), hiding: 0.09 * print, roughness: 0.52, strength: 0.6 * print))
+        }
+        if texel.dust > 0 {
+            // Water carries dust away.
+            let dust = Double(texel.dust) * (1 - 0.9 * wet)
+            lay(Layer(color: SIMD3(0.40, 0.35, 0.285), hiding: 0.9 * dust, roughness: 1, strength: 0.95 * dust))
+        }
+        if wet > 0 { lay(Layer(color: .zero, hiding: 0.55 * wet, roughness: 0.06, strength: 0.94 * wet, soaks: true)) }
+    }
+
+    /// `surface` is the average look below, which tells how much water it soaks up.
+    mutating func add(_ texel: PGWearTexel, _ recipe: SurfaceWear.Recipe, over surface: inout SurfaceSource.Look) {
+        func lay(_ layer: Layer) {
+            let hides = layer.soaks ? layer.hiding * Layer.thirst(surface) : layer.hiding
+            color = color * (1 - hides) + layer.color * hides
+            metalness = metalness * (1 - hides) + layer.metalness * hides
+            hiding = 1 - (1 - hiding) * (1 - hides)
+            roughness = roughness * (1 - layer.strength) + layer.roughness * layer.strength
+            strength = 1 - (1 - strength) * (1 - layer.strength)
+            layer.lay(on: &surface)
+        }
+        if let edges = recipe.edges, texel.edge > 0 {
+            let edge = Double(texel.edge) * edges.amount
+            lay(Layer(color: edges.color, hiding: edge, roughness: recipe.wornRoughness, strength: edge, metalness: recipe.wornMetalness))
+            if edge > 0.02 { counts.x = 1 }
+        }
+        if let dirt = recipe.dirt, texel.dirt > 0 {
+            let amount = Double(texel.dirt) * dirt.amount
+            lay(Layer(color: dirt.color, hiding: amount, roughness: 0.95, strength: amount))
+            if amount > 0.02 { counts.y = 1 }
+        }
+        Self.weather(texel, recipe) { lay($0) }
+    }
+}
+
 /// An original material, ready to be read at any point of the surface.
 struct SurfaceSource: Sendable {
     struct Look {
@@ -536,6 +651,9 @@ struct SurfaceSource: Sendable {
     }
 
     let material: MaterialResource
+    /// Laid out by real size, so wear goes over it instead of into its pictures.
+    private(set) var isCovered = false
+    private(set) var average = Look(color: .one, alpha: 1, roughness: 1, metalness: 0)
     private(set) var notes = [String]()
     private var color: Bound?
     private var finish: Bound?
@@ -544,10 +662,15 @@ struct SurfaceSource: Sendable {
     private var coordinates = [SIMD2<Float>]()
 
     /// Refuses a material that cannot become images. Returns the material that stands in for an empty slot otherwise.
-    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear") throws -> MaterialResource {
+    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear",
+                      patterns: Bool = false) throws -> MaterialResource {
         guard let original else { return MaterialResource(name: "Plain") }
-        guard original.surfacePattern == .none else {
+        guard patterns || original.surfacePattern == .none else {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then \(purpose).")
+        }
+        // Wear goes over real size. Everything else puts pictures on the UV map, which such a material does not follow.
+        if purpose != "add wear", original.realSize != nil {
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ keeps its real size on every object, and \(purpose == "paint" ? "paint follows" : "a texture set follows") the UV map. Turn off Keep the true size under Real Size, then \(purpose).")
         }
         if original.shaderGraph?.program != nil, try MaterialIR.compile(material: original).rayPortal != nil {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ is a ray portal and has no surface to \(purpose == "paint" ? "paint" : "wear").")
@@ -580,6 +703,26 @@ struct SurfaceSource: Sendable {
             }
             return Bound(binding: binding, base: try map(binding.imageID, srgb: srgb),
                          tiles: try (binding.udimTiles ?? [:]).mapValues { try map($0, srgb: srgb) }, coordinates: uv)
+        }
+        if purpose == "add wear", material.realSize != nil, material.shaderGraph == nil, material.alphaMode.isOpaque {
+            isCovered = true
+            func mean(_ binding: TextureBinding?, srgb: Bool) -> SIMD3<Double> {
+                guard let image = binding.flatMap({ images[$0.imageID] }),
+                      let small = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: srgb, width: 32, height: 32) else { return .one }
+                var sum = SIMD3<Double>.zero
+                for i in stride(from: 0, to: small.bytes.count, by: 4) {
+                    sum += SIMD3(Double(small.bytes[i]), Double(small.bytes[i + 1]), Double(small.bytes[i + 2]))
+                }
+                return sum / Double(max(1, small.bytes.count / 4)) / 255
+            }
+            let finish = mean(material.metallicRoughnessTexture, srgb: false)
+            average.roughness = material.roughnessFactor * finish.y
+            average.metalness = material.metallicFactor * finish.z
+            if material.emissiveTexture != nil || material.occlusionTexture != nil {
+                notes.append("The glow and shading pictures of ‘\(material.name)’ are left out while it is worn.")
+            }
+            self.material = material
+            return
         }
         let graph = material.shaderGraph
         if let program = graph?.program {

@@ -8,21 +8,48 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    public typealias TextureCombine = @Sendable ([ObjectID], TextureSetSettings, DocumentSnapshot) throws -> TextureSetResult
+    public typealias TextureBake = @Sendable ([DetailPair], DetailBakeSettings, DocumentSnapshot) throws -> TextureSetResult
+    /// Draws the textures of several objects into one shared set.
+    public var combineTextures: TextureCombine?
+    /// Draws detailed models into the textures of their low-poly copies.
+    public var bakeTextures: TextureBake?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
+    /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
+    public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
+
+    /// Puts objects on bones and takes them off. The notes say what a person should know.
+    public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
+    public var attachments: Attachments?
+
+    /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
+    public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
 
     /// Looks at the clips of an armature the way a player would.
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
-    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Brings a clip of one armature to another.
+    public typealias MoveTransfer = @Sendable (_ clip: ClipID, _ source: SkeletonID, _ target: SkeletonID, MoveTransferOptions, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
+    public var transferMotion: MoveTransfer?
+
+    public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:],
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
+                attachments: Attachments? = nil) {
+        self.settle = settle
+        self.attachments = attachments
         self.bakeModifiers = bakeModifiers
+        self.combineTextures = combineTextures
+        self.bakeTextures = bakeTextures
         self.matchIK = matchIK
         self.checkMotion = checkMotion
+        self.transferMotion = transferMotion
         self.images = images
     }
 }
@@ -38,6 +65,7 @@ enum AutomationAuthoring {
     static let fields: [String: Set<String>] = [
         "mesh.replace": ["id", "positions", "counts", "indices", "uvs", "colors", "materials"],
         "mesh.edit": ["id", "operation", "vertices", "edges", "faces", "target", "settings"],
+        "mesh.reduce": ["id", "triangles", "protect", "protection", "symmetric"],
         "materials.list": ["offset", "count"], "images.list": ["offset", "count"],
         "material.slots": ["id"],
         "material.add": ["materialID", "name", "settings"], "material.set": ["materialID", "name", "settings"],
@@ -141,6 +169,23 @@ enum AutomationAuthoring {
             result.output = counts(edited)
             result.output["resultCount"] = components?.ids.count ?? 0
 
+        case "mesh.reduce":
+            let (object, data, _) = try object()
+            guard let triangles = a.triangles else { throw AutomationError("\(a.op): 'triangles' is missing.") }
+            do {
+                let budget = TriangleBudget(triangles: triangles, protected: try scene.budgetParts(named: a.protect ?? [], on: object.id),
+                                            protection: a.protection ?? 0.8, symmetric: a.symmetric ?? true)
+                let made = try scene.triangleBudget(budget, for: object.id, poses: services.budgetPoses?(object.id, scene) ?? [])
+                for user in scene.objectsUsingMesh(data.meshID) { results.latest[user] = nil }
+                results.topologyChanged = true
+                result.command = made.command
+                result.output = counts(made.mesh)
+                result.output["triangles"] = made.after
+                result.output["before"] = made.before
+                result.output["notes"] = made.notes
+            } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)")
+            } catch let error as TriangleBudget.Refusal { throw AutomationError("\(a.op): \(error.message)") }
+
         case "materials.list":
             let all = scene.materials.values.sorted { $0.id < $1.id }
             result.output = ["total": all.count, "materials": try page(all).map(describe)]
@@ -156,10 +201,10 @@ enum AutomationAuthoring {
             guard let id = a.materialID, scene.materials[id] == nil else {
                 throw AutomationError("material.add: 'materialID' must be a new UUID.")
             }
-            var material = MaterialResource(id: id, name: try AutomationRegistry.name(a.name))
+            var material = MaterialResource(id: id, name: freeName(try AutomationRegistry.name(a.name), among: scene.materials.values.lazy.map(\.name)))
             try configure(&material, settings: a.settings, context: a.op)
             result.command = .createMaterial(material: material)
-            result.output = ["materialID": id.uuidString]
+            result.output = ["materialID": id.uuidString, "name": material.name]
 
         case "material.set":
             var material = try material()
@@ -213,7 +258,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.add: 'index' must be from 0 to \(data.modifiers.count).")
             }
             let kind = try AutomationModifiers.make(name, settings: a.settings ?? [:], context: a.op,
-                                                    target: { try target($0, host: object, scene: scene, op: a.op) })
+                                                    target: { try target($0, host: object, scene: scene, op: a.op, kind: name) }).fittingFollow(host: object.id, in: scene)
             let spec = ModifierSpec(id: id, name: try a.name.map { try AutomationRegistry.name($0) },
                                     enabled: a.enabled ?? true, kind: kind)
             result.command = .addModifier(objectID: object.id, modifier: spec, index: a.index)
@@ -226,15 +271,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.set: supply 'name', 'enabled' or 'settings'.")
             }
             if a.name != nil { spec.name = try AutomationRegistry.name(a.name) }
-            if let enabled = a.enabled { spec.enabled = enabled }
-            if let changes = a.settings, !changes.isEmpty {
-                let current = AutomationModifiers.describe(spec.kind)
-                guard let base = current.settings else {
-                    throw AutomationError("modifier.set: the settings of a \(current.kind) modifier are not available to commands.")
-                }
-                spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(changes) { $1 }, context: a.op,
-                                                         target: { try target($0, host: object, scene: scene, op: a.op) })
-            }
+            spec = try changed(spec, enabled: a.enabled, settings: a.settings, host: object, scene: scene, op: a.op)
             result.command = .updateModifier(objectID: object.id, modifier: spec)
 
         case "modifier.move":
@@ -268,7 +305,33 @@ enum AutomationAuthoring {
         return result
     }
 
-    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String) throws -> ObjectID {
+    /// A modifier with new settings. Those that are not named stay as they are.
+    static func changed(_ modifier: ModifierSpec, enabled: Bool?, settings: [String: AutomationValue]?, host: SceneObject,
+                        scene: DocumentSnapshot, op: String) throws -> ModifierSpec {
+        var spec = modifier
+        if let enabled { spec.enabled = enabled }
+        if let settings, !settings.isEmpty {
+            let current = AutomationModifiers.describe(spec.kind)
+            guard let base = current.settings else {
+                throw AutomationError("\(op): the settings of a \(current.kind) modifier are not available to commands.")
+            }
+            var merged = base.merging(settings) { $1 }
+            // Following something else starts from where both stand now.
+            if let followed = settings["targetObject"], followed != base["targetObject"], settings["fit"] == nil { merged["fit"] = nil }
+            spec.kind = try AutomationModifiers.make(current.kind, settings: merged, context: op,
+                                                     target: { try target($0, host: host, scene: scene, op: op, kind: current.kind) }).fittingFollow(host: host.id, in: scene)
+        }
+        return spec
+    }
+
+    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String, kind: String = "") throws -> ObjectID {
+        if AutomationShaping.kinds.contains(kind) {
+            // Cameras and empty objects steer these as well.
+            guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id] != nil else {
+                throw AutomationError("\(op): \(kind) must name another object of this project.")
+            }
+            return id
+        }
         guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id]?.kind.meshData != nil else {
             throw AutomationError("\(op): 'targetObject' must name another mesh object.")
         }
@@ -367,7 +430,7 @@ extension AutomationAuthoring {
     static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "cut", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
         "flipNormals", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
         "shadeFlat", "shadeSmooth", "shrinkFatten", "smooth", "sphere", "spin", "split", "subdivide", "translate", "triangulate",
-        "uvProject", "uvUnwrap", "weld"]
+        "uvProject", "uvUnwrap", "weld"] + MeshTool.allCases.map(\.rawValue)
 
     private static func editMesh(_ a: Action, object: SceneObject, mesh: MeshHandle, scene: DocumentSnapshot, label: String,
                                  previous: Results.Components?) throws -> (MeshHandle, Results.Components?) {
@@ -378,6 +441,7 @@ extension AutomationAuthoring {
         var domain = Domain.only(.face)
         var growth = 1
         var operation: MeshEditOperation?
+        var faceByFace = false
 
         switch name {
         case "extrude":
@@ -385,6 +449,7 @@ extension AutomationAuthoring {
             growth = 5
         case "inset":
             operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6))
+            faceByFace = try s.flag("individual", false)
             growth = 5
         case "poke":
             operation = .poke(offset: try s.number("offset", 0, in: -1e6...1e6))
@@ -402,8 +467,9 @@ extension AutomationAuthoring {
         case "shadeFlat": operation = .shading(.shadeFlat)
         case "bevel":
             domain = .only(.edge)
-            let segments = try s.integer("segments", 1, in: 1...8)
-            operation = .bevel(width: try s.number("width", in: 1e-9...1e6), segments: UInt32(segments))
+            let segments = try s.integer("segments", 1, in: 1...32)
+            operation = .bevel(width: try s.number("width", in: 1e-9...1e6), segments: UInt32(segments),
+                               profile: try s.number("profile", 0.5, in: 0...1), corner: try s.choice("corner", .smooth))
             growth = 4 * segments
         case "loopCut":
             domain = .only(.edge)
@@ -461,6 +527,26 @@ extension AutomationAuthoring {
         case "triangulate": domain = .any; operation = .triangulate; growth = 3
         case "recalculateNormals": domain = .any; operation = .recalculateNormals
         case "uvProject", "uvUnwrap": break
+        case let name where MeshTool(rawValue: name) != nil:
+            guard let tool = MeshTool(rawValue: name) else { break }
+            domain = tool.domains.count == 1 ? .only(tool.domains[0]) : .any
+            var values = MeshToolValues()
+            for parameter in tool.parameters {
+                switch parameter.kind {
+                case .length(let range), .degrees(let range): values[parameter] = try s.number(parameter.id, parameter.initial, in: range)
+                case .fraction: values[parameter] = try s.number(parameter.id, parameter.initial, in: 0...1)
+                case .count(let range): values[parameter] = Double(try s.integer(parameter.id, Int(parameter.initial), in: range))
+                case .flag: values[parameter] = try s.flag(parameter.id, parameter.initial != 0) ? 1 : 0
+                case .choice(let names):
+                    guard let text = try s.optionalText(parameter.id) else { continue }
+                    guard let index = names.firstIndex(where: { $0.lowercased() == text.lowercased() }) else {
+                        throw AutomationError("\(context): '\(parameter.id)' must be one of \(names.map { $0.lowercased() }.joined(separator: ", ")).")
+                    }
+                    values[parameter] = Double(index)
+                }
+            }
+            operation = .tool(tool, values)
+            growth = tool == .bevelVertices ? 4 * Int(values[tool.parameters[1]]) : 5
         default:
             throw AutomationError("mesh.edit: unknown operation '\(name.prefix(64))'. Supported: \(meshOperations.joined(separator: ", ")).")
         }
@@ -476,6 +562,21 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
+        guard faceByFace else { return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context) }
+        guard components.ids.count <= 1024 else { throw AutomationError("\(context): 'individual' takes at most 1024 faces at a time.", code: .limit) }
+        var step = scene, edited = mesh, made = Set<UInt64>()
+        for id in components.ids {
+            let (next, result) = try perform(operation, on: .init(domain: .face, ids: [id]), of: edited, object: object, scene: step, label: label, context: context)
+            edited = next
+            step.meshes[mesh.meshID] = next
+            made.formUnion(result?.ids ?? [])
+        }
+        let survivors = made.filter { edited.containsComponent($0, in: .face) }.sorted()
+        return (edited, survivors.isEmpty ? nil : .init(domain: .face, ids: survivors))
+    }
+
+    private static func perform(_ operation: MeshEditOperation, on components: Results.Components, of mesh: MeshHandle, object: SceneObject,
+                                scene: DocumentSnapshot, label: String, context: String) throws -> (MeshHandle, Results.Components?) {
         var selection = SelectionState(mode: .edit, domain: components.domain, selectedObjectIDs: [object.id], activeObjectID: object.id)
         var chosen = MeshComponentSelection()
         chosen[components.domain] = Set(components.ids)
@@ -485,6 +586,9 @@ extension AutomationAuthoring {
         do { output = try operation.prepare(label: label, snapshot: scene, selection: selection) }
         catch { throw AutomationError("\(context): \(error.localizedDescription)") }
         // The registry keeps the user's object selection, so only the mesh is used.
+        if case .batch(let commands, _) = output.command, commands.count > 1 {
+            throw AutomationError("\(context): this mesh has skin weights or shape keys. Edit it in the app or with the MCP tools, which update them too.")
+        }
         guard case .batch(let commands, _) = output.command, commands.count == 1,
               case .replaceMesh(_, let edited, _, _) = commands[0] else {
             throw AutomationError("\(context): the operation did not produce one mesh.")
@@ -569,10 +673,10 @@ extension AutomationAuthoring {
 // MARK: - Materials and descriptions
 
 extension AutomationAuthoring {
-    private static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
+    static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
-        m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)
+        m.baseColorFactor = try s.color("baseColor", m.baseColorFactor)
         m.metallicFactor = try s.number("metallic", m.metallicFactor, in: unit)
         m.roughnessFactor = try s.number("roughness", m.roughnessFactor, in: unit)
         m.normalScale = try s.number("normalScale", m.normalScale, in: 0...100)

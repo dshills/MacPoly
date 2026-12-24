@@ -1,6 +1,6 @@
 import Foundation
 
-public enum GeometryFieldType: String, Codable, Sendable, Hashable {
+public enum GeometryFieldType: String, CaseIterable, Codable, Sendable, Hashable {
     case float, int, bool, vec3, color
 
     public var numeric: Bool { self == .int || self == .float }
@@ -206,6 +206,12 @@ public extension GeometryFieldProgram {
                     try check(try input("vector") == .vec3 && input("scale").numeric && input("seed") == .int,
                               "a 3D vector, a number for scale and an integer seed")
                     type = .float
+                case .storedValue:
+                    try check(node.value?.stringValue.map(GeometryStoredValue.validName) ?? false, "the name of a stored value")
+                    guard let kind = node.key.flatMap(GeometryFieldType.init(rawValue:)) else {
+                        throw fieldFailure("Choose what kind of value '\(label)' reads: \(GeometryFieldType.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    }
+                    type = kind
                 case .curveParameter: type = .float
                 case .curveTangent: type = .vec3
                 case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest:
@@ -265,9 +271,10 @@ public extension GeometryNodeKind {
     var inputSockets: [String: NodeSocketType] {
         switch self {
         case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline,
-             .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo: [:]
-        case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints: ["Curve": .curve]
+             .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo, .group: [:]
+        case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints, .storeOnCurve: ["Curve": .curve]
         case .curveToMesh: ["Curve": .curve, "Profile": .curve]
+        case .storeOnPoints: ["Points": .points]
         case .instanceOnPoints: ["Points": .points, "Instance": .geometry]
         case .joinGeometry, .booleanOp, .switchGeometry: ["GeometryA": .geometry, "GeometryB": .geometry]
         default: ["Geometry": .geometry]
@@ -276,10 +283,10 @@ public extension GeometryNodeKind {
 
     var outputSockets: [String: NodeSocketType] {
         switch self {
-        case .groupOutput: [:]
-        case .distributePointsOnFaces, .curveToPoints: ["Points": .points]
+        case .groupOutput, .group: [:]
+        case .distributePointsOnFaces, .curveToPoints, .storeOnPoints: ["Points": .points]
         case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
-             .meshEdgesToCurve: ["Curve": .curve]
+             .meshEdgesToCurve, .storeOnCurve: ["Curve": .curve]
         case .separateGeometry: ["Selected": .geometry, "Rest": .geometry]
         default: ["Geometry": .geometry]
         }
@@ -287,6 +294,7 @@ public extension GeometryNodeKind {
 
     var bypassSocket: String? {
         if outputSockets["Curve"] == .curve, inputSockets["Curve"] == .curve { return "Curve" }
+        if outputSockets["Points"] == .points, inputSockets["Points"] == .points { return "Points" }
         if outputSockets["Geometry"] != .geometry { return nil }
         if inputSockets["Geometry"] == .geometry { return "Geometry" }
         if inputSockets["GeometryA"] == .geometry { return "GeometryA" }
@@ -302,6 +310,12 @@ public extension GeometryNodeGraph {
     }
 
     func validateForEvaluation() throws {
+        try validateGroups()
+        try validateNodes(inGroup: false)
+    }
+
+    /// Checks the nodes, links and inputs, but not the groups they use.
+    internal func validateNodes(inGroup: Bool) throws {
         guard (1...2).contains(formatVersion), nodes.count <= 16384, links.count <= 65536,
               Set(links.map(\.id)).count == links.count else {
             throw fieldFailure("Unsupported geometry graph version, size or duplicate link.")
@@ -325,12 +339,15 @@ public extension GeometryNodeGraph {
                 }
             }
             if formatVersion == 1 {
-                guard node.fields == nil, !node.muted, node.kind != .realizeInstances, !node.kind.needsSceneGraph else {
+                guard node.fields == nil, !node.muted, node.kind != .realizeInstances, node.kind != .group, !node.kind.needsSceneGraph else {
                     throw fieldFailure("Upgrade the graph to version 2 to use '\(node.name)'.")
                 }
                 continue
             }
-            if node.muted, node.kind.bypassSocket == nil { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
+            guard (node.kind == .group) == (node.group != nil), node.ports == nil || inGroup && [.groupInput, .groupOutput].contains(node.kind) else {
+                throw fieldFailure("Only a group node names a group, and only a group lists what goes in and out: '\(node.name)'.")
+            }
+            if node.muted, !canMute(node) { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
             if let fields = node.fields {
                 let accepted = node.kind.fieldOutputs
                 guard !accepted.isEmpty else {
@@ -343,13 +360,16 @@ public extension GeometryNodeGraph {
                     }
                     for (port, source) in fields.outputs {
                         guard let expected = accepted[port], let type = types[source] else { continue }
+                        // Any kind of value can be stored.
+                        if node.kind.storesValue, port == "value" { continue }
                         guard type == expected || type.numeric && expected.numeric else {
                             throw fieldFailure("The '\(port)' field on '\(node.name)' must be \(expected.rawValue), not \(type.rawValue).")
                         }
                     }
                 }
             }
-            try node.validateSettings()
+            if node.each != nil { try validateParts(of: node) }
+            if node.kind == .group { try validateSettings(ofGroup: node) } else { try node.validateSettings() }
             if node.kind == .realizeInstances {
                 for key in ["start", "count"] {
                     guard let value = node.parameters[key] else { continue }
@@ -362,8 +382,8 @@ public extension GeometryNodeGraph {
         var incoming: [NodeID: Set<String>] = [:]
         for link in links {
             let from = byID[link.fromNodeID], to = byID[link.toNodeID]
-            guard let output = from?.kind.outputSockets[link.fromSocket],
-                  output == to?.kind.inputSockets[link.toSocket],
+            guard let output = from.flatMap({ outputSockets(of: $0)[link.fromSocket] }),
+                  output == to.flatMap({ inputSockets(of: $0)[link.toSocket] }),
                   incoming[link.toNodeID, default: []].insert(link.toSocket).inserted else {
                 throw fieldFailure("Missing, incompatible or duplicate geometry link \(from?.name ?? "?").\(link.fromSocket) → \(to?.name ?? "?").\(link.toSocket).")
             }

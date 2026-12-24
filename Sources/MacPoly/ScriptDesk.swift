@@ -61,6 +61,8 @@ final class ScriptDesk {
     private(set) var savedText: String?
     private(set) var isRunning = false
     private(set) var question: Question?
+    /// What the text says the script needs, as of the last start.
+    private(set) var needs: ScriptNeeds?
     private(set) var result: Result?
     private(set) var output = [Output]()
     /// Every Python on this Mac. The first runs scripts when nobody chose. Nil while looking.
@@ -71,6 +73,7 @@ final class ScriptDesk {
     @ObservationIgnored let commands = TextStudioCommands()
     @ObservationIgnored private weak var editor: DocumentEditorState?
     @ObservationIgnored private var run: ScriptRun?
+    @ObservationIgnored private var ranText = ""
     /// What this script may do in each project. Opening another script clears it.
     @ObservationIgnored private var allowed = [DocumentID: Set<ExtensionPermission>]()
     @ObservationIgnored private var folders = [URL]()
@@ -82,7 +85,19 @@ final class ScriptDesk {
     var isEdited: Bool { file == nil ? text != Self.starter(language ?? .python) && !text.isEmpty : text != savedText }
     var canUndoResult: Bool {
         guard case .changed(_, let revision) = result, let editor else { return false }
+        // The history does not tell anyone when it changes. The scene does, and it follows every edit and undo.
+        _ = editor.snapshot
         return editor.committedSnapshot.revision == revision && editor.canUndo
+    }
+    /// The latest result, as long as it is true. The script can be undone and redone anywhere in the app.
+    var shownResult: Result? {
+        guard case .changed(_, let revision) = result, let editor else { return result }
+        _ = editor.snapshot
+        switch editor.history.step(to: revision) {
+        case .made: return result
+        case .undone: return .unchanged("Undone.")
+        case .gone: return nil
+        }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -318,8 +333,18 @@ final class ScriptDesk {
             savedText = current
             text = current
         }
+        proceed(editor)
+    }
+
+    /// Asks for everything at once, before the script does anything. The text can change while the question shows, so an answer comes back here.
+    private func proceed(_ editor: DocumentEditorState) {
+        needs = ScriptLanguage(rawValue: language?.rawValue ?? "").map { ScriptNeeds(text: text, language: $0) }
         guard isTrusted else {
             question = .trust
+            return
+        }
+        if let needs, needs.isCertain, !Set(needs.permissions).isSubset(of: allowed[editor.committedSnapshot.documentID] ?? []) {
+            question = .permissions(needs.permissions)
             return
         }
         launch(editor)
@@ -332,10 +357,19 @@ final class ScriptDesk {
         case .trust:
             guard yes, let editor else { return }
             isTrusted = true
-            launch(editor)
+            if let needs, needs.isCertain { allowed[editor.committedSnapshot.documentID, default: []].formUnion(needs.permissions) }
+            proceed(editor)
         case .permissions(let permissions):
-            if yes, let run { allowed[run.project, default: []].formUnion(permissions) }
-            run?.answer(yes)
+            guard let run else {
+                guard yes, let editor else {
+                    result = .unchanged("The script was not run.")
+                    return
+                }
+                allowed[editor.committedSnapshot.documentID, default: []].formUnion(permissions)
+                return proceed(editor)
+            }
+            if yes { allowed[run.project, default: []].formUnion(permissions) }
+            run.answer(yes)
         case .folder(let folder):
             if yes { folders.append(folder) }
             run?.answer(yes)
@@ -350,7 +384,6 @@ final class ScriptDesk {
     func undoResult() {
         guard canUndoResult else { return }
         editor?.performUndo()
-        result = .unchanged("Undone.")
     }
 
     func clearOutput() { output = [] }
@@ -367,7 +400,14 @@ final class ScriptDesk {
             guard let self, let run, self.run === run else { return }
             switch wanted {
             case .permissions(let names):
-                if Set(names).isSubset(of: self.allowed[run.project] ?? []) { run.answer(true) } else { self.question = .permissions(names) }
+                if Set(names).isSubset(of: self.allowed[run.project] ?? []) {
+                    run.answer(true)
+                } else if self.needs?.isCertain ?? false {
+                    // A yes covers the list that was shown, and nothing more.
+                    run.answer(false)
+                } else {
+                    self.question = .permissions(names)
+                }
             case .folder(let folder):
                 if self.folders.contains(where: { ScriptSession.holds($0, folder) }) { run.answer(true) } else { self.question = .folder(folder) }
             }
@@ -381,9 +421,10 @@ final class ScriptDesk {
             self.finish(ending)
         }
         self.run = run
+        ranText = text
         isRunning = true
         run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries,
-                  python: python?.program, tools: tools(file?.deletingLastPathComponent()))
+                  python: python?.program, tools: tools(file?.deletingLastPathComponent()), needs: needs)
     }
 
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
@@ -402,11 +443,49 @@ final class ScriptDesk {
                 try editor.applyScript(outcome)
                 let summary = ScriptReport.changes(from: before, to: editor.committedSnapshot)
                 result = !outcome.changesProject ? .unchanged(summary) : .changed(summary, revision: editor.committedSnapshot.revision)
+                // Undo means the objects now, unless the person went on typing.
+                if outcome.changesProject, text == ranText { commands.release() }
             }
         } catch { fail(error) }
     }
 
     private func fail(_ error: any Error) { result = .failed(error.localizedDescription, line: nil) }
+
+    // MARK: Place
+
+    /// Where the person put the window, from the top right corner of its project. Nil until they move it.
+    struct Place: Codable, Equatable {
+        var x, y, width, height: Double
+        static let key = "macpoly.scripts.place"
+    }
+
+    var place: Place? {
+        get { defaults.data(forKey: Place.key).flatMap { try? JSONDecoder().decode(Place.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Place.key) }
+    }
+
+    static let smallest = NSSize(width: 480, height: 420)
+
+    /// At the lower left, or where the person put it, and always on a screen. The middle of the view, where new objects appear,
+    /// and the inspector stay free. `sidebar` and `inspector` are the widths at the left and right of the view.
+    static func frame(_ place: Place?, size: NSSize, project: NSRect, sidebar: Double, inspector: Double, screens: [NSRect]) -> NSRect {
+        let middle = (sidebar + project.width - inspector) / 2, margin = 16.0, room = middle - 160
+        let width = min(size.width, max(smallest.width, room - margin))
+        let right = max(margin + width, min(room, sidebar + margin + width))
+        let place = place ?? Place(x: right - project.width, y: size.height + 40 - project.height, width: width, height: size.height)
+        var frame = NSRect(x: project.maxX + place.x - place.width, y: project.maxY + place.y - place.height, width: place.width, height: place.height)
+        func shared(_ screen: NSRect, _ other: NSRect) -> Double {
+            let part = screen.intersection(other)
+            return part.width * part.height
+        }
+        let best = screens.max { shared($0, frame) < shared($1, frame) }.flatMap { shared($0, frame) > 0 ? $0 : nil }
+        // A project that is on no screen, as in the interface pictures, keeps its script window there.
+        guard let screen = best ?? screens.first(where: { shared($0, project) > 0 }) else { return frame }
+        frame.size = NSSize(width: min(frame.width, screen.width), height: min(frame.height, screen.height))
+        frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height)
+        return frame
+    }
 
     /// One unfinished script, kept outside any project.
     private struct Draft: Codable {
@@ -426,12 +505,12 @@ final class ScriptDesk {
 
 extension DocumentEditorState {
     /// Makes a finished script's changes, as one undo step.
-    func applyScript(_ outcome: ScriptOutcome) throws {
+    func applyScript(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
         guard !hasActivePreview, outcome.documentID == committedSnapshot.documentID, outcome.revision == committedSnapshot.revision else {
             throw ScriptError(.projectChanged, "The project changed while the script was running, so its changes were left out. Run it again.")
         }
         if outcome.changesProject {
-            try execute(outcome)
+            try execute(outcome, author: author, label: label)
         } else if selection != outcome.selection {
             setSelectionDirectly(outcome.selection)
         }
@@ -452,9 +531,7 @@ private final class ScriptRun: @unchecked Sendable {
     // All below are guarded by `lock`.
     private var stopped = false
     private var reply: Bool?
-    private var pieces = [(isError: Bool, data: Data)]()
-    private var size = 0
-    private var wasCut = false
+    private var log = ScriptLog(limit: shownBytes)
     private var isTold = false
 
     init(project: DocumentID) { self.project = project }
@@ -464,9 +541,9 @@ private final class ScriptRun: @unchecked Sendable {
 
     @MainActor
     func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-               libraries: URL?, python: URL?, tools: (any ScriptTools)?) {
+               libraries: URL?, python: URL?, tools: (any ScriptTools)?, needs: ScriptNeeds?) {
         let thread = Thread { [self] in
-            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python, tools: tools) }
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python, tools: tools, needs: needs) }
             DispatchQueue.main.async { self.ended(ending) }
         }
         thread.name = "MacPoly script"
@@ -476,7 +553,7 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-                      libraries: URL?, python: URL?, tools: (any ScriptTools)?) throws -> ScriptResult {
+                      libraries: URL?, python: URL?, tools: (any ScriptTools)?, needs: ScriptNeeds?) throws -> ScriptResult {
         let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var script = file
@@ -487,7 +564,7 @@ private final class ScriptRun: @unchecked Sendable {
         }
         let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
-                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools,
+                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools, needs: needs,
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
     }
 
@@ -502,16 +579,8 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func note(_ stream: ScriptRunner.Stream, _ data: Data) {
-        let isError = stream == .error
         let tell = lock.withLock {
-            if pieces.last?.isError == isError { pieces[pieces.count - 1].data.append(data) } else { pieces.append((isError, data)) }
-            size += data.count
-            while size > Self.shownBytes {
-                let extra = size - Self.shownBytes
-                wasCut = true
-                if pieces[0].data.count <= extra { size -= pieces.removeFirst().data.count }
-                else { pieces[0].data = Data(pieces[0].data.dropFirst(extra)); size -= extra }
-            }
+            log.add(stream, data)
             defer { isTold = true }
             return !isTold
         }
@@ -522,8 +591,8 @@ private final class ScriptRun: @unchecked Sendable {
     func output() -> [ScriptDesk.Output] {
         lock.withLock {
             isTold = false
-            return (wasCut ? [.init(isError: false, text: "Earlier lines are not shown.\n")] : [])
-                + pieces.map { .init(isError: $0.isError, text: String(decoding: $0.data, as: UTF8.self)) }
+            return (log.isCut ? [.init(isError: false, text: "Earlier lines are not shown.\n")] : [])
+                + log.pieces.map { .init(isError: $0.stream == .error, text: $0.text) }
         }
     }
 }

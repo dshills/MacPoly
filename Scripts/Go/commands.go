@@ -3,8 +3,6 @@
 
 package macpoly
 
-import "fmt"
-
 const protocol = 1
 
 // What a script can ask for.
@@ -68,6 +66,7 @@ type ObjectGetResult struct {
 	Name        string     `json:"name"`
 	Translation Vector     `json:"translation"`
 	Rotation    Quaternion `json:"rotation"`
+	Degrees     Vector     `json:"degrees"`
 	Scale       Vector     `json:"scale"`
 	Visible     bool       `json:"visible"`
 	MeshID      *string    `json:"meshID,omitempty"`
@@ -83,19 +82,21 @@ func (s *Scene) ObjectGet(fields ObjectGetFields) (ObjectGetResult, error) {
 
 // ObjectAddFields are the fields of object.add.
 type ObjectAddFields struct {
-	ID        string `json:"id"`
-	MeshID    string `json:"meshID"`
-	Name      string `json:"name"`
-	Primitive string `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus
+	ID        string  `json:"id"`
+	MeshID    string  `json:"meshID"`
+	Name      string  `json:"name"`
+	Primitive string  `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
+	Size      *Vector `json:"size,omitempty"`
 }
 
 // ObjectAddResult is what object.add returns.
 type ObjectAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
-// ObjectAdd: Adds a basic shape.
+// ObjectAdd: Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
 func (s *Scene) ObjectAdd(fields ObjectAddFields) (ObjectAddResult, error) {
 	var result ObjectAddResult
 	err := s.Command("object.add", fields, &result)
@@ -118,10 +119,11 @@ type ObjectTransformFields struct {
 	ID          string      `json:"id"`
 	Translation *Vector     `json:"translation,omitempty"`
 	Rotation    *Quaternion `json:"rotation,omitempty"`
+	Degrees     *Vector     `json:"degrees,omitempty"`
 	Scale       *Vector     `json:"scale,omitempty"`
 }
 
-// ObjectTransform: Moves, turns or scales an object. Values replace the current ones.
+// ObjectTransform: Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
 func (s *Scene) ObjectTransform(fields ObjectTransformFields) error {
 	return s.Command("object.transform", fields, nil)
 }
@@ -171,6 +173,86 @@ func (s *Scene) ObjectCollection(fields ObjectCollectionFields) error {
 	return s.Command("object.collection", fields, nil)
 }
 
+// ObjectsSetFields are the fields of objects.set.
+type ObjectsSetFields struct {
+	IDs           []string `json:"ids"`
+	Visible       *bool    `json:"visible,omitempty"`
+	RenderVisible *bool    `json:"renderVisible,omitempty"`
+	Locked        *bool    `json:"locked,omitempty"`
+	Part          *string  `json:"part,omitempty"` // place, light, camera
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// ObjectsSetResult is what objects.set returns.
+type ObjectsSetResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsSet: Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+func (s *Scene) ObjectsSet(fields ObjectsSetFields) (ObjectsSetResult, error) {
+	var result ObjectsSetResult
+	err := s.Command("objects.set", fields, &result)
+	return result, err
+}
+
+// ObjectsMaterialFields are the fields of objects.material.
+type ObjectsMaterialFields struct {
+	IDs        []string `json:"ids"`
+	Slot       *int     `json:"slot,omitempty"`
+	MaterialID *string  `json:"materialID,omitempty"`
+	Settings   any      `json:"settings,omitempty"`
+}
+
+// ObjectsMaterialResult is what objects.material returns.
+type ObjectsMaterialResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsMaterial: Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+func (s *Scene) ObjectsMaterial(fields ObjectsMaterialFields) (ObjectsMaterialResult, error) {
+	var result ObjectsMaterialResult
+	err := s.Command("objects.material", fields, &result)
+	return result, err
+}
+
+// ObjectsModifierFields are the fields of objects.modifier.
+type ObjectsModifierFields struct {
+	IDs      []string `json:"ids"`
+	Kind     string   `json:"kind"`
+	Index    *int     `json:"index,omitempty"`
+	Enabled  *bool    `json:"enabled,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// ObjectsModifierResult is what objects.modifier returns.
+type ObjectsModifierResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsModifier: Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+func (s *Scene) ObjectsModifier(fields ObjectsModifierFields) (ObjectsModifierResult, error) {
+	var result ObjectsModifierResult
+	err := s.Command("objects.modifier", fields, &result)
+	return result, err
+}
+
+// SceneArrangeFields are the fields of scene.arrange.
+type SceneArrangeFields struct {
+	IDs            []string `json:"ids,omitempty"`
+	CollectionIDs  []string `json:"collectionIDs,omitempty"`
+	Place          string   `json:"place"` // before, after, inside
+	ToObjectID     *string  `json:"toObjectID,omitempty"`
+	ToCollectionID *string  `json:"toCollectionID,omitempty"`
+}
+
+// SceneArrange: Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+func (s *Scene) SceneArrange(fields SceneArrangeFields) error {
+	return s.Command("scene.arrange", fields, nil)
+}
+
 // ObjectRemoveFields are the fields of object.remove.
 type ObjectRemoveFields struct {
 	IDs []string `json:"ids"`
@@ -210,6 +292,7 @@ type CollectionAddFields struct {
 // CollectionAddResult is what collection.add returns.
 type CollectionAddResult struct {
 	CollectionID string `json:"collectionID"`
+	Name         string `json:"name"`
 }
 
 // CollectionAdd: Adds a collection, inside another one if you name it.
@@ -343,6 +426,7 @@ type MeshAddFields struct {
 type MeshAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
 // MeshAdd: Adds an object with its own geometry.
@@ -414,6 +498,32 @@ func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	return result, err
 }
 
+// MeshReduceFields are the fields of mesh.reduce.
+type MeshReduceFields struct {
+	ID         string   `json:"id"`
+	Triangles  int      `json:"triangles"`
+	Protect    []string `json:"protect,omitempty"`
+	Protection *float64 `json:"protection,omitempty"`
+	Symmetric  *bool    `json:"symmetric,omitempty"`
+}
+
+// MeshReduceResult is what mesh.reduce returns.
+type MeshReduceResult struct {
+	VertexCount int      `json:"vertexCount"`
+	EdgeCount   int      `json:"edgeCount"`
+	FaceCount   int      `json:"faceCount"`
+	Triangles   int      `json:"triangles"`
+	Before      int      `json:"before"`
+	Notes       []string `json:"notes"`
+}
+
+// MeshReduce: Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+func (s *Scene) MeshReduce(fields MeshReduceFields) (MeshReduceResult, error) {
+	var result MeshReduceResult
+	err := s.Command("mesh.reduce", fields, &result)
+	return result, err
+}
+
 // MeshLayersFields are the fields of mesh.layers.
 type MeshLayersFields struct {
 	ID string `json:"id"`
@@ -479,6 +589,44 @@ func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 	return s.Command("mesh.removeLayer", fields, nil)
 }
 
+// MeshPaintColorsFields are the fields of mesh.paintColors.
+type MeshPaintColorsFields struct {
+	ID         string   `json:"id"`
+	Positions  Float64s `json:"positions"`
+	Radius     float64  `json:"radius"`
+	Color      *Vector  `json:"color,omitempty"`
+	Strength   *float64 `json:"strength,omitempty"`
+	Hardness   *float64 `json:"hardness,omitempty"`
+	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces *bool    `json:"wholeFaces,omitempty"`
+	Mirror     *bool    `json:"mirror,omitempty"`
+	Faces      []int    `json:"faces,omitempty"`
+}
+
+// MeshPaintColorsResult is what mesh.paintColors returns.
+type MeshPaintColorsResult struct {
+	Corners int `json:"corners"`
+}
+
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
+	var result MeshPaintColorsResult
+	err := s.Command("mesh.paintColors", fields, &result)
+	return result, err
+}
+
+// MeshFillColorsFields are the fields of mesh.fillColors.
+type MeshFillColorsFields struct {
+	ID    string `json:"id"`
+	Color Vector `json:"color"`
+	Faces []int  `json:"faces,omitempty"`
+}
+
+// MeshFillColors: Fills a mesh, or some of its faces, with one linear color.
+func (s *Scene) MeshFillColors(fields MeshFillColorsFields) error {
+	return s.Command("mesh.fillColors", fields, nil)
+}
+
 // PhysicsRefineFields are the fields of physics.refine.
 type PhysicsRefineFields struct {
 	ID string `json:"id"`
@@ -496,6 +644,157 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// LightAddFields are the fields of light.add.
+type LightAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // directional, point, spot, area
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// LightAddResult is what light.add returns.
+type LightAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LightAdd: Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+func (s *Scene) LightAdd(fields LightAddFields) (LightAddResult, error) {
+	var result LightAddResult
+	err := s.Command("light.add", fields, &result)
+	return result, err
+}
+
+// LightSetFields are the fields of light.set.
+type LightSetFields struct {
+	ID       string `json:"id"`
+	Settings any    `json:"settings"`
+}
+
+// LightSet: Changes a light. Settings that are left out stay as they are.
+func (s *Scene) LightSet(fields LightSetFields) error {
+	return s.Command("light.set", fields, nil)
+}
+
+// CameraAddFields are the fields of camera.add.
+type CameraAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Active      *bool   `json:"active,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// CameraAddResult is what camera.add returns.
+type CameraAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CameraAdd: Adds a camera. Pictures use it from then on, unless active is false.
+func (s *Scene) CameraAdd(fields CameraAddFields) (CameraAddResult, error) {
+	var result CameraAddResult
+	err := s.Command("camera.add", fields, &result)
+	return result, err
+}
+
+// CameraSetFields are the fields of camera.set.
+type CameraSetFields struct {
+	ID       string `json:"id"`
+	Active   *bool  `json:"active,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// CameraSet: Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+func (s *Scene) CameraSet(fields CameraSetFields) error {
+	return s.Command("camera.set", fields, nil)
+}
+
+// ObjectLookAtFields are the fields of object.lookAt.
+type ObjectLookAtFields struct {
+	ID     string `json:"id"`
+	LookAt Vector `json:"lookAt"`
+}
+
+// ObjectLookAt: Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+func (s *Scene) ObjectLookAt(fields ObjectLookAtFields) error {
+	return s.Command("object.lookAt", fields, nil)
+}
+
+// VolumeAddFields are the fields of volume.add.
+type VolumeAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // smoke, fire, fog
+	Translation *Vector `json:"translation,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// VolumeAddResult is what volume.add returns.
+type VolumeAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+func (s *Scene) VolumeAdd(fields VolumeAddFields) (VolumeAddResult, error) {
+	var result VolumeAddResult
+	err := s.Command("volume.add", fields, &result)
+	return result, err
+}
+
+// VolumeSetFields are the fields of volume.set.
+type VolumeSetFields struct {
+	ID       string   `json:"id"`
+	Kind     *string  `json:"kind,omitempty"` // smoke, fire, fog
+	Keep     []string `json:"keep,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// VolumeSet: Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+func (s *Scene) VolumeSet(fields VolumeSetFields) error {
+	return s.Command("volume.set", fields, nil)
+}
+
+// VolumeEmitterFields are the fields of volume.emitter.
+type VolumeEmitterFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// VolumeEmitter: Lets a mesh give off smoke or fire, or changes how it does.
+func (s *Scene) VolumeEmitter(fields VolumeEmitterFields) error {
+	return s.Command("volume.emitter", fields, nil)
+}
+
+// VolumeObstacleFields are the fields of volume.obstacle.
+type VolumeObstacleFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+}
+
+// VolumeObstacle: Lets smoke or fire flow around a mesh.
+func (s *Scene) VolumeObstacle(fields VolumeObstacleFields) error {
+	return s.Command("volume.obstacle", fields, nil)
+}
+
+// VolumeRemoveSourceFields are the fields of volume.removeSource.
+type VolumeRemoveSourceFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+}
+
+// VolumeRemoveSource: Takes a mesh out of the emitters and obstacles of smoke or fire.
+func (s *Scene) VolumeRemoveSource(fields VolumeRemoveSourceFields) error {
+	return s.Command("volume.removeSource", fields, nil)
+}
+
 // RigsListResult is what rigs.list returns.
 type RigsListResult struct {
 	Rigs []map[string]any `json:"rigs"`
@@ -505,6 +804,88 @@ type RigsListResult struct {
 func (s *Scene) RigsList() (RigsListResult, error) {
 	var result RigsListResult
 	err := s.Command("rigs.list", struct{}{}, &result)
+	return result, err
+}
+
+// ObjectAttachToBoneFields are the fields of object.attachToBone.
+type ObjectAttachToBoneFields struct {
+	IDs        []string `json:"ids"`
+	SkeletonID string   `json:"skeletonID"`
+	BoneID     string   `json:"boneID"`
+	Place      *string  `json:"place,omitempty"` // keep, bone
+	ClipID     *string  `json:"clipID,omitempty"`
+	Frame      *int     `json:"frame,omitempty"`
+}
+
+// ObjectAttachToBoneResult is what object.attachToBone returns.
+type ObjectAttachToBoneResult struct {
+	Notes []string `json:"notes"`
+}
+
+// ObjectAttachToBone: Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+func (s *Scene) ObjectAttachToBone(fields ObjectAttachToBoneFields) (ObjectAttachToBoneResult, error) {
+	var result ObjectAttachToBoneResult
+	err := s.Command("object.attachToBone", fields, &result)
+	return result, err
+}
+
+// ObjectPickUpFields are the fields of object.pickUp.
+type ObjectPickUpFields struct {
+	IDs        []string `json:"ids"`
+	SkeletonID string   `json:"skeletonID"`
+	BoneID     string   `json:"boneID"`
+	Place      *string  `json:"place,omitempty"` // keep, bone
+	ClipID     *string  `json:"clipID,omitempty"`
+	Frame      *int     `json:"frame,omitempty"`
+}
+
+// ObjectPickUpResult is what object.pickUp returns.
+type ObjectPickUpResult struct {
+	Notes []string `json:"notes"`
+}
+
+// ObjectPickUp: Lets a bone take objects from a frame on.
+func (s *Scene) ObjectPickUp(fields ObjectPickUpFields) (ObjectPickUpResult, error) {
+	var result ObjectPickUpResult
+	err := s.Command("object.pickUp", fields, &result)
+	return result, err
+}
+
+// ObjectLetGoFields are the fields of object.letGo.
+type ObjectLetGoFields struct {
+	IDs    []string `json:"ids"`
+	ClipID *string  `json:"clipID,omitempty"`
+	Frame  *int     `json:"frame,omitempty"`
+}
+
+// ObjectLetGoResult is what object.letGo returns.
+type ObjectLetGoResult struct {
+	Notes []string `json:"notes"`
+}
+
+// ObjectLetGo: Lets go of objects from a frame on. They stay where they are at that frame.
+func (s *Scene) ObjectLetGo(fields ObjectLetGoFields) (ObjectLetGoResult, error) {
+	var result ObjectLetGoResult
+	err := s.Command("object.letGo", fields, &result)
+	return result, err
+}
+
+// ObjectDetachFromBoneFields are the fields of object.detachFromBone.
+type ObjectDetachFromBoneFields struct {
+	IDs    []string `json:"ids"`
+	ClipID *string  `json:"clipID,omitempty"`
+	Frame  *int     `json:"frame,omitempty"`
+}
+
+// ObjectDetachFromBoneResult is what object.detachFromBone returns.
+type ObjectDetachFromBoneResult struct {
+	Notes []string `json:"notes"`
+}
+
+// ObjectDetachFromBone: Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+func (s *Scene) ObjectDetachFromBone(fields ObjectDetachFromBoneFields) (ObjectDetachFromBoneResult, error) {
+	var result ObjectDetachFromBoneResult
+	err := s.Command("object.detachFromBone", fields, &result)
 	return result, err
 }
 
@@ -642,12 +1023,17 @@ type CharacterAddFields struct {
 	Head        *float64 `json:"head,omitempty"`
 	Legs        *float64 `json:"legs,omitempty"`
 	Width       *float64 `json:"width,omitempty"`
+	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
 	Skin        *Color   `json:"skin,omitempty"`
 	Hair        *Color   `json:"hair,omitempty"`
 	Top         *Color   `json:"top,omitempty"`
 	Bottom      *Color   `json:"bottom,omitempty"`
 	Shoes       *Color   `json:"shoes,omitempty"`
 	Eyes        *Color   `json:"eyes,omitempty"`
+	Lips        *Color   `json:"lips,omitempty"`
+	Belt        *Color   `json:"belt,omitempty"`
+	EyeWhites   *Color   `json:"eyeWhites,omitempty"`
+	Pupils      *Color   `json:"pupils,omitempty"`
 	Translation *Vector  `json:"translation,omitempty"`
 	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
 	Moves       []string `json:"moves,omitempty"`
@@ -659,12 +1045,13 @@ type CharacterAddFields struct {
 // CharacterAddResult is what character.add returns.
 type CharacterAddResult struct {
 	ID         string           `json:"id"`
+	Name       string           `json:"name"`
 	SkeletonID string           `json:"skeletonID"`
 	Clips      []map[string]any `json:"clips"`
 	Grip       map[string]any   `json:"grip,omitempty"`
 }
 
-// CharacterAdd: Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -688,7 +1075,7 @@ type CharacterMovesResult struct {
 	Grip  map[string]any   `json:"grip,omitempty"`
 }
 
-// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
 func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
 	var result CharacterMovesResult
 	err := s.Command("character.moves", fields, &result)
@@ -712,6 +1099,186 @@ func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error)
 	var result MotionCheckResult
 	err := s.Command("motion.check", fields, &result)
 	return result, err
+}
+
+// MotionTransferFields are the fields of motion.transfer.
+type MotionTransferFields struct {
+	SkeletonID       string   `json:"skeletonID"`
+	SourceSkeletonID string   `json:"sourceSkeletonID"`
+	ClipID           string   `json:"clipID"`
+	Name             *string  `json:"name,omitempty"`
+	Tempo            *string  `json:"tempo,omitempty"`  // natural, recorded
+	Travel           *string  `json:"travel,omitempty"` // keep, onTheSpot, overGround
+	FacesForward     *bool    `json:"facesForward,omitempty"`
+	PlantFeet        *bool    `json:"plantFeet,omitempty"`
+	Loops            *bool    `json:"loops,omitempty"`
+	StartFrame       *int     `json:"startFrame,omitempty"`
+	EndFrame         *int     `json:"endFrame,omitempty"`
+	Fps              *int     `json:"fps,omitempty"`
+	Bones            []string `json:"bones,omitempty"`
+	SourceBones      []string `json:"sourceBones,omitempty"`
+	StillBones       []string `json:"stillBones,omitempty"`
+	Replace          *bool    `json:"replace,omitempty"`
+}
+
+// MotionTransferResult is what motion.transfer returns.
+type MotionTransferResult struct {
+	ClipID      string           `json:"clipID"`
+	Name        string           `json:"name"`
+	Frames      int              `json:"frames"`
+	Fps         int              `json:"fps"`
+	Loops       bool             `json:"loops"`
+	Speed       float64          `json:"speed"`
+	FeetPlanted bool             `json:"feetPlanted"`
+	Matches     []map[string]any `json:"matches"`
+	Findings    []string         `json:"findings"`
+	Notes       []string         `json:"notes"`
+}
+
+// MotionTransfer: Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+func (s *Scene) MotionTransfer(fields MotionTransferFields) (MotionTransferResult, error) {
+	var result MotionTransferResult
+	err := s.Command("motion.transfer", fields, &result)
+	return result, err
+}
+
+// KeyMoveFields are the fields of key.move.
+type KeyMoveFields struct {
+	Frames    *float64 `json:"frames,omitempty"`
+	Value     *float64 `json:"value,omitempty"`
+	Axes      []int    `json:"axes,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyMove: Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+func (s *Scene) KeyMove(fields KeyMoveFields) error {
+	return s.Command("key.move", fields, nil)
+}
+
+// KeyScaleFields are the fields of key.scale.
+type KeyScaleFields struct {
+	PivotFrame float64  `json:"pivotFrame"`
+	Factor     float64  `json:"factor"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	OwnerID    *string  `json:"ownerID,omitempty"`
+	Curves     []string `json:"curves,omitempty"`
+	Keys       []string `json:"keys,omitempty"`
+	FromFrame  *float64 `json:"fromFrame,omitempty"`
+	ToFrame    *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyScale: Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+func (s *Scene) KeyScale(fields KeyScaleFields) error {
+	return s.Command("key.scale", fields, nil)
+}
+
+// KeyHandleFields are the fields of key.handle.
+type KeyHandleFields struct {
+	Side      string   `json:"side"` // incoming, outgoing
+	Slope     float64  `json:"slope"`
+	Axis      *int     `json:"axis,omitempty"`
+	Weight    *float64 `json:"weight,omitempty"`
+	Aligned   *bool    `json:"aligned,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyHandle: Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+func (s *Scene) KeyHandle(fields KeyHandleFields) error {
+	return s.Command("key.handle", fields, nil)
+}
+
+// KeyRemoveFields are the fields of key.remove.
+type KeyRemoveFields struct {
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyRemove: Deletes keys. Choose them by owner, curve, ID or frames.
+func (s *Scene) KeyRemove(fields KeyRemoveFields) error {
+	return s.Command("key.remove", fields, nil)
+}
+
+// CurveEditFields are the fields of curve.edit.
+type CurveEditFields struct {
+	Operation     string   `json:"operation"`
+	ClipID        *string  `json:"clipID,omitempty"`
+	OwnerID       *string  `json:"ownerID,omitempty"`
+	Curves        []string `json:"curves,omitempty"`
+	Keys          []string `json:"keys,omitempty"`
+	FromFrame     *float64 `json:"fromFrame,omitempty"`
+	ToFrame       *float64 `json:"toFrame,omitempty"`
+	Frame         *float64 `json:"frame,omitempty"`
+	Value         *float64 `json:"value,omitempty"`
+	Vector        *Vector  `json:"vector,omitempty"`
+	Channel       *string  `json:"channel,omitempty"`
+	BoneID        *string  `json:"boneID,omitempty"`
+	ElementID     *string  `json:"elementID,omitempty"`
+	Key           *string  `json:"key,omitempty"`
+	Interpolation *string  `json:"interpolation,omitempty"` // step, linear, cubicHermite
+	Ease          *string  `json:"ease,omitempty"`          // none, sine, cubic, back, bounce, elastic
+	Direction     *string  `json:"direction,omitempty"`     // easeIn, easeOut, easeInOut
+	Frames        *float64 `json:"frames,omitempty"`
+	ToTimeFrame   *float64 `json:"toTimeFrame,omitempty"`
+	ToClipID      *string  `json:"toClipID,omitempty"`
+	ToObjectID    *string  `json:"toObjectID,omitempty"`
+	Extrapolation *string  `json:"extrapolation,omitempty"` // constant, cycle, pingPong, continueSlope, cycleOffset
+	Kind          *string  `json:"kind,omitempty"`          // affine, limit, wave, noise, stepped
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// CurveEditResult is what curve.edit returns.
+type CurveEditResult struct {
+	Skipped []string `json:"skipped"`
+}
+
+// CurveEdit: Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+func (s *Scene) CurveEdit(fields CurveEditFields) (CurveEditResult, error) {
+	var result CurveEditResult
+	err := s.Command("curve.edit", fields, &result)
+	return result, err
+}
+
+// MarkerEditFields are the fields of marker.edit.
+type MarkerEditFields struct {
+	Operation   string   `json:"operation"` // add, update, remove
+	MarkerID    string   `json:"markerID"`
+	ClipID      *string  `json:"clipID,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	Frame       *float64 `json:"frame,omitempty"`
+	CameraID    *string  `json:"cameraID,omitempty"`
+	ClearCamera *bool    `json:"clearCamera,omitempty"`
+}
+
+// MarkerEdit: Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+func (s *Scene) MarkerEdit(fields MarkerEditFields) error {
+	return s.Command("marker.edit", fields, nil)
+}
+
+// ClipSetFields are the fields of clip.set.
+type ClipSetFields struct {
+	ClipID     *string `json:"clipID,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	StartFrame *int    `json:"startFrame,omitempty"`
+	EndFrame   *int    `json:"endFrame,omitempty"`
+}
+
+// ClipSet: Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+func (s *Scene) ClipSet(fields ClipSetFields) error {
+	return s.Command("clip.set", fields, nil)
 }
 
 // MaterialsListFields are the fields of materials.list.
@@ -779,6 +1346,7 @@ type MaterialAddFields struct {
 // MaterialAddResult is what material.add returns.
 type MaterialAddResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialAdd: Adds a material.
@@ -810,6 +1378,7 @@ type MaterialCopyFields struct {
 // MaterialCopyResult is what material.copy returns.
 type MaterialCopyResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialCopy: Makes a copy of a material.
@@ -886,6 +1455,51 @@ type MaterialClearTextureFields struct {
 // MaterialClearTexture: Removes a texture from a material.
 func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
+}
+
+// TexturesCombineFields are the fields of textures.combine.
+type TexturesCombineFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesCombineResult is what textures.combine returns.
+type TexturesCombineResult struct {
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
+}
+
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
+	var result TexturesCombineResult
+	err := s.Command("textures.combine", fields, &result)
+	return result, err
+}
+
+// TexturesBakeFields are the fields of textures.bake.
+type TexturesBakeFields struct {
+	Pairs    []map[string]any `json:"pairs"`
+	Maps     []string         `json:"maps,omitempty"`
+	Name     *string          `json:"name,omitempty"`
+	Settings any              `json:"settings,omitempty"`
+}
+
+// TexturesBakeResult is what textures.bake returns.
+type TexturesBakeResult struct {
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
+}
+
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
+	var result TexturesBakeResult
+	err := s.Command("textures.bake", fields, &result)
+	return result, err
 }
 
 // ModifiersListFields are the fields of modifiers.list.
@@ -1056,10 +1670,42 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
-// Add: Adds a cube, plane, sphere, cylinder, cone or torus.
+// LightSettings can leave out settings, which then keep their values.
+type LightSettings struct {
+	Color        *Vector  `json:"color,omitempty"`
+	Intensity    *float64 `json:"intensity,omitempty"`
+	Range        *float64 `json:"range,omitempty"`
+	CastsShadows *bool    `json:"castsShadows,omitempty"`
+	InnerCone    *float64 `json:"innerCone,omitempty"`
+	OuterCone    *float64 `json:"outerCone,omitempty"`
+	Width        *float64 `json:"width,omitempty"`
+	Height       *float64 `json:"height,omitempty"`
+}
+
+// CameraSettings can leave out settings, which then keep their values.
+type CameraSettings struct {
+	FocalLength       *float64 `json:"focalLength,omitempty"`
+	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
+	SensorWidth       *float64 `json:"sensorWidth,omitempty"`
+	SensorHeight      *float64 `json:"sensorHeight,omitempty"`
+	ShiftRight        *float64 `json:"shiftRight,omitempty"`
+	ShiftUp           *float64 `json:"shiftUp,omitempty"`
+	Squeeze           *float64 `json:"squeeze,omitempty"`
+	Blur              *bool    `json:"blur,omitempty"`
+	FStop             *float64 `json:"fStop,omitempty"`
+}
+
+// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
 	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape})
+	return made, err
+}
+
+// AddSized: Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0.
+func (s *Scene) AddSized(name string, shape string, size Vector) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape, Size: &size})
 	return made, err
 }
 
@@ -1075,6 +1721,20 @@ func (s *Scene) AddMesh(name string, geometry Geometry) (Object, error) {
 func (s *Scene) AddMaterial(name string, settings MaterialSettings) (Material, error) {
 	made := Material{NewID(), s}
 	_, err := s.MaterialAdd(MaterialAddFields{MaterialID: made.ID, Name: name, Settings: settings})
+	return made, err
+}
+
+// AddLight: Adds a light: directional, point, spot or area. It looks at the middle of the scene.
+func (s *Scene) AddLight(name string, kind string, settings LightSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.LightAdd(LightAddFields{ID: made.ID, Name: name, Kind: kind, Settings: settings})
+	return made, err
+}
+
+// AddCamera: Adds a camera that pictures use from then on. It looks at the middle of the scene.
+func (s *Scene) AddCamera(name string, settings CameraSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.CameraAdd(CameraAddFields{ID: made.ID, Name: name, Settings: settings})
 	return made, err
 }
 
@@ -1112,7 +1772,7 @@ func (s *Scene) Find(name string) (Object, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Object{}, fmt.Errorf("%d objects are named %q", len(found), name)
+		return Object{}, wrongCount("objects", name, found, func(item Object) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1133,7 +1793,7 @@ func (s *Scene) FindMaterial(name string) (Material, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Material{}, fmt.Errorf("%d materials are named %q", len(found), name)
+		return Material{}, wrongCount("materials", name, found, func(item Material) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1170,7 +1830,7 @@ func (s *Scene) FindCollection(name string) (Collection, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Collection{}, fmt.Errorf("%d collections are named %q", len(found), name)
+		return Collection{}, wrongCount("collections", name, found, func(item Collection) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1214,7 +1874,22 @@ func (o Object) Read() (ObjectGetResult, error) {
 
 // Place: Moves, turns or scales it. Parts that are left out stay as they are.
 func (o Object) Place(place Place) error {
-	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Degrees: place.Degrees, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+}
+
+// LookAt: Points it at a place. Lights and cameras shine and look there.
+func (o Object) LookAt(point Vector) error {
+	return o.scene.ObjectLookAt(ObjectLookAtFields{ID: o.ID, LookAt: point})
+}
+
+// ChangeLight: Changes a light. Settings that are left out stay as they are.
+func (o Object) ChangeLight(settings LightSettings) error {
+	return o.scene.LightSet(LightSetFields{ID: o.ID, Settings: settings})
+}
+
+// ChangeCamera: Changes a camera. Settings that are left out stay as they are.
+func (o Object) ChangeCamera(settings CameraSettings) error {
+	return o.scene.CameraSet(CameraSetFields{ID: o.ID, Settings: settings})
 }
 
 // Rename: Changes its name.
@@ -1289,6 +1964,12 @@ func (m Mesh) Read() (Geometry, error) {
 func (m Mesh) Replace(geometry Geometry) error {
 	positions, counts, indices := geometry.pack()
 	_, err := m.object.scene.MeshReplace(MeshReplaceFields{ID: m.object.ID, Positions: positions, Counts: counts, Indices: indices})
+	return err
+}
+
+// Reduce: Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.
+func (m Mesh) Reduce(triangles int, protect []string, protection float64, symmetric bool) error {
+	_, err := m.object.scene.MeshReduce(MeshReduceFields{ID: m.object.ID, Triangles: triangles, Protect: protect, Protection: &protection, Symmetric: &symmetric})
 	return err
 }
 
@@ -1414,8 +2095,10 @@ type NamedModifier struct {
 
 // BevelSettings are for Mesh.Bevel.
 type BevelSettings struct {
-	Width    float64 `json:"width"`
-	Segments *int    `json:"segments,omitempty"`
+	Width    float64  `json:"width"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat, point
 }
 
 // Bevel: Rounds or cuts off edges.
@@ -1495,11 +2178,12 @@ func (m Mesh) FlipNormals(parts Parts) error {
 
 // InsetSettings are for Mesh.Inset.
 type InsetSettings struct {
-	Thickness float64  `json:"thickness"`
-	Depth     *float64 `json:"depth,omitempty"`
+	Thickness  float64  `json:"thickness"`
+	Depth      *float64 `json:"depth,omitempty"`
+	Individual *bool    `json:"individual,omitempty"`
 }
 
-// Inset: Makes smaller faces inside faces.
+// Inset: Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 func (m Mesh) Inset(parts Parts, settings InsetSettings) error {
 	return m.edit(parts, "inset", settings)
 }
@@ -1686,6 +2370,148 @@ func (m Mesh) Weld(parts Parts, settings WeldSettings) error {
 	return m.edit(parts, "weld", settings)
 }
 
+// BevelVerticesSettings are for Mesh.BevelVertices.
+type BevelVerticesSettings struct {
+	Width    *float64 `json:"width,omitempty"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat
+}
+
+// BevelVertices: Cut the points off, or round them.
+func (m Mesh) BevelVertices(parts Parts, settings BevelVerticesSettings) error {
+	return m.edit(parts, "bevelVertices", settings)
+}
+
+// RipSettings are for Mesh.Rip.
+type RipSettings struct {
+	Distance  *float64 `json:"distance,omitempty"`
+	Direction *int     `json:"direction,omitempty"`
+	Fill      *bool    `json:"fill,omitempty"`
+}
+
+// Rip: Tear the surface open along the edges, or at the points.
+func (m Mesh) Rip(parts Parts, settings RipSettings) error {
+	return m.edit(parts, "rip", settings)
+}
+
+// Collapse: Shrink each connected group of edges or faces to one point.
+func (m Mesh) Collapse(parts Parts) error {
+	return m.edit(parts, "collapse", nil)
+}
+
+// DeleteLoopSettings are for Mesh.DeleteLoop.
+type DeleteLoopSettings struct {
+	Whole *bool `json:"whole,omitempty"`
+}
+
+// DeleteLoop: Remove edge loops and join the faces on both sides.
+func (m Mesh) DeleteLoop(parts Parts, settings DeleteLoopSettings) error {
+	return m.edit(parts, "deleteLoop", settings)
+}
+
+// DissolveFlatSettings are for Mesh.DissolveFlat.
+type DissolveFlatSettings struct {
+	Angle       *float64 `json:"angle,omitempty"`
+	KeepBorders *bool    `json:"keepBorders,omitempty"`
+}
+
+// DissolveFlat: Remove edges and points where the surface is nearly flat.
+func (m Mesh) DissolveFlat(parts Parts, settings DissolveFlatSettings) error {
+	return m.edit(parts, "dissolveFlat", settings)
+}
+
+// TrianglesToQuadsSettings are for Mesh.TrianglesToQuads.
+type TrianglesToQuadsSettings struct {
+	FaceAngle        *float64 `json:"faceAngle,omitempty"`
+	ShapeAngle       *float64 `json:"shapeAngle,omitempty"`
+	CompareUVs       *bool    `json:"compareUVs,omitempty"`
+	CompareColors    *bool    `json:"compareColors,omitempty"`
+	CompareSeams     *bool    `json:"compareSeams,omitempty"`
+	CompareSharp     *bool    `json:"compareSharp,omitempty"`
+	CompareMaterials *bool    `json:"compareMaterials,omitempty"`
+}
+
+// TrianglesToQuads: Pair adjoining triangles into quads.
+func (m Mesh) TrianglesToQuads(parts Parts, settings TrianglesToQuadsSettings) error {
+	return m.edit(parts, "trianglesToQuads", settings)
+}
+
+// ReduceSubdivisionSettings are for Mesh.ReduceSubdivision.
+type ReduceSubdivisionSettings struct {
+	Levels *int `json:"levels,omitempty"`
+}
+
+// ReduceSubdivision: Undo even subdivision to get a coarser mesh.
+func (m Mesh) ReduceSubdivision(parts Parts, settings ReduceSubdivisionSettings) error {
+	return m.edit(parts, "reduceSubdivision", settings)
+}
+
+// PushPullSettings are for Mesh.PushPull.
+type PushPullSettings struct {
+	Distance *float64 `json:"distance,omitempty"`
+}
+
+// PushPull: Move the selection the same distance away from its center, or toward it.
+func (m Mesh) PushPull(parts Parts, settings PushPullSettings) error {
+	return m.edit(parts, "pushPull", settings)
+}
+
+// ShearSettings are for Mesh.Shear.
+type ShearSettings struct {
+	Angle  *float64 `json:"angle,omitempty"`
+	Axis   *string  `json:"axis,omitempty"`   // x, y, z
+	Across *string  `json:"across,omitempty"` // x, y, z
+}
+
+// Shear: Slant the selection along one axis.
+func (m Mesh) Shear(parts Parts, settings ShearSettings) error {
+	return m.edit(parts, "shear", settings)
+}
+
+// OffsetEdgeLoopsSettings are for Mesh.OffsetEdgeLoops.
+type OffsetEdgeLoopsSettings struct {
+	Width *float64 `json:"width,omitempty"`
+}
+
+// OffsetEdgeLoops: Add an edge loop on both sides of the edges.
+func (m Mesh) OffsetEdgeLoops(parts Parts, settings OffsetEdgeLoopsSettings) error {
+	return m.edit(parts, "offsetEdgeLoops", settings)
+}
+
+// SolidifyFacesSettings are for Mesh.SolidifyFaces.
+type SolidifyFacesSettings struct {
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+// SolidifyFaces: Turn the faces into a panel with thickness.
+func (m Mesh) SolidifyFaces(parts Parts, settings SolidifyFacesSettings) error {
+	return m.edit(parts, "solidifyFaces", settings)
+}
+
+// WireframeFacesSettings are for Mesh.WireframeFaces.
+type WireframeFacesSettings struct {
+	Width     *float64 `json:"width,omitempty"`
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+// WireframeFaces: Turn the faces into bars along their edges.
+func (m Mesh) WireframeFaces(parts Parts, settings WireframeFacesSettings) error {
+	return m.edit(parts, "wireframeFaces", settings)
+}
+
+// IntersectSettings are for Mesh.Intersect.
+type IntersectSettings struct {
+	Keep     *string `json:"keep,omitempty"` // cut, combine, subtract, keep overlap
+	Within   *bool   `json:"within,omitempty"`
+	Separate *bool   `json:"separate,omitempty"`
+}
+
+// Intersect: Cut the faces where they cross the rest of the mesh, or join the two.
+func (m Mesh) Intersect(parts Parts, settings IntersectSettings) error {
+	return m.edit(parts, "intersect", settings)
+}
+
 // ArrayModifier is for Object.AddArray. Settings that are left out use the values MacPoly starts with.
 type ArrayModifier struct {
 	Count           *int    `json:"count,omitempty"`
@@ -1701,15 +2527,31 @@ func (o Object) AddArray(settings ArrayModifier) (Modifier, error) {
 
 // BevelModifier is for Object.AddBevel. Settings that are left out use the values MacPoly starts with.
 type BevelModifier struct {
-	Width        *float64 `json:"width,omitempty"`
-	Segments     *int     `json:"segments,omitempty"`
-	Filter       *string  `json:"filter,omitempty"` // all, angle, sharp
-	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
+	Width          *float64 `json:"width,omitempty"`
+	Segments       *int     `json:"segments,omitempty"`
+	Filter         *string  `json:"filter,omitempty"` // all, angle, sharp, weight
+	AngleDegrees   *float64 `json:"angleDegrees,omitempty"`
+	Points         *bool    `json:"points,omitempty"`
+	Profile        *float64 `json:"profile,omitempty"`
+	Corner         *string  `json:"corner,omitempty"` // smooth, flat, point
+	EarlierCorners *bool    `json:"earlierCorners,omitempty"`
 }
 
-// AddBevel adds a modifier after the others. Rounds edges.
+// AddBevel adds a modifier after the others. Rounds edges or corners.
 func (o Object) AddBevel(settings BevelModifier) (Modifier, error) {
 	return o.addModifier("bevel", settings)
+}
+
+// BodyModifier is for Object.AddBody. Settings that are left out use the values MacPoly starts with.
+type BodyModifier struct {
+	Radius    *float64 `json:"radius,omitempty"`
+	Detail    *int     `json:"detail,omitempty"`
+	Smoothing *int     `json:"smoothing,omitempty"`
+}
+
+// AddBody adds a modifier after the others. Builds a round body around the edges.
+func (o Object) AddBody(settings BodyModifier) (Modifier, error) {
+	return o.addModifier("body", settings)
 }
 
 // BooleanModifier is for Object.AddBoolean. Settings that are left out use the values MacPoly starts with.
@@ -1721,6 +2563,23 @@ type BooleanModifier struct {
 // AddBoolean adds a modifier after the others. Adds, cuts out or keeps the overlap with another object.
 func (o Object) AddBoolean(settings BooleanModifier) (Modifier, error) {
 	return o.addModifier("boolean", settings)
+}
+
+// BuildModifier is for Object.AddBuild. Settings that are left out use the values MacPoly starts with.
+type BuildModifier struct {
+	Progress   *float64 `json:"progress,omitempty"`
+	Seconds    *float64 `json:"seconds,omitempty"`
+	Start      *float64 `json:"start,omitempty"`
+	Order      *string  `json:"order,omitempty"` // rise, scatter, asMade
+	Axis       *string  `json:"axis,omitempty"`  // x, y, z
+	Reversed   *bool    `json:"reversed,omitempty"`
+	WholeParts *bool    `json:"wholeParts,omitempty"`
+	Seed       *int     `json:"seed,omitempty"`
+}
+
+// AddBuild adds a modifier after the others. Lets the faces appear one after another.
+func (o Object) AddBuild(settings BuildModifier) (Modifier, error) {
+	return o.addModifier("build", settings)
 }
 
 // CurveModifier is for Object.AddCurve. Settings that are left out use the values MacPoly starts with.
@@ -1778,6 +2637,30 @@ func (o Object) AddDisplace(settings DisplaceModifier) (Modifier, error) {
 	return o.addModifier("displace", settings)
 }
 
+// FollowModifier is for Object.AddFollow. Settings that are left out use the values MacPoly starts with.
+type FollowModifier struct {
+	TargetObject *string  `json:"targetObject,omitempty"`
+	Manner       *string  `json:"manner,omitempty"` // surface, cage, object
+	Smoothing    *int     `json:"smoothing,omitempty"`
+	Strength     *float64 `json:"strength,omitempty"`
+	Reach        *float64 `json:"reach,omitempty"`
+	Fit          *string  `json:"fit,omitempty"`
+}
+
+// AddFollow adds a modifier after the others. Moves with another object, such as clothing with a body.
+func (o Object) AddFollow(settings FollowModifier) (Modifier, error) {
+	return o.addModifier("follow", settings)
+}
+
+// HideModifier is for Object.AddHide. Settings that are left out use the values MacPoly starts with.
+type HideModifier struct {
+}
+
+// AddHide adds a modifier after the others. Leaves out part of the mesh.
+func (o Object) AddHide(settings HideModifier) (Modifier, error) {
+	return o.addModifier("hide", settings)
+}
+
 // MirrorModifier is for Object.AddMirror. Settings that are left out use the values MacPoly starts with.
 type MirrorModifier struct {
 	Axis          *string  `json:"axis,omitempty"` // x, y, z
@@ -1789,6 +2672,35 @@ type MirrorModifier struct {
 // AddMirror adds a modifier after the others. Mirrors the object.
 func (o Object) AddMirror(settings MirrorModifier) (Modifier, error) {
 	return o.addModifier("mirror", settings)
+}
+
+// ProjectModifier is for Object.AddProject. Settings that are left out use the values MacPoly starts with.
+type ProjectModifier struct {
+	Source  *string  `json:"source,omitempty"`
+	Width   *float64 `json:"width,omitempty"`
+	Aspect  *float64 `json:"aspect,omitempty"`
+	Roll    *float64 `json:"roll,omitempty"`
+	UVLayer *int     `json:"uvLayer,omitempty"`
+}
+
+// AddProject adds a modifier after the others. Places pictures on the object as a projector would.
+func (o Object) AddProject(settings ProjectModifier) (Modifier, error) {
+	return o.addModifier("project", settings)
+}
+
+// ReliefModifier is for Object.AddRelief. Settings that are left out use the values MacPoly starts with.
+type ReliefModifier struct {
+	Image     *string  `json:"image,omitempty"`
+	Height    *float64 `json:"height,omitempty"`
+	Level     *float64 `json:"level,omitempty"`
+	Repeats   *float64 `json:"repeats,omitempty"`
+	Direction *string  `json:"direction,omitempty"` // outward, x, y, z
+	UVLayer   *int     `json:"uvLayer,omitempty"`
+}
+
+// AddRelief adds a modifier after the others. Raises the surface by the brightness of a picture.
+func (o Object) AddRelief(settings ReliefModifier) (Modifier, error) {
+	return o.addModifier("relief", settings)
 }
 
 // RemeshModifier is for Object.AddRemesh. Settings that are left out use the values MacPoly starts with.
@@ -1867,6 +2779,24 @@ func (o Object) AddSolidify(settings SolidifyModifier) (Modifier, error) {
 	return o.addModifier("solidify", settings)
 }
 
+// SpanModifier is for Object.AddSpan. Settings that are left out use the values MacPoly starts with.
+type SpanModifier struct {
+	From     *string  `json:"from,omitempty"`
+	To       *string  `json:"to,omitempty"`
+	Axis     *string  `json:"axis,omitempty"`     // x, y, z
+	Leaving  *string  `json:"leaving,omitempty"`  // -Z, +Z, +X, -X, +Y, -Y
+	Arriving *string  `json:"arriving,omitempty"` // -Z, +Z, +X, -X, +Y, -Y
+	Stretch  *bool    `json:"stretch,omitempty"`
+	Bend     *float64 `json:"bend,omitempty"`
+	Sag      *float64 `json:"sag,omitempty"`
+	Roll     *float64 `json:"roll,omitempty"`
+}
+
+// AddSpan adds a modifier after the others. Bends the object between two others, like a cable.
+func (o Object) AddSpan(settings SpanModifier) (Modifier, error) {
+	return o.addModifier("span", settings)
+}
+
 // SubdivideModifier is for Object.AddSubdivide. Settings that are left out use the values MacPoly starts with.
 type SubdivideModifier struct {
 	Levels             *int  `json:"levels,omitempty"`
@@ -1890,6 +2820,33 @@ type TransferModifier struct {
 // AddTransfer adds a modifier after the others. Copies surface data from another object.
 func (o Object) AddTransfer(settings TransferModifier) (Modifier, error) {
 	return o.addModifier("transfer", settings)
+}
+
+// TriangulateModifier is for Object.AddTriangulate. Settings that are left out use the values MacPoly starts with.
+type TriangulateModifier struct {
+}
+
+// AddTriangulate adds a modifier after the others. Splits faces into triangles.
+func (o Object) AddTriangulate(settings TriangulateModifier) (Modifier, error) {
+	return o.addModifier("triangulate", settings)
+}
+
+// WavesModifier is for Object.AddWaves. Settings that are left out use the values MacPoly starts with.
+type WavesModifier struct {
+	Shape  *string  `json:"shape,omitempty"` // rows, rings
+	Up     *string  `json:"up,omitempty"`    // x, y, z
+	Center *string  `json:"center,omitempty"`
+	Height *float64 `json:"height,omitempty"`
+	Length *float64 `json:"length,omitempty"`
+	Speed  *float64 `json:"speed,omitempty"`
+	Shift  *float64 `json:"shift,omitempty"`
+	Angle  *float64 `json:"angle,omitempty"`
+	Fade   *float64 `json:"fade,omitempty"`
+}
+
+// AddWaves adds a modifier after the others. Makes waves or ripples that move with time.
+func (o Object) AddWaves(settings WavesModifier) (Modifier, error) {
+	return o.addModifier("waves", settings)
 }
 
 // WeightedNormalModifier is for Object.AddWeightedNormal. Settings that are left out use the values MacPoly starts with.

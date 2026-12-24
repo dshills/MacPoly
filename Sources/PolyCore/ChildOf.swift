@@ -56,6 +56,8 @@ public extension ObjectConstraintKind {
         case .trackTo(let id, _, _), .copyLocation(let id, _, _, _, _), .copyRotation(let id, _, _, _),
              .copyScale(let id, _, _, _), .orbitAround(let id, _, _, _, _): id
         case .followCurve(let id, _, _, _), .childOf(let id, _): id
+        // The skeleton itself is no object. See `FollowNode`.
+        case .attachToBone(let attachment): attachment.bone.characterID
         case .limitLocation, .limitRotation, .followPath: nil
         }
     }
@@ -70,9 +72,11 @@ public extension DocumentSnapshot {
         for obj in objects.values {
             for c in obj.constraints {
                 guard case .childOf(let target, _) = c.kind else { continue }
-                guard target != obj.id, objects[target] != nil, (0...1).contains(c.influence) else {
-                    throw PolyCoreError.invalidOperation("Check Child Of on ‘\(obj.name)’. Choose another target before deleting it and keep influence between 0 and 1.")
+                guard objects[target] != nil else {
+                    throw PolyCoreError.invalidOperation("The object that carries ‘\(obj.name)’ through ‘\(c.name)’ is gone. Choose another object there, or remove ‘\(c.name)’.")
                 }
+                guard target != obj.id else { throw PolyCoreError.invalidOperation("‘\(obj.name)’ cannot carry itself. Choose another object for ‘\(c.name)’.") }
+                guard (0...1).contains(c.influence) else { throw PolyCoreError.invalidOperation("Set the influence of ‘\(c.name)’ on ‘\(obj.name)’ between 0 and 1.") }
                 roots.append(obj.id)
             }
         }
@@ -101,7 +105,7 @@ public extension DocumentSnapshot {
                 path.append(id)
                 pending.append((id, true))
                 for c in obj.constraints.reversed() where c.enabled && c.influence > 0 {
-                    if let target = c.kind.dependency { pending.append((target, false)) }
+                    if let target = c.dependency { pending.append((target, false)) }
                 }
                 if let parent = obj.parentID { pending.append((parent, false)) }
             }

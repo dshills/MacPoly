@@ -195,6 +195,30 @@ public struct Keymap: Sendable, Codable, Equatable {
         bindings[commandID]
     }
 
+    /// Gives commands that are newer than a saved keymap their usual keys, unless the user took those for something else.
+    public mutating func addNewCommands(from registry: CommandRegistry) {
+        for command in registry.allCommands where commandScopes[command.id] == nil && bindings[command.id] == nil {
+            commandScopes[command.id] = command.scope
+            guard let key = command.defaultShortcut,
+                  !bindings.contains(where: { $0.value == key && commandScopes[$0.key] == command.scope }) else { continue }
+            bindings[command.id] = key
+        }
+    }
+
+    public enum ChangedKey: Equatable, Sendable {
+        case runs(String)
+        /// Its usual command moved to another key.
+        case isFree
+    }
+
+    /// What the user made of a key on the canvas, or nil when it does what it always does.
+    public func changedKey(_ key: KeyShortcut, in scopes: Set<CommandScope> = [.viewport], from registry: CommandRegistry) -> ChangedKey? {
+        let commands = registry.allCommands.filter { scopes.contains($0.scope) }
+        if let command = commands.first(where: { bindings[$0.id] == key && $0.defaultShortcut != key }) { return .runs(command.id) }
+        let usual = commands.filter { $0.defaultShortcut == key }
+        return !usual.isEmpty && usual.allSatisfy { bindings[$0.id] != key && commandScopes[$0.id] != nil } ? .isFree : nil
+    }
+
     /// Offer ⌘K alongside the original shortcut only on the default binding.
     /// A saved rebinding, removal, or use of ⌘K in any editor takes precedence.
     public var commandPaletteShortcuts: [KeyShortcut] {
@@ -311,6 +335,79 @@ public final class CommandRegistry: @unchecked Sendable {
             menuPath: "Edit > Command Palette"
         ))
 
+        for action in PrecisionAction.allCases {
+            let key: KeyShortcut? = action == .toggleSnapping ? KeyShortcut(key: "tab", modifiers: [.shift]) : nil
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "Edit", tooltip: action.tooltip,
+                                           scope: .viewport, defaultShortcut: key, menuPath: "Edit > Snapping and Directions > \(action.title)")) { ctx in
+                if action != .toggleSnapping, ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if action == .selectionToAnchor, ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if [.keepDirections, .anchorToSelection, .selectionToAnchor].contains(action),
+                   ctx.mode == .edit ? ctx.selection.totalComponentCount == 0 : ctx.selection.selectedObjectIDs.isEmpty {
+                    return .disabled(reason: "Select something first.")
+                }
+                return .enabled
+            }
+        }
+
+        let visibilityKeys: [VisibilityAction: KeyShortcut] = [
+            .hide: KeyShortcut(key: "h"), .hideOthers: KeyShortcut(key: "h", modifiers: [.shift]),
+            .reveal: KeyShortcut(key: "h", modifiers: [.option]), .isolate: KeyShortcut(key: "/")
+        ]
+        for action in VisibilityAction.allCases {
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "View", tooltip: action.tooltip,
+                                           scope: .viewport, defaultShortcut: visibilityKeys[action], menuPath: "View > \(action.title)")) { ctx in
+                if ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if action != .isolate, ctx.mode == .sculpt { return .disabled(reason: "Hide and show face sets in the Sculpt panel.") }
+                if action == .hide || action == .hideOthers {
+                    if ctx.mode == .edit ? ctx.selection.totalComponentCount == 0 : ctx.selection.selectedObjectIDs.isEmpty {
+                        return .disabled(reason: ctx.mode == .edit ? "Select vertices, edges or faces first." : "Select objects first.")
+                    }
+                }
+                return .enabled
+            }
+        }
+
+        for (id, title, shortcut, path, tip) in [
+            ("edit.copyObjects", "Copy Objects", KeyShortcut(key: "c", modifiers: [.command]), "Copy", "Copy the selected objects with their children, materials, modifiers and rigs."),
+            ("edit.cutObjects", "Cut Objects", KeyShortcut(key: "x", modifiers: [.command]), "Cut", "Copy the selected objects and remove them from the project."),
+            ("edit.pasteObjects", "Paste Objects", KeyShortcut(key: "v", modifiers: [.command]), "Paste", "Add the copied objects to this project."),
+            ("edit.pasteObjectsInPlace", "Paste Objects in Place", KeyShortcut(key: "v", modifiers: [.command, .shift]), "Paste in Place", "Add the copied objects exactly where they were.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Edit", tooltip: tip, scope: .global,
+                                           defaultShortcut: shortcut, menuPath: "Edit > " + path)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if id != "edit.copyObjects", ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if id.hasPrefix("edit.paste") { return .enabled }
+                if ctx.mode != .object { return .disabled(reason: "Go back to Object mode to copy whole objects.") }
+                return ctx.selection.selectedObjectIDs.isEmpty ? .disabled(reason: "Select objects first.") : .enabled
+            }
+        }
+
+        for (id, title, shortcut, tip) in [
+            ("edit.repeatLast", "Repeat Last", KeyShortcut(key: "."), "Do the last mesh tool, Add or Duplicate again."),
+            ("edit.adjustLast", "Adjust Last Action", KeyShortcut(key: ","), "Show or hide the values of what you just did."),
+            ("edit.history", "History", KeyShortcut(key: "z", modifiers: [.command, .option]), "Go back to any earlier step.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Edit", tooltip: tip, scope: id == "edit.history" ? .global : .viewport,
+                                           defaultShortcut: shortcut, menuPath: "Edit > " + title)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                return id != "edit.history" && ctx.isReadOnly ? .disabled(reason: "This project is read-only.") : .enabled
+            }
+        }
+
+        for (id, title, key, tip) in [
+            ("select.tool.box", "Box Select", "v", "Drag a box around what you want to select."),
+            ("select.tool.lasso", "Lasso Select", "l", "Draw around what you want to select."),
+            ("select.tool.brush", "Brush Select", "b", "Paint over what you want to select.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Selection", tooltip: tip + " Shift adds and Command takes away.",
+                                           scope: .viewport, defaultShortcut: KeyShortcut(key: key), menuPath: "Edit > " + title)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                return ctx.mode == .sculpt ? .disabled(reason: "Leave Sculpt mode to select.") : .enabled
+            }
+        }
+
         for (id, title, tip) in [
             ("view.splitRight", "Split Area Right", "Open an editor beside the viewport."),
             ("view.splitBelow", "Split Area Below", "Open an editor below the workspace."),
@@ -386,11 +483,21 @@ public final class CommandRegistry: @unchecked Sendable {
                 ? .disabled(reason: "Select the object you want to keep.") : .enabled
         }
 
+        for (id, title, tooltip) in [
+            ("asset.addPose", "Add Pose to Library", "Keep the pose of the armature you are posing, so you can use it on other characters."),
+            ("asset.addNodes", "Add Geometry Nodes to Library", "Keep the geometry nodes of the selected object, so you can use them on other objects.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Library", tooltip: tooltip, scope: .global, menuPath: "Edit > \(title)")) { ctx in
+                if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+                return ctx.hasActivePreview ? .disabled(reason: "Apply or cancel the active preview first.") : .enabled
+            }
+        }
+
         reg.register(CommandDescriptor(
             id: "asset.browse",
             title: "Browse My Assets",
             category: "Library",
-            tooltip: "Open the Library with your own models, materials and worlds from all your projects.",
+            tooltip: "Open the Library with your own models, materials, worlds, poses and geometry nodes from all your projects.",
             scope: .global,
             menuPath: "Edit > Browse My Assets"
         )) { $0.workspace == .render ? .disabled(reason: "Leave the Render stage first.") : .enabled }
@@ -478,9 +585,9 @@ public final class CommandRegistry: @unchecked Sendable {
         // Component domains (1, 2, 3)
         reg.register(CommandDescriptor(
             id: "edit.domain.vertex",
-            title: "Vertex Domain",
+            title: "Choose Points",
             category: "Edit Mode",
-            tooltip: "Switch component selection to vertices.",
+            tooltip: "Click points (vertices) of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "1")
         )) { ctx in
@@ -489,9 +596,9 @@ public final class CommandRegistry: @unchecked Sendable {
 
         reg.register(CommandDescriptor(
             id: "edit.domain.edge",
-            title: "Edge Domain",
+            title: "Choose Edges",
             category: "Edit Mode",
-            tooltip: "Switch component selection to edges.",
+            tooltip: "Click edges of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "2")
         )) { ctx in
@@ -500,9 +607,9 @@ public final class CommandRegistry: @unchecked Sendable {
 
         reg.register(CommandDescriptor(
             id: "edit.domain.face",
-            title: "Face Domain",
+            title: "Choose Faces",
             category: "Edit Mode",
-            tooltip: "Switch component selection to faces.",
+            tooltip: "Click faces of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "3")
         )) { ctx in
@@ -648,6 +755,7 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("model.quadRemesh", "Quad Remesh", "Rebuild the active mesh with quads that follow its shape."),
+            ("model.triangleBudget", "Triangle Budget", "Choose how many triangles the active mesh may have, protect parts such as a face, and watch the result."),
             ("model.quadDraw", "Quad Draw", "Draw a quad cage by hand on the surface of the selected mesh. Run again to stop."),
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip,
@@ -675,6 +783,43 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, tooltip) in [
+            ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
+            ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
+            ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
+            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select a mesh object.") : .enabled
+            }
+        }
+
+        for (id, title, tooltip) in [
+            ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
+            ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
+            ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),
+            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard !ctx.selection.selectedObjectIDs.isEmpty else { return .disabled(reason: "Select an object first.") }
+                return .enabled
+            }
+        }
+
+        for (id, title, tooltip) in [
+            ("modifier.add", "Add Modifier", "Choose a modifier from pictures of what they do."),
+            ("modifier.copyToSelected", "Copy Modifiers to Selected", "Put the modifiers of the active object on the other selected objects."),
+            ("group.add", "Add Vertex Group", "Make a group from the selected points, or paint a new one on the mesh."),
+            ("group.paint", "Paint Vertex Group", "Paint the first group of the selected mesh. Run again to stop.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip, scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select a mesh object.") : .enabled
+            }
+        }
+
         for mode in FaceMergeMode.allCases {
             reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
                 tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",
@@ -685,6 +830,15 @@ public final class CommandRegistry: @unchecked Sendable {
                     return .disabled(reason: "Select adjacent faces in Edit mode.")
                 }
                 return .enabled
+            }
+        }
+
+        // Triangles to Quads is registered with Dissolve Faces above.
+        for tool in MeshTool.allCases where FaceMergeMode(rawValue: tool.commandID) == nil {
+            reg.register(CommandDescriptor(id: tool.commandID, title: tool.title, category: "Modeling", tooltip: tool.summary,
+                scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return tool.refusal(ctx.selection).map { .disabled(reason: $0) } ?? .enabled
             }
         }
 
@@ -807,6 +961,9 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerCurveCommands(requireEditable: requireEditable)
         reg.registerSceneFiles()
         reg.registerPhysics()
+        reg.registerVolumes()
+        reg.registerCameras()
+        reg.registerColors()
 
         // Render
         reg.register(CommandDescriptor(

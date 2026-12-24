@@ -1,0 +1,39 @@
+# Real Materials
+
+MacPoly comes with 99 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin and water. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
+
+## Real size
+
+Each material knows how large it is. A brick is as long as a real brick, on a doll's house and on a tower, and stretching an object does not stretch its pattern. No UV map is needed.
+
+Open **UV & Materials**, choose **Materials**, and open **Real Size**.
+
+| Setting | Effect |
+| --- | --- |
+| Keep the true size on every object | On: measured in the real world. Off: the pictures follow the UV map |
+| Picture width | How much of the real world one picture covers, from 1 mm to 10 m |
+| Turn | Turns the pattern |
+| Run along the longer side | Lets wood grain follow the length of a beam or a board |
+| Move with the shape | Follows the UV map instead, for characters and other shapes that bend. **UV map width** then sets the scale |
+
+It works with your own pictures too. Turn it on for any material that has a color picture.
+
+So that a large wall does not show the same knot again and again, stone, plaster and concrete are mixed from overlapping places, boards each come from another part of the wood, and rows of bricks trade places. Woven cloth and other regular patterns simply repeat.
+
+## Limits
+
+- [Texture painting](TEXTURE_PAINTING.md) needs the real size turned off first, because paint follows the UV map.
+- Other apps lay the pictures out by the UV map, so the pattern can change size in exported files. The export report names the materials.
+- Projects that use a real size need MacPoly 1.17.0 or later to open.
+
+## For developers
+
+The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in `Sources/PolyCore/RealMaterials.swift`. No pictures are kept in git. `Scripts/make_materials.sh` runs while the app is built. It draws the library once for each version of the maker, and keeps it in `~/Library/Caches/MacPoly/Materials`. To draw it by hand:
+
+```bash
+macpoly make-materials --output ~/Desktop/Materials --family Wood
+```
+
+## For agents and scripts
+
+`material_real_size` has the actions `set`, `remove` and `inspect`. `set` starts from the present values and changes only what is passed: `meters`, `spread` (`repeat`, `scatter`, `boards` or `rows`) with `count` and `along`, `followsLength`, `turn`, and `movesWithShape` with `uvMeters` for shapes that bend.

@@ -40,7 +40,7 @@ final class GeometrySceneNodeTests: XCTestCase {
         let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
         defer { withExtendedLifetime(packet) {} }
         var out = Shown()
-        out.errors = packet.diagnostics.filter { $0.severity == .error }.map(\.message)
+        out.errors = packet.diagnostics.filter { $0.severity != .info }.map(\.message)
         for item in packet.instances where item.objectID == id {
             guard let mesh = packet.meshes[item.contentKey] else { continue }
             out.key = item.contentKey
@@ -140,7 +140,7 @@ final class GeometrySceneNodeTests: XCTestCase {
         try apply(.deleteObjects(objectIDs: [b], keepChildren: false))
         var seen = show(a, evaluator)
         XCTAssertEqual(seen.base, 6, "The mesh stays as it was")
-        XCTAssertTrue(seen.errors.contains { $0.contains("no longer in the scene") }, "\(seen.errors)")
+        XCTAssertTrue(seen.errors.contains { $0.contains("Choose an object on “Read”") }, "\(seen.errors)")
         // A different problem on the same object gets its own message.
         try apply(.setGeometryGraph(objectID: a, graph: reads(.objectInfo, [:])))
         XCTAssertTrue(show(a, evaluator).errors.contains { $0.contains("Choose an object on “Read”") })

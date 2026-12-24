@@ -1,0 +1,135 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+
+/// One material for several objects, made from their own materials or from detailed models.
+extension MCPToolRegistry {
+    static let textureSetSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        let names = S.string("Mesh object name or UUID.")
+        let size = S.integer("Width of every shared image, and its height unless trim makes it flatter, \(TextureSetSettings.sizes.lowerBound) to \(TextureSetSettings.sizes.upperBound) (default 2048).")
+        let padding = S.integer("Pixels kept free around each piece, \(TextureSetSettings.paddings.lowerBound) to \(TextureSetSettings.paddings.upperBound) (default 8).")
+        let trim = S.boolean("Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.")
+        let cut = S.boolean("Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.")
+        return [
+            MCPToolSchema(name: "texture_set", description: "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.",
+                inputSchema: S.object(properties: [
+                    "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) objects. Include every object that uses the same mesh."),
+                    "name": S.string("Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material."),
+                    "size": size, "padding": padding,
+                    "detail": S.string("even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).", enumValues: TextureSetSettings.Detail.allCases.map(\.rawValue)),
+                    "rotation": S.string("How pieces may turn to fit (default any).", enumValues: UVPackSettings.Rotation.allCases.map(\.rawValue)),
+                    "sharePlaces": S.boolean("Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light."),
+                    "keepMaps": S.boolean("Keep the earlier UV maps beside the new one (default true)."),
+                    "trim": trim, "cut": cut
+                ], required: ["objects"])),
+            MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.",
+                inputSchema: S.object(properties: [
+                    "pairs": S.array(items: S.object(properties: [
+                        "low": S.string("Low-poly object name or UUID."),
+                        "high": S.array(items: names, description: "Detailed objects in the same place.")
+                    ], required: ["low", "high"]), description: "Which detailed models belong to which low-poly object."),
+                    "matchNames": S.array(items: names, description: "Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene."),
+                    "maps": S.array(items: S.string("Map", enumValues: DetailMap.allCases.map(\.rawValue)), description: "What to bake. Default: color, roughness, metal, glow, normal, occlusion."),
+                    "name": S.string("Name of the material (default Baked Textures)."),
+                    "size": size, "padding": padding,
+                    "distance": S.number("How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size."),
+                    "occlusionSamples": S.integer("Rays for each occlusion pixel, \(DetailBakeSettings.sampleCounts.lowerBound) to \(DetailBakeSettings.sampleCounts.upperBound) (default 32)."),
+                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one."),
+                    "trim": trim, "cut": cut
+                ], required: []))
+        ]
+    }()
+
+    private func problem(_ text: String, _ action: String? = nil) -> MCPToolError {
+        MCPToolError(code: "INVALID_TEXTURE_SET", message: text, suggestedAction: action)
+    }
+
+    private func objects(_ value: JSONValue?, _ key: String, in snapshot: DocumentSnapshot) throws -> [ObjectID] {
+        guard let list = value?.arrayValue else { throw problem("Give a list of object names or UUIDs for \(key).") }
+        return try list.map {
+            guard let name = $0.stringValue else { throw problem("Give a list of object names or UUIDs for \(key).") }
+            return try resolveMeshObject(name, in: snapshot).0.id
+        }
+    }
+
+    private func read<T>(_ key: String, _ args: [String: JSONValue], _ kind: String, _ value: (JSONValue) -> T?) throws -> T? {
+        guard let raw = args[key] else { return nil }
+        guard let found = value(raw) else { throw problem("Give \(kind) for \(key).") }
+        return found
+    }
+
+    private func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ args: [String: JSONValue]) throws -> T? where T.RawValue == String {
+        try read(key, args, "one of \(T.allCases.map(\.rawValue).joined(separator: ", "))") { $0.stringValue.flatMap(T.init) }
+    }
+
+    func handleTextureSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot(), ids = try objects(args["objects"], "objects", in: snapshot)
+        var settings = TextureSetSettings()
+        settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
+        settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
+        settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
+        settings.detail = try choice("detail", args) ?? settings.detail
+        settings.rotation = try choice("rotation", args) ?? settings.rotation
+        settings.sharesPlaces = try read("sharePlaces", args, "true or false") { $0.boolValue } ?? settings.sharesPlaces
+        settings.keepsMaps = try read("keepMaps", args, "true or false") { $0.boolValue } ?? settings.keepsMaps
+        settings.trims = try read("trim", args, "true or false") { $0.boolValue } ?? settings.trims
+        settings.splits = try read("cut", args, "true or false") { $0.boolValue } ?? settings.splits
+        return try await commit(try TextureSetMaker.combine(ids, settings: settings, in: snapshot), madeFrom: snapshot)
+    }
+
+    func handleDetailBake(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot(), pairs: [DetailPair]
+        switch (args["pairs"], args["matchNames"]) {
+        case (let list?, nil):
+            guard let rows = list.arrayValue, !rows.isEmpty else { throw problem("Give at least one pair of low and high.") }
+            pairs = try rows.map { row in
+                guard let row = row.objectValue, let low = row["low"]?.stringValue else { throw problem("Give each pair as {low, high: [names]}.") }
+                return DetailPair(low: try resolveMeshObject(low, in: snapshot).0.id, high: try objects(row["high"], "high", in: snapshot))
+            }
+        case (nil, let names?):
+            let ids = try objects(names, "matchNames", in: snapshot)
+            pairs = DetailPair.matching(ids.isEmpty ? nil : ids, in: snapshot)
+            guard !pairs.isEmpty else { throw problem("No objects pair up by name.", "Name them like Barrel_low and Barrel_high, or pass pairs.") }
+        default: throw problem("Pass either pairs or matchNames.")
+        }
+        var settings = DetailBakeSettings()
+        settings.packs = try read("pack", args, "true or false") { $0.boolValue } ?? (pairs.count > 1)
+        settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
+        settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
+        settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
+        settings.distance = try read("distance", args, "a number") { $0.doubleValue }
+        settings.occlusionSamples = try read("occlusionSamples", args, "a whole number") { $0.intValue } ?? settings.occlusionSamples
+        settings.trims = try read("trim", args, "true or false") { $0.boolValue } ?? settings.trims
+        settings.splits = try read("cut", args, "true or false") { $0.boolValue } ?? settings.splits
+        if let maps = try read("maps", args, "a list of maps", { $0.arrayValue }) {
+            settings.maps = Set(try maps.map {
+                guard let map = $0.stringValue.flatMap(DetailMap.init) else { throw problem("Maps are \(DetailMap.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                return map
+            })
+        }
+        return try await commit(try TextureSetMaker.bake(pairs, settings: settings, in: snapshot, evaluator: renderEngine.evaluator), madeFrom: snapshot, baked: true)
+    }
+
+    private func commit(_ result: TextureSetResult, madeFrom snapshot: DocumentSnapshot, baked: Bool = false) async throws -> MCPToolCallResult {
+        guard await host.readSnapshot().revision == snapshot.revision else {
+            throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
+        }
+        let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
+        var report: [String: JSONValue] = [
+            "materialID": .string(result.materialID.uuidString), "material": .string(output.materials[result.materialID]?.name ?? ""),
+            "images": .object(result.images.mapValues { .string($0.uuidString) }),
+            "objects": .array(result.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }),
+            "materialsBefore": .int(Int64(result.materialsBefore)), "coverage": .double(result.coverage),
+            "width": .int(Int64(result.width)), "height": .int(Int64(result.height)),
+            "pixelsPerMeter": .double(result.pointsPerMeter), "notes": .array(result.notes.map { .string($0) })
+        ]
+        report["sets"] = .array(result.sets.map { set in
+            .object(["materialID": .string(set.materialID.uuidString), "material": .string(set.name), "images": .object(set.images.mapValues { .string($0.uuidString) }),
+                     "objects": .array(set.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "coverage": .double(set.coverage),
+                     "width": .int(Int64(set.width)), "height": .int(Int64(set.height)), "pixelsPerMeter": .double(set.pointsPerMeter)])
+        })
+        if baked { report["missedShare"] = .double(result.missed) }
+        return .json(.object(report))
+    }
+}

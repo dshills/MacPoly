@@ -96,8 +96,10 @@ public extension GeometryNode {
         case .distributePointsOnFaces, .extrudeMesh, .flipFaces, .shadeSmooth: .face
         case .setPosition: .vertex
         case .meshEdgesToCurve: .edge
+        case .storeValue: setting("on").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .deleteGeometry, .separateGeometry: setting("domain").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .instanceOnPoints, .translateInstances, .rotateInstances, .scaleInstances: .instance
+        case .storeOnPoints: .point
         default: nil
         }
     }
@@ -114,7 +116,7 @@ public extension GeometryNode {
 
 /// A complete graph that shows how the curve, scene and field nodes work together.
 public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
-    case vine, fence, scatterAvoiding
+    case vine, fence, scatterAvoiding, building
 
     public var id: String { rawValue }
 
@@ -123,6 +125,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         case .vine: "Cable or Vine"
         case .fence: "Fence along a Curve"
         case .scatterAvoiding: "Scatter around an Object"
+        case .building: "Building"
         }
     }
 
@@ -131,6 +134,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         case .vine: "Runs a tube along a curve, with leaves you can turn off for a plain cable."
         case .fence: "Sets posts and two rails along a curve."
         case .scatterAvoiding: "Scatters stones on this object and keeps clear of another one."
+        case .building: "Makes a house with floors, a front door, balconies and lit windows. Every window can be different."
         }
     }
 
@@ -150,6 +154,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
             }
         }
         switch self {
+        case .building: return GeometryBuildingStarter.graph()
         case .vine:
             let path = source()
             let even = build.add("Even Points", .resampleCurve, 1, 0, ["mode": .string("length"), "length": .float(0.1)])
@@ -273,7 +278,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         return GeometryNodeGraph(name: title, nodes: build.nodes, links: build.links, formatVersion: 2, inputs: build.inputs)
     }
 
-    private struct Builder {
+    struct Builder {
         var nodes: [GeometryNode] = []
         var links: [NodeLink] = []
         var inputs: [GeometryGraphInput] = []
@@ -314,6 +319,7 @@ public extension DocumentSnapshot {
     /// first other selected curve or object, then the first one in the scene.
     func geometryStarter(_ starter: GeometryStarter, for host: ObjectID, selected: Set<ObjectID> = []) throws -> GeometryNodeGraph {
         guard objects[host]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Select an object with geometry first.") }
+        if starter == .building { return starter.graph() }
         let others = objectOrder.filter { $0 != host }
         let order = others.filter(selected.contains) + others.filter { !selected.contains($0) }
         if starter == .scatterAvoiding {

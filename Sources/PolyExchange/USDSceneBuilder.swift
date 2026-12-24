@@ -302,10 +302,28 @@ struct USDSceneBuilder {
         node.property(key).flatMap { samples.numbers($0, at: time)?.first }.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    /// MacPoly's frame is 36 mm wide.
+    private func aperture(_ node: Node, at time: Double? = nil) -> Double {
+        number(node, "horizontalAperture", at: time).flatMap { $0 > 0 ? $0 : nil } ?? 20.955
+    }
+
+    /// The camera's own sensor, and the picture width in millimetres that its lens belongs to.
+    private func film(_ node: Node) -> (optics: CameraOptics, width: Double) {
+        let width = aperture(node)
+        var optics = CameraOptics.standard
+        optics.sensorWidthMM = width
+        if width != CameraMath.horizontalSensorMM, let height = number(node, "verticalAperture"), height > 0 { optics.sensorHeightMM = height }
+        if let fit = word(node, "macpoly:sensorFit").flatMap(SensorFit.init(rawValue:)),
+           let range = node.property("macpoly:sensor").flatMap(current), case let sensor = layer.numbers(range, limit: 2), sensor.count == 2 {
+            (optics.fit, optics.sensorWidthMM, optics.sensorHeightMM) = (fit, sensor[0], sensor[1])
+            optics.squeeze = number(node, "macpoly:squeeze") ?? 1
+        }
+        // An unusual sensor size keeps its field of view on a 36 mm wide frame.
+        return (try? optics.validate()) == nil ? (.standard, CameraMath.horizontalSensorMM) : (optics, width)
+    }
+
+    /// The lens on the camera's own sensor. A picture width that changes over time becomes a zoom.
     func focalLength(_ node: Node, at time: Double? = nil) -> Double {
-        let aperture = number(node, "horizontalAperture", at: time).flatMap { $0 > 0 ? $0 : nil } ?? 20.955
-        return min(10_000, max(1, (number(node, "focalLength", at: time) ?? 50) * 36 / aperture))
+        min(10_000, max(1, (number(node, "focalLength", at: time) ?? 50) * film(node).width / aperture(node, at: time)))
     }
 
     func intensity(_ node: Node, at time: Double? = nil) -> Double {
@@ -321,15 +339,34 @@ struct USDSceneBuilder {
         if word(node, "projection") == "orthographic" {
             data.projection = .orthographic(width: min(1e6, max(1e-4, (aperture ?? 20.955) / 10 * unit)))
         } else {
+            data.optics = film(node).optics
             data.projection = .perspective(focalLengthMM: focalLength(node))
         }
+        lens(node, title: title, into: &data)
         if let range = node.property("clippingRange").flatMap(current), case let clip = layer.numbers(range, limit: 2), clip.count == 2, clip[0] > 0, clip[1] > clip[0], clip[1].isFinite {
             data.nearClip = max(1e-4, clip[0] * unit)
             data.farClip = max(data.nearClip * 2, clip[1] * unit)
         }
-        if ["horizontalApertureOffset", "verticalApertureOffset"].contains(where: { abs(number(node, $0) ?? 0) > 1e-6 }) { omit("Lens shift was left out", title) }
-        if let stop = number(node, "fStop"), stop > 0 { omit("Depth of field was left out", title) }
         return data
+    }
+
+    /// Lens shift and depth of field. An f-stop of zero means everything is sharp.
+    /// Lens shift as a part of the side that the sensor fits.
+    func shift(_ node: Node, _ side: String, of camera: CameraData, at time: Double? = nil) -> Double {
+        let film = aperture(node, at: time), offset = (number(node, side + "ApertureOffset", at: time) ?? 0) / film
+        guard case .perspective = camera.projection, camera.optics.sensorWidthMM != CameraMath.horizontalSensorMM || camera.optics.fit != .horizontal else { return offset }
+        return offset * aperture(node) / camera.optics.fittedSideMM
+    }
+
+    func focusDistance(_ node: Node, at time: Double? = nil) -> Double? { number(node, "focusDistance", at: time).map { $0 * unit } }
+
+    private mutating func lens(_ node: Node, title: String, into data: inout CameraData) {
+        var optics = data.optics
+        (optics.shiftX, optics.shiftY) = (shift(node, "horizontal", of: data), shift(node, "vertical", of: data))
+        if let fStop = number(node, "fStop"), fStop > 0, let distance = number(node, "focusDistance"), distance > 0 {
+            optics.focus = CameraFocus(distance: max(CameraFocus.distanceRange.lowerBound, distance * unit), fStop: fStop)
+        }
+        if (try? optics.validate()) != nil { data.optics = optics } else { omit("Lens shift and focus beyond the limits were left out", title) }
     }
 
     private mutating func light(_ node: Node, _ type: String, title: String) -> LightData {

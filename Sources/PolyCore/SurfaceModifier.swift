@@ -86,6 +86,7 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
     case weld(WeldSettings)
     case curve(CurveDeformSettings)
     case curveArray(CurveArraySettings)
+    case shape(ShapingModifier)
 
     public var name: String {
         switch self {
@@ -96,6 +97,7 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
         case .weld: return "Weld"
         case .curve: return "Curve"
         case .curveArray: return "Array"
+        case .shape(let s): return s.name
         }
     }
 
@@ -105,6 +107,7 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
         case .transfer(let s): return s.target
         case .curve(let s): return s.target
         case .curveArray(let s): return s.target
+        case .shape(let s): return s.objects.first
         case .lattice, .weightedNormal, .weld: return nil
         }
     }
@@ -113,6 +116,7 @@ public enum SurfaceModifier: Sendable, Hashable, Codable {
         switch self {
         case .curve(let s): try s.validate()
         case .curveArray(let s): try s.validate()
+        case .shape(let s): try s.validate()
         case .shrinkwrap(let s):
             guard s.offset.isFinite, s.maxDistance.isFinite, s.maxDistance >= 0,
                   (0...1).contains(s.strength) else {
@@ -163,7 +167,9 @@ public extension ModifierKind {
         switch self {
         case .surface(let op): return op.target
         case .boolean(_, let target): return target
-        default: return nil
+        // Listed one by one, so that a new kind has to say whether it uses an object.
+        case .mirror, .array, .bevel, .solidify, .subdivide, .simpleDeform, .displace, .remesh, .decimate, .smooth, .wireframe, .screw,
+             .hairStrands, .particleEmitter: return nil
         }
     }
 }

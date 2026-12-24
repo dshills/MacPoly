@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import PolyStorage
 
 // MARK: - Module Metadata
@@ -54,6 +55,27 @@ public protocol MCPDocumentHost: Sendable {
     func setSelection(_ selection: SelectionState) async
     /// Adopts a completed save so that later saves expect its generation. Not called for saved copies.
     func recordSave(_ result: PackageWriteResult) async
+    /// The newest action that can be made again, and whether its values can still be changed.
+    func readLastAction() async -> (action: LastAction, canChange: Bool)?
+    /// Changes values of the newest action within its undo step.
+    func changeLastAction(_ values: [(String, Double)]) async throws -> LastAction
+    func repeatLastAction() async throws -> LastAction
+    func readHistorySteps() async -> (undo: [String], redo: [String])
+    /// Goes to the state after the first `count` steps.
+    func goToHistory(step count: Int) async throws
+}
+
+/// For a host that keeps no steps a person could go back to, such as the one for scripts.
+public extension MCPDocumentHost {
+    func readLastAction() async -> (action: LastAction, canChange: Bool)? { nil }
+    func changeLastAction(_ values: [(String, Double)]) async throws -> LastAction { throw noSteps }
+    func repeatLastAction() async throws -> LastAction { throw noSteps }
+    func readHistorySteps() async -> (undo: [String], redo: [String]) { ([], []) }
+    func goToHistory(step count: Int) async throws { throw noSteps }
+
+    private var noSteps: MCPToolError {
+        MCPToolError(code: "NO_HISTORY", message: "There are no earlier steps to change here.", suggestedAction: "Make a new edit instead.")
+    }
 }
 
 // MARK: - In-Memory Document Host
@@ -61,12 +83,14 @@ public protocol MCPDocumentHost: Sendable {
 public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     private var history: TransactionHistory
     private var fileURL: URL?
+    private var last: (action: LastAction, step: UInt64?)?
 
     public init(
         initialSnapshot: DocumentSnapshot = DocumentSnapshot.makeDefault(),
-        fileURL: URL? = nil
+        fileURL: URL? = nil,
+        undoBudgetBytes: Int = TransactionHistory.defaultBudgetBytes
     ) {
-        self.history = TransactionHistory(initialSnapshot: initialSnapshot)
+        self.history = TransactionHistory(initialSnapshot: initialSnapshot, budgetBytes: undoBudgetBytes)
         self.fileURL = fileURL
     }
 
@@ -99,8 +123,10 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         label: String? = nil
     ) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         _ = label
-        switch history.commit(command: command, policy: .warn) {
+        let scene = history.committedSnapshot
+        switch history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), policy: .warn) {
         case .committed(_, _, let outcome):
+            if let action = LastAction(command) { last = (action, history.newestStep) }
             return (outcome.snapshot, outcome.selection, outcome.diagnostics)
         case .requiresConfirmation(let warning):
             throw PolyCoreError.invalidOperation(warning.message)
@@ -128,8 +154,40 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     }
 
     public func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async {
-        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection)
+        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection, budgetBytes: history.budgetBytes)
+        last = nil
         self.fileURL = fileURL
+    }
+
+    public func readLastAction() -> (action: LastAction, canChange: Bool)? {
+        last.map { ($0.action, $0.step != nil && $0.step == history.newestStep) }
+    }
+
+    public func changeLastAction(_ values: [(String, Double)]) throws -> LastAction {
+        guard let last, let step = last.step else { throw PolyCoreError.invalidOperation("There is nothing to adjust yet.") }
+        let next = try values.reduce(last.action) { try $0.setting($1.0, to: $1.1) }
+        switch history.replaceNewestStep(step, with: { try next.command(in: $0, selection: $1, at: .first(of: $0)) }) {
+        case .committed:
+            self.last = (next, history.newestStep)
+            return next
+        case .requiresConfirmation(let warning): throw PolyCoreError.invalidOperation(warning.message)
+        case .failed(let error): throw error
+        }
+    }
+
+    public func repeatLastAction() async throws -> LastAction {
+        guard let last else { throw PolyCoreError.invalidOperation("There is nothing to repeat yet.") }
+        let next = try last.action.again(selection: history.currentSelection)
+        _ = try await applyCommand(next.command(in: history.currentSnapshot, selection: history.currentSelection, at: .first(of: history.currentSnapshot)))
+        self.last = (next, history.newestStep)
+        return next
+    }
+
+    public func readHistorySteps() -> (undo: [String], redo: [String]) { history.stepLabels }
+
+    public func goToHistory(step count: Int) throws {
+        while history.undoCount > count { _ = try history.undo().get() }
+        while history.undoCount < count { _ = try history.redo().get() }
     }
 
     public func setSelection(_ selection: SelectionState) async {

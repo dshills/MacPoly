@@ -8,7 +8,7 @@ import simd
 /// The rules live in PolyCore and PolyEvaluation. This type connects them to the pointer and the document.
 @MainActor @Observable
 final class RigTool {
-    enum Stage: Equatable { case pose, weights, human }
+    enum Stage: Equatable { case pose, weights, area, human }
 
     /// A calculation away from the main thread. The artist can stop it.
     struct Job { let title: String; var share = 0.0; let work: WeightWork; let id: UUID }
@@ -24,6 +24,8 @@ final class RigTool {
     private(set) var job: Job?
     /// Vertices the last calculation could not solve, for a button that selects them.
     var unsolved: Unsolved?
+    /// A pose from the Library that waits for a yes to a key. See PoseKeyOffer.swift.
+    var keyOffer: PoseKeyOffer?
     /// Above zero, Move turns this many bones above the dragged one.
     var chain = 0
     /// Where the blend and in-between sliders stand while they are held.
@@ -75,9 +77,18 @@ final class RigTool {
         switch stage {
         case .pose: return rig(editor) != nil
         case .weights: return weights.objectID.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.skinBinding }?.skeletonID == skeletonID && rig(editor) != nil
+        case .area:
+            let groups = weights.objectID.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.vertexGroups }
+            return groups?.contains { $0.id == weights.group } ?? false
         case .human: return human.objectID.map { editor.snapshot.objects[$0] != nil } ?? false
         }
     }
+    /// Posing, painting weights or placing bones.
+    func isWorking(_ editor: DocumentEditorState) -> Bool { stage != nil && owns(editor) }
+
+    /// True for bones and for vertex groups. Both use the same brush.
+    var isPainting: Bool { stage == .weights || stage == .area }
+
     func isPosing(_ editor: DocumentEditorState) -> Bool { stage == .pose && owns(editor) }
 
     func rig(_ editor: DocumentEditorState) -> SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }
@@ -136,6 +147,21 @@ final class RigTool {
         skeletonID = rig.id
         weights.start(object.id, joint: wanted ?? rig.joints[0].id, editor: editor)
         select([weights.joint ?? rig.joints[0].id], rig: rig)
+        redraw(editor)
+    }
+
+    /// Paints a vertex group of the active object.
+    func startArea(_ group: VertexGroupID, editor: DocumentEditorState) {
+        guard let object = editor.activeObject, object.kind.meshData?.vertexGroups.contains(where: { $0.id == group }) == true else {
+            editor.reportTransientError("Select the mesh that has this group first.")
+            return
+        }
+        guard !editor.snapshot.effectiveLocked(objectID: object.id) else {
+            editor.reportTransientError("Unlock “\(object.name)” before painting on it.")
+            return
+        }
+        guard enter(.area, editor: editor) else { return }
+        weights.start(object.id, group: group, editor: editor)
         redraw(editor)
     }
 
@@ -221,7 +247,7 @@ final class RigTool {
             editor.reportTransientError("Select a mesh and choose a skeleton to bind.")
             return
         }
-        let world = editor.currentPacket?.worldMatrices[objectID] ?? editor.snapshot.worldMatrix(objectID: objectID)
+        let world = editor.snapshot.matrix(of: objectID, asSeenBy: rig, objects: editor.currentPacket?.worldMatrices ?? [:])
         unsolved = nil
         calculate("Weights by Shape", editor: editor) { work, report in
             try HeatWeights.solve(mesh: mesh, meshWorldMatrix: world, skeleton: rig, useDualQuaternion: dualQuaternion, work: work, progress: report)
@@ -307,10 +333,13 @@ final class RigTool {
         return true
     }
 
-    func boxSelect(_ rect: CGRect, additive: Bool, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
-        guard let picker = picker(view, editor), let rig = rig(editor) else { return }
-        let found = picker.bones(from: SIMD2(Double(rect.minX), Double(rect.minY)), to: SIMD2(Double(rect.maxX), Double(rect.maxY)))
-        select(additive ? bones.union(found) : found, rig: rig)
+    func bones(in region: ScreenRegion, view: QuadDrawTool.Lens?, editor: DocumentEditorState) -> Set<JointID> {
+        picker(view, editor)?.bones(in: region) ?? []
+    }
+
+    func combine(_ found: Set<JointID>, _ way: SelectionCombine, editor: DocumentEditorState) {
+        guard let rig = rig(editor) else { return }
+        select(way == .replace ? found : way == .add ? bones.union(found) : bones.subtracting(found), rig: rig)
         redraw(editor)
     }
 
@@ -327,6 +356,7 @@ final class RigTool {
     }
 
     func basis(in editor: DocumentEditorState) -> simd_double3x3 {
+        if [.view, .cursor, .custom].contains(editor.transformSpace), editor.activeGizmoTool != .scale { return editor.axes(editor.transformSpace) }
         guard editor.transformSpace != .world || editor.activeGizmoTool == .scale, let activeBone,
               let m = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID })?.jointWorldMatrices[activeBone]?.upperLeft3x3
         else { return matrix_identity_double3x3 }
@@ -442,8 +472,8 @@ final class RigTool {
     }
 
     private func command(_ change: PoseChange, start: [JointID: Transform], label: String, id: SkeletonID,
-                         _ editor: DocumentEditorState) throws -> DocumentCommand {
-        let place = try keyPlace(editor)
+                         keyed: Bool = false, _ editor: DocumentEditorState) throws -> DocumentCommand {
+        let place = try keyPlace(editor, always: keyed)
         let posed = try editor.committedSnapshot.poseCommand(change, skeletonID: id, current: start,
                                                             objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:], keys: place?.target,
                                                             activeClip: editor.activeClip?.id, label: label)
@@ -521,6 +551,28 @@ final class RigTool {
             try rig.validateRig()
             _ = editor.commit(.batch(commands: [.updateSkeleton(skeleton: rig)], label: "Save Pose"))
         } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
+    /// Puts any armature into a pose, whether or not it is being posed. The selected bones only, when some are.
+    /// `keyed` stores it as keys at the playhead, also while Auto Key is off.
+    func use(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, keyed: Bool = false, editor: DocumentEditorState) throws -> Bool {
+        let before = editor.history.currentSelection
+        guard editor.commit(try applying(pose, names: names, on: id, keyed: keyed, editor: editor)) else { return false }
+        if editor.selection != before { editor.updateSelection { $0 = before } }
+        return true
+    }
+
+    /// Whether the pose could be stored as keys at the playhead.
+    func canKey(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, editor: DocumentEditorState) -> Bool {
+        (try? applying(pose, names: names, on: id, keyed: true, editor: editor)) != nil
+    }
+
+    private func applying(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, keyed: Bool, editor: DocumentEditorState) throws -> DocumentCommand {
+        guard let rig = editor.snapshot.skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character with an armature.") }
+        let chosen = isPosing(editor) && skeletonID == id && !bones.isEmpty ? bones : nil
+        let change = try rig.pasting(pose, bones: chosen, names: names)
+        let start = PoseDrag.locals(of: rig, pose: evaluated(editor))
+        return try command(change, start: start, label: "Apply Pose “\(pose.name)”", id: id, keyed: keyed, editor)
     }
 
     private func apply(_ label: String, editor: DocumentEditorState, _ change: () throws -> PoseChange) {
@@ -605,7 +657,7 @@ final class RigTool {
     func hover(_ point: NSPoint, view: QuadDrawTool.Lens?, surface: () -> ObjectPickHit?, editor: DocumentEditorState) -> Bool {
         guard owns(editor), !editor.hasActivePreview else { return false }
         switch stage {
-        case .weights: weights.hover(surface(), editor: editor); return true
+        case .weights, .area: weights.hover(surface(), editor: editor); return true
         case .human: human.hover(point, view: view, editor: editor); return true
         default: return false
         }
@@ -620,8 +672,8 @@ final class RigTool {
     func press(_ point: NSPoint, _ mods: NSEvent.ModifierFlags, view: QuadDrawTool.Lens?, surface: () -> ObjectPickHit?, editor: DocumentEditorState) -> Bool {
         guard owns(editor), !editor.hasActivePreview else { return false }
         switch stage {
-        case .weights:
-            if mods.contains(.command) { _ = pickBone(point, toggle: false, view: view, editor: editor) }
+        case .weights, .area:
+            if stage == .weights, mods.contains(.command) { _ = pickBone(point, toggle: false, view: view, editor: editor) }
             else if job == nil { weights.press(surface(), editor: editor) }
             return true
         case .human:
@@ -652,7 +704,7 @@ final class RigTool {
             if job != nil { cancelJob() } else { stop(editor: editor) }
             return true
         }
-        if stage == .weights, characters == "[" || characters == "]" {
+        if isPainting, characters == "[" || characters == "]" {
             weights.radius *= characters == "]" ? 1.15 : 1 / 1.15
             redraw(editor)
             return true
@@ -664,35 +716,44 @@ final class RigTool {
 
     static let highlight = SIMD4<Float>(1, 0.55, 0.12, 1)
 
+    /// Draws one bone as a bright solid.
+    static func addBone(_ bone: EvaluatedBoneSegment, fill alpha: Float = 0.5, to overlay: inout SketchOverlayState) {
+        overlay.points.append(.init([bone.headWorld, bone.tailWorld], color: highlight, size: 7))
+        let axis = bone.tailWorld - bone.headWorld, length = simd_length(axis)
+        guard length > 1e-9 else { return }
+        var faces = [SIMD3<Double>](), edges = [SIMD3<Double>](), fill = highlight
+        let way = axis / length, side = simd_cross(way, abs(way.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]).normalized() ?? [1, 0, 0]
+        let up = simd_cross(way, side), wide = min(max(length * 0.10, 0.015), 0.18), base = bone.headWorld + axis * 0.2
+        let ring = [side, up, -side, -up].map { base + $0 * wide }
+        for i in 0..<4 {
+            let a = ring[i], b = ring[(i + 1) % 4]
+            faces += [bone.headWorld, a, b, bone.tailWorld, b, a]
+            edges += [bone.headWorld, a, a, b, a, bone.tailWorld]
+        }
+        fill.w = alpha
+        overlay.triangles.append(.init(faces, color: fill))
+        overlay.lines.append(.init(edges, color: highlight))
+    }
+
     func brushCursor(in editor: DocumentEditorState) -> BrushCursorOverlayState? {
-        owns(editor) && stage == .weights ? weights.cursor : nil
+        owns(editor) && isPainting ? weights.cursor : nil
     }
 
     func overlay(editor: DocumentEditorState) -> SketchOverlayState? {
         guard owns(editor) else { return nil }
         if stage == .human { return human.overlay(editor: editor) }
+        if stage == .area {
+            var overlay = SketchOverlayState()
+            overlay.isOnTop = true
+            weights.addGuide(to: &overlay)
+            return overlay
+        }
         guard let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        var faces = [SIMD3<Double>](), edges = [SIMD3<Double>](), ends = [SIMD3<Double>]()
         for bone in found.bones where stage == .weights ? bone.jointID == weights.joint : bones.contains(bone.jointID) {
-            let axis = bone.tailWorld - bone.headWorld, length = simd_length(axis)
-            ends += [bone.headWorld, bone.tailWorld]
-            guard length > 1e-9 else { continue }
-            let way = axis / length, side = simd_cross(way, abs(way.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]).normalized() ?? [1, 0, 0]
-            let up = simd_cross(way, side), wide = min(max(length * 0.10, 0.015), 0.18), base = bone.headWorld + axis * 0.2
-            let ring = [side, up, -side, -up].map { base + $0 * wide }
-            for i in 0..<4 {
-                let a = ring[i], b = ring[(i + 1) % 4]
-                faces += [bone.headWorld, a, b, bone.tailWorld, b, a]
-                edges += [bone.headWorld, a, a, b, a, bone.tailWorld]
-            }
+            Self.addBone(bone, fill: stage == .weights ? 0.25 : 0.5, to: &overlay)
         }
-        var fill = Self.highlight
-        fill.w = stage == .weights ? 0.25 : 0.5
-        overlay.triangles = [.init(faces, color: fill)]
-        overlay.lines = [.init(edges, color: Self.highlight)]
-        overlay.points = [.init(ends, color: Self.highlight, size: 7)]
         if !editor.overlayOptions.showIcons, !editor.overlayOptions.showOutlines {
             overlay.lines.append(.init(found.bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
         }

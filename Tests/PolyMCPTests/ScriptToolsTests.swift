@@ -26,6 +26,20 @@ final class ScriptToolsTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
     }
 
+    /// After a change, write the new text with `macpoly script describe --tools`, then run Scripts/scripting/generate.py.
+    func testCheckedInToolListIsCurrent() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Schemas/tools-v1.json")
+        func tools(_ data: Data) throws -> [String: JSONValue] {
+            let list = try JSONDecoder().decode(JSONValue.self, from: data).objectValue?["tools"]?.arrayValue ?? []
+            return Dictionary(uniqueKeysWithValues: list.map { ($0.objectValue?["name"]?.stringValue ?? "", $0) })
+        }
+        let saved = try Data(contentsOf: file), built = MCPScriptTools.description()
+        let old = try tools(saved), new = try tools(built)
+        XCTAssertEqual(Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.sorted(), [], "Scripts have an old description of these tools.")
+        XCTAssertTrue(saved == built, "The text differs.")
+    }
+
     /// The reply of one tool, or a failed test.
     @discardableResult
     private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {
@@ -118,6 +132,58 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
     }
 
+    /// Each shared animation command once, as one undo step, and the reason of each refusal is the one the tool gives.
+    func testAScriptAnimatesWithSharedCommands() throws {
+        var start = DocumentSnapshot.makeDefault()
+        let box = try XCTUnwrap(start.defaultInitialSelection.activeObjectID), second = TimeClock.ticksPerSecond
+        start.objects[box]?.name = "Crate"
+        let keys = [Keyframe(tick: 0, value: .vec3(.zero), interpolation: .cubicHermite), Keyframe(tick: second, value: .vec3(.one))]
+        let clip = AnimationClip(name: "Shot", endFrame: 96, tracks: [.init(target: .objectTranslation(box), keyframes: keys)])
+        start.clips = [clip.id: clip]
+        start.renderSettings.activeClipID = clip.id
+        let history = TransactionHistory(initialSnapshot: start), marker = UUID()
+        var session = try session(start)
+        func run(_ command: String) throws -> [String: Any] { try send(&session, "session.run", #"{"commands":[\#(command)]}"#) }
+
+        let refusals: [(command: String, tool: String, settings: String)] = [
+            (#"{"op":"key.move"}"#, "animation_edit", #"{"operation":"move"}"#),
+            (#"{"op":"key.scale","pivotFrame":1e12,"factor":2}"#, "animation_edit", #"{"operation":"scaleTime","pivotFrame":1e12,"factor":2}"#),
+            (#"{"op":"key.handle","side":"incoming","slope":1}"#, "animation_edit", #"{"operation":"handle","side":"incoming","slope":1}"#),
+            (#"{"op":"key.remove"}"#, "animation_edit", #"{"operation":"delete"}"#),
+            (#"{"op":"curve.edit","operation":"insert","curves":["Position"],"frame":3,"value":1}"#, "animation_edit", #"{"operation":"insert","curves":["Position"],"frame":3,"newValue":1}"#),
+            (#"{"op":"marker.edit","operation":"update","markerID":"\#(marker.uuidString)","frame":3}"#, "animation_markers", #"{"operation":"update","marker":"\#(marker.uuidString)","frame":3}"#),
+            (#"{"op":"clip.set","endFrame":2000000000}"#, "animation_clip", #"{"endFrame":2000000000}"#)
+        ]
+        for item in refusals {
+            let error = try XCTUnwrap(run(item.command)["error"] as? [String: Any], item.command)
+            let message = error["message"] as? String ?? "", other = try refusal(&session, item.tool, item.settings).message
+            let reason = message.components(separatedBy: ": ").dropFirst().joined(separator: ": ")
+            XCTAssertFalse(reason.isEmpty, message)
+            XCTAssertTrue(other.contains(reason), "\(message) / \(other)")
+        }
+        for command in [
+            #"{"op":"key.move","fromFrame":24,"frames":12,"value":2,"axes":[1]}"#, #"{"op":"key.scale","pivotFrame":0,"factor":0.5}"#,
+            #"{"op":"key.handle","keys":["\#(keys[0].id.uuidString)"],"side":"outgoing","slope":3}"#,
+            #"{"op":"curve.edit","operation":"insert","curves":["Position"],"frame":40,"vector":[0,5,0]}"#, #"{"op":"key.remove","fromFrame":1,"toFrame":30}"#,
+            #"{"op":"marker.edit","operation":"add","markerID":"\#(marker.uuidString)","name":"Cut","frame":30}"#, #"{"op":"clip.set","name":"Take","endFrame":48}"#
+        ] {
+            let reply = try run(command)
+            XCTAssertNotNil(reply["result"], "\(command): \(reply)")
+        }
+        _ = try send(&session, "session.finish", "{}")
+        guard case .committed? = try XCTUnwrap(session.outcome()).apply(to: history) else { return XCTFail("The history refused the script.") }
+        let after = history.committedSnapshot, take = try XCTUnwrap(after.clips[clip.id])
+        XCTAssertEqual(take.name, "Take")
+        XCTAssertEqual(take.endFrame, 48)
+        XCTAssertEqual(take.action?.markers, [.init(id: marker, name: "Cut", tick: clip.tick(atFrame: 30))])
+        XCTAssertEqual(take.tracks.first?.keyframes.map(\.tick), [0, clip.tick(atFrame: 40)])
+        XCTAssertEqual(take.tracks.first?.keyframes.first?.outTangent?.first, 3)
+        XCTAssertEqual(after.renderSettings, start.renderSettings)
+        XCTAssertEqual(history.undoCount, 1)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+
     func testAProjectThatMovedOnIsNotReplaced() throws {
         let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
         var session = try session(start)
@@ -170,18 +236,48 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertTrue(try refusal(&unsaved, "export_stl", #"{"outputPath":"one.stl"}"#).message.contains("Save the script"))
     }
 
-    /// A new tool that touches files must ask too, so its settings have to be known here.
+    /// A new tool that touches files must ask too. If this fails, add the setting to one of the lists in MCPScriptTools,
+    /// or to its harmless ones when it names no place. Until then scripts cannot use it.
     func testEverySettingThatNamesAPlaceIsKnown() {
-        let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
-        // These hold an object's name or a word, not a place.
-        let harmless: Set<String> = ["profile"]
         for tool in MCPScriptTools.schemas {
-            for (name, value) in tool.inputSchema["properties"]?.objectValue ?? [:] where value["type"]?.stringValue == "string" {
-                let words = (name + " " + (value["description"]?.stringValue ?? "")).lowercased()
-                let isPlace = ["path to", "file path", "directory", "folder", "on disk", "filename"].contains { words.contains($0) }
-                    || ["path", "dir", "file", "folder"].contains { name.lowercased().hasSuffix($0) }
-                if isPlace, !harmless.contains(name) { XCTAssertTrue(known.contains(name), "\(tool.name).\(name)") }
-            }
+            let places = MCPScriptTools.unlistedPlaces(of: tool)
+            XCTAssertEqual(places.settings, [], tool.name)
+            XCTAssertEqual(places.inside, [], "\(tool.name): put it at the top, where it is checked.")
+        }
+    }
+
+    func testANewSettingThatLooksLikeAFileIsRefused() throws {
+        func tool(_ properties: String) throws -> MCPToolSchema {
+            MCPToolSchema(name: "lamp_edit", description: "", inputSchema: try JSONDecoder().decode(JSONValue.self, from: Data(#"{"type":"object","properties":\#(properties)}"#.utf8)))
+        }
+        func refuses(_ properties: String, _ given: String) throws -> Bool {
+            let values = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(given.utf8)).objectValue)
+            do { try MCPScriptTools.refuseUnlistedPlaces(in: values, of: tool(properties)) } catch let error as ScriptError { return error.code == .notPermitted }
+            return false
+        }
+        // By its name, its description, with null, as a list, as one of several types and inside another setting.
+        for (properties, given) in [
+            (#"{"lampFile":{"type":"string"}}"#, #"{"lampFile":"/etc/a"}"#),
+            (#"{"lamp":{"type":"string","description":"Measured light, an .ies from the maker."}}"#, #"{"lamp":"/etc/a"}"#),
+            (#"{"lampPath":{"type":["string","null"]}}"#, #"{"lampPath":"/etc/a"}"#),
+            (#"{"lampPath":{"type":["null","string"]}}"#, #"{"lampPath":"/etc/a"}"#),
+            (#"{"lampFiles":{"type":"array","items":{"type":"string"}}}"#, #"{"lampFiles":["/etc/a"]}"#),
+            (#"{"lampFolder":{"anyOf":[{"type":"number"},{"type":"string"}]}}"#, #"{"lampFolder":"/etc"}"#),
+            (#"{"lamps":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"}}}}}"#, #"{"lamps":[{},{"path":"/etc/a"}]}"#)
+        ] {
+            XCTAssertTrue(try refuses(properties, given), properties)
+            XCTAssertFalse(try refuses(properties, "{}"), properties)
+        }
+        XCTAssertFalse(try refuses(#"{"lampPath":{"type":["string","null"]}}"#, #"{"lampPath":null}"#))
+        for (properties, given) in [(#"{"profile":{"type":"string"}}"#, #"{"profile":"Rail"}"#), (#"{"path":{"type":"array","items":{"type":"array"}}}"#, #"{"path":[[0,1]]}"#),
+                                    (#"{"kind":{"type":"string","enum":["file"],"description":"A file or not."}}"#, #"{"kind":"file"}"#)] {
+            XCTAssertFalse(try refuses(properties, given), properties)
+        }
+        // The lists work for a setting that also takes null.
+        for type in [#""string""#, #"["string","null"]"#, #"["null","string"]"#] {
+            let setting = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"type":\#(type)}"#.utf8))
+            XCTAssertEqual(MCPScriptTools.kind(setting), "string")
+            XCTAssertTrue(MCPScriptTools.holdsText(setting))
         }
     }
 
@@ -195,10 +291,40 @@ final class ScriptToolsTests: XCTestCase {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data("{}".utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
-                                 ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#)] {
+                                 ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#),
+                                 ("move_transfer", #"{"to":"A","path":"~/Downloads/a.bvh"}"#)] {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
+    }
+
+    /// The tools run outside the sandbox, so every setting that names a file has to be refused before they start.
+    func testAConfinedScriptGivesNoToolAPath() throws {
+        let tools = MCPScriptTools(folder: folder, isConfined: true), places = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings)
+        var tried = Set<String>()
+        for schema in MCPScriptTools.schemas where ConfinedTools.allowed.contains(schema.name) {
+            for (name, setting) in schema.inputSchema["properties"]?.objectValue ?? [:] where places.contains(name) && MCPScriptTools.holdsText(setting) {
+                tried.insert("\(schema.name).\(name)")
+                for value in [#""/etc/hosts""#, #""a.png""#, #"" ""#, #"["/etc/hosts"]"#] {
+                    XCTAssertThrowsError(try tools.prepare(schema.name, settings: Data(#"{"\#(name)":\#(value)}"#.utf8)), "\(schema.name).\(name) \(value)") {
+                        XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, "\(schema.name).\(name) \(value)")
+                    }
+                }
+            }
+        }
+        // A tool that is new here can reach a file. Read its code before adding it.
+        XCTAssertEqual(tried, ["bake_maps.outputPath", "image_add.path", "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
+                               "render_frame.aovDir", "render_frame.outputPath", "render_multiview_contact_sheet.outputPath", "render_pathtraced_contact_sheet.outputPath",
+                               "scene_export_camera_presets_json.outputPath", "scene_reference_picture.path"])
+    }
+
+    func testAScriptWaitsForItsBake() throws {
+        let tools = MCPScriptTools(folder: nil)
+        XCTAssertThrowsError(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke","wait":false}"#.utf8))) {
+            XCTAssertEqual(($0 as? ScriptError)?.code, .invalidCommand)
+            XCTAssertTrue($0.localizedDescription.contains("leave out 'wait'"), $0.localizedDescription)
+        }
+        XCTAssertNoThrow(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke"}"#.utf8)))
     }
 
     func testStopEndsALongTool() throws {

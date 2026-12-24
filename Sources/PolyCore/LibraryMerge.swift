@@ -22,6 +22,13 @@ private struct Field<Row> {
         isOptional = true
     }
 
+    init(optional name: String, hash: @escaping (Row) -> String?, retain: @escaping (inout Row,Row) -> Void) {
+        self.name = name
+        self.hash = hash
+        self.retain = retain
+        isOptional = true
+    }
+
     init(_ name: String, hash: @escaping (Row) throws -> String?, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
         self.name = name
         self.hash = hash
@@ -57,7 +64,13 @@ private func stableLayers(_ scene: SceneDefinition) throws -> String {
     return LibraryCoding.digest(try LibraryCoding.data(digest))
 }
 
-private struct MeshBundle {
+/// An object with the smoke that was baked for it.
+private struct ObjectBundle {
+    var object: SceneObject
+    var bake: VolumeBake?
+}
+
+struct MeshBundle {
     let mesh: MeshHandle
     let sculpt: MultiresSculpt?
     let geometry: GeometrySource?
@@ -243,7 +256,8 @@ public enum LibraryService {
                                generation:source.generation,sourceHash:hash,pinned:false,packed:false,records:[])
             label = reuse ? "Append and Reuse" : (append ? "Append Library" : "Link Library")
         }
-        let ns = LibraryNamespace(link.id, reuseSource: reuse ? source.documentID : nil)
+        var ns = LibraryNamespace(link.id, reuseSource: reuse ? source.documentID : nil)
+        if case .resync = mode, destination.hasBones(of:source,through:ns) { ns = LibraryNamespace(link.id,keepsBones:true) }
         if reuse {
             func animated(_ snapshot: DocumentSnapshot, owners: Set<UUID>) -> Bool {
                 guard let tracks = snapshot.propertyAnimation else { return false }
@@ -269,19 +283,24 @@ public enum LibraryService {
             else if asset != nil, node.parentID == source.rootCollectionID { value.parentID = destination.collections[key]?.parentID ?? root }
             return value
         }
-        try merge.merge(.object,remote:source.objects,local:&target.objects,fields:[
-            .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
-            .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
-            .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
-        ],name:{ $0.name }) { object,key in
-            var value = try ns.remap(object)
-            if asset != nil, object.collectionID == source.rootCollectionID { value.collectionID = destination.objects[key]?.collectionID ?? root }
-            return value
+        var objects = destination.objects.mapValues { ObjectBundle(object:$0,bake:destination.volumeBakes[$0.id]) }
+        try merge.merge(.object,remote:source.objects.mapValues { ObjectBundle(object:$0,bake:source.volumeBakes[$0.id]) },local:&objects,fields:[
+            .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
+            .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
+            .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
+            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
+            .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
+            .init("data",hash:{ try meshObjectDigest($0.object) },retain:{ $0.object.kind = $1.object.kind; $0.object.surfaceWear = $1.object.surfaceWear })
+        ],name:{ $0.object.name }) { value,key in
+            var object = try ns.remap(value.object)
+            if asset != nil, value.object.collectionID == source.rootCollectionID { object.collectionID = destination.objects[key]?.collectionID ?? root }
+            return ObjectBundle(object:object,bake:value.bake)
         }
+        target.objects = objects.mapValues(\.object)
+        target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
-            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring)
+            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier)
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
             .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),
@@ -335,10 +354,12 @@ public enum LibraryService {
         target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
         var fresh = append
         if case .link = mode { fresh = true }
-        var notes = try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
+        var notes = fresh ? extract?.notes ?? [] : []
+        notes += try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        notes += target.pruneLibraryVolumes(source:source,before:destination,namespace:ns)
         for (id, cache) in source.meshCaches where target.objects[ns.map(id)] != nil { target.meshCaches[ns.map(id)] = cache }
         target.meshCaches = target.meshCaches.filter { target.objects[$0.key]?.kind.meshData != nil }
         if !append {
@@ -401,6 +422,7 @@ public enum LibraryService {
         return choices
     }
 
+    /// Links from earlier versions do not know a field that is added later, so a new one has to be `optional:`.
     private static var materialFields: [Field<PaintedMaterial>] { [
         .init("name",\.material.name),
         .init("baseColorFactor",\.material.baseColorFactor),
@@ -432,6 +454,7 @@ public enum LibraryService {
         .init("anisotropy",\.material.anisotropy),
         .init("volumeDensity",\.material.volumeDensity),
         .init("hairRoughness",\.material.hairRoughness),
+        .init(optional:"realSize",\.material.realSize),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,
     ] }
@@ -508,11 +531,23 @@ private extension LibraryMerge {
 }
 
 private extension DocumentSnapshot {
+    /// Whether an earlier version brought in the armatures or shapes of this link, with the IDs they have in the library.
+    /// Animation made here refers to those, so they stay.
+    func hasBones(of source: DocumentSnapshot,through ns: LibraryNamespace) -> Bool {
+        source.skeletons.contains { id,rig in
+            guard let here = skeletons[ns.map(id)] else { return false }
+            return !Set(here.joints.map(\.id)).isDisjoint(with:rig.joints.map(\.id))
+        } || source.objects.contains { id,object in
+            guard let shapes = object.kind.meshData?.shapeKeys, !shapes.isEmpty, let here = objects[ns.map(id)]?.kind.meshData else { return false }
+            return !Set(here.shapeKeys.map(\.id)).isDisjoint(with:shapes.map(\.id))
+        }
+    }
+
     /// Removes images of node versions that the merge replaced or did not choose.
     mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
         guard !ids.isEmpty else { return }
         let listed = Set(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
-        let used = referencedImages().union(referencePictureImageIDs).union(assetPreviewIDs).union(paintImageIDs).union(listed)
+        let used = usedImageIDs.union(listed)
         let links = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
         for id in ids where !used.contains(id) && images[id] != nil && !links.contains(id.uuidString.uppercased()) {
             images[id] = nil
@@ -578,7 +613,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
         if skin == here, oldOrder == joints { continue }
         if let remoteID = lookup[id], let incoming = source.objects[remoteID]?.kind.meshData?.skinBinding,
            ns.map(incoming.skeletonID) == skin.skeletonID, incoming.vertexWeights == skin.vertexWeights,
-           source.skeletons[incoming.skeletonID]?.joints.map(\.id) == joints {
+           source.skeletons[incoming.skeletonID]?.joints.map({ ns.map($0.id) }) == joints {
             // An identical array of weights cannot reliably describe a
             // reordered rig. Require a rebind before accepting that update.
             if let oldOrder, here == skin, oldOrder != joints {
@@ -601,7 +636,8 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
 
 private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
     var ids = Set<[String]>()
-    if let graph = (resource as? SceneObject)?.kind.meshData?.geometryGraph {
+    if let graph = (resource as? ObjectBundle)?.object.kind.meshData?.geometryGraph {
+        for group in graph.groups { for node in group.nodes { ids.insert(["group", group.id.uuidString, node.id.uuidString]) } }
         for node in graph.nodes {
             let key = node.id.uuidString
             ids.insert([key])

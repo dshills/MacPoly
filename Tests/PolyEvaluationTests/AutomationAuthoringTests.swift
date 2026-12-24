@@ -149,7 +149,9 @@ final class AutomationAuthoringTests: XCTestCase {
                 XCTAssertTrue(error.localizedDescription.contains(name), error.localizedDescription)
             }
         }
-        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "inset", "weld"])
+        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "inset", "weld",
+                                 // A cube has no triangles, flat areas, subdivision or crossing faces, and all of it cannot shrink to a point or be deleted.
+                                 "collapse", "deleteLoop", "dissolveFlat", "intersect", "reduceSubdivision", "rip", "trianglesToQuads"])
     }
 
     func testTransformsUseWorldSpaceAroundTheObjectOrigin() throws {
@@ -212,10 +214,13 @@ final class AutomationAuthoringTests: XCTestCase {
         // Every described setting is accepted back.
         XCTAssertNoThrow(try plan([add, ["op": "material.set", "materialID": id.uuidString, "settings": try XCTUnwrap(item["settings"])]]))
         XCTAssertNil(try commit([add]).images[image.id], "An unused image stays out of the document")
+        // A color without opacity is opaque.
+        let white = try commit([["op": "material.add", "materialID": id.uuidString, "name": "White", "settings": ["baseColor": [1, 1, 1]]]])
+        XCTAssertEqual(white.materials[id]?.baseColorFactor, [1, 1, 1, 1])
 
         assertRefused([add, texture], "'imageID'")
         for (settings, message) in [(["metallic": 2], "'metallic' must be a number from 0 to 1"), (["metallic": "1"], "'metallic'"),
-                                    (["baseColor": [1, 1, 1]], "4 numbers"), (["alphaCutoff": 0.5], "alphaCutoff"),
+                                    (["baseColor": [1, 1]], "red, green, blue"), (["alphaCutoff": 0.5], "alphaCutoff"),
                                     (["shaderGraph": "x"], "unknown setting"), (["surfacePattern": "gold"], "surfacePattern")] as [(Command, String)] {
             assertRefused([["op": "material.add", "materialID": id.uuidString, "name": "Bad", "settings": settings]], message)
         }
@@ -254,6 +259,30 @@ final class AutomationAuthoringTests: XCTestCase {
                                           ("array", ["count": 0], "'count'"), ("mirror", ["axis": "w"], "x, y, z")] as [(String, Command, String)] {
             assertRefused([["op": "modifier.add", "id": object, "modifierID": bevel.uuidString, "kind": kind, "settings": settings]], message)
         }
+    }
+
+    func testTexturesAreCombinedAndBaked() throws {
+        let low = cube.uuidString, high = UUID().uuidString, red = UUID().uuidString
+        let shape: [Command] = [
+            ["op": "object.add", "id": high, "meshID": UUID().uuidString, "name": "Fine", "primitive": "cube"],
+            ["op": "material.add", "materialID": red, "name": "Red", "settings": ["baseColor": [1, 0, 0, 1], "metallic": 1]],
+            ["op": "material.assign", "id": high, "materialID": red]
+        ]
+        let one = try commit(shape + [["op": "textures.combine", "ids": [low, high], "name": "Set", "settings": ["size": 128, "padding": 2]]])
+        let slots = one.objects[cube]?.kind.meshData?.materialSlots
+        XCTAssertEqual(slots?.first.flatMap { $0 }.flatMap { one.materials[$0]?.name }, "Set")
+        XCTAssertEqual(slots, ObjectID(uuidString: high).flatMap { one.objects[$0]?.kind.meshData?.materialSlots })
+
+        let bake: Command = ["op": "textures.bake", "pairs": [["low": low, "high": [high]]], "maps": ["color", "metal", "height"], "settings": ["size": 128, "padding": 2, "pack": true]]
+        let baked = try commit(shape + [bake])
+        XCTAssertEqual(baked.images.count, scene.images.count + 3)
+        let reply = try results(plan(shape + [bake]))[3]
+        XCTAssertEqual((reply["images"] as? Command)?.keys.sorted(), ["color", "height", "surface"])
+
+        assertRefused(shape + [bake], "cannot draw", services: .init())
+        assertRefused([["op": "textures.combine", "ids": [low], "settings": ["size": 5]]], "'size'")
+        assertRefused([["op": "textures.combine", "ids": [low], "settings": ["shine": 5]]], "shine")
+        assertRefused(shape + [["op": "textures.bake", "pairs": [["low": low, "high": [high]]], "maps": ["smell"]]], "'maps'")
     }
 
     func testModifierDescriptionsRoundTrip() throws {

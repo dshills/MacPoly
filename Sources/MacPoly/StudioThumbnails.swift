@@ -14,7 +14,10 @@ final class StudioThumbnails {
     static let shared = StudioThumbnails()
 
     enum Subject: Sendable {
-        case mesh(@Sendable () throws -> MeshHandle)
+        /// Clay in a deep tone stands out on a light tile, and in a pale tone on a dark one.
+        case mesh(@Sendable () throws -> MeshHandle, deep: Bool = false)
+        /// One shape of a face, seen from the front and framed around the part that changes.
+        case shape(@Sendable () throws -> MeshHandle, around: BoundingBox3d, slots: [MaterialResource?], images: [ImageID: PolyCore.ImageResource])
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         /// Two balls, one matte and one like a mirror, that show what light a world gives.
@@ -86,7 +89,13 @@ final class StudioThumbnails {
             subject = .material(material, images: scene.images)
         } else if target.kind == .world {
             subject = .world(scene.environment, images: scene.images)
-        } else { subject = .scene { try AssetExtract(target, from: scene).snapshot } }
+        } else {
+            subject = .scene {
+                var shown = try AssetExtract(target, from: scene).snapshot
+                if target.kind == .pose, shown.objects.isEmpty { try shown.showBones() }
+                return shown
+            }
+        }
         guard let image = try await artist.draw(subject, side: 384) else { throw LibraryError("There is nothing to see.") }
         return try .assetPicture(image)
     }
@@ -106,6 +115,7 @@ final class StudioThumbnails {
             var lens = 60.0
             var margin = 1.02
             var transparent = true
+            var part: BoundingBox3d?
 
             func add(_ mesh: MeshHandle, _ material: MaterialResource) {
                 let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
@@ -117,9 +127,23 @@ final class StudioThumbnails {
             }
 
             switch subject {
-            case .mesh(let make):
-                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
+            case .mesh(let make, let deep):
+                add(try make(), MaterialResource(name: "Clay", baseColorFactor: deep ? SIMD4(0.075, 0.11, 0.18, 1) : SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
+            case .shape(let make, let region, let slots, let images):
+                let mesh = try make()
+                // A mesh without a material gets a warm tone, so that the face still reads as a face.
+                let plain = MaterialResource(name: "Plain", baseColorFactor: SIMD4(0.86, 0.62, 0.50, 1), metallicFactor: 0, roughnessFactor: 0.5)
+                let worn = slots.isEmpty ? [plain] : slots.map { $0 ?? plain }
+                scene.images = images
+                for material in worn { scene.materials[material.id] = material }
+                let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
+                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: worn.map { $0.id })))
+                scene.meshes[mesh.meshID] = mesh
+                scene.objects[object.id] = object
+                scene.objectOrder.append(object.id)
+                eye = SIMD3(0.16, 0.05, 1)
+                part = region
             case .material(let material, let images):
                 scene.images = images
                 add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
@@ -158,11 +182,16 @@ final class StudioThumbnails {
             }
             let aspect = Double(size.width) / Double(size.height)
             if case .sky = subject {} else {
-                let bounds = evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
+                let bounds = part ?? evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
                 guard bounds.isValid else { return nil }
                 target = bounds.center
                 let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
-                eye = target + simd_normalize(eye) * (max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half))
+                var reach = max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half)
+                if case .shape = subject {
+                    // Seen from the front, a face can fill the picture.
+                    reach = max(bounds.extents.y, bounds.extents.x / aspect, 0.01) / 2 * 1.12 / tan(half) + bounds.extents.z / 2
+                }
+                eye = target + simd_normalize(eye) * reach
             }
             let distance = simd_length(eye - target)
             let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens),
@@ -215,6 +244,8 @@ struct StudioTile: View {
     var help = ""
     /// Narrow tiles give long names a second line.
     var lines = 1
+    /// How dark the tile is behind the picture. Pale shapes need more of it on a light panel.
+    var backdrop = 0.055
     let subject: () -> StudioThumbnails.Subject
     let action: () -> Void
     @State private var hovering = false
@@ -225,13 +256,13 @@ struct StudioTile: View {
                 StudioThumbnail(key: key, group: group, symbol: symbol, fills: fills, subject: subject)
                     .padding(fills ? 0 : 4)
                     .frame(height: height)
-                    .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                    .background(Color.primary.opacity(backdrop + (hovering ? 0.055 : 0)))
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(chosen ? colors.accent : Color.primary.opacity(hovering ? 0.22 : 0.07), lineWidth: chosen ? 2.5 : 1)
                     }
-                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).minimumScaleFactor(0.8)
                     .lineLimit(lines, reservesSpace: lines > 1).multilineTextAlignment(.center)
                     .foregroundStyle(chosen || hovering ? .primary : .secondary)
             }
@@ -242,5 +273,32 @@ struct StudioTile: View {
         .help(help.isEmpty ? title : help)
         .accessibilityLabel(title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+extension DocumentSnapshot {
+    /// Solid bones for the picture of an armature that no mesh wears yet.
+    mutating func showBones() throws {
+        guard let rig = skeletons.values.first else { return }
+        let worlds = SkinningEvaluator.evaluateSkeleton(rig).jointWorldMatrices
+        let material = MaterialResource(name: "Bones", baseColorFactor: SIMD4(0.86, 0.74, 0.55, 1), metallicFactor: 0, roughnessFactor: 0.45)
+        var points = [SIMD3<Double>](), corners = [UInt32]()
+        for bone in rig.joints {
+            guard let world = worlds[bone.id] else { continue }
+            let length = max(bone.boneLength, 0.01), width = length * 0.12, base = UInt32(points.count)
+            let shape: [SIMD3<Double>] = [.zero, SIMD3(width, length * 0.16, 0), SIMD3(0, length * 0.16, width), SIMD3(-width, length * 0.16, 0),
+                                         SIMD3(0, length * 0.16, -width), SIMD3(0, length, 0)]
+            points += shape.map { let p = world * SIMD4($0, 1); return SIMD3(p.x, p.y, p.z) }
+            for side in 0..<UInt32(4) {
+                let a = base + 1 + side, b = base + 1 + (side + 1) % 4
+                corners += [base, a, b, base + 5, b, a]
+            }
+        }
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 3, count: corners.count / 3), faceVertexIndices: corners).get().mesh
+        let object = SceneObject(name: "Bones", collectionID: rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+        meshes[mesh.meshID] = mesh
+        materials[material.id] = material
+        objects[object.id] = object
+        objectOrder.append(object.id)
     }
 }

@@ -24,6 +24,8 @@ private struct GLBCharacter {
     var rate = 30.0, curved = false, extra = [String: Any](), sampler = "LINEAR"
     /// Weight of the only shape key, which lifts every point by 20 cm.
     var smile: ((Double) -> Double)?
+    /// Holes that leave two fans of faces on one point, and a face without area, as in many game characters.
+    var pinched = false
     static let quarter = Quatd(axis: [1, 0, 0], angleDegrees: -90)
 
     /// A holder, four bones and a body. `unit` is the file's size of a metre, which the holder takes back.
@@ -66,7 +68,7 @@ private struct GLBCharacter {
         var result = [String: [SIMD3<Double>]]()
         for (i, node) in nodes.enumerated() {
             guard let mesh = node.mesh else { continue }
-            let part = parts[mesh], lift = SIMD3(0, 0, 0.2 * min(1, smile?(time) ?? 0))
+            let part = parts[mesh], lift = SIMD3(0, 0, 0.2 * (smile?(time) ?? 0))
             guard let skin = node.skin.map({ skins[$0] }) else { result[node.name] = part.points.map { world(i, now).transformPoint($0 + lift) }; continue }
             let bones = zip(skin.joints, binds(skin)).map { world($0, now) * $1 }
             result[node.name] = zip(part.points, part.weights).map { point, weights in
@@ -74,6 +76,8 @@ private struct GLBCharacter {
                 let strong = weights.enumerated().sorted { $0.element > $1.element }.prefix(4).filter { $0.element > 0 }, total = strong.reduce(0) { $0 + $1.element }
                 return strong.isEmpty ? bones[0].transformPoint(point + lift) : strong.reduce(.zero) { $0 + bones[$1.offset].transformPoint(point + lift) * ($1.element / total) }
             }
+            // The copy of the shared point moves with it.
+            if pinched, let shared = result[node.name]?[13] { result[node.name]?.append(shared) }
         }
         return result
     }
@@ -117,7 +121,9 @@ private struct GLBCharacter {
                     attributes["WEIGHTS_\(set)"] = add(part.weights.flatMap { w in four.map { $0 < width ? w[$0] : 0 } }, "VEC4", 4)
                 }
                 count /= 4
-                let faces = (1..<count).flatMap { i in (0..<4).flatMap { k -> [Double] in
+                let empty: [Double] = pinched ? [0, 0, 1] : []
+                let faces = empty + (1..<count).flatMap { i in (0..<4).flatMap { k -> [Double] in
+                    if pinched, i == 3 && k == 0 || i == 4 && k == 1 { return [] }
                     let a = Double(i * 4 - 4 + k), b = Double(i * 4 - 4 + (k + 1) % 4)
                     return [a, a + 4, b, b, a + 4, b + 4]
                 } }
@@ -168,16 +174,17 @@ private struct GLBCharacter {
 
 final class GLBCharacterTests: XCTestCase {
     /// Reads the character and compares every point, at rest and in every move.
-    @discardableResult private func check(_ character: GLBCharacter, _ options: GLBImportOptions = .init(), within limit: Double = 1e-3,
+    /// `shown` is what should move on screen when that differs from the file.
+    @discardableResult private func check(_ character: GLBCharacter, _ options: GLBImportOptions = .init(), shown: GLBCharacter? = nil, within limit: Double = 1e-3,
                                           file: StaticString = #filePath, line: UInt = #line) throws -> ExchangeImportResult {
         let result = try GLBImporter.importGLB(data: character.data(), name: "Test", options: options)
         for skeleton in result.snapshot.skeletons.values { try skeleton.validateRig() }
         for (index, move) in character.moves.enumerated() {
             let clip = try XCTUnwrap(result.snapshot.clips.values.first { $0.name == move.name }, file: file, line: line)
             for part in [0, 0.2, 0.5, 0.9] {
-                let shown = Int((part * move.length * Double(clip.fps)).rounded()), time = Double(shown) / Double(clip.fps)
-                let got = try FBXFixture.points(result.snapshot, clip: clip.id, frame: shown)
-                for (name, want) in character.points(time, move: index) {
+                let frame = Int((part * move.length * Double(clip.fps)).rounded()), time = Double(frame) / Double(clip.fps)
+                let got = try FBXFixture.points(result.snapshot, clip: clip.id, frame: frame)
+                for (name, want) in (shown ?? character).points(time, move: index) {
                     XCTAssertLessThan(FBXFixture.distance(want, got[name] ?? []), limit, "\(name) in \(move.name) at \(time) s", file: file, line: line)
                 }
             }
@@ -297,6 +304,20 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertTrue(result.report.warnings.contains { $0.message.hasPrefix("1 vertices of ‘Body’ had no bone") })
     }
 
+    func testFansThatShareAPointComeApart() throws {
+        var character = GLBCharacter()
+        character.pinched = true
+        character.smile = { $0 }
+        let result = try check(character), mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        XCTAssertFalse(mesh.isReadOnlyPreview)
+        XCTAssertEqual(mesh.faceCount, 2 * (6 * 4 - 2), "Only the face without area is gone.")
+        XCTAssertEqual(mesh.vertexCount, 7 * 4 + 1, "Only the shared point is doubled.")
+        XCTAssertEqual(codes(result), ["GLB_EMPTY_FACES"])
+        XCTAssertFalse(result.isPartialPreview)
+        let object = try XCTUnwrap(result.snapshot.objects.values.first { $0.kind.meshData != nil }?.kind.meshData)
+        XCTAssertEqual(object.shapeKeys.first?.vertexDeltas.count, 29, "The smile moves both copies.")
+    }
+
     func testBonesChangeSize() throws {
         for unit in [1.0, 100] {
             var character = GLBCharacter(unit: unit)
@@ -347,12 +368,23 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertEqual(GLBFrameRate.find([0, 1.0 / 12, 1]), 24)
     }
 
-    func testShapeKeysStopAtTheirFullStrength() throws {
+    func testShapeKeysPastFullStrengthGetAWiderRange() throws {
         var character = GLBCharacter()
         character.smile = { $0 }
         XCTAssertEqual(codes(try check(character)), [])
         character.smile = { 1.5 * $0 }
-        XCTAssertEqual(codes(try check(character)), ["GLB_SHAPE_KEY_LIMITED"])
+        let strong = try check(character)
+        XCTAssertEqual(codes(strong), [])
+        XCTAssertEqual(strong.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.map(\.range.upperBound).max() ?? 0, 1.5, accuracy: 1e-5)
+        character.smile = { 20 * $0 }
+        // Past ten times its strength a shape stays at that limit, and a note names the move.
+        var limited = character
+        limited.smile = { min(20 * $0, ShapeKey.limits.upperBound) }
+        let wild = try check(character, shown: limited)
+        XCTAssertEqual(codes(wild), ["GLB_SHAPE_KEY_LIMITED"])
+        let key = try XCTUnwrap(wild.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.first), note = try XCTUnwrap(wild.report.warnings.first?.message)
+        XCTAssertEqual(key.range.upperBound, ShapeKey.limits.upperBound)
+        XCTAssertTrue(note.contains("Walk") && note.contains("were limited"), note)
     }
 
     func testAThingInTheHandFollowsItsBone() throws {

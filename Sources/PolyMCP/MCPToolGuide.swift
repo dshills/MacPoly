@@ -8,6 +8,7 @@ enum MCPToolGuide {
 
     static let everyday: [String] = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands",
+        "script_run", "script_wait", "script_guide",
         "scene_new", "scene_open", "scene_save", "scene_inspect", "scene_undo",
         "render_frame", "render_multiview_contact_sheet",
         "object_add_primitive", "object_add_rounded_box", "object_add_light", "object_add_camera", "object_add_empty",
@@ -43,7 +44,7 @@ enum MCPToolGuide {
     // MARK: Looking or changing
 
     private static let looks: Set<String> = [
-        "session_status", "session_wait", "session_say", "tools_find", "build_commands",
+        "session_status", "session_wait", "session_say", "tools_find", "build_commands", "script_wait", "script_guide",
         "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
@@ -53,9 +54,16 @@ enum MCPToolGuide {
     ]
     private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
-    /// True when a tool leaves the project as it is. It may still write a file. Unknown tools count as changing.
-    static func onlyLooks(_ tool: String) -> Bool {
-        looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
+    /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
+    private static let lookingActions: [String: Set<String>] = [
+        "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
+        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"]
+    ]
+
+    /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
+    static func onlyLooks(_ tool: String, _ settings: [String: JSONValue] = [:]) -> Bool {
+        if let action = settings["action"]?.stringValue, lookingActions[tool]?.contains(action) == true { return true }
+        return looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
     }
 
     static func annotations(for tool: String) -> JSONValue {
@@ -75,21 +83,25 @@ enum MCPToolGuide {
         ["stairs", "staircase", "steps"], ["round", "bevel", "chamfer", "fillet", "rounded"], ["cut", "slice", "bisect", "knife"],
         ["hole", "subtract", "difference", "boolean", "combine", "union"], ["light", "lamp", "lighting"], ["tree", "forest", "pine"],
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
-        ["fog", "mist", "haze", "atmosphere"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
+        ["fog", "mist", "haze", "atmosphere"], ["smoke", "fire", "flame", "flames", "steam", "campfire", "volume"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
-        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["attach", "hold", "carry", "wear", "grab"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
         ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
     ]
 
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
-        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
-        "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
+        "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
+        "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
+        "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
+        "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
@@ -111,7 +123,7 @@ enum MCPToolGuide {
                 if name.contains(term) || name.contains(single) { score += 12 }
                 else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
-                else if text.contains(term) { score += 4 }
+                else if text.contains(term) || text.contains(term + "s") { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
                     if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
                 }
@@ -174,22 +186,51 @@ enum MCPToolGuide {
         case "object_duplicate": return with("Copying", "an object")
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
+        case "object_attach_to_bone":
+            switch settings["action"]?.stringValue {
+            case "list": return "Looking at the bones"
+            case "detach", "let_go": return with("Letting go of", "an object")
+            default: return with("Handing over", "an object")
+            }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "move_transfer": return "Teaching \(settings["to"]?.stringValue ?? "a character") a move"
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "texture_set": return "Sharing one set of textures"
+        case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")
         case "environment_set", "configure_atmosphere": return "Setting the light and sky"
+        case "scene_volume", "volume_bake":
+            let target = object.map { String($0.prefix(80)) } ?? kind ?? "smoke"
+            switch settings["action"]?.stringValue {
+            case "add": return "Adding \(name ?? kind ?? "smoke")"
+            case "remove": return "Removing \(target)"
+            case "run": return "Baking \(target)"
+            case "cancel": return "Stopping the bake of \(target)"
+            case "clear": return "Clearing the bake of \(target)"
+            case "inspect", "status": return "Looking over the scene"
+            default: return "Adjusting \(target)"
+            }
         case "scene_new": return "Starting a new project"
         case "scene_open": return "Opening a project"
         case "scene_save": return "Saving"
+        case "visibility_change": return "Hiding and showing parts"
+        case "clipboard_use": return "Copying and pasting"
+        case "objects_join": return "Joining \(name ?? "objects")"
+        case "objects_edit": return "Changing several objects"
+        case "scene_arrange": return "Tidying the scene list"
+        case "action_adjust": return "Correcting the last step"
+        case "history_go": return "Looking through the steps"
+        case "selection_transform": return "Placing the selection"
+        case "selection_region": return "Selecting an area"
         case "scene_undo": return "Taking back a step"
         case "scene_redo": return "Repeating a step"
         case "scene_inspect", "scene_validate", "scene_history", "scene_diff": return "Looking over the scene"

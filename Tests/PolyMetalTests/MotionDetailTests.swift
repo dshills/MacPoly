@@ -34,6 +34,27 @@ final class MotionDetailTests: XCTestCase {
         }
     }
 
+    func testSoftEffectsStepDownBeforeThePictureGetsSmaller() {
+        var motion = MotionDetail()
+        motion.hasSoftEffects = true
+        motion.record(milliseconds: 13.5, step: 0)
+        motion.record(milliseconds: 13.5, step: 0)
+        XCTAssertEqual(motion.step, 0)
+        // A little too slow, and fewer samples are enough.
+        for _ in 0..<40 { motion.record(milliseconds: motion.fewerSamples ? 13 : 14.6, step: motion.step) }
+        XCTAssertEqual(motion.scale, 1)
+        XCTAssertTrue(motion.fewerSamples)
+        for _ in 0..<40 { motion.record(milliseconds: motion.fewerSamples ? 10 : 11, step: motion.step) }
+        XCTAssertEqual(motion.step, 0, "All samples come back when there is time")
+        motion.record(milliseconds: 30, step: 0)
+        motion.record(milliseconds: 30, step: 0)
+        XCTAssertEqual(motion.scale, 0.6)
+        var plain = MotionDetail()
+        plain.record(milliseconds: 15, step: 0)
+        plain.record(milliseconds: 15, step: 0)
+        XCTAssertEqual(plain.scale, 0.85, "Fewer samples do not help a view without soft effects")
+    }
+
     func testAViewGrowsAgainWhenTheSceneGetsLighter() {
         var motion = MotionDetail()
         _ = run(&motion, fixed: 3, pixels: 60)
@@ -176,6 +197,41 @@ final class MotionDetailTests: XCTestCase {
                 func mean(_ p: [UInt8]) -> Double { stride(from: c, to: p.count, by: 4).reduce(0) { $0 + Double(p[$1]) } / Double(p.count / 4) }
                 XCTAssertEqual(mean(moving), mean(still), accuracy: 0.6, "\(name): the brightness jumps")
             }
+        }
+    }
+
+    /// Fewer samples alone, at full size.
+    @MainActor
+    func testFewerSamplesLookTheSameAndEndAtRest() async throws {
+        for (shading, stage, effects) in [(ShadingMode.materialPreview, true, false), (.sceneLit, false, true)] {
+            let name = "\(shading) stage \(stage) effects \(effects)"
+            let (renderer, view, evaluator, packet) = try canvas(shading, stage: stage, effects: effects)
+            renderer.motion.hasSoftEffects = true
+            renderer.motion.record(milliseconds: 15, step: 0)
+            renderer.motion.record(milliseconds: 15, step: 0)
+            renderer.currentPacket = packet
+            _ = try shoot(renderer, view)
+            XCTAssertFalse(renderer.drewFewerSamples, "\(name): a new scene is drawn in full")
+            renderer.currentPacket = turned(evaluator, packet, 0.2)
+            renderer.currentPacket = turned(evaluator, packet, 0.4)
+            let moving = try shoot(renderer, view)
+            XCTAssertTrue(renderer.drewFewerSamples, name)
+            XCTAssertEqual(renderer.lastSceneScale, 1, name)
+            let before = view.requests
+            try await Task.sleep(for: .seconds(MotionDetail.rest + 0.15))
+            XCTAssertGreaterThan(view.requests, before, "\(name): the view asks for its full picture")
+            let still = try shoot(renderer, view)
+            XCTAssertFalse(renderer.drewFewerSamples, name)
+            let here = difference(moving, still)
+            print("MotionDetail fewer samples \(name): mean difference \(here)")
+            XCTAssertLessThan(here, 0.5, name)
+
+            let (other, otherView, otherEvaluator, otherPacket) = try canvas(shading, stage: stage, effects: effects)
+            other.adaptsToMotion = false
+            other.currentPacket = otherPacket
+            _ = try shoot(other, otherView)
+            other.currentPacket = turned(otherEvaluator, otherPacket, 0.4)
+            XCTAssertTrue(still == (try shoot(other, otherView)), "\(name): the still picture is the same as ever")
         }
     }
 

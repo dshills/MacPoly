@@ -135,7 +135,7 @@ struct RenderWorkspaceView: View {
                 }
             } else {
                 Button("Add a Camera Here", systemImage: "video.badge.plus") {
-                    editorState.createCameraFromView()
+                    editorState.addCameraHere(takingShot: true)
                 }
                 .accessibilityIdentifier("macpoly.render.createCamera")
             }
@@ -145,7 +145,7 @@ struct RenderWorkspaceView: View {
                     Picker("Animation Clip", selection: Binding<ClipID?>(
                         get: { settings.activeClipID },
                         set: { id in
-                            updateSettings { $0.activeClipID = id }
+                            editorState.showClip(id)
                             if let id, let clip = editorState.snapshot.clips[id] {
                                 configureSequence(for: clip)
                             }
@@ -294,6 +294,7 @@ struct RenderWorkspaceView: View {
 
     private var pathSampling: some View {
         VStack(alignment: .leading, spacing: 6) {
+            RealisticPresetPicker(editor: editorState)
             StudioSlider(title: "Passes", value: Double(min(max(editorState.pathTracerSettings.samplesPerPixel, 8), 256)), range: 8...256,
                          labelWidth: 72, format: { "\(Int($0))" }) { value in
                 editorState.pathTracerSettings.samplesPerPixel = max(8, min(256, Int((value / 8).rounded()) * 8))
@@ -305,6 +306,11 @@ struct RenderWorkspaceView: View {
                 .accessibilityIdentifier("macpoly.render.pathTracer.denoiserToggle")
         }
         .accessibilityIdentifier("macpoly.render.pathTracerControls")
+    }
+
+    /// The camera that takes the picture. Its own focus replaces the shared fields.
+    private var shot: SceneObject? {
+        settings.activeCameraID.flatMap { editorState.snapshot.objects[$0] }
     }
 
     private var advancedControls: some View {
@@ -323,30 +329,34 @@ struct RenderWorkspaceView: View {
                     .monospacedDigit()
                     .accessibilityIdentifier("macpoly.render.pathTracer.bouncesStepper")
 
-                    row("Blur (f-stop)") {
-                        TextField("f-stop", value: Binding(
-                            get: { editorState.pathTracerSettings.apertureFStop },
-                            set: { editorState.pathTracerSettings.apertureFStop = max(0, $0) }
-                        ), format: .number.precision(.fractionLength(0...2)))
-                        .accessibilityLabel("Aperture f-stop")
-                        .accessibilityIdentifier("macpoly.render.pathTracer.fStopField")
-                    }
-                    row("Focus") {
-                        HStack {
-                            TextField("Focus", value: Binding(
-                                get: { editorState.pathTracerSettings.focusDistance },
-                                set: { editorState.pathTracerSettings.focusDistance = max(0.05, $0) }
+                    if let shot, case .camera(let camera) = shot.kind {
+                        CameraFocusControls(editor: editorState, objectID: shot.id, camera: camera)
+                    } else {
+                        row("Blur (f-stop)") {
+                            TextField("f-stop", value: Binding(
+                                get: { editorState.pathTracerSettings.apertureFStop },
+                                set: { editorState.pathTracerSettings.apertureFStop = max(0, $0) }
                             ), format: .number.precision(.fractionLength(0...2)))
-                            .accessibilityLabel("Focus distance in meters")
-                            .accessibilityIdentifier("macpoly.render.pathTracer.focusDistanceField")
-                            Text("m").foregroundStyle(.secondary)
+                            .accessibilityLabel("Aperture f-stop")
+                            .accessibilityIdentifier("macpoly.render.pathTracer.fStopField")
                         }
+                        row("Focus") {
+                            HStack {
+                                TextField("Focus", value: Binding(
+                                    get: { editorState.pathTracerSettings.focusDistance },
+                                    set: { editorState.pathTracerSettings.focusDistance = max(0.05, $0) }
+                                ), format: .number.precision(.fractionLength(0...2)))
+                                .accessibilityLabel("Focus distance in meters")
+                                .accessibilityIdentifier("macpoly.render.pathTracer.focusDistanceField")
+                                Text("m").foregroundStyle(.secondary)
+                            }
+                        }
+                        StudioHint("Small f-stops blur what is not in focus. Zero keeps everything sharp.")
                     }
-                    StudioHint("Small f-stops blur what is not in focus. Zero keeps everything sharp.")
                     Button("Separate Layers for Compositing…") { showingShaderPasses = true }
                         .accessibilityIdentifier("macpoly.render.shaderPasses")
                     Toggle("Also save color, normal and depth layers", isOn: $editorState.pathTracerSettings.enableAOVExport)
-                        .help("Save albedo, normal, depth and 32-bit linear beauty passes alongside the current frame.")
+                        .help("Puts the plain colors, surface directions, distances and the full-range picture in a folder next to the image, for a compositing app.")
                         .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
                 }
                 Picker("If the file exists", selection: $collisionPolicy) {
@@ -594,7 +604,7 @@ struct RenderWorkspaceView: View {
                     engine: engine,
                     pathTracerSettings: ptSettings
                 )
-                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine.displayName))."
+                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick"))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -652,7 +662,7 @@ struct RenderWorkspaceView: View {
         let ptSettings = editorState.pathTracerSettings
         let aovDir: URL? = (engine == .pathTracer && ptSettings.enableAOVExport)
             ? url.deletingLastPathComponent().appendingPathComponent(
-                "\(url.deletingPathExtension().lastPathComponent)-AOVs",
+                "\(url.deletingPathExtension().lastPathComponent)-Layers",
                 isDirectory: true
             )
             : nil
@@ -666,9 +676,9 @@ struct RenderWorkspaceView: View {
                     aovDirectory: aovDir
                 )
                 if let aovDir {
-                    submissionFeedback = "Submitted path-traced frame \(editorState.currentFrame) to \(url.lastPathComponent) (+ AOVs in \(aovDir.lastPathComponent)/)."
+                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”."
                 } else {
-                    submissionFeedback = "Submitted frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine.displayName))."
+                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
                 }
             } catch {
                 submissionFeedback = error.localizedDescription
@@ -706,7 +716,7 @@ struct RenderWorkspaceView: View {
                     pathTracerSettings: ptSettings,
                     aovDirectory: nil
                 )
-                submissionFeedback = "Submitted sequence \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine.displayName))."
+                submissionFeedback = "Rendering frames \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }

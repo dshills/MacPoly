@@ -107,6 +107,50 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(session.end(failed: true), ["Moved Cube"])
     }
 
+    /// A long bake ends after its call. It is the agent's step, and what the person did before it is still told.
+    func testWorkThatEndsLaterIsAStepAndNotNews() throws {
+        func finish(_ x: Double) throws {
+            let before = scene
+            person(try move("Camera", to: x))
+            session.didFinish("Baked Smoke", from: before, to: scene)
+        }
+        _ = try call()
+        try finish(1)
+        XCTAssertEqual(session.steps.last?.text, "Baked Smoke")
+        XCTAssertTrue(session.hasBuilt)
+        XCTAssertEqual(try call(try move("Camera", to: 2)), [], "The agent's own work is no news.")
+        person(try move("Cube", to: 7))
+        try finish(3)
+        XCTAssertEqual(try call(), ["Moved Cube"])
+        XCTAssertEqual(try call(), [])
+
+        // While another call runs, its plan stays good, unless the person changed something as well.
+        session.begin("Moving Cube")
+        session.didRead(scene)
+        try finish(4)
+        XCTAssertNoThrow(try agentEdit(try move("Cube", to: 8)))
+        XCTAssertEqual(session.end(failed: false), [])
+        session.begin("Moving Cube")
+        session.didRead(scene)
+        person(try move("Cube", to: 9))
+        try finish(5)
+        assertRefused("PROJECT_CHANGED") { try agentEdit(try move("Cube", to: 3)) }
+        _ = session.end(failed: true)
+    }
+
+    /// Asking how a bake is doing, or stopping it, goes on while the person has control.
+    func testSmokeToolsLookOrChangeByTheirAction() {
+        for (tool, action, looks) in [("volume_bake", "status", true), ("volume_bake", "cancel", true), ("volume_bake", "run", false), ("volume_bake", "clear", false),
+                                      ("scene_volume", "inspect", true), ("scene_volume", "add", false), ("scene_volume", "update", false),
+                                      ("physics_simulate", "status", true), ("physics_simulate", "run", false), ("object_transform", "status", false)] {
+            XCTAssertEqual(MCPToolGuide.onlyLooks(tool, ["action": .string(action)]), looks, "\(tool) \(action)")
+        }
+        XCTAssertFalse(MCPToolGuide.onlyLooks("volume_bake"))
+        XCTAssertEqual(MCPToolGuide.doing("volume_bake", ["action": .string("run"), "object": .string("Plume")]), "Baking Plume")
+        XCTAssertEqual(MCPToolGuide.doing("scene_volume", ["action": .string("add"), "kind": .string("fire")]), "Adding fire")
+        XCTAssertTrue(MCPToolGuide.search("campfire").contains { $0.name == "scene_volume" })
+    }
+
     func testACallNeverGoesOnInAnotherProject() throws {
         let theirs = TransactionHistory(initialSnapshot: .makeDefault()), ours = history
         XCTAssertNotEqual(theirs.committedSnapshot.documentID, scene.documentID)
@@ -134,6 +178,19 @@ final class AgentSessionTests: XCTestCase {
         session.moves(to: scene.documentID)
         try agentEdit(try move("Cube", to: 6))
         XCTAssertEqual(session.end(failed: false), [])
+    }
+
+    func testNewsTellsMovingFromResizing() throws {
+        var place = try object("Cube").transform
+        place.scale *= 2
+        person(.setTransform(objectID: try object("Cube").id, transform: place))
+        _ = try call()
+        for (change, words) in [({ (t: inout Transform) in t.scale *= 2 }, "Resized Cube"), ({ $0.translation.x += 1; $0.scale *= 2 }, "Moved and resized Cube"),
+                                ({ $0.rotation = Quatd(x: 0, y: 1, z: 0, w: 0) }, "Turned Cube")] as [((inout Transform) -> Void, String)] {
+            change(&place)
+            person(.setTransform(objectID: try object("Cube").id, transform: place))
+            XCTAssertEqual(try call(), [words])
+        }
     }
 
     func testUndoByThePersonIsNews() throws {
@@ -180,5 +237,9 @@ final class AgentSessionTests: XCTestCase {
         session.forgetProject()
         history = TransactionHistory(initialSnapshot: .makeEmpty())
         XCTAssertEqual(try call(), [])
+        XCTAssertEqual(session.steps, [], "Steps in the last project are not steps in this one.")
+        session.say("First the walls")
+        session.forgetProject()
+        XCTAssertEqual(session.steps.map(\.text), ["First the walls"], "What it said before it built anything stays.")
     }
 }

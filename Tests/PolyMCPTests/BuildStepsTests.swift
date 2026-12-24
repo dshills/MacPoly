@@ -41,6 +41,24 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertEqual(undone.snapshot.semanticHash(), before.semanticHash())
     }
 
+    func testKeysAndMarkersWorkByName() async throws {
+        _ = try await host.applyCommand(.createClip(clip: AnimationClip(name: "Shot", endFrame: 48)), label: nil)
+        let answer = try await build("""
+        [{"op":"object.add","name":"Ball","primitive":"sphere"},
+         {"op":"curve.edit","clipID":"Shot","operation":"insert","ownerID":"Ball","channel":"position","frame":0,"vector":[0,0,0]},
+         {"op":"curve.edit","clipID":"Shot","operation":"insert","ownerID":"Ball","channel":"position","frame":24,"vector":[0,2,0]},
+         {"op":"key.move","clipID":"Shot","ownerID":"Ball","fromFrame":24,"frames":6},
+         {"op":"marker.edit","clipID":"Shot","operation":"add","name":"Land","frame":30},
+         {"op":"marker.edit","clipID":"Shot","operation":"update","markerID":"Land","frame":31}]
+        """)
+        XCTAssertFalse(answer.failed, "\(answer.reply)")
+        let ball = try await object("Ball"), scene = await host.readSnapshot(), clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Shot" })
+        XCTAssertEqual(scene.animationCurves(clipID: clip.id).first { $0.owner == ball.id.rawValue }?.keys.map(\.tick), [0, clip.tick(atFrame: 30)])
+        XCTAssertEqual(clip.action?.markers.map(\.tick), [clip.tick(atFrame: 31)])
+        let later = try await build(#"[{"op":"marker.edit","clipID":"Shot","operation":"remove","markerID":"Land"},{"op":"clip.set","clipID":"Shot","name":"Bounce"}]"#)
+        XCTAssertFalse(later.failed, "\(later.reply)")
+    }
+
     func testCollectionsAndCopiesWorkByName() async throws {
         let answer = try await build("""
         [{"op":"collection.add","name":"House"},{"op":"collection.add","name":"Roof","parentCollectionID":"House"},
@@ -65,6 +83,46 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertTrue("\(modifier.kind)".contains(hole.id.uuidString), "\(modifier.kind)")
     }
 
+    func testARefusedStepNamesItsObject() async throws {
+        let made = try await build(#"[{"op":"object.add","name":"Mast","primitive":"cube"}]"#)
+        XCTAssertFalse(made.failed)
+        let scene = await host.readSnapshot(), mast = try XCTUnwrap(scene.objects.values.first { $0.name == "Mast" }).id.uuidString
+        for (steps, words) in [
+            (#"[{"op":"object.transform","id":"Mast","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.transform","id":"\#(mast)","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.transform","id":"\#(mast.uppercased())","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.add","name":"Sail","primitive":"cube"},{"op":"object.transform","id":"Sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Sail'"),
+            (#"[{"op":"object.add","id":"sail","name":"Top Sail","primitive":"cube"},{"op":"object.transform","id":"sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Top Sail'"),
+            (#"[{"op":"object.rename","id":"Mast"}]"#, "Step 1, object.rename of 'Mast'"),
+            (#"[{"op":"object.add","name":"Flag","primitive":"flag"}]"#, "Step 1, object.add of 'Flag'")
+        ] {
+            let answer = try await build(steps)
+            XCTAssertTrue(answer.failed)
+            XCTAssertTrue(answer.reply["message"]?.stringValue?.hasPrefix(words) == true, "\(answer.reply)")
+            XCTAssertFalse(answer.reply["message"]?.stringValue?.contains("(command ") == true, "\(answer.reply)")
+        }
+    }
+
+    func testOneUnknownCommandDoesNotHideTheOthers() async throws {
+        func look(_ names: String) async throws -> (reply: [String: JSONValue], failed: Bool) {
+            let given = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(#"{"names":\#(names)}"#.utf8)).objectValue)
+            let result = await tools.callTool(name: "build_commands", arguments: given)
+            guard case .text(let text)? = result.content.first else { return ([:], result.isError) }
+            return (try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)).objectValue ?? [:], result.isError)
+        }
+        let some = try await look(#"["object.add","object.tranform","mesh.transform","xyzzy"]"#)
+        XCTAssertFalse(some.failed)
+        XCTAssertEqual(some.reply["commands"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }, ["object.add"])
+        let unknown = (some.reply["unknown"]?.arrayValue ?? []).compactMap(\.objectValue)
+        XCTAssertEqual(unknown.map { $0["name"]?.stringValue }, ["object.tranform", "mesh.transform", "xyzzy"])
+        XCTAssertEqual(unknown.first?["closest"], .array([.string("object.transform")]))
+        XCTAssertTrue(unknown[1]["closest"]?.arrayValue?.contains(.string("object.transform")) == true, "\(unknown)")
+        XCTAssertEqual(unknown.last?["closest"], .array([]))
+        let none = try await look(#"["object.tranform"]"#)
+        XCTAssertTrue(none.failed)
+        XCTAssertTrue(none.reply["suggestedAction"]?.stringValue?.contains("object.transform") == true, "\(none.reply)")
+    }
+
     func testARefusedStepChangesNothingAndSaysWhich() async throws {
         let before = await host.readSnapshot()
         for (steps, code) in [
@@ -84,7 +142,11 @@ final class BuildStepsTests: XCTestCase {
     }
 
     func testTwoThingsWithOneNameAreNotGuessed() async throws {
-        for _ in 0..<2 { _ = try await build(#"[{"op":"object.add","name":"Twin","primitive":"cube"}]"#) }
+        // New things count on, but a person or an agent can still give a name that is taken.
+        let made = try await build(#"[{"op":"object.add","name":"Twin","primitive":"cube"},{"op":"object.add","name":"Other","primitive":"cube"},{"op":"object.rename","id":"Other","name":"Twin"}]"#)
+        XCTAssertFalse(made.failed, "\(made.reply)")
+        let scene = await host.readSnapshot()
+        XCTAssertEqual(scene.objects.values.filter { $0.name == "Twin" }.count, 2)
         let answer = try await build(#"[{"op":"object.rename","id":"Twin","name":"One"}]"#)
         XCTAssertEqual(answer.reply["code"]?.stringValue, "AMBIGUOUS_NAME")
     }

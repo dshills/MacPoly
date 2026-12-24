@@ -261,6 +261,8 @@ public struct MeshEditResult: Sendable {
     public let mesh: MeshHandle
     public let remap: MeshRemapTable
     public let diagnostics: [DiagnosticItem]
+    /// What differs from the choices that were made, although the edit worked.
+    public var notes: [String] { diagnostics.filter { $0.severity == .info }.map(\.message) }
 }
 
 public struct MeshPreflightResult: Sendable, Hashable {
@@ -847,7 +849,11 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         if let known = cachedSplitLock.withLock({ $0 }) { return known }
         var split: MeshHandle?
         if faces.contains(where: { $0.cornerCount > 3 }), case .success(let result) = commitTriangulate(),
-           result.mesh.vertices.elementsEqual(vertices, by: { $0.id == $1.id }) { split = result.mesh }
+           result.mesh.vertices.elementsEqual(vertices, by: { $0.id == $1.id }) {
+            // The lines of a selection show the faces that the model really has, in every frame.
+            pg_mesh_hide_added_edges(result.mesh.rawRef, rawRef)
+            split = result.mesh
+        }
         cachedSplitLock.withLock { [split] in $0 = .some(split) }
         return split
     }
@@ -1672,7 +1678,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     // MARK: - Modifiers (GEO-03)
 
-    private static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
+    static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
         MeshPreflightResult(
             status: MeshStatus(pgStatus: pf.status),
             estimatedVertices: pf.estimatedVertices,
@@ -2599,6 +2605,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         guard status == PG_OK, let moved else { return nil }
         return MeshHandle(takingOwnership: moved)
     }
+
+    /// `deformed`, in triangles where a larger face folds over itself.
+    public func bent(to positions: [SIMD3<Double>]) -> MeshHandle? { deformed(to: positions) ?? splitForBending()?.deformed(to: positions) }
 
     /// Computes area-weighted smooth vertex normals across all vertices in index order.
     private func computeSmoothVertexNormals() -> ([SIMD3<Double>], [SIMD3<Double>]) {

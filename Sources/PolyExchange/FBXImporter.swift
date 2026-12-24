@@ -66,6 +66,8 @@ public struct FBXImporter {
     /// Cameras and lights by node.
     var aims = [Int: Aim]()
     var opticsLosses = [String: [String]]()
+    /// Cameras with depth of field, but without an f-stop.
+    var unmeasured = [String]()
     private var geometries = [Int64: FBXGeometry]()
     private var meshes = [MeshKey: FBXGeometry.Built]()
     private var materials = [MaterialKey: MaterialID]()
@@ -411,6 +413,8 @@ public struct FBXImporter {
                 } else {
                     try fill(&object, geometry, node: carrier, world: worlds[index]!)
                 }
+            } else if let patch = file.linked(to: node.model.id, kind: "Geometry", type: "NurbsSurface").first {
+                try fill(&object, patch, node: index)
             }
             var lamp: SceneObject?
             if let attribute = optics(node) {
@@ -492,12 +496,14 @@ public struct FBXImporter {
                 for (point, delta) in zip(shape.points, shape.deltas) where delta != .zero {
                     for vertex in copies[point] ?? [] { deltas[vertices[vertex], default: .zero] += linear * delta }
                 }
-                let value = ShapeKey(name: keys.allocate(shape.name, fallback: "Shape"), weight: shape.weight, vertexDeltas: deltas)
-                if shape.weight < -1e-6 || shape.weight > 1 + 1e-6 { outside.append(shape.name) }
+                var value = ShapeKey(name: keys.allocate(shape.name, fallback: "Shape"), vertexDeltas: deltas)
+                if abs(shape.weight) > 1e-6, abs(shape.weight - 1) > 1e-6 { value.widen(toInclude: shape.weight) }
+                value.weight = value.limited(shape.weight)
+                if !ShapeKey.limits.contains(shape.weight) { outside.append(shape.name) }
                 data.shapeKeys.append(value)
                 shapeTargets[shape.channel, default: []].append((object.id, value.id, shape.full))
             }
-            if !outside.isEmpty { note("Shape keys work from 0 to 100 percent. \(Self.list(outside)) on ‘\(model.name)’ went further and was limited.") }
+            if !outside.isEmpty { note("Shape keys work from -1000 to 1000 percent. \(Self.list(outside)) on ‘\(model.name)’ went further and was limited.") }
         }
 
         if let skin {
@@ -545,7 +551,7 @@ public struct FBXImporter {
         }
     }
 
-    private mutating func material(_ source: FBXDocument.Object, mesh: MeshHandle) throws -> MaterialID {
+    mutating func material(_ source: FBXDocument.Object, mesh: MeshHandle) throws -> MaterialID {
         var textures = [Slot: FBXDocument.Object](), ignored = Set<String>()
         for link in file.children[source.id] ?? [] {
             guard let property = link.property, var texture = file.objects[link.id], ["Texture", "LayeredTexture"].contains(texture.kind) else { continue }
@@ -650,11 +656,16 @@ public struct FBXImporter {
         for (index, node) in nodes.enumerated() {
             let attributes = file.linked(to: node.model.id, kind: "NodeAttribute").map(\.type)
             if aims[index] == nil, attributes.contains(where: { $0 == "Camera" || $0 == "Light" }) || ["Camera", "Light"].contains(node.model.type) { empties.append(node.model.name) }
-            let other = file.linked(to: node.model.id, kind: "Geometry").filter { $0.type != "Mesh" && $0.type != "Shape" }
+            // The first patch of an object without a mesh came in. fill() names the ones it could not read.
+            var patches = node.geometry == nil ? 1 : 0
+            let other = file.linked(to: node.model.id, kind: "Geometry").filter { shape in
+                if shape.type == "NurbsSurface", patches > 0 { patches -= 1; return false }
+                return shape.type != "Mesh" && shape.type != "Shape"
+            }
             if !other.isEmpty { shapes.append(node.model.name) }
         }
         if !empties.isEmpty { note("Cameras and lights without settings came in as empty objects: \(Self.list(empties)).") }
-        if !shapes.isEmpty { note("Curves and NURBS surfaces were left out: \(Self.list(shapes)).") }
+        if !shapes.isEmpty { note("Curves, trimmed surfaces and extra surfaces were left out: \(Self.list(shapes)).") }
         if options.staticOnly {
             if file.objects.values.contains(where: { $0.kind == "Deformer" || $0.kind == "AnimationStack" }) {
                 note("Skeletons, shape keys and clips were left out because this is a static import.")

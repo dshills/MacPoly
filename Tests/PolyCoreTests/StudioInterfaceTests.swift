@@ -22,6 +22,16 @@ final class StudioInterfaceTests: XCTestCase {
         }
     }
 
+    /// Somebody who never worked with bones is told the next step in every state.
+    func testGuideLeadsAnObjectOntoABone() {
+        XCTAssertTrue(guide { $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
+        XCTAssertTrue(guide { $0.workspace = .animate; $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
+        XCTAssertFalse(guide { $0.subject = .mesh }.contains("Attach to Bone"), "Without a character there is nothing to attach to.")
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.boneFor = "“Sword”" }, ["Click the bone that should hold “Sword”", "Cancel"])
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true; $0.frame = 24 }.last, "Let Go at Frame 24")
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false; $0.frame = 6 }.last, "Pick Up at Frame 6")
+    }
+
     func testGuideFollowsTheArtist() {
         XCTAssertTrue(guide { $0.sceneIsEmpty = true }[0].contains("Choose Add"))
         XCTAssertTrue(guide { $0.subject = .mesh; $0.tool = "Rotate" }[0].contains("rings"))
@@ -62,9 +72,20 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.mode = .sculpt }[0].contains("Drag on the surface"))
     }
 
+    func testAToolWithoutANumberDoesNotAskForOne() {
+        let intersect = guide { $0.toolPreview = "Intersect"; $0.toolTakesValue = false; $0.toolHasChoices = true }
+        XCTAssertEqual(intersect, ["Choose what Intersect does in the panel", "Apply", "Cancel"])
+        let collapse = guide { $0.toolPreview = "Collapse"; $0.toolTakesValue = false }
+        XCTAssertEqual(collapse.first, "This is what Collapse does")
+    }
+
     func testCountsReadAsSentences() {
+        XCTAssertEqual(StudioGuide.count(1, "edge"), "1 edge")
+        XCTAssertEqual(StudioGuide.count(6, "edge"), "6 edges")
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))
+        XCTAssertFalse(StudioGuide.countText(objects: 2, faces: 131, edited: 131).contains("modifiers"))
+        XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 400, edited: 131).hasSuffix("400 faces (131 before modifiers)"))
     }
 
     /// Chosen buttons are filled with the accent color, so its label has to be readable in every appearance.

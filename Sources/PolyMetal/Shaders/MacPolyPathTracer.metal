@@ -50,7 +50,13 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -75,6 +81,259 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
     }
     if (binding.x == 0xfffffffeu || slice == 0xffffffffu) return float4(1, 0, 1, 1);
     return image.sample(state, uv, slice, level(0.0f));
+}
+
+// MARK: Real size
+// A material with a real size is laid over the object in meters, from the three
+// sides, instead of along its UV map. The record sits in the tile table and
+// closure.w holds its index plus one, so ordinary materials never come here.
+struct RealSize {
+    float meters;
+    uint way, count, along, flags;   // way: 0 tile, 1 blend, 2 lanes, 3 courses
+    float3 extent;
+    float unwrapped, turn;
+};
+
+struct RealSurface {
+    float4 color;
+    float3 packed;
+    float3 slope;    // how the relief leans, along the surface
+    float spread;    // relief too small to see at this distance
+    float3 across;   // across brushed lines and threads, where shine spreads widest
+};
+
+constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u;
+
+inline RealSize realSize(float4 closure, device const uint2* tiles) {
+    device const uint2* r = tiles + (uint(closure.w) - 1u);
+    RealSize s;
+    s.meters = as_type<float>(r[0].x);
+    s.way = r[0].y & 0xFu;
+    s.flags = (r[0].y >> 4u) & 0xFu;
+    s.count = max((r[0].y >> 8u) & 0xFFFu, 1u);
+    s.along = max(r[0].y >> 20u, 1u);
+    s.extent = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
+    s.unwrapped = as_type<float>(r[2].y);
+    s.turn = as_type<float>(r[3].x);
+    return s;
+}
+
+inline uint3 realHash(int2 cell) {
+    uint3 v = uint3(uint(cell.x), uint(cell.y), 0x9E3779B9u);
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+inline float realNoise(float2 p) {
+    float2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0f - 2.0f * f);
+    int2 c = int2(cell);
+    float4 h = float4(realHash(c).x, realHash(c + int2(1, 0)).x, realHash(c + int2(0, 1)).x, realHash(c + 1).x) / 4294967295.0f;
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y) * 2.0f - 1.0f;
+}
+
+// Up to three places in the picture whose mix stands for one place on the
+// wall, so that no knot, stain or stone comes back at a regular distance.
+inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float* weights,
+                      thread float& joint) {
+    joint = 1e9f;
+    places[0] = p;
+    weights[0] = 1.0f;
+    if (s.way == 1u) {
+        float2 g = p * 2.6f;
+        float2 skew = float2(g.x - 0.57735027f * g.y, 1.15470054f * g.y);
+        float2 base = floor(skew);
+        float3 b = float3(skew - base, 0.0f);
+        b.z = 1.0f - b.x - b.y;
+        bool up = b.z > 0.0f;
+        int2 c = int2(base);
+        int2 cells[3] = { up ? c : c + 1, up ? c + int2(0, 1) : c + int2(1, 0), up ? c + int2(1, 0) : c + int2(0, 1) };
+        float3 w = up ? float3(b.z, b.y, b.x) : float3(-b.z, 1.0f - b.y, 1.0f - b.x);
+        w = pow(max(w, 0.0f), 6.0f);
+        w /= w.x + w.y + w.z;
+        for (int i = 0; i < 3; ++i) {
+            places[i] = p + float2(realHash(cells[i]).xy) / 4294967295.0f;
+            weights[i] = w[i];
+        }
+        return 3;
+    }
+    if (s.way == 2u) {
+        float lane = floor(p.x * float(s.count));
+        // Each lane is a row of boards, end to end. Every board comes from another place.
+        float along = p.y + float(realHash(int2(int(lane), 71)).y) / 4294967295.0f;
+        float board = floor(along);
+        uint3 h = realHash(int2(int(lane), int(board) + 4099));
+        joint = min(along - board, board + 1.0f - along) * s.meters;
+        places[0] = float2((p.x * float(s.count) - lane + float(h.x % s.count)) / float(s.count),
+                           along + float(h.y) / 4294967295.0f);
+    } else if (s.way == 3u) {
+        // Every second course is shifted by half a brick, so a course only
+        // trades places with one of the same kind.
+        float row = floor(p.y * float(s.count));
+        uint3 h = realHash(int2(int(row), 72));
+        uint odd = uint(int(row)) & 1u;
+        uint source = s.count > 1u ? (h.x % (s.count / 2u)) * 2u + odd : 0u;
+        places[0] = float2(p.x + float(h.y % s.along) / float(s.along),
+                           (p.y * float(s.count) - row + float(source)) / float(s.count));
+    }
+    return 1;
+}
+
+// pick < 0 mixes every place, as the live view does. The path tracer passes a
+// random number and reads a single place, which averages to the same picture.
+inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
+                               texture2d_array<float> colorImage, texture2d_array<float> packedImage,
+                               texture2d_array<float> normalImage,
+                               float3 p, float3 px, float3 py, float3 n, float3x3 frame, float3 scale,
+                               float2 uv, float2 ux, float2 uy, float3 uvT, float3 uvB, float pick) {
+    constexpr sampler image(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    RealSurface out;
+    out.color = float4(0.0f);
+    out.packed = float3(0.0f);
+    out.slope = float3(0.0f);
+    out.spread = 0.0f;
+    out.across = float3(0.0f);
+    float3 sides = float3(1.0f, 0.0f, 0.0f);
+    bool unwrapped = (s.flags & kRealUnwrapped) != 0u;
+    if (!unwrapped) {
+        sides = pow(abs(n), 8.0f);
+        sides /= max(sides.x + sides.y + sides.z, 1e-12f);
+        sides = max(sides - 0.08f, 0.0f);
+        sides /= max(sides.x + sides.y + sides.z, 1e-12f);
+        if (pick >= 0.0f) {
+            // Reuse what is left of the random number for the next choice.
+            if (pick < sides.x) { pick /= sides.x; sides = float3(1, 0, 0); }
+            else if (pick < sides.x + sides.y) { pick = (pick - sides.x) / sides.y; sides = float3(0, 1, 0); }
+            else { pick = (pick - sides.x - sides.y) / max(sides.z, 1e-6f); sides = float3(0, 0, 1); }
+        }
+    }
+    float cosT = cos(s.turn), sinT = sin(s.turn);
+    float3 size = s.extent * scale;
+    float3 normalSum = float3(0.0f);
+    for (int side = 0; side < 3; ++side) {
+        float share = sides[side];
+        if (share <= 0.0f) continue;
+        float2 q, dx, dy;
+        float3 T, B;
+        if (unwrapped) {
+            q = uv * s.unwrapped; dx = ux * s.unwrapped; dy = uy * s.unwrapped;
+            T = uvT; B = uvB;
+        } else {
+            // Down the picture is down the wall. On top, it is toward the front.
+            int a = side == 0 ? 2 : 0, b = side == 1 ? 2 : 1;
+            float down = side == 1 ? 1.0f : -1.0f;
+            q = float2(p[a], p[b] * down); dx = float2(px[a], px[b] * down); dy = float2(py[a], py[b] * down);
+            T = frame[a]; B = frame[b] * down;
+            if ((s.flags & kRealGrain) != 0u && size[a] > size[b] * 1.05f) {
+                q = float2(q.y, -q.x); dx = float2(dx.y, -dx.x); dy = float2(dy.y, -dy.x);
+                float3 old = T; T = B; B = -old;
+            }
+            q += float(side) * float2(3.17f, 7.31f);
+        }
+        float2x2 turn = float2x2(float2(cosT, -sinT), float2(sinT, cosT));
+        q = turn * q; dx = turn * dx; dy = turn * dy;
+        float3 oldT = T;
+        T = oldT * cosT + B * sinT;
+        B = B * cosT - oldT * sinT;
+
+        float2 places[3];
+        float weights[3];
+        float joint;
+        int number = realPlaces(s, q / s.meters, places, weights, joint);
+        if (pick >= 0.0f && number > 1) {
+            int chosen = pick < weights[0] ? 0 : pick < weights[0] + weights[1] ? 1 : 2;
+            places[0] = places[chosen];
+            weights[0] = 1.0f;
+            number = 1;
+        }
+        float2 gx = dx / s.meters, gy = dy / s.meters;
+        float2 lean = float2(0.0f);
+        for (int i = 0; i < number; ++i) {
+            float w = weights[i] * share;
+            if (w < 0.004f) continue;
+            if (maps.base.w != 0xffffffffu)
+                out.color += w * colorImage.sample(image, places[i], maps.base.w, gradient2d(gx, gy));
+            if (maps.combined.w != 0xffffffffu)
+                out.packed += w * packedImage.sample(image, places[i], maps.combined.w, gradient2d(gx, gy)).rgb;
+            if (maps.normal.w != 0xffffffffu) {
+                float3 t = normalImage.sample(image, places[i], maps.normal.w, gradient2d(gx, gy)).xyz * 2.0f - 1.0f;
+                out.spread += w * max(0.98f - length(t), 0.0f);
+                lean += w * t.xy / max(t.z, 0.2f);
+            }
+            normalSum.x += w;
+        }
+
+        // Closer than the picture has pixels, fine pores or fibers take over.
+        float seen = max(length(dx), length(dy));
+        float texel = s.meters / float(max(colorImage.get_width(), 1u));
+        float close = saturate(log2(texel / max(seen, 1e-9f)) * 0.5f);
+        if (close > 0.0f) {
+            float2 fine = q / (texel * 1.7f);
+            if ((s.flags & kRealGrain) != 0u) fine.y *= 0.08f;
+            float2 e = float2(0.0f);
+            float tone = 0.0f, size2 = 1.0f, power = 1.0f;
+            for (int octave = 0; octave < 3; ++octave) {
+                float2 at = fine * size2;
+                float h = realNoise(at);
+                e += power * (float2(realNoise(at + float2(0.35f, 0.0f)), realNoise(at + float2(0.0f, 0.35f))) - h);
+                tone += power * h;
+                size2 *= 2.17f; power *= 0.6f;
+            }
+            if ((s.flags & kRealGrain) != 0u) e.y *= 0.08f;
+            float strength = close * saturate(out.packed.g / max(normalSum.x, 1e-4f));
+            lean -= share * e * 0.22f * strength;
+            out.color.rgb *= 1.0f + tone * 0.07f * strength;
+            out.packed.g *= 1.0f + tone * 0.06f * close;
+        }
+        if (joint < 0.1f) {
+            float width = 0.0011f, gap = (1.0f - smoothstep(0.0f, max(width, seen), joint)) * min(1.0f, width / max(seen, 1e-9f));
+            out.color.rgb *= 1.0f - 0.7f * gap * share;
+            out.packed.r *= 1.0f - 0.6f * gap * share;
+        }
+        // Slow changes over half a meter and more keep a large wall alive.
+        float slow = realNoise(q * 1.3f + 11.0f) * 0.6f + realNoise(q * 3.1f + 5.0f) * 0.4f;
+        out.color.rgb *= 1.0f + 0.05f * slow * share;
+        out.packed.g *= 1.0f + 0.05f * slow * share;
+        out.slope += T * lean.x + B * lean.y;
+        out.across += B * share;
+    }
+    float total = max(normalSum.x, 1e-4f);
+    out.color = maps.base.w != 0xffffffffu ? max(out.color / total, 0.0f) : float4(1.0f);
+    out.packed = maps.combined.w != 0xffffffffu ? saturate(out.packed / total) : float3(1.0f);
+    out.slope /= total;
+    out.spread /= total;
+    return out;
+}
+
+// Dust, dirt, marks, water and bare edges that lie over the pattern. `tint` holds their color, already multiplied
+// by its strength, and in w one minus half their metal. `film` holds roughness, its strength and the color's strength.
+struct RealCover { float4 tint; float3 film; };
+
+inline void realCoverRelief(thread RealSurface& r, RealCover c) {
+    float filled = 1.0f - 0.7f * c.film.g;
+    r.slope *= filled;
+    r.spread *= filled * filled;
+}
+
+inline void realCoverLook(RealCover c, thread float3& color, thread float& roughness, thread float& metal) {
+    color = color * (1.0f - c.film.b) + c.tint.rgb;
+    roughness = saturate(roughness * (1.0f - c.film.g) + c.film.r);
+    metal = saturate(metal * (1.0f - c.film.b) + 2.0f * (1.0f - c.tint.w));
+}
+
+inline float3 realNormal(RealSurface r, float3 N, float amount) {
+    float3 lean = (r.slope - N * dot(r.slope, N)) * amount;
+    return normalize(N + lean);
+}
+
+// Relief that has shrunk below a pixel still scatters light, so it moves into
+// the roughness instead of turning distant metal and stone into a mirror.
+inline float realRoughness(RealSurface r, float roughness, float amount) {
+    float a = roughness * roughness;
+    return min(sqrt(sqrt(a * a + 2.0f * r.spread * amount * amount)), 1.0f);
 }
 
 inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
@@ -682,6 +941,15 @@ inline float3 ptLinearToSRGB(float3 c) {
     );
 }
 
+// How far apart neighboring pixels look, in radians, or in meters without perspective.
+inline float ptPixelStep(constant PTFrameUniforms& params) {
+    float4 a = params.invViewProjMatrix * float4(0.0f, 0.0f, 1.0f, 1.0f);
+    float4 b = params.invViewProjMatrix * float4(0.0f, 2.0f / float(max(params.tileInfo.w, 1u)), 1.0f, 1.0f);
+    float3 pa = a.xyz / (abs(a.w) > 1e-6f ? a.w : 1.0f), pb = b.xyz / (abs(b.w) > 1e-6f ? b.w : 1.0f);
+    if (params.camForwardAndOrthoFlag.w > 0.5f) return length(pb - pa);
+    return length(normalize(pb) - normalize(pa));
+}
+
 inline float2 ptInterpolateHitUV(
     uint4 binding,
     device const float2* coordinates,
@@ -708,6 +976,15 @@ inline float2 ptInterpolateHitUV(
     float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
     float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
+}
+
+inline float4 ptPointColor(uint4 binding, device const float2* coordinates, PTSubmeshMeta sm, uint primitiveID,
+                           float2 bary, device const uint* indices) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    uint base = sm.indexOffset + primitiveID * 3u;
+    return pointColorAt(binding, indices[base], coordinates) * max(0.0f, 1.0f - bary.x - bary.y)
+         + pointColorAt(binding, indices[base + 1u], coordinates) * bary.x
+         + pointColorAt(binding, indices[base + 2u], coordinates) * bary.y;
 }
 
 // V3.8 Built-in 3D procedural surface patterns (exact parity with real-time Metal shader)
@@ -2840,6 +3117,93 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
     }
 }
 
+#if MACPOLY_VOLUMES
+// Light from every lamp that smoke at `position` scatters along a path that travels in `direction`. Surfaces and other
+// smoke on the way to a lamp shade it. At most sixteen lamps, eight cut-outs and `set.info.z` steps per volume.
+inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index, float3 position, float3 direction, bool calibrated,
+                           float nearRay, constant PTFrameUniforms& params, instance_acceleration_structure tlas,
+                           device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
+                           device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
+                           device const float2* coordinates, device const uint2* tiles,
+                           texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random) {
+    intersector<triangle_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle);
+    inter.force_opacity(forced_opacity::opaque);
+    inter.accept_any_intersection(params.hasAlphaMask == 0u);
+    float3 sum = float3(0.0f);
+    for (uint li = 0u; li < min(params.lightCount, 16u); ++li) {
+        if ((set.volumes[index].mask.x & (1u << li)) == 0u) continue;
+        PTLightUniform light = lights[li];
+        uint kind = uint(light.positionAndKind.w + 0.5f);
+        float power = light.colorAndIntensity.w;
+        if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
+        if (power <= 0.0f) continue;
+        float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f)), L = -axis;
+        float reach = 1e5f;
+        if (kind != 0u) {
+            float3 target = light.positionAndKind.xyz;
+            if (kind == 3u) {
+                float3 right, up;
+                ptAreaFrame(axis, light.spotParams.w, right, up);
+                float2 at = float2(smokeRandom(random), smokeRandom(random)) - 0.5f;
+                target += right * (at.x * light.spotParams.x) + up * (at.y * light.spotParams.y);
+            }
+            float3 offset = target - position;
+            float square = max(dot(offset, offset), 2.5e-3f), away = sqrt(square);
+            L = offset / away;
+            reach = max(away - 2.0f * nearRay, nearRay);
+            float cosine = dot(-L, axis);
+            power /= square;
+            if (kind == 3u) power *= max(cosine, 0.0f) * light.spotParams.x * light.spotParams.y;
+            if (kind == 2u) {
+                power *= light.spotParams.x > light.spotParams.y + 1e-5f ? smoothstep(light.spotParams.y, light.spotParams.x, cosine)
+                                                                          : (cosine >= light.spotParams.y ? 1.0f : 0.0f);
+            }
+            if (light.directionAndRange.w > 0.0f) {
+                float q = away / light.directionAndRange.w, w = saturate(1.0f - q * q * q * q);
+                power *= w * w;
+            }
+        }
+        if (power <= 1e-7f) continue;
+        float3 through = float3(1.0f);
+        if (light.spotParams.z > 0.5f) {
+            if (params.hasGeometry != 0u) {
+                ray r;
+                r.origin = position;
+                r.direction = L;
+                r.min_distance = nearRay;
+                r.max_distance = reach;
+                for (uint step = 0u; step < 8u; ++step) {
+                    auto hit = inter.intersect(r, tlas, 0xFFu);
+                    if (hit.type != intersection_type::triangle) break;
+                    if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
+                    PTInstanceMeta inst = instances[hit.instance_id];
+                    PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
+                    PTMaterial mat = materials[sm.materialIndex];
+                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                        * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                    if (mat.baseColorTexIndex >= 0) {
+                        base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
+                            hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
+                    }
+                    float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x));
+                    if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
+                    else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
+                    else if (!calibrated && clear > 0.05f) {
+                        through *= sqrt(max(saturate(mix(float3(1.0f), base.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear)), float3(0.005f)));
+                    } else through = float3(0.0f);
+                    if (all(through < 0.01f)) { through = float3(0.0f); break; }
+                    r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                }
+            }
+            if (any(through > 0.0f)) through *= smokeThrough(set, density, position, L, reach, random);
+        }
+        sum += light.colorAndIntensity.rgb * through * (power * smokePhase(set.volumes[index].hot.w, dot(direction, L)));
+    }
+    return sum;
+}
+
+#endif
 kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
@@ -2868,6 +3232,11 @@ kernel void pathtrace_rows_kernel(
     texture2d_array<float, access::sample> normalArray [[texture(6)]],
     texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
     texture2d_array<float, access::sample> emissiveArray [[texture(8)]],
+#if MACPOLY_VOLUMES
+    constant SmokeSet& smokes [[buffer(26)]],
+    SmokeMaps smokeDensities [[texture(13)]],
+    SmokeMaps smokeHeats [[texture(29)]],
+#endif
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
@@ -2881,6 +3250,10 @@ kernel void pathtrace_rows_kernel(
     bool calibrated = params.passInfo.w != 0u;
     uint minAdaptiveSamples = calibrated ? 256u :
         ((params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u);
+#if MACPOLY_VOLUMES
+    // Samples that all miss thin smoke look finished. Stopping there would leave dark specks.
+    minAdaptiveSamples = 0xffffffffu;
+#endif
     const bool verifying = visibilityMode == 2u;
     const uint sample = params.sampleIndex + localPixel.z;
     const uint visibilityIndex = gid.y * params.width + gid.x;
@@ -3013,6 +3386,15 @@ kernel void pathtrace_rows_kernel(
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
+    float travelled = 0.0f;
+#if MACPOLY_VOLUMES
+    // A stream of its own keeps the draws of surfaces, which the visibility check repeats, in their places.
+    uint smokeState = pcgHash(rng ^ 0x5b0c3a71u);
+    // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
+    int smokeIndex = -1;
+    float smokeDistance = 0.0f;
+    float3 smokePlace = float3(0.0f), smokeWay = float3(0.0f), smokeWeight = float3(0.0f);
+#endif
     for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u;) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
@@ -3054,7 +3436,8 @@ kernel void pathtrace_rows_kernel(
                     sm = submeshes[inst.submeshBaseIndex + geomIdx];
                 }
                 mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst);
+                mat.baseColor *= ptInstanceColor(inst)
+                    * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                 if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                     float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -3075,11 +3458,34 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+#if MACPOLY_VOLUMES
+        float clearDistance = didHit ? hit.distance : 1e6f;
+        if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
+            SmokeHit event = smokeTravel(smokes, smokeDensities, smokeHeats, rayOrigin, rayDir, clearDistance, smokeState);
+            if (any(event.glow > 0.0f)) {
+                float3 value = throughput * event.glow;
+                radiance += ptIndirect(value, bounce == 0u ? 0.0f : indirectLimit, survival);
+                if (bounce == 0u) layers.volume += value;
+            }
+            if (event.index >= 0) {
+                smokeIndex = event.index;
+                smokeDistance = event.distance;
+                smokePlace = rayOrigin + rayDir * event.distance;
+                smokeWay = rayDir;
+                smokeWeight = throughput;
+                clearDistance = event.distance;
+            }
+        }
+#endif
         if (transmissionMask != 0u) {
             // Only score refraction here. Reflection and diffuse are already
             // estimated by the next-event sampler at the previous surface.
+#if MACPOLY_VOLUMES
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, params.lightCount, transmissionMask);
+#else
             float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
                                                    lights, params.lightCount, transmissionMask);
+#endif
             float3 value = throughput * incoming;
             radiance += bounce == 1u ? value : ptIndirect(value, indirectLimit, survival);
             if (bounce == 1u) {
@@ -3119,6 +3525,45 @@ kernel void pathtrace_rows_kernel(
             visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
         }
 
+#if MACPOLY_VOLUMES
+        // A volume needs no surface, so this comes before the ray counts as a miss.
+#define PT_SCATTER_IN_SMOKE { \
+            float limit = bounce == 0u ? 0.0f : indirectLimit; \
+            throughput = smokeWeight * smokes.volumes[smokeIndex].color.rgb; \
+            if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) { \
+                float haze = ptComputeHeightFogFactor(smokePlace - smokeWay * smokeDistance, smokeWay, smokeDistance, \
+                                                      params.fogColorAndDensity, params.fogHeightParams); \
+                float3 value = smokeWeight * params.fogColorAndDensity.rgb * haze; \
+                radiance += ptIndirect(value, limit, survival); \
+                if (bounce == 0u) layers.volume += value; \
+                throughput *= 1.0f - haze; \
+            } \
+            if (limit > 0.0f && bounce >= 2u) { \
+                float peak = max(throughput.x, max(throughput.y, throughput.z)); \
+                survival = min(survival, sqrt(survival * peak * rouletteEta)); \
+            } \
+            float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, calibrated, nearRay, params, tlas, \
+                vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, texSampler, smokeState); \
+            radiance += ptIndirect(lit, limit, survival); \
+            if (bounce == 0u) layers.volume += lit; \
+            float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta; \
+            if (peak <= 1e-5f) break; \
+            if (bounce >= (calibrated ? 2u : 3u)) { \
+                float chance = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f); \
+                if (smokeRandom(smokeState) > chance) break; \
+                throughput /= chance; \
+                if (indirectLimit > 0.0f) survival = min(1.0f, survival / chance); \
+            } \
+            if (calibrated) minAlpha = max(minAlpha, 0.4f); \
+            float2 turn = float2(smokeRandom(smokeState), smokeRandom(smokeState)); \
+            rayDir = smokeTurn(smokeWay, smokes.volumes[smokeIndex].hot.w, turn); \
+            rayOrigin = smokePlace; \
+            smokeIndex = -1; \
+            ++bounce; \
+            continue; \
+        }
+        if (smokeIndex >= 0 && (bounce > 0u || !didHit || portal)) PT_SCATTER_IN_SMOKE
+#endif
         if (portal) break; // crossing budget exhausted, opaque black
         if (!didHit) {
             if (bounce == 0u) {
@@ -3150,6 +3595,8 @@ kernel void pathtrace_rows_kernel(
             }
             break;
         }
+
+        travelled += hit.distance;
 
         // Fetch hit triangle vertices and interpolate attributes
         uint triBase = sm.indexOffset + hit.primitive_id * 3u;
@@ -3194,8 +3641,48 @@ kernel void pathtrace_rows_kernel(
             N = Ng;
         }
 
+        const bool sized = mat.maps.closure.w > 0.0f;
+        RealSurface real;
+        RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
+        bool covered = false;
+        if (sized) {
+            float3x3 model = float3x3(inst.modelMatrix[0].xyz, inst.modelMatrix[1].xyz, inst.modelMatrix[2].xyz);
+            float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
+            float3x3 axes = float3x3(model[0] / scale.x, model[1] / scale.y, model[2] / scale.z);
+            // Several samples share a pixel, so each may look a little closer.
+            float seen = isOrtho ? 0.7f * ptPixelStep(params) : 0.7f * ptPixelStep(params) * travelled;
+            if (bounce > 0u) seen += 0.02f * hit.distance;
+            float3 sideways = ptSafeNormalize(cross(Ng, V), axes[0]) * seen;
+            float3 away = cross(Ng, sideways) / max(abs(dot(Ng, V)), 0.125f);
+            float2 uvA = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            float2 e1 = float2(v1.positionAndU.w, v1.normalAndV.w) - float2(v0.positionAndU.w, v0.normalAndV.w);
+            float2 e2 = float2(v2.positionAndU.w, v2.normalAndV.w) - float2(v0.positionAndU.w, v0.normalAndV.w);
+            float det = e1.x * e2.y - e1.y * e2.x;
+            float turn = abs(det) > 1e-12f ? 1.0f / det : 0.0f;
+            float dense = seen * sqrt(abs(det) / max(length(cross(p1w - p0w, p2w - p0w)), 1e-12f));
+            const RealSize size = realSize(mat.maps.closure, tiles);
+            real = realSurface(size, mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
+                               localPos * scale, transpose(axes) * sideways, transpose(axes) * away,
+                               normalize(transpose(axes) * N), axes, scale, uvA, float2(dense, 0.0f), float2(0.0f, dense),
+                               ptSafeNormalize(((p1w - p0w) * e2.y - (p2w - p0w) * e1.y) * turn, axes[0]),
+                               ptSafeNormalize(((p2w - p0w) * e1.x - (p1w - p0w) * e2.x) * turn, axes[1]),
+                               min(rngNextFloat(rng), 0.999999f));
+            covered = (size.flags & kRealCovered) != 0u;
+            if (covered) {
+                cover.tint = sampleSurfaceMap(emissiveArray, texSampler,
+                    ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles);
+                cover.film = sampleSurfaceMap(occlusionArray, texSampler,
+                    ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.occlusion, tiles).rgb;
+                realCoverRelief(real, cover);
+            }
+            float3 mappedN = realNormal(real, N, max(mat.pbrParams.w, 0.0f));
+            if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) {
+                N = mappedN;
+            }
+        }
+
         // V1.8 Analytical triangle UV tangent frame + tangent-space normal map perturbation
-        if (mat.normalTexIndex >= 0) {
+        if (!sized && mat.normalTexIndex >= 0) {
             float2 uv0 = mapUV(mat.maps.normal, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
             float2 uv1 = mapUV(mat.maps.normal, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
             float2 uv2 = mapUV(mat.maps.normal, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
@@ -3226,12 +3713,12 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
-        float4 texSample = (mat.baseColorTexIndex >= 0)
+        float4 texSample = sized ? real.color : (mat.baseColorTexIndex >= 0)
             ? sampleSurfaceMap(baseColorArray, texSampler,
                 ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
-        if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
+        if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
             float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
             baseColor *= mix(1.0f, ao, saturate(mat.pbrParams.z));
@@ -3243,7 +3730,13 @@ kernel void pathtrace_rows_kernel(
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
-        if (mat.metallicRoughnessTexIndex >= 0) {
+        if (sized) {
+            roughness = clamp(realRoughness(real, roughness * real.packed.g, max(mat.pbrParams.w, 0.0f)), 0.02f, 1.0f);
+            metallic = saturate(metallic * real.packed.b);
+            realCoverLook(cover, baseColor, roughness, metallic);
+            baseColor = saturate(baseColor);
+            roughness = max(roughness, 0.02f);
+        } else if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
                 ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
@@ -3251,7 +3744,7 @@ kernel void pathtrace_rows_kernel(
         }
         float clearcoat = saturate(mat.coatTransParams.x);
         float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
-        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic);
+        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
         float ior = max(mat.coatTransParams.w, 1.01f);
         float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
         float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
@@ -3301,6 +3794,10 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+#if MACPOLY_VOLUMES
+        if (smokeIndex >= 0) PT_SCATTER_IN_SMOKE
+
+#endif
         // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium
         if (!calibrated && !frontFace && transmission > 1e-3f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
@@ -3324,7 +3821,7 @@ kernel void pathtrace_rows_kernel(
         float3 T, B;
         ptMakeOrthoBasis(N, T, B);
         if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
-            float3 direction = p1w - p0w;
+            float3 direction = sized ? real.across : p1w - p0w;
             T = ptSafeNormalize(direction - N * dot(N, direction), T);
             B = cross(N, T);
         }
@@ -3432,6 +3929,10 @@ kernel void pathtrace_rows_kernel(
                                 testRay.max_distance = t - 2.0f * nearRay;
                                 bool blocked = light.spotParams.z > 0.5f &&
                                     shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none;
+#if MACPOLY_VOLUMES
+                                if (!blocked && light.spotParams.z > 0.5f)
+                                    reflected *= smokeThrough(smokes, smokeDensities, shadowOrigin, R, testRay.max_distance, smokeState);
+#endif
                                 if (!blocked) {
                                     radiance += ptIndirect(reflected, limit, survival);
                                     if (bounce == 0u) layers.direct += reflected;
@@ -3502,6 +4003,10 @@ kernel void pathtrace_rows_kernel(
                     float termGlow = pow(saturate(1.0f - abs(NdotL)), 2.0f) * wrapDiff * 0.30f;
                     float3 sssContrib = (sssColor * backGlow + sssColor * baseColor * termGlow) / kPTPi;
                     float3 subsurface = throughput * sssContrib * lightColor * (intensity * attenuation);
+#if MACPOLY_VOLUMES
+                    if (light.spotParams.z > 0.5f)
+                        subsurface *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
+#endif
                     radiance += ptIndirect(subsurface, limit, survival);
                     if (bounce == 0u) { layers.direct += subsurface; layers.diffuse += subsurface; }
                     continue;
@@ -3546,7 +4051,8 @@ kernel void pathtrace_rows_kernel(
                                 break;
                             }
                             PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst);
+                            sMat.baseColor *= ptInstanceColor(sInst)
+                                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)
@@ -3612,6 +4118,10 @@ kernel void pathtrace_rows_kernel(
                     }
                 }
 
+#if MACPOLY_VOLUMES
+                if (!occluded && light.spotParams.z > 0.5f)
+                    shadowTransmittance *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
+#endif
                 if (!occluded || (record && bounce == 0u)) {
                     float3 diffuseBRDF;
                     float3 brdfNdotL = evaluateDirectBRDF(

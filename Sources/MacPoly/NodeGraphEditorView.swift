@@ -7,8 +7,11 @@ import PolyEvaluation
 // MARK: - Socket Descriptor & Layout Metrics
 
 private struct NodeSocketDescriptor: Hashable, Sendable {
+    /// What links use. A group's port keeps it when it is renamed.
     let name: String
     let type: NodeSocketType
+    var title: String?
+    var label: String { title ?? name }
 }
 
 private enum NodeCardMetrics {
@@ -35,6 +38,16 @@ private enum NodeCardMetrics {
         let y: CGFloat = headerHeight + bodyTopPadding + (CGFloat(rowIndex) + 0.5) * socketRowHeight
         return CGPoint(x: x, y: y)
     }
+
+    static func geometryInputs(of node: GeometryNode, in graph: GeometryNodeGraph) -> [NodeSocketDescriptor] {
+        node.kind == .group || node.ports != nil ? graph.inputPorts(of: node).map(descriptor) : geometryInputs(for: node.kind)
+    }
+
+    static func geometryOutputs(of node: GeometryNode, in graph: GeometryNodeGraph) -> [NodeSocketDescriptor] {
+        node.kind == .group || node.ports != nil ? graph.outputPorts(of: node).map(descriptor) : geometryOutputs(for: node.kind)
+    }
+
+    private static func descriptor(_ port: GeometryGroupPort) -> NodeSocketDescriptor { .init(name: port.id, type: port.type, title: port.name) }
 
     static func geometryInputs(for kind: GeometryNodeKind) -> [NodeSocketDescriptor] {
         switch kind {
@@ -83,6 +96,8 @@ private enum NodeCardMetrics {
         switch kind {
         case .groupInput, .groupOutput:
             return Color(red: 0.20, green: 0.42, blue: 0.56)
+        case .group:
+            return Color(red: 0.22, green: 0.50, blue: 0.30)
         case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline:
             return Color(red: 0.16, green: 0.52, blue: 0.68)
         case .distributePointsOnFaces, .instanceOnPoints, .hairStrands:
@@ -105,6 +120,7 @@ private struct PendingWireSource: Equatable {
     let nodeID: NodeID
     let nodeName: String
     let socketName: String
+    var label = ""
     let socketType: NodeSocketType
 }
 
@@ -134,6 +150,7 @@ public struct NodeGraphEditorView: View {
 
     @State private var fieldEditorNode: GeometryNode?
     @State private var showingNodeMenu = false
+    @State private var session = GeometryNodeSession.first()
 
     // Cached GeometryNodeEvaluator badge telemetry (refreshed only on revision/selection change, never during pan/zoom)
     @State private var livePlacementHashHex: String? = nil
@@ -160,7 +177,17 @@ public struct NodeGraphEditorView: View {
     }
 
     private var activeGeometryGraph: GeometryNodeGraph? {
-        activeMeshObject?.kind.meshData?.geometryGraph
+        openGroup?.graph
+    }
+
+    /// The object's graph, or the group that is open in it.
+    private var openGroup: GeometryOpenGroup? {
+        activeMeshObject?.kind.meshData?.geometryGraph.map { GeometryOpenGroup(root: $0, path: session.path) }
+    }
+
+    /// Puts what the canvas shows back where it belongs.
+    private func save(_ graph: GeometryNodeGraph, for objectID: ObjectID, moving: Bool = false) {
+        editorState.changeGeometryGraph(openGroup?.rooted(graph) ?? graph, for: objectID, moving: moving)
     }
 
     private var currentCycleError: NodeGraphCycleError? {
@@ -195,7 +222,14 @@ public struct NodeGraphEditorView: View {
                 Divider()
             }
 
-            ZStack(alignment: .bottomLeading) {
+            if let object = activeMeshObject, let open = openGroup, !open.levels.isEmpty {
+                GeometryGroupPathBar(editor: editorState, object: object, open: open) { level in show(Array(open.path.prefix(level))) }
+                    save: { save($0, for: object.id, moving: $1) }
+                Divider()
+            }
+
+            // As an overlay, so that a tall card cannot push the panel over what is below it.
+            Color.clear.overlay(alignment: .bottomLeading) { ZStack(alignment: .bottomLeading) {
                 if useNodeList {
                     nodeList
                 } else {
@@ -208,7 +242,7 @@ public struct NodeGraphEditorView: View {
                         Circle()
                             .fill(NodeCardMetrics.color(for: wire.socketType))
                             .frame(width: 8, height: 8)
-                        Text("Connecting \(wire.nodeName).\(wire.socketName) — click an input socket or press Cancel")
+                        Text("Connecting \(wire.nodeName).\(wire.label.isEmpty ? wire.socketName : wire.label) — click an input socket or press Cancel")
                             .font(.caption2)
                         Button("Cancel") {
                             pendingWire = nil
@@ -224,18 +258,26 @@ public struct NodeGraphEditorView: View {
                     .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.75))
                     .padding(10)
                 }
-            }
+                if pendingWire == nil, !session.chosen.isEmpty, let graph = activeGeometryGraph, let object = activeMeshObject {
+                    GeometryChoiceBar(graph: graph, chosen: session.chosen, make: { makeGroup($0, on: object.id) }, open: openGroup(_:),
+                                      ungroup: { ungroup($0, on: object.id) }, remove: { _ = removeChosen() }, clear: { session.chosen = [] })
+                        .frame(maxWidth: .infinity).padding(.bottom, 10)
+                }
+            } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { session.canvas = $0 }
+            .background(MaterialDeleteKey(target: session.deleteTarget) { removeChosen() })
         }
         .background(Color(red: 0.082, green: 0.092, blue: 0.112))
         .sheet(item: $fieldEditorNode) { node in
             if let graph = activeGeometryGraph, let object = activeMeshObject,
                let meshID = object.kind.meshData?.meshID, let mesh = editorState.snapshot.meshes[meshID] {
-                FieldEditorView(editor: editorState, objectID: object.id, graph: graph, node: node, mesh: mesh)
+                FieldEditorView(editor: editorState, objectID: object.id, graph: graph, node: node, mesh: mesh, open: openGroup)
             }
         }
         .onAppear {
+            if !session.path.isEmpty { showAll() }
             refreshGeometryEvaluationTelemetry()
         }
         .onChange(of: editorState.nodeEditorMode) { _, _ in
@@ -244,6 +286,7 @@ public struct NodeGraphEditorView: View {
             refreshGeometryEvaluationTelemetry()
         }
         .onChange(of: editorState.selection.activeObjectID) { _, _ in
+            session.reset()
             pendingWire = nil
             attemptedCycleError = nil
             refreshGeometryEvaluationTelemetry()
@@ -252,7 +295,12 @@ public struct NodeGraphEditorView: View {
             if useNodeList && wire != nil { listFocused = true }
         }
         .onChange(of: editorState.snapshot.revision) { _, _ in
-            // Undo and external edits can remove a pending source socket.
+            // Undo and external edits can remove a pending source socket, a chosen node or the open group.
+            if let open = openGroup {
+                if open.path != session.path { session.path = open.path }
+                let known = session.chosen.intersection(open.graph.nodes.map(\.id))
+                if known != session.chosen { session.chosen = known }
+            } else { session.reset() }
             pendingWire = nil
             refreshGeometryEvaluationTelemetry()
         }
@@ -386,7 +434,13 @@ public struct NodeGraphEditorView: View {
             .disabled(activeMeshObject == nil)
             .help(activeMeshObject == nil ? "Select an object with geometry first." : "Browse or search every node.")
             .popover(isPresented: $showingNodeMenu, arrowEdge: .bottom) {
-                GeometryNodeMenu { kind in
+                GeometryNodeMenu(snapshot: editorState.snapshot, addGroup: { id, name in
+                    showingNodeMenu = false
+                    addGroup(id, named: name)
+                }, addEachPart: {
+                    showingNodeMenu = false
+                    addForEachPart()
+                }) { kind in
                     showingNodeMenu = false
                     addGeometryNode(kind: kind)
                 }
@@ -489,8 +543,15 @@ public struct NodeGraphEditorView: View {
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return "Missing node" }
             return "\(index + 1). \(rows[index].name)"
         }
+        func socket(_ id: NodeID, _ name: String) -> String {
+            guard let graph = activeGeometryGraph, let node = graph.nodes.first(where: { $0.id == id }) else { return name }
+            return (graph.inputPorts(of: node) + graph.outputPorts(of: node)).first { $0.id == name }?.name ?? name
+        }
         return HStack(spacing: 12) {
-            List(rows, id: \.id, selection: Binding(get: { current?.id }, set: { listedNode = $0 })) { item in
+            List(rows, id: \.id, selection: Binding(get: { session.chosen.isEmpty ? Set(current.map { [$0.id] } ?? []) : session.chosen }, set: { chosen in
+                listedNode = chosen.subtracting(session.chosen).first ?? chosen.first ?? listedNode
+                session.chosen = chosen
+            })) { item in
                 Text(title(item.id)).tag(item.id)
             }
             .frame(minWidth: 145, idealWidth: 200, maxWidth: 250)
@@ -511,7 +572,7 @@ public struct NodeGraphEditorView: View {
                             let wires = links.filter { $0.fromNodeID == current.id || $0.toNodeID == current.id }
                             if wires.isEmpty { Text("No links") }
                             ForEach(wires) { link in
-                                Text("\(title(link.fromNodeID)) · \(link.fromSocket) to \(title(link.toNodeID)) · \(link.toSocket)")
+                                Text("\(title(link.fromNodeID)) · \(socket(link.fromNodeID, link.fromSocket)) to \(title(link.toNodeID)) · \(socket(link.toNodeID, link.toSocket))")
                             }
                             Text("Choose an output, then a node and input. Escape cancels a wire. A linked input disconnects when no wire is pending.")
                                 .font(.callout)
@@ -560,13 +621,22 @@ public struct NodeGraphEditorView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 pendingWire = nil
+                session.deleteTarget.takeKeyboard()
+                if !session.isAdding { session.chosen = [] }
             }
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
+                        // With Shift, a drag draws a rectangle around nodes.
+                        if session.bandStart == nil, activePanDrag == .zero, session.deleteTarget.clickKeys.contains(.shift) { session.bandStart = session.chosen }
+                        if let before = session.bandStart { return choose(around: value, before: before) }
                         activePanDrag = value.translation
                     }
                     .onEnded { value in
+                        if session.bandStart != nil {
+                            (session.bandStart, session.band) = (nil, nil)
+                            return
+                        }
                         panOffset.width += value.translation.width
                         panOffset.height += value.translation.height
                         activePanDrag = .zero
@@ -606,6 +676,11 @@ public struct NodeGraphEditorView: View {
 
             case .shader: EmptyView()
             }
+
+            if let band = session.band {
+                Rectangle().fill(Color.accentColor.opacity(0.14)).overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
+                    .frame(width: band.width, height: band.height).offset(x: band.minX, y: band.minY).allowsHitTesting(false)
+            }
         }
         .coordinateSpace(name: "nodeGraphCanvas")
     }
@@ -621,8 +696,8 @@ public struct NodeGraphEditorView: View {
                 for link in graph.links {
                     guard let fromNode = nodeMap[link.fromNodeID],
                           let toNode = nodeMap[link.toNodeID] else { continue }
-                    let outputs = NodeCardMetrics.geometryOutputs(for: fromNode.kind)
-                    let inputs = NodeCardMetrics.geometryInputs(for: toNode.kind)
+                    let outputs = NodeCardMetrics.geometryOutputs(of: fromNode, in: graph)
+                    let inputs = NodeCardMetrics.geometryInputs(of: toNode, in: graph)
                     let outIdx = outputs.firstIndex(where: { $0.name == link.fromSocket }) ?? 0
                     let inIdx = inputs.firstIndex(where: { $0.name == link.toSocket }) ?? 0
                     let socketType = outputs.indices.contains(outIdx) ? outputs[outIdx].type : .geometry
@@ -668,7 +743,7 @@ public struct NodeGraphEditorView: View {
     }
 
     private func effectiveCanvasOrigin(nodeID: NodeID, base: SIMD2<Double>) -> SIMD2<Double> {
-        guard draggedNodeID == nodeID else { return base }
+        guard let draggedNodeID, draggedNodeID == nodeID || session.chosen.contains(draggedNodeID) && session.chosen.contains(nodeID) else { return base }
         return SIMD2<Double>(
             base.x + Double(draggedNodeScreenDelta.width / zoom),
             base.y + Double(draggedNodeScreenDelta.height / zoom)
@@ -711,8 +786,8 @@ public struct NodeGraphEditorView: View {
         objectID: ObjectID,
         isInCycle: Bool
     ) -> some View {
-        let inputs = NodeCardMetrics.geometryInputs(for: node.kind)
-        let outputs = NodeCardMetrics.geometryOutputs(for: node.kind)
+        let inputs = NodeCardMetrics.geometryInputs(of: node, in: graph)
+        let outputs = NodeCardMetrics.geometryOutputs(of: node, in: graph)
         let effectiveOrigin = effectiveCanvasOrigin(nodeID: node.id, base: node.canvasPosition)
         let screenX = CGFloat(effectiveOrigin.x) * zoom + totalPan.width
         let screenY = CGFloat(effectiveOrigin.y) * zoom + totalPan.height
@@ -737,6 +812,7 @@ public struct NodeGraphEditorView: View {
                     nodeID: node.id,
                     nodeName: node.name,
                     socketName: socket.name,
+                    label: socket.label,
                     socketType: socket.type
                 )
                 attemptedCycleError = nil
@@ -756,17 +832,21 @@ public struct NodeGraphEditorView: View {
                 }
             },
             onCommitDrag: { canvasDelta in
-                updateGeometryNode(nodeID: node.id, in: graph, objectID: objectID) { n in
-                    n.canvasPosition = SIMD2<Double>(
-                        (n.canvasPosition.x + canvasDelta.x).rounded(),
-                        (n.canvasPosition.y + canvasDelta.y).rounded()
+                // Chosen nodes move together.
+                let moved = session.chosen.contains(node.id) ? session.chosen : [node.id]
+                var copy = graph
+                for i in copy.nodes.indices where moved.contains(copy.nodes[i].id) {
+                    copy.nodes[i].canvasPosition = SIMD2<Double>(
+                        (copy.nodes[i].canvasPosition.x + canvasDelta.x).rounded(),
+                        (copy.nodes[i].canvasPosition.y + canvasDelta.y).rounded()
                     )
                 }
+                save(copy, for: objectID)
             },
             parametersBody: {
                 // Settings shown on the object are read and changed there, so the card shows what is in use.
                 geometryNodeParametersView(node: graph.applyingInputs().nodes.first { $0.id == node.id } ?? node, graph: graph, objectID: objectID)
-                GeometryOfferMenu(node: node, graph: graph) { editorState.setGeometryGraph($0, for: objectID) }
+                GeometryOfferMenu(node: node, graph: graph) { save($0, for: objectID) }
                     fail: { editorState.reportTransientError($0) }
                 if !node.kind.fieldOutputs.isEmpty {
                     Button {
@@ -777,14 +857,34 @@ public struct NodeGraphEditorView: View {
                     .controlSize(.small).environment(\.colorScheme, .dark)
                     .accessibilityIdentifier("macpoly.nodeEditor.openFields")
                 }
-                if node.kind.bypassSocket == "Geometry" && node.kind != .instanceOnPoints || node.kind.bypassSocket == "Curve" {
+                if node.kind == .group {
+                    GeometryEachPartControls(node: node, graph: graph, names: (openGroup?.root ?? graph).storedValueNames) { save($0, for: objectID) }
+                        fail: { editorState.reportTransientError($0) }
+                    let users = node.group.map { editorState.snapshot.objects(usingGeometryGroup: $0).count } ?? 0
+                    HStack {
+                        Button("Open Group") { openGroup(node.id) }.help("Edit the nodes inside. You can also double-click the title.")
+                            .accessibilityIdentifier("macpoly.nodeEditor.group.open")
+                        Spacer(minLength: 0)
+                        Text(users == 1 ? "1 object" : "\(users) objects").font(.system(size: 10)).foregroundStyle(.white.opacity(0.7))
+                            .help("Objects that use this group")
+                    }
+                    .controlSize(.small).environment(\.colorScheme, .dark)
+                }
+                if let ports = node.ports, !ports.isEmpty || node.kind == .groupInput {
+                    GeometryPortsEditor(side: node.kind == .groupInput ? .in : .out, graph: graph) { save($0, for: objectID) }
+                }
+                if node.kind == .groupOutput, graph.isGroupBody, graph.ports(.in).isEmpty {
+                    // The card of what goes in is not there until something does.
+                    GeometryPortsEditor(side: .in, graph: graph) { save($0, for: objectID) }
+                }
+                if node.kind == .group ? graph.canMute(node) : node.kind.bypassSocket == "Geometry" && node.kind != .instanceOnPoints || node.kind.bypassSocket == "Curve" {
                     Toggle("Mute", isOn: Binding(
                         get: { node.muted },
                         set: { enabled in
                             var draft = graph
                             do {
                                 try draft.editNode(node.id) { $0.muted = enabled }
-                                editorState.setGeometryGraph(draft, for: objectID)
+                                save(draft, for: objectID)
                             } catch { editorState.reportTransientError(error.localizedDescription) }
                         }
                     ))
@@ -858,7 +958,7 @@ public struct NodeGraphEditorView: View {
                     do {
                         var draft = graph
                         try draft.editNode(node.id) { $0.parameters["distanceMin"] = enabled ? .float(0.1) : nil }
-                        editorState.setGeometryGraph(draft, for: objectID)
+                        save(draft, for: objectID)
                     } catch { editorState.reportTransientError(error.localizedDescription) }
                 }
             )).controlSize(.mini).foregroundStyle(.white)
@@ -1088,8 +1188,8 @@ public struct NodeGraphEditorView: View {
             EmptyView()
 
         default:
-            GeometryNodeSettings(node: node, host: objectID, editor: editorState) { key, value, moving in
-                editorState.changeGeometryGraph(graph.setting(value, for: .init(node.id, key: key)), for: objectID, moving: moving)
+            GeometryNodeSettings(node: node, host: objectID, editor: editorState, graph: graph) { key, value, moving in
+                save(graph.setting(value, for: .init(node.id, key: key)), for: objectID, moving: moving)
             }
         }
     }
@@ -1147,6 +1247,7 @@ public struct NodeGraphEditorView: View {
                 )
             )
             .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture(count: 2).onEnded { openGroup(nodeID) })
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("nodeGraphCanvas"))
                     .onChanged { value in
@@ -1187,7 +1288,7 @@ public struct NodeGraphEditorView: View {
                                             )
                                             .frame(width: NodeCardMetrics.socketDotSize, height: NodeCardMetrics.socketDotSize)
                                             .offset(x: -(NodeCardMetrics.socketDotSize * 0.5))
-                                        Text(sock.name)
+                                        Text(sock.label)
                                             .font(.system(size: 10, weight: .medium))
                                             .foregroundStyle(Color.white.opacity(0.86))
                                             .lineLimit(1)
@@ -1195,10 +1296,10 @@ public struct NodeGraphEditorView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("\(title), input \(sock.name), \(sock.type.rawValue)")
+                                .accessibilityLabel("\(title), input \(sock.label), \(sock.type.rawValue)")
                                 .accessibilityValue(isLinked ? "Connected" : "Unconnected")
                                 .accessibilityHint(pendingWire != nil ? "Finish connection" : (isLinked ? "Disconnect" : "Select an output first"))
-                                .help(pendingWire != nil ? "Click to connect wire to \(sock.name)" : (isLinked ? "Click to disconnect \(sock.name)" : sock.name))
+                                .help(pendingWire != nil ? "Click to connect wire to \(sock.label)" : (isLinked ? "Click to disconnect \(sock.label)" : sock.label))
                             }
 
                             Spacer(minLength: 4)
@@ -1211,7 +1312,7 @@ public struct NodeGraphEditorView: View {
                                     onTapOutput(sock)
                                 } label: {
                                     HStack(spacing: 5) {
-                                        Text(sock.name)
+                                        Text(sock.label)
                                             .font(.system(size: 10, weight: .medium))
                                             .foregroundStyle(Color.white.opacity(0.86))
                                             .lineLimit(1)
@@ -1229,10 +1330,10 @@ public struct NodeGraphEditorView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("\(title), output \(sock.name), \(sock.type.rawValue)")
+                                .accessibilityLabel("\(title), output \(sock.label), \(sock.type.rawValue)")
                                 .accessibilityValue(isSourceActive ? "Wiring" : (isLinked ? "Connected" : "Unconnected"))
                                 .accessibilityHint("Start connection")
-                                .help("Click to wire from \(sock.name)")
+                                .help("Click to wire from \(sock.label)")
                             }
                         }
                         .frame(height: NodeCardMetrics.socketRowHeight)
@@ -1255,10 +1356,14 @@ public struct NodeGraphEditorView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(
-                    isInCycle ? Color.red : (isDragging ? Color.accentColor : Color.white.opacity(0.16)),
-                    lineWidth: isInCycle || isDragging ? 1.8 : 0.9
+                    isInCycle ? Color.red : (isDragging || session.chosen.contains(nodeID) ? Color.accentColor : Color.white.opacity(0.16)),
+                    lineWidth: isInCycle || isDragging || session.chosen.contains(nodeID) ? 1.8 : 0.9
                 )
         )
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .onTapGesture { session.choose(nodeID) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.heights[nodeID] = $0 }
+        .accessibilityAddTraits(session.chosen.contains(nodeID) ? .isSelected : [])
         .shadow(color: Color.black.opacity(0.45), radius: isDragging ? 12 : 6, x: 0, y: 4)
     }
 
@@ -1441,7 +1546,7 @@ public struct NodeGraphEditorView: View {
         guard let idx = copy.nodes.firstIndex(where: { $0.id == nodeID }) else { return }
         mutate(&copy.nodes[idx])
         attemptedCycleError = nil
-        editorState.setGeometryGraph(copy, for: objectID)
+        save(copy, for: objectID)
     }
 
     private func updateGeometryParam(
@@ -1452,7 +1557,7 @@ public struct NodeGraphEditorView: View {
         objectID: ObjectID
     ) {
         attemptedCycleError = nil
-        editorState.setGeometryGraph(graph.setting(value, for: .init(nodeID, key: key)), for: objectID)
+        save(graph.setting(value, for: .init(nodeID, key: key)), for: objectID)
     }
 
     private func deleteGeometryNode(nodeID: NodeID, in graph: GeometryNodeGraph, objectID: ObjectID) {
@@ -1460,9 +1565,10 @@ public struct NodeGraphEditorView: View {
         copy.nodes.removeAll { $0.id == nodeID }
         copy.links.removeAll { $0.fromNodeID == nodeID || $0.toNodeID == nodeID }
         copy.pruneInputs()
+        copy.pruneGroups()
         attemptedCycleError = nil
         if pendingWire?.nodeID == nodeID { pendingWire = nil }
-        editorState.setGeometryGraph(copy, for: objectID)
+        save(copy, for: objectID)
     }
 
     private func connectGeometryLink(
@@ -1483,7 +1589,7 @@ public struct NodeGraphEditorView: View {
             return
         }
         attemptedCycleError = nil
-        editorState.setGeometryGraph(candidate, for: objectID)
+        save(candidate, for: objectID)
     }
 
     private func disconnectGeometryInput(
@@ -1497,7 +1603,7 @@ public struct NodeGraphEditorView: View {
         copy.links.removeAll { $0.toNodeID == nodeID && $0.toSocket == socketName }
         guard copy.links.count != before else { return }
         attemptedCycleError = nil
-        editorState.setGeometryGraph(copy, for: objectID)
+        save(copy, for: objectID)
     }
 
     private func addGeometryNode(kind: GeometryNodeKind) {
@@ -1517,10 +1623,10 @@ public struct NodeGraphEditorView: View {
             )
         }()
 
-        if kind == .realizeInstances {
+        if kind == .realizeInstances, !graph.isGroupBody {
             do {
                 try graph.insertRealization()
-                editorState.setGeometryGraph(graph, for: obj.id)
+                save(graph, for: obj.id)
             } catch { editorState.reportTransientError(error.localizedDescription) }
             return
         }
@@ -1534,15 +1640,104 @@ public struct NodeGraphEditorView: View {
             || kind.needsSceneGraph && kind.bypassSocket == "Geometry")
         if isPassThrough,
            let outNode = graph.nodes.first(where: { $0.kind == .groupOutput }),
-           let linkIdx = graph.links.firstIndex(where: { $0.toNodeID == outNode.id && $0.toSocket == "Geometry" }) {
+           let socket = graph.inputPorts(of: outNode).first(where: { $0.type == .geometry })?.id,
+           let linkIdx = graph.links.firstIndex(where: { $0.toNodeID == outNode.id && $0.toSocket == socket }) {
             let upstream = graph.links[linkIdx]
             graph.links.remove(at: linkIdx)
             graph.links.append(NodeLink(fromNodeID: upstream.fromNodeID, fromSocket: upstream.fromSocket, toNodeID: newNode.id, toSocket: "Geometry"))
-            graph.links.append(NodeLink(fromNodeID: newNode.id, fromSocket: "Geometry", toNodeID: outNode.id, toSocket: "Geometry"))
+            graph.links.append(NodeLink(fromNodeID: newNode.id, fromSocket: "Geometry", toNodeID: outNode.id, toSocket: socket))
         }
 
         attemptedCycleError = nil
-        editorState.setGeometryGraph(graph, for: obj.id)
+        save(graph, for: obj.id)
+        session.chosen = [newNode.id]
+    }
+
+    // MARK: - Groups and chosen nodes
+
+    /// Shows the object's nodes or the inside of a group, all of it.
+    private func show(_ path: [NodeID]) {
+        pendingWire = nil
+        attemptedCycleError = nil
+        (session.path, session.chosen, listedNode) = (path, [], nil)
+        showAll()
+    }
+
+    private func showAll() {
+        // Cards of a level that was never shown have no height yet.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30))
+            if let graph = activeGeometryGraph, let view = session.fit(graph, zooms: minZoom...maxZoom) { (panOffset, zoom) = (view.pan, view.zoom) }
+        }
+    }
+
+    private func openGroup(_ id: NodeID) {
+        guard let open = openGroup, open.graph.nodes.first(where: { $0.id == id })?.kind == .group else { return }
+        show(open.path + [id])
+    }
+
+    private func choose(around drag: DragGesture.Value, before: Set<NodeID>) {
+        let a = drag.startLocation, b = drag.location
+        let band = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+        session.band = band
+        let area = CGRect(x: (band.minX - totalPan.width) / zoom, y: (band.minY - totalPan.height) / zoom, width: band.width / zoom, height: band.height / zoom)
+        session.chosen = before.union(activeGeometryGraph?.nodes.filter { session.frame(of: $0).intersects(area) }.map(\.id) ?? [])
+    }
+
+    private func makeGroup(_ name: String, on objectID: ObjectID) {
+        guard let open = openGroup, let made = editorState.makeGeometryGroup(of: session.chosen, named: name, in: open, on: objectID) else { return }
+        (session.chosen, listedNode) = ([made], made)
+        editorState.statusBannerMessage = "“\(name)” is ready. Add it to other objects from Add Node or the inspector."
+    }
+
+    private func ungroup(_ id: NodeID, on objectID: ObjectID) {
+        guard let open = openGroup else { return }
+        let freed = editorState.ungroupGeometry(id, in: open, on: objectID)
+        if !freed.isEmpty { session.chosen = freed }
+    }
+
+    private func removeChosen() -> Bool {
+        guard let graph = activeGeometryGraph, let object = activeMeshObject else { return false }
+        let gone = Set(graph.nodes.filter { session.chosen.contains($0.id) && $0.kind != .groupInput && $0.kind != .groupOutput }.map(\.id))
+        guard !gone.isEmpty else { return false }
+        var copy = graph
+        copy.nodes.removeAll { gone.contains($0.id) }
+        copy.links.removeAll { gone.contains($0.fromNodeID) || gone.contains($0.toNodeID) }
+        copy.pruneInputs()
+        copy.pruneGroups()
+        save(copy, for: object.id)
+        return true
+    }
+
+    private func addForEachPart() {
+        guard let object = activeMeshObject else { return }
+        let start = NodeID(), end = NodeID()
+        var graph = openGroup?.graph ?? GeometryNodeGraph(name: "\(object.name) Nodes", nodes: [
+            GeometryNode(id: start, name: "Group Input", kind: .groupInput, canvasPosition: SIMD2(40, 120)),
+            GeometryNode(id: end, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(700, 120))
+        ], links: [NodeLink(fromNodeID: start, fromSocket: "Geometry", toNodeID: end, toSocket: "Geometry")])
+        do {
+            let node = try graph.addForEachPart(at: nextPlacementPosition(existing: graph.nodes.map(\.canvasPosition)))
+            save(graph, for: object.id)
+            session.chosen = [node]
+        } catch { editorState.reportTransientError(error.localizedDescription) }
+    }
+
+    private func addGroup(_ id: NodeGroupID, named name: String) {
+        guard let object = activeMeshObject else { return }
+        guard let open = openGroup, !open.levels.isEmpty || !connects(id) else { return editorState.useGeometryGroup(id, named: name, on: [object.id]) }
+        var graph = open.graph
+        let node = NodeID()
+        do {
+            try graph.addGroup(id, from: editorState.snapshot.geometryGroupSource(), at: nextPlacementPosition(existing: graph.nodes.map(\.canvasPosition)), node: node)
+            save(graph, for: object.id)
+            session.chosen = [node]
+        } catch { editorState.reportTransientError(error.localizedDescription) }
+    }
+
+    /// Points alone show nothing, so a group that makes only those is added without a connection.
+    private func connects(_ id: NodeGroupID) -> Bool {
+        editorState.snapshot.geometryGroupSource().first { $0.id == id }?.outgoing.contains { $0.type != .points } == true
     }
 
     private func makeDefaultGeometryNode(kind: GeometryNodeKind, position: SIMD2<Double>) -> GeometryNode {

@@ -163,9 +163,10 @@ extension MCPToolRegistry {
         })
     }
 
-    /// Where the mesh and its bones are at rest.
-    private func restPlace(_ object: ObjectID, _ snapshot: DocumentSnapshot) throws -> simd_double4x4 {
-        try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: .init())[object] ?? snapshot.worldMatrix(objectID: object)
+    /// Where the mesh and its bones are at rest. With an armature, as seen from its bones.
+    private func restPlace(_ object: ObjectID, _ snapshot: DocumentSnapshot, for rig: SkeletonResource? = nil) throws -> simd_double4x4 {
+        let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: .init())
+        return rig.map { snapshot.matrix(of: object, asSeenBy: $0, objects: worlds) } ?? worlds[object] ?? snapshot.worldMatrix(objectID: object)
     }
 
     private func boundMesh(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) throws -> (SceneObject, MeshHandle, MeshSkinBinding, SkeletonResource) {
@@ -182,7 +183,7 @@ extension MCPToolRegistry {
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
         let quaternion = args["useDualQuaternion"]?.boolValue ?? object.kind.meshData?.skinBinding?.useDualQuaternion ?? false
-        let place = try restPlace(object.id, snapshot)
+        let place = try restPlace(object.id, snapshot, for: rig)
         let result = try await cancellable { try HeatWeights.solve(mesh: mesh, meshWorldMatrix: place, skeleton: rig, useDualQuaternion: quaternion, work: $0) }
         _ = try await applyRigging(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: "Weights by Shape")
         return .json(.object([
@@ -220,7 +221,7 @@ extension MCPToolRegistry {
                 return id
             })
         }
-        let place = try restPlace(object.id, snapshot)
+        let place = try restPlace(object.id, snapshot, for: rig)
         let result = try await cancellable { try binding.applying(tool, mesh: mesh, world: place, skeleton: rig, vertexIDs: chosen, work: $0) }
         if result.changedVertices > 0 {
             _ = try await applyRigging(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: tool.title)
@@ -246,7 +247,7 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "INVALID_BRUSH", message: "Use a radius above 0, a strength from 0 to 1 and a known mode.")
         }
         let brush = WeightStroke.Brush(radius: radius, strength: strength, mode: mode, mirrored: args["mirrored"]?.boolValue ?? false)
-        let stroke = try WeightStroke(binding: binding, mesh: mesh, world: restPlace(object.id, snapshot), skeleton: rig)
+        let stroke = try WeightStroke(binding: binding, mesh: mesh, world: restPlace(object.id, snapshot), skeleton: rig, rest: restPlace(object.id, snapshot, for: rig))
         let index = rig.joints.firstIndex { $0.id == bone.id } ?? 0
         var touched = Set<Int>()
         for raw in list {
@@ -271,7 +272,7 @@ extension MCPToolRegistry {
         let action = try requireString("action", in: args), amount = try number("amount", args, 0.5)
         func drag(_ motion: PoseDrag.Motion) throws -> PoseChange {
             guard let chosen else { throw MCPToolError(code: "INVALID_BONES", message: "Name the bones to pose.") }
-            if fromRest { return try PoseDrag(skeleton: rig.atRest(), bones: chosen, curves: snapshot.rigCurves, chain: whole("followChain", args, 0)).change(motion) }
+            if fromRest { return try PoseDrag(skeleton: rig.atRest(), bones: chosen, objects: placed.filter { $0.key == rig.carrier?.objectID }, curves: snapshot.rigCurves, chain: whole("followChain", args, 0)).change(motion) }
             return try PoseDrag(skeleton: rig, bones: chosen, pose: pose, objects: placed,
                                 curves: snapshot.rigCurves, chain: whole("followChain", args, 0)).change(motion)
         }
@@ -313,7 +314,8 @@ extension MCPToolRegistry {
             case "mirror": change = try rig.pasting(rig.copiedPose(chosen, current: current, goals: goals), mirrored: true); label = "Mirror Pose"
             case "blend":
                 let wanted = try requireString("pose", in: args)
-                guard let saved = rig.rigAuthoring?.poses.first(where: { $0.id.uuidString == wanted || $0.name == wanted }) else {
+                let poses = rig.rigAuthoring?.poses ?? []
+                guard let saved = try poses.first(where: { $0.id == UUID(uuidString: wanted) }) ?? oneNamed(wanted, "saved poses", in: poses, name: \.name, id: \.id.uuidString) else {
                     throw MCPToolError(code: "POSE_NOT_FOUND", message: "No saved pose is named ‘\(wanted)’.")
                 }
                 change = try rig.blending(toward: saved.id, amount: amount, current: current, goals: goals, bones: chosen)
@@ -341,7 +343,7 @@ extension MCPToolRegistry {
     private func boneRelation(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         var rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
         let wanted = args["constraint"]?.stringValue
-        let old = wanted.flatMap { name in rig.relations.first { $0.id.uuidString == name } ?? rig.relations.first { $0.name == name } }
+        let old = try wanted.flatMap { name in try rig.relations.first { $0.id.uuidString == name } ?? oneNamed(name, "constraints", in: rig.relations, name: \.name, id: \.id.uuidString) }
         if wanted != nil, old == nil { throw MCPToolError(code: "CONSTRAINT_NOT_FOUND", message: "The armature has no such constraint.") }
         switch try requireString("action", in: args) {
         case "list": break

@@ -156,20 +156,20 @@ public enum ScriptRunner {
     /// Blocks until the script and everything it started have ended. Call it
     /// away from the main thread. `output` is called on the same thread.
     public static func run(_ program: ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                           services: AutomationServices, tools: (any ScriptTools)? = nil, approve: ScriptSession.Approval,
+                           services: AutomationServices, tools: (any ScriptTools)? = nil, needs: ScriptNeeds? = nil, approve: ScriptSession.Approval,
                            output: (Stream, Data) -> Void, cancelled: () -> Bool) throws -> ScriptResult {
         try withoutActuallyEscaping(cancelled) { cancelled in
-            try run({ _ in program }, snapshot: snapshot, selection: selection, label: label, services: services, tools: tools,
+            try run({ _ in program }, snapshot: snapshot, selection: selection, label: label, services: services, tools: tools, needs: needs,
                     approve: approve, output: output, watch: Watch(cancelled: cancelled))
         }
     }
 
     /// `start` gets the path of the socket.
     static func run(_ start: (String) throws -> ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                    services: AutomationServices, tools: (any ScriptTools)?, approve: ScriptSession.Approval,
+                    services: AutomationServices, tools: (any ScriptTools)?, needs: ScriptNeeds?, approve: ScriptSession.Approval,
                     output: (Stream, Data) -> Void, watch: Watch) throws -> ScriptResult {
         let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
-        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools)
+        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools, needs: needs)
         let socket = try PrivateSocket()
         defer { socket.close() }
         var program = try start(socket.path)
@@ -181,7 +181,7 @@ public enum ScriptRunner {
 
         var connection: LineConnection?
         defer { connection?.close() }
-        var streams: [(fd: Int32, kind: Stream)] = [(child.output, .output), (child.error, .error)]
+        var streams: [(fd: Int32, kind: Stream)] = [(child.error, .error), (child.output, .output)]
         var chunk = [UInt8](repeating: 0, count: 65_536)
 
         func answer(_ link: inout LineConnection) {
@@ -214,6 +214,7 @@ public enum ScriptRunner {
                     if connection != nil { answer(&connection!) }
                 }
             }
+            // From the back, so that output comes before an error that waits beside it.
             for index in streams.indices.reversed() where waits[index].revents != 0 {
                 let count = Darwin.read(streams[index].fd, &chunk, chunk.count)
                 if count > 0 { output(streams[index].kind, Data(chunk[..<count])) }
@@ -227,7 +228,7 @@ public enum ScriptRunner {
             while connection!.read(&chunk) {}
             answer(&connection!)
         }
-        for stream in streams {
+        for stream in streams.reversed() {
             while true {
                 let count = Darwin.read(stream.fd, &chunk, chunk.count)
                 guard count > 0 else { break }

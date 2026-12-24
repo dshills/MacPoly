@@ -14,7 +14,9 @@ extension FBXImporter {
         var attribute: Int64
     }
 
-    static let animatedSettings: Set = ["FocalLength", "FieldOfView", "FieldOfViewX", "FieldOfViewY", "Intensity"]
+    static let animatedSettings: Set = ["FocalLength", "FieldOfView", "FieldOfViewX", "FieldOfViewY", "FilmOffsetX", "FilmOffsetY", "FocusDistance", fStop, "Intensity"]
+    /// FBX has no place for an f-stop, so MacPoly adds a property of its own.
+    static let fStop = "MacPolyFStop"
 
     /// The camera or light of a node, if it has one.
     func optics(_ node: Node) -> FBXDocument.Object? {
@@ -43,35 +45,81 @@ extension FBXImporter {
     private var isBlender: Bool { file.creator.contains("Blender") }
 
     mutating func camera(_ data: FBXDocument.Object, name: String) -> CameraData {
-        var result = CameraData()
+        var result = CameraData(optics: film(data))
         if data.number("CameraProjectionType") == 1 {
             // Blender writes the width in metres. Autodesk's programs count in steps of thirty units.
             let zoom = data.number("OrthoZoom") ?? 1
             result.projection = .orthographic(width: min(1e6, max(1e-3, zoom * (isBlender ? 1 : 30 * unit))))
         } else {
-            result.projection = .perspective(focalLengthMM: focalLength(data) { data.number($0) })
+            result.projection = .perspective(focalLengthMM: focalLength(data, on: result.optics) { data.number($0) })
         }
         let near = (data.number("NearPlane") ?? 10) * unit, far = (data.number("FarPlane") ?? 4000) * unit
         result.nearClip = min(1e6, max(1e-4, near))
         result.farClip = min(1e9, max(result.nearClip * 2, far))
-        if [data.number("FilmOffsetX"), data.number("FilmOffsetY")].contains(where: { abs($0 ?? 0) > 1e-6 }) { lost("Lens shift", name) }
-        if data.number("UseDepthOfField") == 1 { lost("Depth of field", name) }
+        var optics = result.optics
+        (optics.shiftX, optics.shiftY) = (shift(data, optics, data.number("FilmOffsetX")), shift(data, optics, data.number("FilmOffsetY")))
+        if (try? optics.validate()) != nil { result.optics = optics } else { lost("Lens shift", name) }
+        let own = data.number(Self.fStop)
+        if data.number("UseDepthOfField") == 1 || own != nil {
+            optics = result.optics
+            optics.focus = CameraFocus(isEnabled: data.number("UseDepthOfField") == 1, distance: focusDistance(data, nil), fStop: own ?? 2.8)
+            if (try? optics.validate()) != nil {
+                result.optics = optics
+                if own == nil { unmeasured.append(name) }
+            } else { lost("Depth of field", name) }
+        }
         return result
     }
 
-    /// Focal length for the frame used here, which is 36 mm wide.
-    func focalLength(_ data: FBXDocument.Object, _ value: (String) -> Double?) -> Double {
-        let width = max(1e-4, data.number("FilmWidth") ?? 0.816), height = max(1e-4, data.number("FilmHeight") ?? 0.612)
-        func from(_ degrees: Double, size: Double) -> Double { size * 36 / (2 * width) / tan(min(179, max(0.01, degrees)) * .pi / 360) }
+    private static let inch = 25.4
+
+    /// Millimetres of film, with the squeeze of the lens in the width. FBX measures film in inches.
+    private func gate(_ data: FBXDocument.Object) -> (width: Double, height: Double, squeeze: Double) {
+        func size(_ key: String, _ usual: Double) -> Double {
+            // Inches are often rounded, so 36 mm would come back as 35.9999999.
+            let value = ((data.number(key) ?? usual) * Self.inch * 1e4).rounded() / 1e4
+            return value.isFinite && value > 0 ? value : usual * Self.inch
+        }
+        let squeeze = data.number("FilmSqueezeRatio").flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1
+        return (size("FilmWidth", 0.816) * squeeze, size("FilmHeight", 0.612), squeeze)
+    }
+
+    /// The camera's own sensor. An unusual size keeps its field of view on a 36 mm wide frame.
+    private func film(_ data: FBXDocument.Object) -> CameraOptics {
+        let gate = gate(data), mode = data.number("GateFit") ?? 0
+        // Without a rule for the picture, a lens that is measured by its height keeps that height.
+        let upright = mode == 1 || mode == 0 && (data.number("ApertureMode") ?? 2) == 2
+        let result = CameraOptics(sensorWidthMM: gate.width / gate.squeeze, sensorHeightMM: gate.height, fit: upright ? .vertical : .horizontal, squeeze: gate.squeeze)
+        return (try? result.validate()) == nil ? .standard : result
+    }
+
+    /// Lens shift as a part of the side that the sensor fits.
+    private func shift(_ data: FBXDocument.Object, _ optics: CameraOptics, _ inches: Double?) -> Double {
+        let gate = gate(data)
+        return (inches ?? 0) * Self.inch / (optics.fit == .vertical ? gate.height : gate.width)
+    }
+
+    /// Metres to the plane in focus.
+    private func focusDistance(_ data: FBXDocument.Object, _ animated: Double?) -> Double {
+        // Blender writes animated distances a thousand times larger than still ones.
+        let value = animated.map { isBlender ? $0 / 1000 : $0 } ?? data.number("FocusDistance") ?? 200
+        return min(CameraFocus.distanceRange.upperBound, max(CameraFocus.distanceRange.lowerBound, value * unit))
+    }
+
+    /// Focal length on the sensor used here.
+    func focalLength(_ data: FBXDocument.Object, on optics: CameraOptics, _ value: (String) -> Double?) -> Double {
+        let gate = gate(data), width = gate.width, height = gate.height
+        func from(_ degrees: Double, size: Double) -> Double { size / 2 / tan(min(179, max(0.01, degrees)) * .pi / 360) }
         let result: Double
         // The mode says which of the settings the others follow from.
         switch Int(data.number("ApertureMode") ?? 2) {
         case 0: result = from(value("FieldOfViewX") ?? value("FieldOfView") ?? 40, size: width)
         case 1: result = from(value("FieldOfView") ?? 40, size: width)
         case 2: result = from(value("FieldOfView") ?? 25.115, size: height)
-        default: result = (value("FocalLength") ?? 34.89) * 36 / (width * 25.4)
+        default: result = value("FocalLength") ?? 34.89
         }
-        return result.isFinite ? min(10_000, max(1, result)) : 50
+        let fitted = result * optics.fittedSideMM / (optics.fit == .vertical ? height : width)
+        return fitted.isFinite ? min(10_000, max(1, fitted)) : 50
     }
 
     mutating func light(_ data: FBXDocument.Object, scale: SIMD3<Double>, name: String) -> LightData {
@@ -108,6 +156,8 @@ extension FBXImporter {
     mutating func reportOptics() {
         for (what, names) in opticsLosses.sorted(by: { $0.key < $1.key }) { note("\(what) was left out: \(Self.list(names)).") }
         opticsLosses = [:]
+        if !unmeasured.isEmpty { note("FBX has no f-stop. Depth of field starts at f/2.8: \(Self.list(unmeasured)).") }
+        unmeasured = []
     }
 
     /// Animated focal lengths and brightness.
@@ -117,8 +167,14 @@ extension FBXImporter {
             let holds = samples.map { time in channels.values.allSatisfy { $0.holds(at: time) } }
             switch object.kind {
             case .camera(let camera):
+                func values(_ key: String, _ read: (Double) -> Double) -> [Double]? { channels[key].map { curve in samples.map { read(curve.value(at: $0).x) } } }
+                for (channel, values) in [(AnimatedChannel.cameraShiftX, values("FilmOffsetX") { shift(data, camera.optics, $0) }),
+                                          (.cameraShiftY, values("FilmOffsetY") { shift(data, camera.optics, $0) }),
+                                          (.cameraFocusDistance, values("FocusDistance") { focusDistance(data, $0) }), (.cameraFStop, values(Self.fStop) { $0 })] {
+                    if let values { made.lens(aim.object, channel, values, holds, of: camera.optics) }
+                }
                 guard case .perspective(let rest) = camera.projection else { continue }
-                let values = samples.map { time in focalLength(data) { channels[$0]?.value(at: time).x ?? data.number($0) } }
+                let values = samples.map { time in focalLength(data, on: camera.optics) { channels[$0]?.value(at: time).x ?? data.number($0) } }
                 made.numbers(.cameraFocalLength(aim.object), values, holds, rest: rest, scale: rest)
             case .light(let light):
                 guard let channel = channels["Intensity"], data.number("CastLight") != 0 else { continue }

@@ -111,6 +111,7 @@ pub struct ObjectGetResult {
     pub name: String,
     pub translation: Vector,
     pub rotation: Quaternion,
+    pub degrees: Vector,
     pub scale: Vector,
     pub visible: bool,
     pub mesh_id: Option<String>,
@@ -124,6 +125,7 @@ impl FromJson for ObjectGetResult {
             name: needed(json, "name")?,
             translation: needed(json, "translation")?,
             rotation: needed(json, "rotation")?,
+            degrees: needed(json, "degrees")?,
             scale: needed(json, "scale")?,
             visible: needed(json, "visible")?,
             mesh_id: maybe(json, "meshID")?,
@@ -138,8 +140,9 @@ pub struct ObjectAddFields<'a> {
     pub id: &'a str,
     pub mesh_id: &'a str,
     pub name: &'a str,
-    /// cube, plane, sphere, cylinder, cone, torus
+    /// cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
     pub primitive: &'a str,
+    pub size: Option<Vector>,
 }
 
 impl Fields for ObjectAddFields<'_> {
@@ -148,6 +151,7 @@ impl Fields for ObjectAddFields<'_> {
         out.field("meshID", &self.mesh_id);
         out.field("name", &self.name);
         out.field("primitive", &self.primitive);
+        out.optional("size", &self.size);
     }
 }
 
@@ -156,6 +160,7 @@ impl Fields for ObjectAddFields<'_> {
 pub struct ObjectAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for ObjectAddResult {
@@ -163,6 +168,7 @@ impl FromJson for ObjectAddResult {
         Some(ObjectAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -187,6 +193,7 @@ pub struct ObjectTransformFields<'a> {
     pub id: &'a str,
     pub translation: Option<Vector>,
     pub rotation: Option<Quaternion>,
+    pub degrees: Option<Vector>,
     pub scale: Option<Vector>,
 }
 
@@ -195,6 +202,7 @@ impl Fields for ObjectTransformFields<'_> {
         out.field("id", &self.id);
         out.optional("translation", &self.translation);
         out.optional("rotation", &self.rotation);
+        out.optional("degrees", &self.degrees);
         out.optional("scale", &self.scale);
     }
 }
@@ -254,6 +262,136 @@ impl Fields for ObjectCollectionFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("ids", &self.ids);
         out.field("collectionID", &self.collection_id);
+    }
+}
+
+/// The fields of objects.set.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsSetFields<'a> {
+    pub ids: &'a [&'a str],
+    pub visible: Option<bool>,
+    pub render_visible: Option<bool>,
+    pub locked: Option<bool>,
+    /// place, light, camera
+    pub part: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("visible", &self.visible);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("locked", &self.locked);
+        out.optional("part", &self.part);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.set returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsSetResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsSetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsSetResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.material.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsMaterialFields<'a> {
+    pub ids: &'a [&'a str],
+    pub slot: Option<i64>,
+    pub material_id: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsMaterialFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("slot", &self.slot);
+        out.optional("materialID", &self.material_id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.material returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsMaterialResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsMaterialResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsMaterialResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.modifier.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsModifierFields<'a> {
+    pub ids: &'a [&'a str],
+    pub kind: &'a str,
+    pub index: Option<i64>,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsModifierFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("kind", &self.kind);
+        out.optional("index", &self.index);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.modifier returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsModifierResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsModifierResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsModifierResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of scene.arrange.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeFields<'a> {
+    pub ids: Option<&'a [&'a str]>,
+    pub collection_i_ds: Option<&'a [&'a str]>,
+    /// before, after, inside
+    pub place: &'a str,
+    pub to_object_id: Option<&'a str>,
+    pub to_collection_id: Option<&'a str>,
+}
+
+impl Fields for SceneArrangeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("ids", &self.ids);
+        out.optional("collectionIDs", &self.collection_i_ds);
+        out.field("place", &self.place);
+        out.optional("toObjectID", &self.to_object_id);
+        out.optional("toCollectionID", &self.to_collection_id);
     }
 }
 
@@ -319,12 +457,14 @@ impl Fields for CollectionAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CollectionAddResult {
     pub collection_id: String,
+    pub name: String,
 }
 
 impl FromJson for CollectionAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CollectionAddResult {
             collection_id: needed(json, "collectionID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -526,6 +666,7 @@ impl Fields for MeshAddFields<'_> {
 pub struct MeshAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for MeshAddResult {
@@ -533,6 +674,7 @@ impl FromJson for MeshAddResult {
         Some(MeshAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -638,6 +780,50 @@ impl FromJson for MeshEditResult {
     }
 }
 
+/// The fields of mesh.reduce.
+#[derive(Clone, Copy, Default)]
+pub struct MeshReduceFields<'a> {
+    pub id: &'a str,
+    pub triangles: i64,
+    pub protect: Option<&'a [&'a str]>,
+    pub protection: Option<f64>,
+    pub symmetric: Option<bool>,
+}
+
+impl Fields for MeshReduceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("triangles", &self.triangles);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
+/// What mesh.reduce returns.
+#[derive(Clone, Debug)]
+pub struct MeshReduceResult {
+    pub vertex_count: i64,
+    pub edge_count: i64,
+    pub face_count: i64,
+    pub triangles: i64,
+    pub before: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MeshReduceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshReduceResult {
+            vertex_count: needed(json, "vertexCount")?,
+            edge_count: needed(json, "edgeCount")?,
+            face_count: needed(json, "faceCount")?,
+            triangles: needed(json, "triangles")?,
+            before: needed(json, "before")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of mesh.layers.
 #[derive(Clone, Copy, Default)]
 pub struct MeshLayersFields<'a> {
@@ -739,6 +925,67 @@ impl Fields for MeshRemoveLayerFields<'_> {
     }
 }
 
+/// The fields of mesh.paintColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPaintColorsFields<'a> {
+    pub id: &'a str,
+    pub positions: Buffer<'a>,
+    pub radius: f64,
+    pub color: Option<Vector>,
+    pub strength: Option<f64>,
+    pub hardness: Option<f64>,
+    /// paint, erase, smooth
+    pub mode: Option<&'a str>,
+    pub whole_faces: Option<bool>,
+    pub mirror: Option<bool>,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshPaintColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("positions", &self.positions);
+        out.field("radius", &self.radius);
+        out.optional("color", &self.color);
+        out.optional("strength", &self.strength);
+        out.optional("hardness", &self.hardness);
+        out.optional("mode", &self.mode);
+        out.optional("wholeFaces", &self.whole_faces);
+        out.optional("mirror", &self.mirror);
+        out.optional("faces", &self.faces);
+    }
+}
+
+/// What mesh.paintColors returns.
+#[derive(Clone, Debug)]
+pub struct MeshPaintColorsResult {
+    pub corners: i64,
+}
+
+impl FromJson for MeshPaintColorsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshPaintColorsResult {
+            corners: needed(json, "corners")?,
+        })
+    }
+}
+
+/// The fields of mesh.fillColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshFillColorsFields<'a> {
+    pub id: &'a str,
+    pub color: Vector,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshFillColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("color", &self.color);
+        out.optional("faces", &self.faces);
+    }
+}
+
 /// The fields of physics.refine.
 #[derive(Clone, Copy, Default)]
 pub struct PhysicsRefineFields<'a> {
@@ -765,6 +1012,231 @@ impl FromJson for PhysicsRefineResult {
     }
 }
 
+/// The fields of light.add.
+#[derive(Clone, Copy, Default)]
+pub struct LightAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// directional, point, spot, area
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for LightAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What light.add returns.
+#[derive(Clone, Debug)]
+pub struct LightAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for LightAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(LightAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of light.set.
+#[derive(Clone, Copy)]
+pub struct LightSetFields<'a> {
+    pub id: &'a str,
+    pub settings: &'a dyn Fields,
+}
+
+impl Fields for LightSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// The fields of camera.add.
+#[derive(Clone, Copy, Default)]
+pub struct CameraAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What camera.add returns.
+#[derive(Clone, Debug)]
+pub struct CameraAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for CameraAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CameraAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of camera.set.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSetFields<'a> {
+    pub id: &'a str,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of object.lookAt.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLookAtFields<'a> {
+    pub id: &'a str,
+    pub look_at: Vector,
+}
+
+impl Fields for ObjectLookAtFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("lookAt", &self.look_at);
+    }
+}
+
+/// The fields of volume.add.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// smoke, fire, fog
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What volume.add returns.
+#[derive(Clone, Debug)]
+pub struct VolumeAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for VolumeAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(VolumeAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of volume.set.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeSetFields<'a> {
+    pub id: &'a str,
+    /// smoke, fire, fog
+    pub kind: Option<&'a str>,
+    pub keep: Option<&'a [&'a str]>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("kind", &self.kind);
+        out.optional("keep", &self.keep);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.emitter.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeEmitterFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeEmitterFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.obstacle.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeObstacleFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for VolumeObstacleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// The fields of volume.removeSource.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeRemoveSourceFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+}
+
+impl Fields for VolumeRemoveSourceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+    }
+}
+
 /// What rigs.list returns.
 #[derive(Clone, Debug)]
 pub struct RigsListResult {
@@ -775,6 +1247,140 @@ impl FromJson for RigsListResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(RigsListResult {
             rigs: needed(json, "rigs")?,
+        })
+    }
+}
+
+/// The fields of object.attachToBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectAttachToBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectAttachToBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.attachToBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectAttachToBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectAttachToBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectAttachToBoneResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.pickUp.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectPickUpFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectPickUpFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.pickUp returns.
+#[derive(Clone, Debug)]
+pub struct ObjectPickUpResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectPickUpResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectPickUpResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.letGo.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLetGoFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectLetGoFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.letGo returns.
+#[derive(Clone, Debug)]
+pub struct ObjectLetGoResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectLetGoResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectLetGoResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.detachFromBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectDetachFromBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectDetachFromBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.detachFromBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectDetachFromBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectDetachFromBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectDetachFromBoneResult {
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -967,12 +1573,18 @@ pub struct CharacterAddFields<'a> {
     pub head: Option<f64>,
     pub legs: Option<f64>,
     pub width: Option<f64>,
+    /// lowPoly, medium, high, highest
+    pub detail: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
     pub bottom: Option<Color>,
     pub shoes: Option<Color>,
     pub eyes: Option<Color>,
+    pub lips: Option<Color>,
+    pub belt: Option<Color>,
+    pub eye_whites: Option<Color>,
+    pub pupils: Option<Color>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -992,12 +1604,17 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("head", &self.head);
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
+        out.optional("detail", &self.detail);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
         out.optional("bottom", &self.bottom);
         out.optional("shoes", &self.shoes);
         out.optional("eyes", &self.eyes);
+        out.optional("lips", &self.lips);
+        out.optional("belt", &self.belt);
+        out.optional("eyeWhites", &self.eye_whites);
+        out.optional("pupils", &self.pupils);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -1011,6 +1628,7 @@ impl Fields for CharacterAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CharacterAddResult {
     pub id: String,
+    pub name: String,
     pub skeleton_id: String,
     pub clips: Vec<Json>,
     pub grip: Option<Json>,
@@ -1020,6 +1638,7 @@ impl FromJson for CharacterAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CharacterAddResult {
             id: needed(json, "id")?,
+            name: needed(json, "name")?,
             skeleton_id: needed(json, "skeletonID")?,
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
@@ -1095,6 +1714,311 @@ impl FromJson for MotionCheckResult {
         Some(MotionCheckResult {
             clips: needed(json, "clips")?,
         })
+    }
+}
+
+/// The fields of motion.transfer.
+#[derive(Clone, Copy, Default)]
+pub struct MotionTransferFields<'a> {
+    pub skeleton_id: &'a str,
+    pub source_skeleton_id: &'a str,
+    pub clip_id: &'a str,
+    pub name: Option<&'a str>,
+    /// natural, recorded
+    pub tempo: Option<&'a str>,
+    /// keep, onTheSpot, overGround
+    pub travel: Option<&'a str>,
+    pub faces_forward: Option<bool>,
+    pub plant_feet: Option<bool>,
+    pub loops: Option<bool>,
+    pub start_frame: Option<i64>,
+    pub end_frame: Option<i64>,
+    pub fps: Option<i64>,
+    pub bones: Option<&'a [&'a str]>,
+    pub source_bones: Option<&'a [&'a str]>,
+    pub still_bones: Option<&'a [&'a str]>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for MotionTransferFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("sourceSkeletonID", &self.source_skeleton_id);
+        out.field("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("loops", &self.loops);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fps", &self.fps);
+        out.optional("bones", &self.bones);
+        out.optional("sourceBones", &self.source_bones);
+        out.optional("stillBones", &self.still_bones);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What motion.transfer returns.
+#[derive(Clone, Debug)]
+pub struct MotionTransferResult {
+    pub clip_id: String,
+    pub name: String,
+    pub frames: i64,
+    pub fps: i64,
+    pub loops: bool,
+    pub speed: f64,
+    pub feet_planted: bool,
+    pub matches: Vec<Json>,
+    pub findings: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MotionTransferResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MotionTransferResult {
+            clip_id: needed(json, "clipID")?,
+            name: needed(json, "name")?,
+            frames: needed(json, "frames")?,
+            fps: needed(json, "fps")?,
+            loops: needed(json, "loops")?,
+            speed: needed(json, "speed")?,
+            feet_planted: needed(json, "feetPlanted")?,
+            matches: needed(json, "matches")?,
+            findings: needed(json, "findings")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of key.move.
+#[derive(Clone, Copy, Default)]
+pub struct KeyMoveFields<'a> {
+    pub frames: Option<f64>,
+    pub value: Option<f64>,
+    pub axes: Option<&'a [usize]>,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyMoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("frames", &self.frames);
+        out.optional("value", &self.value);
+        out.optional("axes", &self.axes);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.scale.
+#[derive(Clone, Copy, Default)]
+pub struct KeyScaleFields<'a> {
+    pub pivot_frame: f64,
+    pub factor: f64,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyScaleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pivotFrame", &self.pivot_frame);
+        out.field("factor", &self.factor);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.handle.
+#[derive(Clone, Copy, Default)]
+pub struct KeyHandleFields<'a> {
+    /// incoming, outgoing
+    pub side: &'a str,
+    pub slope: f64,
+    pub axis: Option<i64>,
+    pub weight: Option<f64>,
+    pub aligned: Option<bool>,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyHandleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("side", &self.side);
+        out.field("slope", &self.slope);
+        out.optional("axis", &self.axis);
+        out.optional("weight", &self.weight);
+        out.optional("aligned", &self.aligned);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.remove.
+#[derive(Clone, Copy, Default)]
+pub struct KeyRemoveFields<'a> {
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of curve.edit.
+#[derive(Clone, Copy, Default)]
+pub struct CurveEditFields<'a> {
+    pub operation: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+    pub frame: Option<f64>,
+    pub value: Option<f64>,
+    pub vector: Option<Vector>,
+    pub channel: Option<&'a str>,
+    pub bone_id: Option<&'a str>,
+    pub element_id: Option<&'a str>,
+    pub key: Option<&'a str>,
+    /// step, linear, cubicHermite
+    pub interpolation: Option<&'a str>,
+    /// none, sine, cubic, back, bounce, elastic
+    pub ease: Option<&'a str>,
+    /// easeIn, easeOut, easeInOut
+    pub direction: Option<&'a str>,
+    pub frames: Option<f64>,
+    pub to_time_frame: Option<f64>,
+    pub to_clip_id: Option<&'a str>,
+    pub to_object_id: Option<&'a str>,
+    /// constant, cycle, pingPong, continueSlope, cycleOffset
+    pub extrapolation: Option<&'a str>,
+    /// affine, limit, wave, noise, stepped
+    pub kind: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CurveEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+        out.optional("frame", &self.frame);
+        out.optional("value", &self.value);
+        out.optional("vector", &self.vector);
+        out.optional("channel", &self.channel);
+        out.optional("boneID", &self.bone_id);
+        out.optional("elementID", &self.element_id);
+        out.optional("key", &self.key);
+        out.optional("interpolation", &self.interpolation);
+        out.optional("ease", &self.ease);
+        out.optional("direction", &self.direction);
+        out.optional("frames", &self.frames);
+        out.optional("toTimeFrame", &self.to_time_frame);
+        out.optional("toClipID", &self.to_clip_id);
+        out.optional("toObjectID", &self.to_object_id);
+        out.optional("extrapolation", &self.extrapolation);
+        out.optional("kind", &self.kind);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What curve.edit returns.
+#[derive(Clone, Debug)]
+pub struct CurveEditResult {
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for CurveEditResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CurveEditResult {
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of marker.edit.
+#[derive(Clone, Copy, Default)]
+pub struct MarkerEditFields<'a> {
+    /// add, update, remove
+    pub operation: &'a str,
+    pub marker_id: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub frame: Option<f64>,
+    pub camera_id: Option<&'a str>,
+    pub clear_camera: Option<bool>,
+}
+
+impl Fields for MarkerEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.field("markerID", &self.marker_id);
+        out.optional("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("frame", &self.frame);
+        out.optional("cameraID", &self.camera_id);
+        out.optional("clearCamera", &self.clear_camera);
+    }
+}
+
+/// The fields of clip.set.
+#[derive(Clone, Copy, Default)]
+pub struct ClipSetFields<'a> {
+    pub clip_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub start_frame: Option<i64>,
+    pub end_frame: Option<i64>,
+}
+
+impl Fields for ClipSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("endFrame", &self.end_frame);
     }
 }
 
@@ -1204,12 +2128,14 @@ impl Fields for MaterialAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialAddResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialAddResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -1250,12 +2176,14 @@ impl Fields for MaterialCopyFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialCopyResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialCopyResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialCopyResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -1347,6 +2275,80 @@ impl Fields for MaterialClearTextureFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("materialID", &self.material_id);
         out.field("channel", &self.channel);
+    }
+}
+
+/// The fields of textures.combine.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesCombineFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesCombineFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.combine returns.
+#[derive(Clone, Debug)]
+pub struct TexturesCombineResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+    pub sets: Vec<Json>,
+}
+
+impl FromJson for TexturesCombineResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesCombineResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
+        })
+    }
+}
+
+/// The fields of textures.bake.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeFields<'a> {
+    pub pairs: &'a [Json],
+    pub maps: Option<&'a [&'a str]>,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pairs", &self.pairs);
+        out.optional("maps", &self.maps);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bake returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+    pub sets: Vec<Json>,
+}
+
+impl FromJson for TexturesBakeResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
+        })
     }
 }
 
@@ -1567,7 +2569,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -1577,7 +2579,7 @@ impl Scene {
         self.command("object.rename", &fields).map(|_: Json| ())
     }
 
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     pub fn object_transform(&self, fields: ObjectTransformFields) -> Result<()> {
         self.command("object.transform", &fields).map(|_: Json| ())
     }
@@ -1600,6 +2602,26 @@ impl Scene {
     /// Moves objects into a collection.
     pub fn object_collection(&self, fields: ObjectCollectionFields) -> Result<()> {
         self.command("object.collection", &fields).map(|_: Json| ())
+    }
+
+    /// Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+    pub fn objects_set(&self, fields: ObjectsSetFields) -> Result<ObjectsSetResult> {
+        self.command("objects.set", &fields)
+    }
+
+    /// Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+    pub fn objects_material(&self, fields: ObjectsMaterialFields) -> Result<ObjectsMaterialResult> {
+        self.command("objects.material", &fields)
+    }
+
+    /// Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+    pub fn objects_modifier(&self, fields: ObjectsModifierFields) -> Result<ObjectsModifierResult> {
+        self.command("objects.modifier", &fields)
+    }
+
+    /// Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+    pub fn scene_arrange(&self, fields: SceneArrangeFields) -> Result<()> {
+        self.command("scene.arrange", &fields).map(|_: Json| ())
     }
 
     /// Deletes objects and keeps their children.
@@ -1667,6 +2689,11 @@ impl Scene {
         self.command("mesh.edit", &fields)
     }
 
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    pub fn mesh_reduce(&self, fields: MeshReduceFields) -> Result<MeshReduceResult> {
+        self.command("mesh.reduce", &fields)
+    }
+
     /// Lists the UV maps and color layers of a mesh.
     pub fn mesh_layers(&self, fields: MeshLayersFields) -> Result<MeshLayersResult> {
         self.command("mesh.layers", &fields)
@@ -1687,14 +2714,94 @@ impl Scene {
         self.command("mesh.removeLayer", &fields).map(|_: Json| ())
     }
 
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    pub fn mesh_paint_colors(&self, fields: MeshPaintColorsFields) -> Result<MeshPaintColorsResult> {
+        self.command("mesh.paintColors", &fields)
+    }
+
+    /// Fills a mesh, or some of its faces, with one linear color.
+    pub fn mesh_fill_colors(&self, fields: MeshFillColorsFields) -> Result<()> {
+        self.command("mesh.fillColors", &fields).map(|_: Json| ())
+    }
+
     /// Splits the faces of cloth or a soft body that has too few to bend.
     pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
         self.command("physics.refine", &fields)
     }
 
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    pub fn light_add(&self, fields: LightAddFields) -> Result<LightAddResult> {
+        self.command("light.add", &fields)
+    }
+
+    /// Changes a light. Settings that are left out stay as they are.
+    pub fn light_set(&self, fields: LightSetFields) -> Result<()> {
+        self.command("light.set", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    pub fn camera_add(&self, fields: CameraAddFields) -> Result<CameraAddResult> {
+        self.command("camera.add", &fields)
+    }
+
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    pub fn camera_set(&self, fields: CameraSetFields) -> Result<()> {
+        self.command("camera.set", &fields).map(|_: Json| ())
+    }
+
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    pub fn object_look_at(&self, fields: ObjectLookAtFields) -> Result<()> {
+        self.command("object.lookAt", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    pub fn volume_add(&self, fields: VolumeAddFields) -> Result<VolumeAddResult> {
+        self.command("volume.add", &fields)
+    }
+
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    pub fn volume_set(&self, fields: VolumeSetFields) -> Result<()> {
+        self.command("volume.set", &fields).map(|_: Json| ())
+    }
+
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    pub fn volume_emitter(&self, fields: VolumeEmitterFields) -> Result<()> {
+        self.command("volume.emitter", &fields).map(|_: Json| ())
+    }
+
+    /// Lets smoke or fire flow around a mesh.
+    pub fn volume_obstacle(&self, fields: VolumeObstacleFields) -> Result<()> {
+        self.command("volume.obstacle", &fields).map(|_: Json| ())
+    }
+
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    pub fn volume_remove_source(&self, fields: VolumeRemoveSourceFields) -> Result<()> {
+        self.command("volume.removeSource", &fields).map(|_: Json| ())
+    }
+
     /// Lists the armatures in the project.
     pub fn rigs_list(&self) -> Result<RigsListResult> {
         self.command("rigs.list", &NoFields)
+    }
+
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
+        self.command("object.attachToBone", &fields)
+    }
+
+    /// Lets a bone take objects from a frame on.
+    pub fn object_pick_up(&self, fields: ObjectPickUpFields) -> Result<ObjectPickUpResult> {
+        self.command("object.pickUp", &fields)
+    }
+
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    pub fn object_let_go(&self, fields: ObjectLetGoFields) -> Result<ObjectLetGoResult> {
+        self.command("object.letGo", &fields)
+    }
+
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    pub fn object_detach_from_bone(&self, fields: ObjectDetachFromBoneFields) -> Result<ObjectDetachFromBoneResult> {
+        self.command("object.detachFromBone", &fields)
     }
 
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
@@ -1742,12 +2849,12 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
     }
@@ -1755,6 +2862,46 @@ impl Scene {
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     pub fn motion_check(&self, fields: MotionCheckFields) -> Result<MotionCheckResult> {
         self.command("motion.check", &fields)
+    }
+
+    /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+    pub fn motion_transfer(&self, fields: MotionTransferFields) -> Result<MotionTransferResult> {
+        self.command("motion.transfer", &fields)
+    }
+
+    /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+    pub fn key_move(&self, fields: KeyMoveFields) -> Result<()> {
+        self.command("key.move", &fields).map(|_: Json| ())
+    }
+
+    /// Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+    pub fn key_scale(&self, fields: KeyScaleFields) -> Result<()> {
+        self.command("key.scale", &fields).map(|_: Json| ())
+    }
+
+    /// Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+    pub fn key_handle(&self, fields: KeyHandleFields) -> Result<()> {
+        self.command("key.handle", &fields).map(|_: Json| ())
+    }
+
+    /// Deletes keys. Choose them by owner, curve, ID or frames.
+    pub fn key_remove(&self, fields: KeyRemoveFields) -> Result<()> {
+        self.command("key.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+    pub fn curve_edit(&self, fields: CurveEditFields) -> Result<CurveEditResult> {
+        self.command("curve.edit", &fields)
+    }
+
+    /// Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+    pub fn marker_edit(&self, fields: MarkerEditFields) -> Result<()> {
+        self.command("marker.edit", &fields).map(|_: Json| ())
+    }
+
+    /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+    pub fn clip_set(&self, fields: ClipSetFields) -> Result<()> {
+        self.command("clip.set", &fields).map(|_: Json| ())
     }
 
     /// Lists the materials in the project, one page at a time.
@@ -1817,6 +2964,16 @@ impl Scene {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
     }
 
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
+        self.command("textures.combine", &fields)
+    }
+
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
+        self.command("textures.bake", &fields)
+    }
+
     /// Lists the modifiers of an object, first to last.
     pub fn modifiers_list(&self, fields: ModifiersListFields) -> Result<ModifiersListResult> {
         self.command("modifiers.list", &fields)
@@ -1865,19 +3022,24 @@ impl Scene {
 
 /// For `Object::edit`. Rounds or cuts off edges.
 #[derive(Clone, Copy, Default)]
-pub struct Bevel {
+pub struct Bevel<'a> {
     pub width: f64,
     pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
 }
 
-impl Fields for Bevel {
+impl Fields for Bevel<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("width", &self.width);
         out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
     }
 }
 
-impl MeshOperation for Bevel {
+impl MeshOperation for Bevel<'_> {
     fn name(&self) -> &'static str {
         "bevel"
     }
@@ -2045,17 +3207,19 @@ impl MeshOperation for FlipNormals {
     }
 }
 
-/// For `Object::edit`. Makes smaller faces inside faces.
+/// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {
     pub thickness: f64,
     pub depth: Option<f64>,
+    pub individual: Option<bool>,
 }
 
 impl Fields for Inset {
     fn write(&self, out: &mut Writer) {
         out.field("thickness", &self.thickness);
         out.optional("depth", &self.depth);
+        out.optional("individual", &self.individual);
     }
 }
 
@@ -2438,6 +3602,274 @@ impl MeshOperation for Weld {
     }
 }
 
+/// For `Object::edit`. Cut the points off, or round them.
+#[derive(Clone, Copy, Default)]
+pub struct BevelVertices<'a> {
+    pub width: Option<f64>,
+    pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat
+    pub corner: Option<&'a str>,
+}
+
+impl Fields for BevelVertices<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+    }
+}
+
+impl MeshOperation for BevelVertices<'_> {
+    fn name(&self) -> &'static str {
+        "bevelVertices"
+    }
+}
+
+/// For `Object::edit`. Tear the surface open along the edges, or at the points.
+#[derive(Clone, Copy, Default)]
+pub struct Rip {
+    pub distance: Option<f64>,
+    pub direction: Option<i64>,
+    pub fill: Option<bool>,
+}
+
+impl Fields for Rip {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("direction", &self.direction);
+        out.optional("fill", &self.fill);
+    }
+}
+
+impl MeshOperation for Rip {
+    fn name(&self) -> &'static str {
+        "rip"
+    }
+}
+
+/// For `Object::edit`. Shrink each connected group of edges or faces to one point.
+#[derive(Clone, Copy, Default)]
+pub struct Collapse {}
+
+impl Fields for Collapse {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl MeshOperation for Collapse {
+    fn name(&self) -> &'static str {
+        "collapse"
+    }
+}
+
+/// For `Object::edit`. Remove edge loops and join the faces on both sides.
+#[derive(Clone, Copy, Default)]
+pub struct DeleteLoop {
+    pub whole: Option<bool>,
+}
+
+impl Fields for DeleteLoop {
+    fn write(&self, out: &mut Writer) {
+        out.optional("whole", &self.whole);
+    }
+}
+
+impl MeshOperation for DeleteLoop {
+    fn name(&self) -> &'static str {
+        "deleteLoop"
+    }
+}
+
+/// For `Object::edit`. Remove edges and points where the surface is nearly flat.
+#[derive(Clone, Copy, Default)]
+pub struct DissolveFlat {
+    pub angle: Option<f64>,
+    pub keep_borders: Option<bool>,
+}
+
+impl Fields for DissolveFlat {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("keepBorders", &self.keep_borders);
+    }
+}
+
+impl MeshOperation for DissolveFlat {
+    fn name(&self) -> &'static str {
+        "dissolveFlat"
+    }
+}
+
+/// For `Object::edit`. Pair adjoining triangles into quads.
+#[derive(Clone, Copy, Default)]
+pub struct TrianglesToQuads {
+    pub face_angle: Option<f64>,
+    pub shape_angle: Option<f64>,
+    pub compare_uvs: Option<bool>,
+    pub compare_colors: Option<bool>,
+    pub compare_seams: Option<bool>,
+    pub compare_sharp: Option<bool>,
+    pub compare_materials: Option<bool>,
+}
+
+impl Fields for TrianglesToQuads {
+    fn write(&self, out: &mut Writer) {
+        out.optional("faceAngle", &self.face_angle);
+        out.optional("shapeAngle", &self.shape_angle);
+        out.optional("compareUVs", &self.compare_uvs);
+        out.optional("compareColors", &self.compare_colors);
+        out.optional("compareSeams", &self.compare_seams);
+        out.optional("compareSharp", &self.compare_sharp);
+        out.optional("compareMaterials", &self.compare_materials);
+    }
+}
+
+impl MeshOperation for TrianglesToQuads {
+    fn name(&self) -> &'static str {
+        "trianglesToQuads"
+    }
+}
+
+/// For `Object::edit`. Undo even subdivision to get a coarser mesh.
+#[derive(Clone, Copy, Default)]
+pub struct ReduceSubdivision {
+    pub levels: Option<i64>,
+}
+
+impl Fields for ReduceSubdivision {
+    fn write(&self, out: &mut Writer) {
+        out.optional("levels", &self.levels);
+    }
+}
+
+impl MeshOperation for ReduceSubdivision {
+    fn name(&self) -> &'static str {
+        "reduceSubdivision"
+    }
+}
+
+/// For `Object::edit`. Move the selection the same distance away from its center, or toward it.
+#[derive(Clone, Copy, Default)]
+pub struct PushPull {
+    pub distance: Option<f64>,
+}
+
+impl Fields for PushPull {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+    }
+}
+
+impl MeshOperation for PushPull {
+    fn name(&self) -> &'static str {
+        "pushPull"
+    }
+}
+
+/// For `Object::edit`. Slant the selection along one axis.
+#[derive(Clone, Copy, Default)]
+pub struct Shear<'a> {
+    pub angle: Option<f64>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// x, y, z
+    pub across: Option<&'a str>,
+}
+
+impl Fields for Shear<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("axis", &self.axis);
+        out.optional("across", &self.across);
+    }
+}
+
+impl MeshOperation for Shear<'_> {
+    fn name(&self) -> &'static str {
+        "shear"
+    }
+}
+
+/// For `Object::edit`. Add an edge loop on both sides of the edges.
+#[derive(Clone, Copy, Default)]
+pub struct OffsetEdgeLoops {
+    pub width: Option<f64>,
+}
+
+impl Fields for OffsetEdgeLoops {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+    }
+}
+
+impl MeshOperation for OffsetEdgeLoops {
+    fn name(&self) -> &'static str {
+        "offsetEdgeLoops"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into a panel with thickness.
+#[derive(Clone, Copy, Default)]
+pub struct SolidifyFaces {
+    pub thickness: Option<f64>,
+}
+
+impl Fields for SolidifyFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for SolidifyFaces {
+    fn name(&self) -> &'static str {
+        "solidifyFaces"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into bars along their edges.
+#[derive(Clone, Copy, Default)]
+pub struct WireframeFaces {
+    pub width: Option<f64>,
+    pub thickness: Option<f64>,
+}
+
+impl Fields for WireframeFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for WireframeFaces {
+    fn name(&self) -> &'static str {
+        "wireframeFaces"
+    }
+}
+
+/// For `Object::edit`. Cut the faces where they cross the rest of the mesh, or join the two.
+#[derive(Clone, Copy, Default)]
+pub struct Intersect<'a> {
+    /// cut, combine, subtract, keep overlap
+    pub keep: Option<&'a str>,
+    pub within: Option<bool>,
+    pub separate: Option<bool>,
+}
+
+impl Fields for Intersect<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("keep", &self.keep);
+        out.optional("within", &self.within);
+        out.optional("separate", &self.separate);
+    }
+}
+
+impl MeshOperation for Intersect<'_> {
+    fn name(&self) -> &'static str {
+        "intersect"
+    }
+}
+
 /// For `Object::add_modifier`. Repeats the object.
 #[derive(Clone, Copy, Default)]
 pub struct ArrayModifier {
@@ -2462,14 +3894,19 @@ impl ModifierKind for ArrayModifier {
     }
 }
 
-/// For `Object::add_modifier`. Rounds edges.
+/// For `Object::add_modifier`. Rounds edges or corners.
 #[derive(Clone, Copy, Default)]
 pub struct BevelModifier<'a> {
     pub width: Option<f64>,
     pub segments: Option<i64>,
-    /// all, angle, sharp
+    /// all, angle, sharp, weight
     pub filter: Option<&'a str>,
     pub angle_degrees: Option<f64>,
+    pub points: Option<bool>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
+    pub earlier_corners: Option<bool>,
 }
 
 impl Fields for BevelModifier<'_> {
@@ -2478,12 +3915,38 @@ impl Fields for BevelModifier<'_> {
         out.optional("segments", &self.segments);
         out.optional("filter", &self.filter);
         out.optional("angleDegrees", &self.angle_degrees);
+        out.optional("points", &self.points);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+        out.optional("earlierCorners", &self.earlier_corners);
     }
 }
 
 impl ModifierKind for BevelModifier<'_> {
     fn name(&self) -> &'static str {
         "bevel"
+    }
+}
+
+/// For `Object::add_modifier`. Builds a round body around the edges.
+#[derive(Clone, Copy, Default)]
+pub struct BodyModifier {
+    pub radius: Option<f64>,
+    pub detail: Option<i64>,
+    pub smoothing: Option<i64>,
+}
+
+impl Fields for BodyModifier {
+    fn write(&self, out: &mut Writer) {
+        out.optional("radius", &self.radius);
+        out.optional("detail", &self.detail);
+        out.optional("smoothing", &self.smoothing);
+    }
+}
+
+impl ModifierKind for BodyModifier {
+    fn name(&self) -> &'static str {
+        "body"
     }
 }
 
@@ -2505,6 +3968,40 @@ impl Fields for BooleanModifier<'_> {
 impl ModifierKind for BooleanModifier<'_> {
     fn name(&self) -> &'static str {
         "boolean"
+    }
+}
+
+/// For `Object::add_modifier`. Lets the faces appear one after another.
+#[derive(Clone, Copy, Default)]
+pub struct BuildModifier<'a> {
+    pub progress: Option<f64>,
+    pub seconds: Option<f64>,
+    pub start: Option<f64>,
+    /// rise, scatter, asMade
+    pub order: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    pub reversed: Option<bool>,
+    pub whole_parts: Option<bool>,
+    pub seed: Option<i64>,
+}
+
+impl Fields for BuildModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("progress", &self.progress);
+        out.optional("seconds", &self.seconds);
+        out.optional("start", &self.start);
+        out.optional("order", &self.order);
+        out.optional("axis", &self.axis);
+        out.optional("reversed", &self.reversed);
+        out.optional("wholeParts", &self.whole_parts);
+        out.optional("seed", &self.seed);
+    }
+}
+
+impl ModifierKind for BuildModifier<'_> {
+    fn name(&self) -> &'static str {
+        "build"
     }
 }
 
@@ -2613,6 +4110,49 @@ impl ModifierKind for DisplaceModifier {
     }
 }
 
+/// For `Object::add_modifier`. Moves with another object, such as clothing with a body.
+#[derive(Clone, Copy, Default)]
+pub struct FollowModifier<'a> {
+    pub target_object: Option<&'a str>,
+    /// surface, cage, object
+    pub manner: Option<&'a str>,
+    pub smoothing: Option<i64>,
+    pub strength: Option<f64>,
+    pub reach: Option<f64>,
+    pub fit: Option<&'a str>,
+}
+
+impl Fields for FollowModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("targetObject", &self.target_object);
+        out.optional("manner", &self.manner);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("strength", &self.strength);
+        out.optional("reach", &self.reach);
+        out.optional("fit", &self.fit);
+    }
+}
+
+impl ModifierKind for FollowModifier<'_> {
+    fn name(&self) -> &'static str {
+        "follow"
+    }
+}
+
+/// For `Object::add_modifier`. Leaves out part of the mesh.
+#[derive(Clone, Copy, Default)]
+pub struct HideModifier {}
+
+impl Fields for HideModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for HideModifier {
+    fn name(&self) -> &'static str {
+        "hide"
+    }
+}
+
 /// For `Object::add_modifier`. Mirrors the object.
 #[derive(Clone, Copy, Default)]
 pub struct MirrorModifier<'a> {
@@ -2635,6 +4175,61 @@ impl Fields for MirrorModifier<'_> {
 impl ModifierKind for MirrorModifier<'_> {
     fn name(&self) -> &'static str {
         "mirror"
+    }
+}
+
+/// For `Object::add_modifier`. Places pictures on the object as a projector would.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectModifier<'a> {
+    pub source: Option<&'a str>,
+    pub width: Option<f64>,
+    pub aspect: Option<f64>,
+    pub roll: Option<f64>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ProjectModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("source", &self.source);
+        out.optional("width", &self.width);
+        out.optional("aspect", &self.aspect);
+        out.optional("roll", &self.roll);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ProjectModifier<'_> {
+    fn name(&self) -> &'static str {
+        "project"
+    }
+}
+
+/// For `Object::add_modifier`. Raises the surface by the brightness of a picture.
+#[derive(Clone, Copy, Default)]
+pub struct ReliefModifier<'a> {
+    pub image: Option<&'a str>,
+    pub height: Option<f64>,
+    pub level: Option<f64>,
+    pub repeats: Option<f64>,
+    /// outward, x, y, z
+    pub direction: Option<&'a str>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ReliefModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("image", &self.image);
+        out.optional("height", &self.height);
+        out.optional("level", &self.level);
+        out.optional("repeats", &self.repeats);
+        out.optional("direction", &self.direction);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ReliefModifier<'_> {
+    fn name(&self) -> &'static str {
+        "relief"
     }
 }
 
@@ -2782,6 +4377,43 @@ impl ModifierKind for SolidifyModifier {
     }
 }
 
+/// For `Object::add_modifier`. Bends the object between two others, like a cable.
+#[derive(Clone, Copy, Default)]
+pub struct SpanModifier<'a> {
+    pub from_: Option<&'a str>,
+    pub to: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub leaving: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub arriving: Option<&'a str>,
+    pub stretch: Option<bool>,
+    pub bend: Option<f64>,
+    pub sag: Option<f64>,
+    pub roll: Option<f64>,
+}
+
+impl Fields for SpanModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("from", &self.from_);
+        out.optional("to", &self.to);
+        out.optional("axis", &self.axis);
+        out.optional("leaving", &self.leaving);
+        out.optional("arriving", &self.arriving);
+        out.optional("stretch", &self.stretch);
+        out.optional("bend", &self.bend);
+        out.optional("sag", &self.sag);
+        out.optional("roll", &self.roll);
+    }
+}
+
+impl ModifierKind for SpanModifier<'_> {
+    fn name(&self) -> &'static str {
+        "span"
+    }
+}
+
 /// For `Object::add_modifier`. Makes the surface smooth and round.
 #[derive(Clone, Copy, Default)]
 pub struct SubdivideModifier {
@@ -2826,6 +4458,56 @@ impl Fields for TransferModifier<'_> {
 impl ModifierKind for TransferModifier<'_> {
     fn name(&self) -> &'static str {
         "transfer"
+    }
+}
+
+/// For `Object::add_modifier`. Splits faces into triangles.
+#[derive(Clone, Copy, Default)]
+pub struct TriangulateModifier {}
+
+impl Fields for TriangulateModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for TriangulateModifier {
+    fn name(&self) -> &'static str {
+        "triangulate"
+    }
+}
+
+/// For `Object::add_modifier`. Makes waves or ripples that move with time.
+#[derive(Clone, Copy, Default)]
+pub struct WavesModifier<'a> {
+    /// rows, rings
+    pub shape: Option<&'a str>,
+    /// x, y, z
+    pub up: Option<&'a str>,
+    pub center: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub speed: Option<f64>,
+    pub shift: Option<f64>,
+    pub angle: Option<f64>,
+    pub fade: Option<f64>,
+}
+
+impl Fields for WavesModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("shape", &self.shape);
+        out.optional("up", &self.up);
+        out.optional("center", &self.center);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("speed", &self.speed);
+        out.optional("shift", &self.shift);
+        out.optional("angle", &self.angle);
+        out.optional("fade", &self.fade);
+    }
+}
+
+impl ModifierKind for WavesModifier<'_> {
+    fn name(&self) -> &'static str {
+        "waves"
     }
 }
 
@@ -2946,5 +4628,75 @@ impl Fields for MaterialSettings<'_> {
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("alphaMode", &self.alpha_mode);
         out.optional("alphaCutoff", &self.alpha_cutoff);
+    }
+}
+
+/// Describes how a texture lies on a surface.
+#[derive(Clone, Copy, Default)]
+pub struct TextureSettings<'a> {
+    /// repeat, clampToEdge, mirroredRepeat
+    pub wrap: Option<&'a str>,
+    /// nearest, linear
+    pub filter: Option<&'a str>,
+}
+
+impl Fields for TextureSettings<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("wrap", &self.wrap);
+        out.optional("filter", &self.filter);
+    }
+}
+
+/// Describes a light. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct LightSettings {
+    pub color: Option<Vector>,
+    pub intensity: Option<f64>,
+    pub range: Option<f64>,
+    pub casts_shadows: Option<bool>,
+    pub inner_cone: Option<f64>,
+    pub outer_cone: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl Fields for LightSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("color", &self.color);
+        out.optional("intensity", &self.intensity);
+        out.optional("range", &self.range);
+        out.optional("castsShadows", &self.casts_shadows);
+        out.optional("innerCone", &self.inner_cone);
+        out.optional("outerCone", &self.outer_cone);
+        out.optional("width", &self.width);
+        out.optional("height", &self.height);
+    }
+}
+
+/// Describes a camera. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSettings {
+    pub focal_length: Option<f64>,
+    pub orthographic_width: Option<f64>,
+    pub sensor_width: Option<f64>,
+    pub sensor_height: Option<f64>,
+    pub shift_right: Option<f64>,
+    pub shift_up: Option<f64>,
+    pub squeeze: Option<f64>,
+    pub blur: Option<bool>,
+    pub f_stop: Option<f64>,
+}
+
+impl Fields for CameraSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("focalLength", &self.focal_length);
+        out.optional("orthographicWidth", &self.orthographic_width);
+        out.optional("sensorWidth", &self.sensor_width);
+        out.optional("sensorHeight", &self.sensor_height);
+        out.optional("shiftRight", &self.shift_right);
+        out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
+        out.optional("blur", &self.blur);
+        out.optional("fStop", &self.f_stop);
     }
 }

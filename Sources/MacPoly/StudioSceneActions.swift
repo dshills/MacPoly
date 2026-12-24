@@ -63,19 +63,21 @@ extension DocumentEditorState {
 
     func dropMeshesToGround() {
         guard let pkt = currentPacket else { return }
-        var cmds: [DocumentCommand] = []
+        let scene = sceneToMove
+        var moved: [ObjectID: Transform] = [:]
         for inst in pkt.instances {
-            guard let obj = snapshot.objects[inst.objectID],
+            guard let obj = scene.objects[inst.objectID],
                   inst.worldBounds.isValid, inst.worldBounds.extents.y >= 1e-3 else { continue }
             let dy = -inst.worldBounds.min.y
             if abs(dy) < 1e-5 { continue }
             var t = obj.transform
             t.translation.y += dy
-            cmds.append(.setTransform(objectID: obj.id, transform: t))
+            moved[obj.id] = t
         }
-        if !cmds.isEmpty {
-            _ = commit(.batch(commands: cmds, label: "Drop Meshes to Ground (Y=0)"))
-        }
+        guard !moved.isEmpty else { return }
+        do {
+            if commit(try moveCommand(moved, label: "Drop Meshes to Ground (Y=0)")) { noteMove(of: Array(moved.keys)) }
+        } catch { reportTransientError(error.localizedDescription) }
     }
 
     func scaleLights(multiplier: Double) {
@@ -168,11 +170,7 @@ extension DocumentEditorState {
     }
 
     func uniqueObjectName(_ base: String) -> String {
-        let existing = Set(snapshot.objects.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while existing.contains("\(base).\(String(format: "%03d", idx))") { idx += 1 }
-        return "\(base).\(String(format: "%03d", idx))"
+        NumberedName.unused(base, among: Set(snapshot.objects.values.map(\.name)))
     }
 
     func addMesh(name: String, mesh: MeshHandle, liftY: Double) {

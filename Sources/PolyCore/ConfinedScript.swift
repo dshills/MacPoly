@@ -22,7 +22,7 @@ public enum ScriptLanguage: String, CaseIterable, Sendable, Codable {
 public struct ScriptLimits: Sendable {
     /// For building and running together. Time on hold does not count.
     public var seconds: Double
-    /// Of what the script prints. The end is kept.
+    /// Of what the script prints. The end is kept, and three quarters are reserved for errors when they need them.
     public var outputBytes: Int
     /// Of everything in the script's folder together.
     public var folderBytes: Int
@@ -41,7 +41,7 @@ public struct ConfinedRun: Sendable {
     public let result: ScriptResult
     /// The end of what the script and its compiler printed, errors included.
     public let output: String
-    /// True when the start of the output was left out.
+    /// True when earlier output was left out.
     public let isCut: Bool
     /// The line of the script that an error points at.
     public let line: Int?
@@ -81,25 +81,22 @@ extension ScriptRunner {
         let folder = try ScriptFolder()
         defer { folder.remove() }
         try Data(text.utf8).write(to: folder.url.appending(path: language.fileName))
-        let sandbox = Sandbox(folder: folder.url, libraries: libraries.resolvingSymlinksInPath(), roots: chain.roots)
+        let sandbox = Sandbox(folder: folder.url, libraries: Sandbox.real(libraries), roots: chain.roots)
 
-        var tail = Data(), isCut = false
+        var log = ScriptLog(limit: limits.outputBytes)
         func note(_ stream: Stream, _ data: Data) {
             output(stream, data)
-            tail += data
-            if tail.count > limits.outputBytes {
-                tail = Data(tail.suffix(limits.outputBytes))
-                isCut = true
-            }
+            log.add(stream, data)
         }
         let watch = Watch(limits: limits, folder: folder.url, isHeld: isHeld, cancelled: cancelled, progress: progress)
 
         func ended(_ result: ScriptResult) -> ConfinedRun {
-            // The cut can fall inside a letter.
-            let printed = String(decoding: tail, as: UTF8.self)
+            let printed = log.text
             var line: Int?
-            if case .failed = result { line = ScriptReport.line(in: printed, file: language.fileName) }
-            return .init(result: result, output: printed, isCut: isCut, line: line)
+            if case .failed = result {
+                line = ScriptReport.line(in: log.errors, file: language.fileName) ?? ScriptReport.line(in: printed, file: language.fileName)
+            }
+            return .init(result: result, output: printed, isCut: log.isCut, line: line)
         }
 
         for step in chain.build(libraries: sandbox.libraries, folder: folder.url) {
@@ -109,7 +106,7 @@ extension ScriptRunner {
         }
         let start = chain.start(libraries: sandbox.libraries, folder: folder.url)
         let result = try run({ try sandbox.program(start, for: .running(socket: $0)) }, snapshot: snapshot, selection: selection, label: label,
-                             services: services, tools: tools, approve: approve, output: note, watch: watch)
+                             services: services, tools: tools, needs: ScriptNeeds(text: text, language: language), approve: approve, output: note, watch: watch)
         return ended(result)
     }
 
@@ -118,7 +115,7 @@ extension ScriptRunner {
         let child = try ScriptProcess(program)
         defer { child.end() }
         watch.group = child.group
-        var streams: [(fd: Int32, kind: Stream)] = [(child.output, .output), (child.error, .error)]
+        var streams: [(fd: Int32, kind: Stream)] = [(child.error, .error), (child.output, .output)]
         var chunk = [UInt8](repeating: 0, count: 65_536)
         while !child.hasEnded, !watch.shouldEnd() {
             var waits = streams.map { pollfd(fd: $0.fd, events: Int16(POLLIN), revents: 0) }
@@ -129,7 +126,7 @@ extension ScriptRunner {
                 else if count == 0 || (errno != EINTR && errno != EAGAIN) { streams.remove(at: index) }
             }
         }
-        for stream in streams {
+        for stream in streams.reversed() {
             while case let count = Darwin.read(stream.fd, &chunk, chunk.count), count > 0 { output(stream.kind, Data(chunk[..<count])) }
         }
         return child.status
@@ -375,6 +372,15 @@ private struct Toolchain {
     }
 }
 
+extension ScriptRunner {
+    /// Everything a confined script may do, as one text. When a later MacPoly allows more, it reads differently.
+    public static func confinedReach(_ limits: ScriptLimits = .init()) -> String {
+        let nowhere = Sandbox(folder: URL(filePath: "/"), libraries: URL(filePath: "/"), roots: [])
+        return [nowhere.rules(.building), nowhere.rules(.running(socket: "")), "\(limits.seconds) \(limits.outputBytes) \(limits.folderBytes) \(limits.memoryBytes)"]
+            .joined(separator: "\n")
+    }
+}
+
 // MARK: - Sandbox
 
 /// What macOS lets a confined program do. Everything that is not named is refused.
@@ -388,6 +394,13 @@ private struct Sandbox {
     let libraries: URL
     let roots: [URL]
 
+    /// macOS compares the real path, such as /private/var, and Foundation can leave out /private.
+    static func real(_ place: URL) -> URL {
+        guard let path = realpath(place.path, nil) else { return place }
+        defer { free(path) }
+        return URL(filePath: String(cString: path))
+    }
+
     /// The environment starts empty, because MacPoly's own can hold keys.
     func program(_ step: Step, for purpose: Purpose) throws -> ScriptProgram {
         guard FileManager.default.isExecutableFile(atPath: Self.tool) else { throw Self.unavailable }
@@ -398,10 +411,9 @@ private struct Sandbox {
                            // Homebrew's Node stops when it cannot read its own settings for OpenSSL.
                            "OPENSSL_CONF": "/dev/null"]
         if case .running(let socket) = purpose {
-            // macOS compares the real path, such as /private/var, and Foundation can leave out /private.
-            guard let real = realpath(socket, nil) else { throw Self.unavailable }
-            defer { free(real) }
-            named["SOCKET"] = String(cString: real)
+            guard let path = realpath(socket, nil) else { throw Self.unavailable }
+            defer { free(path) }
+            named["SOCKET"] = String(cString: path)
         }
         environment.merge(step.environment) { _, new in new }
         let parameters = named.sorted { $0.key < $1.key }.flatMap { ["-D", "\($0.key)=\($0.value)"] }
@@ -412,7 +424,7 @@ private struct Sandbox {
     }
 
     /// Neither sysctl nor process-info is open, because each shows the environment of other programs, and keys often live there.
-    private func rules(_ purpose: Purpose) -> String {
+    fileprivate func rules(_ purpose: Purpose) -> String {
         let installed = roots.indices.map { "(subpath (param \"ROOT\($0)\"))" }.joined(separator: " ")
         let places = (["FOLDER", "LIBRARIES"] + roots.indices.map { "ROOT\($0)" }).map { "(path-ancestors (param \"\($0)\"))" }.joined(separator: " ")
         let common = """

@@ -198,19 +198,19 @@ public struct CollectionExportPlan: Sendable {
             }
             if let parent = object.parentID { stack.append(parent) }
             for c in object.constraints where c.enabled {
-                if let target = c.kind.dependency { stack.append(target) }
+                if let target = c.dependency { stack.append(target) }
             }
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
             stack += object.gameAsset?.sourceObjectIDs ?? []
             for modifier in mesh.modifiers where modifier.enabled {
-                if let target = modifier.kind.targetObjectID { stack.append(target) }
+                stack += modifier.targetObjectIDs
             }
             if let graph = mesh.geometryGraph { stack += snapshot.geometryDependencies(of: graph).sorted() }
             if let binding = mesh.skinBinding {
                 guard let rig = snapshot.skeletons[binding.skeletonID] else {
                     throw ExchangeError.invalidInput("Repair the missing skeleton on ‘\(object.name)’.")
                 }
-                stack += rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)
+                stack += [rig.carrier?.objectID].compactMap { $0.flatMap { snapshot.objects[$0] == nil ? nil : $0 } } + rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)
             }
             for mid in mesh.materialSlots.compactMap({ $0 }) {
                 guard let mat = snapshot.materials[mid],

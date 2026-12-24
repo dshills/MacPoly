@@ -3,13 +3,20 @@ import Metal
 import os
 import simd
 
-/// Decides how large the scene is drawn while the view moves. A view that keeps up stays at full size.
+/// Decides how much detail the scene gets while the view moves. A view that keeps up is drawn in full.
 struct MotionDetail {
-    /// Parts of the full width and height, largest first.
-    static let steps = [1, 0.85, 0.7, 0.6, 0.5]
+    struct Step: Equatable {
+        /// Part of the full width and height.
+        var scale: Double
+        /// Soft shadows and darkened corners take half as many samples. Hard to see in a moving picture, so this goes first.
+        var fewerSamples: Bool
+    }
+
+    /// Most detail first.
+    static let steps = [Step(scale: 1, fewerSamples: false)] + [1, 0.85, 0.78, 0.7, 0.6, 0.5].map { Step(scale: $0, fewerSamples: true) }
     /// Graphics time that leaves room for 60 frames a second.
     static let budget = 12.5
-    /// Slower than this is worth a smaller picture. The gap to `budget` keeps the size from going back and forth.
+    /// Slower than this is worth less detail. The gap to `budget` keeps the detail from going back and forth.
     static let limit = 14.5
     /// The view stands still when its camera has not changed for this long.
     static let rest = 0.15
@@ -17,12 +24,15 @@ struct MotionDetail {
     private static let together = 0.25
 
     private(set) var step = 0
+    /// Whether the view has soft effects. Without them only a smaller picture saves time.
+    var hasSoftEffects = false
     private var lastChange = -Double.infinity
     private var isMoving = false
     private var slowFrames = 0
     private var fastFrames = 0
 
-    var scale: Double { Self.steps[step] }
+    var scale: Double { Self.steps[step].scale }
+    var fewerSamples: Bool { Self.steps[step].fewerSamples }
 
     mutating func cameraChanged(at time: Double) {
         isMoving = time - lastChange < Self.together
@@ -36,16 +46,25 @@ struct MotionDetail {
     /// Seconds until the view counts as still.
     func untilRest(at time: Double) -> Double { max(0, lastChange + Self.rest - time) }
 
+    /// Expected frame time compared with full detail. Fewer samples save at least a tenth on an M1 Pro. Counting on
+    /// too little is safe: the next frames show whether it was enough.
+    private func cost(_ index: Int) -> Double {
+        let step = Self.steps[index]
+        return step.scale * step.scale * (step.fewerSamples && hasSoftEffects ? 0.9 : 1)
+    }
+
     /// Learns from a frame of a moving view. Two in a row must agree, because other work can hold up a single one.
     mutating func record(milliseconds: Double, step drawn: Int) {
         guard milliseconds.isFinite, milliseconds > 0, drawn == step else { return }
-        func area(_ index: Int) -> Double { Self.steps[index] * Self.steps[index] }
-        let fits = { (index: Int) in milliseconds * area(index) / area(drawn) <= Self.budget }
+        let expected = { [self] (index: Int) in milliseconds * cost(index) / cost(drawn) }
+        let fits = { (index: Int) in expected(index) <= Self.budget }
         if milliseconds > Self.limit, step < Self.steps.count - 1 {
             fastFrames = 0
             slowFrames += 1
             guard slowFrames >= 2 else { return }
-            step = (step + 1..<Self.steps.count).first(where: fits) ?? Self.steps.count - 1
+            // A sharp picture is worth keeping as long as it is fast enough at all.
+            step = (step + 1..<Self.steps.count).first { fits($0) || Self.steps[$0].scale == 1 && expected($0) <= Self.limit }
+                ?? Self.steps.count - 1
             slowFrames = 0
         } else if step > 0, fits(step - 1) {
             slowFrames = 0

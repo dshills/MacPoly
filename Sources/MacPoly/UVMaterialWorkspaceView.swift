@@ -1389,15 +1389,26 @@ public struct MaterialPresetsGridView: View {
         self.onApply = onApply
     }
 
+    /// Gives the look itself, for more than one material.
+    init(material: MaterialResource, count: Int, onChoose: @escaping @MainActor (StudioMaterialPreset) -> Void) {
+        self.material = material
+        self.count = count
+        onApply = { _ in }
+        self.onChoose = onChoose
+    }
+
+    private var count = 1
+    private var onChoose: (@MainActor (StudioMaterialPreset) -> Void)?
+
     @State private var showsAll = false
 
     public var body: some View {
         let all = StudioMaterialPreset.allCases
         VStack(alignment: .leading, spacing: 9) {
-            StudioHint("Click one to give \(material.name) this look.")
+            StudioHint(count > 1 ? "Click one to give all \(count) meshes this look." : "Click one to give \(material.name) this look.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(showsAll ? Array(all) : Array(all.prefix(12))) { preset in
-                    StudioMaterialTile(preset: preset, height: 62, lines: 2) { onApply(preset.apply(to: material)) }
+                    StudioMaterialTile(preset: preset, height: 62, lines: 2) { if let onChoose { onChoose(preset) } else { onApply(preset.apply(to: material)) } }
                         .accessibilityLabel("Apply \(preset.rawValue) material preset")
                         .accessibilityIdentifier("macpoly.material.preset.\(preset.rawValue.lowercased().replacingOccurrences(of: " ", with: "_"))")
                 }
@@ -1410,6 +1421,7 @@ public struct MaterialPresetsGridView: View {
 public struct AdvancedPBRMaterialSectionView: View {
     public let material: MaterialResource
     public let onUpdate: @MainActor (MaterialResource) -> Void
+    @Environment(\.shared) private var shared
 
     public init(material: MaterialResource, onUpdate: @escaping @MainActor (MaterialResource) -> Void) {
         self.material = material
@@ -1418,36 +1430,36 @@ public struct AdvancedPBRMaterialSectionView: View {
 
     public var body: some View {
             VStack(alignment: .leading, spacing: 7) {
-                pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat") { v in
+                pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat", path: "clearcoatFactor") { v in
                     var copy = material; copy.clearcoatFactor = v; onUpdate(copy)
                 }
-                pbrSlider("Coat blur", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness") { v in
+                pbrSlider("Coat blur", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness", path: "clearcoatRoughness") { v in
                     var copy = material; copy.clearcoatRoughness = v; onUpdate(copy)
                 }
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission") { v in
+                pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission", path: "transmissionFactor") { v in
                     var copy = material; copy.transmissionFactor = v; onUpdate(copy)
                 }
-                pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior") { v in
+                pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior", path: "ior") { v in
                     var copy = material; copy.ior = v; onUpdate(copy)
                 }
-                pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
+                pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion", path: "dispersion") { v in
                     var copy = material; copy.dispersion = v; onUpdate(copy)
                 }
-                pbrSlider("Oil sheen", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence") { v in
+                pbrSlider("Oil sheen", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence", path: "iridescenceFactor") { v in
                     var copy = material; copy.iridescenceFactor = v; onUpdate(copy)
                 }
                 if material.iridescenceFactor > 1e-3 {
-                    pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM") { v in
+                    pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM", path: "iridescenceThicknessNM") { v in
                         var copy = material; copy.iridescenceThicknessNM = v; onUpdate(copy)
                     }
                 }
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface") { v in
+                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface", path: "subsurfaceFactor") { v in
                     var copy = material; copy.subsurfaceFactor = v; onUpdate(copy)
                 }
                 if material.subsurfaceFactor > 1e-3 {
@@ -1505,9 +1517,10 @@ public struct AdvancedPBRMaterialSectionView: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .accessibilityIdentifier("macpoly.material.surfacePattern")
+                    .shared("surfacePattern")
                 }
                 if material.surfacePattern != .none {
-                    pbrSlider("Pattern size", value: material.patternScale, range: 0.2...20.0, id: "patternScale") { v in
+                    pbrSlider("Pattern size", value: material.patternScale, range: 0.2...20.0, id: "patternScale", path: "patternScale") { v in
                         var copy = material; copy.patternScale = v; onUpdate(copy)
                     }
                 }
@@ -1535,6 +1548,7 @@ public struct AdvancedPBRMaterialSectionView: View {
                     .labelsHidden()
                     .accessibilityLabel("Sheen Color")
                     .accessibilityIdentifier("macpoly.material.advanced.sheenColor")
+                    .shared("sheenColor")
                     Spacer()
                     if material.sheenColor != .zero {
                         Button("Reset") {
@@ -1546,7 +1560,7 @@ public struct AdvancedPBRMaterialSectionView: View {
                     }
                 }
 
-                pbrSlider("Fabric blur", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness") { v in
+                pbrSlider("Fabric blur", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness", path: "sheenRoughness") { v in
                     var copy = material; copy.sheenRoughness = v; onUpdate(copy)
                 }
             }
@@ -1558,9 +1572,11 @@ public struct AdvancedPBRMaterialSectionView: View {
         value: Double,
         range: ClosedRange<Double>,
         id: String,
+        path: String,
         onChange: @escaping @MainActor (Double) -> Void
     ) -> some View {
-        StudioSlider(title: title, value: value, range: range, format: { String(format: "%.2f", $0) }, change: onChange)
+        StudioSlider(title: title, value: value, range: range, dragging: { shared.drag($0) }, format: { String(format: "%.2f", $0) }, change: onChange)
             .accessibilityIdentifier("macpoly.material.advanced.\(id)")
+            .shared(path)
     }
 }

@@ -83,12 +83,23 @@ public enum ExchangeRegistry {
         if snapshot.tracking != nil { extras.append("Tracking markers and solves") }
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
         if snapshot.compositeGraph != nil { extras.append("Compositor") }
+        if snapshot.objects.values.contains(where: { $0.kind.meshData?.faceControls.isEmpty == false }) {
+            extras.append("Face sliders (their motion is delivered as shape key weights)")
+        }
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
         if !snapshot.paintStacks.isEmpty { extras.append("Paint layers (their flattened maps are delivered)") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
         if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
+        if snapshot.usesVolumes { extras.append(volumeLoss(snapshot)) }
         return extras
+    }
+
+    /// No exchange format here carries smoke, fire or fog, so each is named.
+    static func volumeLoss(_ snapshot: DocumentSnapshot) -> String {
+        let names = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.volume == nil ? nil : snapshot.objects[$0]?.name }
+        let shown = names.prefix(8).joined(separator: ", ") + (names.count > 8 ? " and \(names.count - 8) more" : "")
+        return "Smoke, fire and fog, with their baked frames (\(shown))"
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,

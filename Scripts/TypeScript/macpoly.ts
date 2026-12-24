@@ -19,13 +19,21 @@ export type { Color, Geometry, Json, Parts, Place, Quaternion, Step, ToolReply, 
 export * from "./commands.ts";
 export * from "./tools.ts";
 
-/** Opens the project MacPoly started this program for and calls `work`. The label names the undo step. */
-export async function run(label: string, needs: readonly Permission[], work: (scene: Scene) => Promise<void> | void): Promise<void> {
+type Work = (scene: Scene) => Promise<void> | void;
+
+/**
+ * Opens the project MacPoly started this program for and calls `work`. The label names the undo step.
+ * Without `needs`, MacPoly works out from the script what it needs.
+ */
+export async function run(label: string, needs: readonly Permission[], work: Work): Promise<void>;
+export async function run(label: string, work: Work): Promise<void>;
+export async function run(label: string, first: readonly Permission[] | Work, second?: Work): Promise<void> {
+  const [needs, work] = typeof first === "function" ? [[], first] : [first, second!];
   const { MACPOLY_SOCKET: path, MACPOLY_TOKEN: token } = process.env;
   if (!path || !token) throw new Error("Run this script in MacPoly, or with: macpoly script run <script> --project <project> --preview");
   const connection = new Connection(path);
   try {
-    await connection.call("session.open", { token, protocol, client: "typescript", permissions: needs });
+    await connection.call("session.open", { token, protocol, client: "typescript", ...(needs.length > 0 && { permissions: needs }) });
     await work(new Scene(connection));
     await connection.settle();
     await connection.call("session.finish", { label });

@@ -67,6 +67,11 @@ extension BlendWriter {
             for edge in edges { try weights.blendFloat(Double(pg_edge_crease_weight(edge.flags))) }
             try append("crease_edge",kind:5,domain:1,count:edges.count,weights)
         }
+        if edges.contains(where:{ pg_edge_bevel_weight($0.flags) > 0 }) {
+            var weights = Data()
+            for edge in edges { try weights.blendFloat(Double(pg_edge_bevel_weight(edge.flags))) }
+            try append("bevel_weight_edge",kind:5,domain:1,count:edges.count,weights)
+        }
         if !slots.isEmpty { try append("material_index",kind:3,domain:2,count:faces.count,slotIndex) }
         let uvLayers = mesh.uvLayers
         for layer in uvLayers {

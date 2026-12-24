@@ -129,8 +129,34 @@ public extension DocumentSnapshot {
         case .property(let path):
             switch path.channel {
             case .geometryInput, .shaderInput, .custom: return path.key ?? path.channel.displayName
+            case .faceControlX, .faceControlY:
+                guard let control = faceControl(path) else { return "Missing Slider" }
+                let (x, y) = control.reach, both = x.lowerBound < x.upperBound && y.lowerBound < y.upperBound
+                return both ? "\(control.name) · \(path.channel.displayName)" : control.name
+            case .modifierNumber:
+                let label = objects[ObjectID(rawValue: path.owner)]?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?
+                    .numbers.first { $0.key == path.key }?.label
+                return "\(element ?? "Missing Modifier") · \(label ?? path.channel.displayName)"
             default: return [element, path.channel.displayName].compactMap { $0 }.joined(separator: " · ")
             }
+        }
+    }
+
+    private func faceControl(_ path: AnimatedPath) -> FaceControl? {
+        objects[ObjectID(rawValue: path.owner)]?.kind.meshData?.faceControls.first { $0.id == path.element }
+    }
+
+    /// The values that a shape or a face slider can take now, or nil for everything else.
+    internal func valueRange(_ target: CurveTarget) -> ClosedRange<Double>? {
+        func shape(_ object: ObjectID, _ id: UUID?) -> ClosedRange<Double>? {
+            objects[object]?.kind.meshData?.shapeKeys.first { $0.id.rawValue == id }?.range
+        }
+        switch target {
+        case .track(.shapeKeyWeight(let object, let id)): return shape(object, id.rawValue)
+        case .property(let path) where path.channel == .shapeWeight: return shape(ObjectID(rawValue: path.owner), path.element)
+        case .property(let path) where path.channel == .faceControlX: return faceControl(path)?.reach.x
+        case .property(let path) where path.channel == .faceControlY: return faceControl(path)?.reach.y
+        default: return nil
         }
     }
 
@@ -145,7 +171,9 @@ public extension DocumentSnapshot {
             let host = objects[ObjectID(rawValue: path.owner)]
             switch path.channel {
             case .shapeWeight: return host?.kind.meshData?.shapeKeys.first { $0.id.rawValue == path.element }?.name
+            case .faceControlX, .faceControlY: return faceControl(path)?.name
             case .constraintInfluence: return host?.constraints.first { $0.id == path.element }?.name
+            case .modifierNumber: return host?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?.name
             default: return nil
             }
         }
@@ -231,7 +259,9 @@ public extension DocumentSnapshot {
         case .property(let path):
             var element = path.element, owner = id.rawValue
             if path.channel == .shapeWeight { element = shape?.rawValue }
+            if path.channel.isFaceControl { element = object.kind.meshData?.faceControls.first { $0.name == channel.element }?.id }
             if path.channel == .constraintInfluence { element = object.constraints.first { $0.name == channel.element }?.id }
+            if path.channel == .modifierNumber { element = object.kind.meshData?.modifiers.first { $0.name == channel.element }?.id.rawValue }
             if !path.channel.isObjectProperty {
                 guard let material = object.kind.meshData?.materialSlots.first ?? nil else { return .failure(missing) }
                 owner = material.rawValue
@@ -274,6 +304,18 @@ private struct CurveWorkspace {
     private var tracks = [TrackID: Int]()
     private var curves = [TrackID: Int]()
     private var channels = [TrackID: Int]()
+    private var seed: UUID?
+    private var made: UInt64 = 0
+
+    /// Counts up from the seed of the pasted keys, or gives any new ID without one.
+    private mutating func newID() -> UUID {
+        guard var bytes = seed?.uuid else { return UUID() }
+        made += 1
+        withUnsafeMutableBytes(of: &bytes) { raw in
+            for i in 0..<8 { raw[15 - i] ^= UInt8(truncatingIfNeeded: made >> (8 * UInt64(i))) }
+        }
+        return UUID(uuid: bytes)
+    }
 
     init(clip: AnimationClip, properties: PropertyAnimation?, scene: DocumentSnapshot) {
         self.clip = clip
@@ -312,6 +354,7 @@ private struct CurveWorkspace {
         }
         let owner = ObjectID(rawValue: curve.target.owner)
         if scene.effectiveLocked(objectID: owner) { throw PolyCoreError.objectLocked(owner) }
+        curve.range = scene.valueRange(curve.target)
         let before = curve.target.isScale ? curve : nil
         try body(&curve)
         try curve.settle()
@@ -449,6 +492,7 @@ private struct CurveWorkspace {
         guard object == nil || clipboard.owners.count == 1 else {
             throw fail("The copied keys belong to several objects. Paste them without choosing an object, or copy the keys of one object.")
         }
+        seed = clipboard.seed
         var pasted = false
         for channel in clipboard.channels where !channel.keys.isEmpty {
             guard case .success(let target) = scene.pasteTarget(channel, onto: object) else { continue }
@@ -461,7 +505,7 @@ private struct CurveWorkspace {
                       [key.inTangent, key.outTangent].allSatisfy({ $0?.allSatisfy(\.isFinite) != false && ($0?.count ?? target.componentCount) == target.componentCount }) else {
                     throw fail("The copied keys of ‘\(channel.name)’ are damaged. Copy them again.")
                 }
-                let copy = Keyframe(tick: tick.partialValue, value: key.value, interpolation: key.interpolation,
+                let copy = Keyframe(id: KeyID(rawValue: newID()), tick: tick.partialValue, value: key.value, interpolation: key.interpolation,
                                     inTangent: key.inTangent, outTangent: key.outTangent)
                 ids[key.id] = copy.id
                 keys.append(copy)
@@ -487,14 +531,14 @@ private struct CurveWorkspace {
         switch target {
         case .track(let track):
             if let found = clip.tracks.first(where: { $0.target == track }) { return .track(found.id) }
-            let made = AnimationTrack(target: track)
+            let made = AnimationTrack(id: TrackID(rawValue: newID()), target: track)
             tracks[made.id] = clip.tracks.count
             clip.tracks.append(made)
             return .track(made.id)
         case .property(let path):
             if let found = properties?.curves.first(where: { $0.clipID == clip.id && $0.target == path }) { return .property(found.id) }
             var all = properties ?? PropertyAnimation()
-            let made = PropertyCurve(clipID: clip.id, target: path, keys: [])
+            let made = PropertyCurve(id: TrackID(rawValue: newID()), clipID: clip.id, target: path, keys: [])
             curves[made.id] = all.curves.count
             all.curves.append(made)
             properties = all
@@ -521,15 +565,22 @@ private struct EditedCurve {
     var keys: [Keyframe]
     var extrapolation: TrackExtrapolation
     var channel: ActionChannel
+    /// Narrower than what the target could hold, such as the range of one shape key.
+    var range: ClosedRange<Double>?
 
     func ids(_ chosen: [Bool]) -> Set<KeyID> { Set(zip(keys, chosen).filter(\.1).map(\.0.id)) }
+
+    private func limited(_ value: Double) -> Double {
+        let value = target.clamped(value)
+        return range.map { min(max(value, $0.lowerBound), $0.upperBound) } ?? value
+    }
 
     mutating func offset(_ chosen: [Bool], by delta: Double, axes: Set<Int>) {
         let step = SIMD3(axes.contains(0) ? delta : 0, axes.contains(1) ? delta : 0, axes.contains(2) ? delta : 0)
         guard step != .zero else { return }
         for i in keys.indices where chosen[i] {
             switch keys[i].value {
-            case .scalar(let value): if axes.contains(0) { keys[i].value = .scalar(target.clamped(value + delta)) }
+            case .scalar(let value): if axes.contains(0) { keys[i].value = .scalar(limited(value + delta)) }
             case .vec3(let value): keys[i].value = .vec3(value + step)
             case .quat(let value): keys[i].value = .quat(.fromEulerXYZDegrees(value.toEulerXYZDegrees() + step))
             }

@@ -51,18 +51,39 @@ struct PhysicsSetup {
     // MARK: Dependencies
 
     /// What decides where an object is, one step away.
-    private func holders(of id: ObjectID) -> [ObjectID] {
+    func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
+            if let bone = constraint.bone {
+                if let character = bone.characterID { result.append(character) }
+                result += snapshot.skeletons[bone.skeletonID]?.followedObjects ?? []
+            }
             switch constraint.kind {
             case .childOf(let target, _), .followCurve(let target, _, _, _): result.append(target)
             case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _), .copyRotation(let target, _, _, _),
                  .copyScale(let target, _, _, _), .orbitAround(let target, _, _, _, _): if let target { result.append(target) }
-            case .limitLocation, .limitRotation, .followPath: break
+            case .attachToBone, .limitLocation, .limitRotation, .followPath: break
             }
         }
         return result
+    }
+
+    /// The skeletons whose bones carry some of these objects.
+    private func carryingRigs(_ ids: Set<ObjectID>) -> Set<SkeletonID> {
+        var result = Set<SkeletonID>()
+        for id in ids {
+            for constraint in snapshot.objects[id]?.constraints ?? [] where constraint.enabled {
+                if let link = constraint.bone { result.insert(link.skeletonID) }
+            }
+        }
+        return result
+    }
+
+    /// Clips that carrying characters play by themselves beside the source.
+    private func ownClips(_ rigs: Set<SkeletonID>) -> [(rig: SkeletonResource, clip: AnimationClip)] {
+        guard let source, !rigs.isEmpty else { return [] }
+        return snapshot.companions(of: source).filter { rigs.contains($0.rig.id) }.map { ($0.rig, $0.clip) }
     }
 
     func closure(_ start: [ObjectID], following next: (ObjectID) -> [ObjectID]) -> Set<ObjectID> {
@@ -98,10 +119,11 @@ struct PhysicsSetup {
         return try sampler.sample(tick(world.startFrame)).worlds
     }
 
-    private func shapers(of id: ObjectID) -> [ObjectID] {
+    func shapers(of id: ObjectID) -> [ObjectID] {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+            + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
     }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.
@@ -119,6 +141,8 @@ struct PhysicsSetup {
     func isAnimated(_ ids: Set<ObjectID>) -> Bool {
         if snapshot.propertyAnimation?.isEmpty == false || source?.action?.layers.isEmpty == false { return true }
         if source?.tracks.contains(where: { $0.target.isTransformChannel && ids.contains($0.target.objectID) }) == true { return true }
+        let rigs = carryingRigs(ids)
+        if !rigs.isEmpty, source?.tracks.contains(where: { CurveTarget.track($0.target).joint.map { rigs.contains($0.skeleton) } == true }) == true || !ownClips(rigs).isEmpty { return true }
         return ids.contains { id in
             snapshot.objects[id]?.constraints.contains { constraint in
                 guard constraint.enabled else { return false }
@@ -139,7 +163,11 @@ struct PhysicsSetup {
         result.objects = snapshot.objects.filter { ids.contains($0.key) }
         result.objectOrder = ids.sorted()
         if let source, source.action?.layers.isEmpty != false {
-            result.clips[source.id]?.tracks = source.tracks.filter { $0.target.isTransformChannel && ids.contains($0.target.objectID) }
+            let rigs = carryingRigs(ids)
+            result.clips[source.id]?.tracks = source.tracks.filter { track in
+                (track.target.isTransformChannel && ids.contains(track.target.objectID))
+                    || (!rigs.isEmpty && CurveTarget.track(track.target).joint.map { rigs.contains($0.skeleton) } == true)
+            }
         }
         return result
     }
@@ -276,6 +304,11 @@ struct PhysicsSetup {
             }
             if let curve = snapshot.curveSource(for: id) { try feed(curve) }
         }
+        for id in carryingRigs(reading).sorted() {
+            guard let rig = snapshot.skeletons[id] else { continue }
+            feed("carrying rig " + id.uuidString)
+            try feedPose(of: rig, feed: { feed($0) }, encode: { try feed($0) })
+        }
         for id in solids + deformables {
             let object = object(id)
             var physics = physics(id)
@@ -300,7 +333,11 @@ struct PhysicsSetup {
         if let source {
             // Other tracks count too, because the result carries copies of them.
             feed("clip \(source.preciseFPS) \(source.startFrame) \(source.endFrame)")
-            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            var clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            for (rig, clip) in ownClips(carryingRigs(reading)) {
+                feed("own clip \(rig.id.uuidString) \(clip.id.uuidString) \(clip.preciseFPS) \(clip.startFrame) \(clip.endFrame) \(clip.terminalKeyFrame ?? -1)")
+                clips += [clip.id] + (clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            }
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
@@ -327,6 +364,7 @@ struct PhysicsSetup {
         if let animation = snapshot.propertyAnimation, !animation.isEmpty {
             // A driver reaches the run when it writes to something the run reads.
             let owners = Set(reading.map(\.rawValue)).union(shaped.compactMap { self.object($0).kind.meshData?.skinBinding?.skeletonID.rawValue })
+                .union(carryingRigs(reading).map(\.rawValue))
             if animation.drivers.contains(where: { owners.contains($0.target.owner) }) || animation.curves.contains(where: { owners.contains($0.target.owner) }) {
                 hash.update(data: try animation.encoded())
             }
@@ -341,7 +379,9 @@ struct PhysicsSetup {
         if let sculpt = snapshot.sculpts[data.meshID] { try encode(sculpt.record) }
         if let graph = data.geometryGraph { feed(GeometryNodeEvaluator.graphContentHash(graph)) }
         feed(ModifierStackEvaluator.contentKey(baseMeshHash: "", modifiers: data.modifiers, quality: .full))
-        for target in data.modifiers.compactMap({ $0.enabled ? $0.kind.targetObjectID : nil }) {
+        for group in data.vertexGroups { feed(group.weights.digest) }
+        for image in data.modifiers.flatMap(\.imageIDs) { feed(snapshot.images[image]?.sha256 ?? "") }
+        for target in data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) {
             if let id = snapshot.objects[target]?.kind.meshData?.meshID { feed(snapshot.meshes[id]?.contentHashHex ?? "") }
         }
         // These dictionaries have no order of their own.
@@ -352,13 +392,16 @@ struct PhysicsSetup {
         if let skin = data.skinBinding {
             feed("skin \(skin.useDualQuaternion)")
             for id in skin.vertexWeights.keys.sorted() { feed("\(id)"); try encode(skin.vertexWeights[id]!) }
-            if let rig = snapshot.skeletons[skin.skeletonID] {
-                try encode(rig.joints)
-                for id in rig.poseOverrides.keys.sorted() { feed(id.uuidString); try encode(rig.poseOverrides[id]!) }
-                try encode(rig.ikConstraints)
-                if let authoring = rig.rigAuthoring { try encode(authoring) }
-            }
+            if let rig = snapshot.skeletons[skin.skeletonID] { try feedPose(of: rig, feed: feed, encode: encode) }
         }
+    }
+
+    private func feedPose(of rig: SkeletonResource, feed: (String) -> Void, encode: (any Encodable) throws -> Void) throws {
+        try encode(rig.joints)
+        for id in rig.poseOverrides.keys.sorted() { feed(id.uuidString); try encode(rig.poseOverrides[id]!) }
+        try encode(rig.ikConstraints)
+        if let authoring = rig.rigAuthoring { try encode(authoring) }
+        if let carrier = rig.carrier { try encode(carrier) }
     }
 
     private static let digests = OSAllocatedUnfairLock(initialState: [Data: String]())
@@ -435,7 +478,7 @@ struct PhysicsShapeReader {
         scene.meshMotions = [:]
         if snapshot.propertyAnimation?.isEmpty != false {
             // Leave out meshes that nothing here needs.
-            let targets = built.flatMap { snapshot.objects[$0]?.kind.meshData?.modifiers.compactMap(\.kind.targetObjectID) ?? [] }
+            let targets = built.flatMap { snapshot.objects[$0]?.kind.meshData?.modifiers.flatMap(\.targetObjectIDs) ?? [] }
             let needed = Set(built + targets)
             for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
                 scene.objects[id]?.kind = .empty

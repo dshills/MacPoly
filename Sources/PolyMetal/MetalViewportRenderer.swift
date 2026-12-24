@@ -88,6 +88,7 @@ struct SubmittedFrame: Sendable {
     let quality: EvaluationQuality
     let tick: Int64
     let token: PickContextToken
+    let packet: RenderPacket
     let serial: UInt64
     let inputSerial: UInt64
     let inputTime: Double?
@@ -116,6 +117,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
     private var referenceRenderer: ReferencePictureRenderer?
+    private var cameraBlur: CameraBlurRenderer?
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
     private var selectionRim: SelectionRim?
@@ -149,6 +151,36 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// What the last good traced frame on the screen shows. Nil when something else is on the screen.
+    private struct TracedView: Equatable { let packet: UUID, generation: UInt64, width: Int, height: Int }
+    private var shownTrace: TracedView?
+    /// The first good pass after a start. The interface counts along from here.
+    public var onTraceStarted: (@MainActor () -> Void)?
+
+    /// During a short pause the last good picture stays. In a longer one the view goes on with its normal picture.
+    private func holdsLastTrace(of packet: RenderPacket) -> Bool {
+        guard let shownTrace, shadingMode == .pathTraced, !traceRetry.gaveUp, traceRetry.losses <= 2,
+              !traceRetry.mayTrace(at: CACurrentMediaTime()) else { return false }
+        return shownTrace == TracedView(packet: packet.packetIdentity, generation: renderGeneration,
+                                        width: viewportMetrics.drawableWidth, height: viewportMetrics.drawableHeight)
+    }
+
+    private func finished(_ pass: LivePass, _ outcome: LivePass.Outcome, showing view: TracedView) {
+        let state = pathTraceViewportState
+        // Passes of an earlier start say nothing about this one. So several frames lost together count as one loss.
+        guard pass.accumulation === state.accumulation else { return }
+        if let failure = outcome.failure {
+            state.resetAccumulation()
+            traceLater(after: failure)
+            requestRedraw()
+        } else if outcome.isGood {
+            state.completed += 1
+            shownTrace = view
+            state.adaptBands(from: pass.bandPixels, slowest: outcome.slowestBand)
+            if state.completed == 1 { onTraceStarted?() }
+        }
+    }
+
     /// Forgets earlier losses, so the next frame tries again.
     private func forgetLosses() {
         nextAttempt?.cancel()
@@ -173,7 +205,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
     private(set) var nextAttempt: Task<Void, Never>?
     /// Tests fail finished command buffers of the tracer here.
-    var simulatedTraceFailure: ((any MTLCommandBuffer) -> NSError?)? {
+    var simulatedTraceFailure: (@Sendable (any MTLCommandBuffer) -> NSError?)? {
         didSet { tracer?.simulatedFailure = simulatedTraceFailure }
     }
 #if DEBUG
@@ -186,13 +218,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var tracerUnavailable = false {
         didSet { if oldValue != tracerUnavailable { onTracingStopped?(tracingStopped) } }
     }
-    private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
+    private(set) var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
     public private(set) var deviceFailureMessage: String?
 
     /// Number of progressive samples accumulated for the current viewport camera/scene in `.pathTraced` mode.
-    public private(set) var pathTraceSampleCount: Int = 0
+    public var pathTraceSampleCount: Int { pathTraceViewportState.completed }
     /// Target progressive sample count before idle viewport path tracing pauses refinement.
     public var maxViewportPathTraceSamples: Int = 64
 
@@ -203,6 +235,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
     private var displayedToken: PickContextToken?
+    /// What the person sees, also when newer packets wait for their frames.
+    private var displayedPacket: RenderPacket?
     private var shownSerial: UInt64 = 0
     private var viewportTable: ViewportDrawTable?
     private var inputTime: Double?
@@ -223,9 +257,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     @discardableResult
     private func markShown(_ frame: SubmittedFrame) -> Bool {
         shownSerial = frame.serial
-        let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
-        displayedToken = current ? frame.token : nil
-        return current
+        let isValid = frame.renderGeneration == renderGeneration
+        displayedToken = isValid ? frame.token : nil
+        displayedPacket = isValid ? frame.packet : nil
+        return isValid && frame.token == currentPickContextToken()
     }
 
     func presented(_ frame: SubmittedFrame, at time: Double) {
@@ -294,7 +329,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             traceRetry.sceneChanged()
             // A fresh evaluator can reuse a serial and camera with different geometry.
             pathTraceViewportState.invalidateScene()
-            pathTraceSampleCount = 0
             invalidatePickCache()
             requestRedraw()
         }
@@ -309,7 +343,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             viewportTable = nil
             sceneEncoder?.discardOverlays()
             pathTraceViewportState.invalidateScene()
-            pathTraceSampleCount = 0
             requestRedraw()
         }
     }
@@ -322,7 +355,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 motion = MotionDetail()
                 motionTimes = MotionTimes()
                 pathTraceViewportState.resetAccumulation()
-                pathTraceSampleCount = 0
                 requestRedraw()
             }
         }
@@ -373,6 +405,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var motionTimes = MotionTimes()
     private var motionTargets: MotionTargets?
     private var awaitsRest = false
+    /// Whether the last frame's soft effects took fewer samples.
+    private(set) var drewFewerSamples = false
     /// Width of the last drawn scene as a part of the full width.
     public private(set) var lastSceneScale = 1.0
 
@@ -383,7 +417,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// How long the graphics chip worked on the last finished frame, without waiting for the display.
     private(set) var lastGPUDurationMs: Double = 0
     private var lastPickDurationMs: Double = 0.0
-    private var needsRedrawFlag: Bool = true
+    private(set) var needsRedrawFlag: Bool = true
 
     /// Callback invoked when device availability changes (e.g. device loss or recovery).
     public var onDeviceStateChanged: (@MainActor (Bool, String?) -> Void)?
@@ -406,7 +440,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         pathTraceViewportState.invalidateScene()
         paintMaps = nil
         pathTraceViewportState.releaseTextures()
-        pathTraceSampleCount = 0
 
         guard let dev = newDevice else {
             self.device = nil
@@ -422,7 +455,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         do {
-            guard let queue = dev.makeCommandQueue() else {
+            // Three frames in flight, each with up to 48 bands. With the usual limit of 64 the main thread would wait here.
+            guard let queue = dev.makeCommandQueue(maxCommandBufferCount: 256) else {
                 throw PolyMetalError.commandQueueCreationFailed
             }
             let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
@@ -466,7 +500,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         pathTraceViewportState.invalidateScene()
         paintMaps = nil
         pathTraceViewportState.releaseTextures()
-        pathTraceSampleCount = 0
         device = nil
         commandQueue = nil
         pipelines = nil
@@ -517,6 +550,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private func invalidateRenderMode() {
         renderGeneration &+= 1
         displayedToken = nil
+        displayedPacket = nil
         invalidatePickCache()
     }
 
@@ -525,7 +559,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         viewportMetrics.surfaceID = UUID()
         invalidateRenderMode()
         pathTraceViewportState.resetAccumulation()
-        pathTraceSampleCount = 0
         requestRedraw()
     }
 
@@ -541,15 +574,25 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     /// Reject input against a pending frame. Headless/offscreen users may pick a packet directly.
-    public func selectableContext() -> PickContextToken? {
-        guard !isShotPreview, let token = currentPickContextToken() else { return nil }
-        if attachedView?.window != nil && displayedToken != token { return nil }
-        return token
+    public func selectableContext() -> PickContextToken? { selectable()?.token }
+
+    /// While a clip plays, the next packet is always on its way. Input then counts for the picture on screen,
+    /// as long as only time has moved on.
+    private func selectable() -> (packet: RenderPacket, token: PickContextToken)? {
+        guard !isShotPreview, let token = currentPickContextToken(), let packet = currentPacket else { return nil }
+        if attachedView?.window == nil || displayedToken == token { return (packet, token) }
+        guard let shown = displayedPacket, let shownToken = displayedToken,
+              shown.documentID == packet.documentID, shown.documentRevision == packet.documentRevision,
+              shown.evaluatedTick != packet.evaluatedTick, shownToken.viewport == token.viewport else { return nil }
+        return (shown, shownToken)
     }
 
 #if DEBUG
     /// A window beyond every display never reports a frame as shown. Interface pictures call this before a made-up click.
-    public func treatCurrentFrameAsDisplayed() { displayedToken = currentPickContextToken() }
+    public func treatCurrentFrameAsDisplayed() {
+        displayedToken = currentPickContextToken()
+        displayedPacket = currentPacket
+    }
 #endif
 
     public func currentPickContextToken() -> PickContextToken? {
@@ -581,13 +624,66 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         updateViewportMetrics(from: view, overrideDrawableSize: size)
         invalidatePickCache()
         pathTraceViewportState.resetAccumulation()
-        pathTraceSampleCount = 0
         requestRedraw()
     }
 
     public func draw(in view: MTKView) {
         guard let packet = currentPacket else { return }
         GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
+    }
+
+    let volumeRest = VolumeRest()
+    /// The number of this picture when whole pictures of a resting view are averaged. The smoke then follows it and keeps no average of its own.
+    var averagedPicture: Int?
+    /// Watches over the smoke's own average, as `StageRefiner.average` does over whole pictures.
+    let volumeAverage = AverageGuard()
+    private var volumeRefinement: Task<Void, Never>?
+    private var refinedFrame = 0
+
+    /// Draws on while the smoke still has grain. Each picture starts when the one before has left the graphics chip, so input waits for
+    /// one at most. The first time it pauses a moment, to keep out of the way of playback and of a moving camera.
+    private func refineVolumes(after command: any MTLCommandBuffer, shown: Bool) {
+        volumeRefinement?.cancel()
+        volumeRefinement = nil
+        refinedFrame += 1
+        guard shown else { return volumeRest.reset() }
+        if volumeRest.grew {
+            if volumeRest.isFirst { volumeAverage.startOver() }
+            let run = volumeAverage.run, simulated = simulatedFrameFailure
+            command.addCompletedHandler { [weak self] buffer in
+                guard buffer.status != .completed || simulated?(buffer) == true else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.lostFrame(of: run, in: self.volumeAverage) { self.volumeRest.reset() }
+                }
+            }
+        }
+        guard volumeRest.wantsMore else { return }
+        let frame = refinedFrame, waits = volumeRest.isFirst
+        command.addCompletedHandler { [weak self] buffer in
+            let finished = buffer.status == .completed
+            Task { @MainActor [weak self] in
+                guard let self, self.refinedFrame == frame, finished else { return }
+                self.volumeRefinement = Task { @MainActor [weak self] in
+                    if waits { try? await Task.sleep(for: .milliseconds(120)) }
+                    if !Task.isCancelled { self?.requestRedraw() }
+                }
+            }
+        }
+    }
+
+    /// The first smoke of a session needs shaders that are not compiled yet. Until they are, the view shows the scene without it.
+    private func volumesAreReady(_ packet: RenderPacket, device: any MTLDevice, traced: Bool) -> Bool {
+        guard !packet.volumes.isEmpty else { return true }
+        return SharedShaders.volumesAreReady(device: device, traced: traced) { [weak self] problem in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let problem { self.sceneEncoder?.cache.recordFailure(problem); return }
+                // The stage may have averaged pictures without the smoke.
+                self.stageRefiner?.reset()
+                self.requestRedraw()
+            }
+        }
     }
 
     private func drawViewport(in view: MTKView) {
@@ -606,6 +702,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             skippedNilDrawableCount += 1
             return
         }
+
+        guard !holdsLastTrace(of: packet) else { return }
 
         // Coalesce when the GPU is behind. Completion schedules one draw of the newest
         // state, preserving the final event without blocking AppKit on a semaphore.
@@ -685,20 +783,27 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
             traceRetry.mayTrace(at: CACurrentMediaTime()) &&
-            (pathTracer != nil)
+            (pathTracer != nil) && volumesAreReady(packet, device: dev, traced: true)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
+        let shown = shownStage(for: packet, shading: effectiveRasterMode)
+        motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
         for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
         let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
-        let small = moves && motion.step > 0 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
-        let motionStep = small == nil ? 0 : motion.step
+        let small = moves && motion.scale < 1 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
+        // Less detail than at rest. The view needs a last frame in full.
+        let isReduced = moves && motion.step > 0 && (small != nil || motion.scale == 1)
+        let motionStep = isReduced ? motion.step : 0
+        let fewerSamples = isReduced && motion.fewerSamples
+        drewFewerSamples = fewerSamples
         let sceneW = small?.width ?? drawableW, sceneH = small?.height ?? drawableH
         let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
         lastSceneScale = Double(sceneW) / Double(drawableW)
 
-        // A smaller frame is never part of the refined picture.
-        if small != nil { stageRefiner?.reset() }
-        let refiner = small != nil ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        // A frame with less detail is never part of the refined picture.
+        if isReduced { stageRefiner?.reset() }
+        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        averagedPicture = refiner?.count
 
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
@@ -713,17 +818,26 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             highContrast: !isShotPreview && overlayContext.highContrast
         )
 
-        let stageFrame = shownStage(for: packet, shading: effectiveRasterMode).flatMap { shown -> StageFrame? in
+        let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
         var resolvedLinearSource: any MTLTexture = sceneColor
         var shadowUpdate: ShadowScene?
 
+        var restsVolumes = false
         var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
+        var pass: LivePass?
+        // The tracer starts afresh for another scene or size, so ask for the accumulation only when there is work.
+        func currentPass() -> LivePass {
+            let current = pass ?? LivePass(accumulation: pathTraceViewportState.accumulation, bandPixels: pathTraceViewportState.bandPixels,
+                                           simulatedFailure: simulatedTraceFailure)
+            pass = current
+            return current
+        }
         if usePathTracing, let tracer = pathTracer {
             do {
                 traced = try tracer.encodeProgressiveViewportStep(
@@ -733,21 +847,26 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     width: sceneW,
                     height: sceneH,
                     depthTarget: sceneDepth,
-                    forRender: isShotPreview
+                    forRender: isShotPreview,
+                    submitBand: { band in
+                        currentPass().track(band: band)
+                        band.commit()
+                    }
                 )
-            } catch { traceLater(after: error) }
+                _ = currentPass()
+            } catch {
+                pass = nil
+                pathTraceViewportState.resetAccumulation()
+                traceLater(after: error)
+            }
         }
         if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
-            pathTraceSampleCount = ptResult.sampleCount
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
         } else if stageFrame != nil, let settled = refiner?.finished {
             resolvedLinearSource = settled
         } else {
-            if shadingMode != .pathTraced {
-                pathTraceSampleCount = 0
-            }
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
             // The map covers the whole scene from the light's side, so moving only the camera cannot change it.
@@ -768,6 +887,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
 
             // 2. Main Linear HDR Scene Pass
+            volumeRest.start()
+            volumeAverage.pictureChanged(at: CACurrentMediaTime())
+            // While the stage pauses after a loss, smoke must not go on with an average of its own.
+            let stagePauses = stageFrame != nil && stageRefiner?.average.mayAverage(at: CACurrentMediaTime()) == false
+            restsVolumes = !isReduced && averagedPicture == nil && !stagePauses && volumeAverage.mayAverage(at: CACurrentMediaTime())
             metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
@@ -783,7 +907,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 stage: stageFrame,
                 preparesSkyLight: preparesSkyLight,
-                viewportTable: drawing
+                viewportTable: drawing,
+                showsVolumes: volumesAreReady(packet, device: dev, traced: false),
+                volumePicture: averagedPicture,
+                volumeRest: restsVolumes ? volumeRest : nil
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
@@ -804,7 +931,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     packet: packet,
                     effects: pp,
                     turn: refiner?.turn ?? 0,
-                    scale: Float(lastSceneScale)
+                    scale: Float(lastSceneScale),
+                    fewerSamples: fewerSamples
                 )
             }
             if stageFrame != nil, let refiner {
@@ -812,7 +940,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 let run = refiner.average.run, simulated = simulatedFrameFailure
                 cmdBuf.addCompletedHandler { [weak self] buffer in
                     guard buffer.status != .completed || simulated?(buffer) == true else { return }
-                    Task { @MainActor [weak self] in self?.lostRefinedFrame(of: run) }
+                    Task { @MainActor [weak self] in 
+                        guard let self, let refiner = self.stageRefiner else { return }
+                        self.lostFrame(of: run, in: refiner.average) { refiner.reset() }
+                    }
                 }
             }
         }
@@ -869,6 +1000,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             )
         }
 
+        if !usePathTracing, diagnosticMode == .none {
+            drawCameraBlur(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex)
+        }
+
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
         drawReferences(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex, xRay: xRay)
         if stageFrame != nil {
@@ -899,14 +1034,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard after.uploadFailures == before.uploadFailures else {
             // The unsent command buffer may contain consumed paint updates, or a part of an averaged picture.
             paintMaps = nil
+            volumeRest.reset()
             stageRefiner?.reset()
+            if traced != nil { pathTraceViewportState.resetAccumulation() }
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
         let submission = SubmittedFrame(
             documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
             quality: packet.quality, tick: packet.evaluatedTick,
-            token: PickContextToken(packet: packet, viewport: viewportMetrics), serial: renderedFrameCount &+ 1,
+            token: PickContextToken(packet: packet, viewport: viewportMetrics), packet: packet, serial: renderedFrameCount &+ 1,
             inputSerial: inputSerial, inputTime: inputTime, drawTime: drawTime, renderGeneration: renderGeneration,
             meshUploadBytes: after.meshUploadBytes &- before.meshUploadBytes,
             meshBlitBytes: after.meshBlitBytes &- before.meshBlitBytes,
@@ -914,8 +1051,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             instanceUploadBytes: after.instanceUploadBytes &- before.instanceUploadBytes,
             overlayUploadBytes: after.overlayUploadBytes &- before.overlayUploadBytes
         )
+        let accumulation = pass?.accumulation
         drawable.addPresentedHandler { [weak self] presentedDrawable in
             let timestamp = presentedDrawable.presentedTime
+            // A lost frame is let go without being shown, and must not count as the picture that clicks refer to.
+            if timestamp == 0, accumulation?.isLost == true { return }
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
@@ -927,7 +1067,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
         }
         committed = true
-        cmdBuf.present(drawable)
+        refineVolumes(after: cmdBuf, shown: restsVolumes && !packet.volumes.isEmpty)
+        if let pass {
+            // A lost frame may show anything, so a traced one goes to the screen after its work is known to be good.
+            let view = TracedView(packet: packet.packetIdentity, generation: renderGeneration, width: sceneW, height: sceneH)
+            nonisolated(unsafe) let drawable = drawable
+            pass.track(frame: cmdBuf) { [weak self] outcome in
+                if outcome.isGood { drawable.present() }
+                Task { @MainActor [weak self] in self?.finished(pass, outcome, showing: view) }
+            }
+        } else {
+            shownTrace = nil
+            cmdBuf.present(drawable)
+        }
         cmdBuf.commit()
 
         let frameMs = (CFAbsoluteTimeGetCurrent() - frameStart) * 1000.0
@@ -944,10 +1096,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.requestRedraw() }
         }
 
-        if small != nil { sharpenAtRest() }
+        if isReduced { sharpenAtRest() }
 
         // Continue progressive viewport accumulation while refining below target SPP
-        if small == nil && traced != nil && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
+        if small == nil, let traced, traced.sampleCount < max(1, maxViewportPathTraceSamples) {
             Task { @MainActor [weak self] in
                 guard let self, self.shadingMode == .pathTraced else { return }
                 self.requestRedraw()
@@ -980,6 +1132,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// Shows the camera's depth of field while editing. Path-traced frames already have it.
+    private func drawCameraBlur(commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                                color: any MTLTexture, depth: any MTLTexture) {
+        guard !isShotPreview, overlayContext.showsCameraBlur, let cache = resourceCache,
+              let lens = CameraBlurRenderer.Lens(packet.activeCamera, width: color.width, height: color.height) else {
+            cameraBlur = nil
+            return
+        }
+        let renderer = cameraBlur.flatMap { $0.cache === cache ? $0 : nil } ?? CameraBlurRenderer(cache: cache)
+        cameraBlur = renderer
+        renderer.encode(lens, commandBuffer: commandBuffer, color: color, depth: depth)
+    }
+
     public func showsStage(for packet: RenderPacket) -> Bool { shownStage(for: packet, shading: shadingMode) != nil }
 
     /// True when a still view on the stage has nothing left to refine.
@@ -998,10 +1163,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// Tests report finished viewport frames as lost here.
     var simulatedFrameFailure: (@Sendable (any MTLCommandBuffer) -> Bool)?
 
-    /// A frame that was added to the refined picture did not complete. Shows a new single frame at once and refines again after a pause.
-    private func lostRefinedFrame(of run: AverageGuard.Run) {
-        guard let refiner = stageRefiner, let loss = refiner.average.lost(run, at: CACurrentMediaTime()) else { return }
-        refiner.reset()
+    /// A frame that was added to an average did not complete. Shows a new single frame at once and refines again after a pause.
+    private func lostFrame(of run: AverageGuard.Run, in average: AverageGuard, reset: () -> Void) {
+        guard let loss = average.lost(run, at: CACurrentMediaTime()) else { return }
+        reset()
         requestRedraw()
         guard case .averageAgain(let pause) = loss else {
             Self.log.error("The view is not refined any more, because too many frames were lost")
@@ -1016,7 +1181,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// The stage never enters a shot, a diagnostic picture, or a view other than Material.
     func shownStage(for packet: RenderPacket, shading: ShadingMode) -> ViewStage? {
-        guard !isShotPreview, shading == .materialPreview, diagnosticMode == .none, !xRayEnabled, ViewStage.suits(packet) else { return nil }
+        guard !isShotPreview, shading == .materialPreview, diagnosticMode == .none, !xRayEnabled, ViewStage.suits(packet), var stage else { return nil }
+        stage.sky = ViewStage.sky(of: packet.environment)
         return stage
     }
 
@@ -1075,7 +1241,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             lastPickDurationMs = (CACurrentMediaTime() - start) * 1000
             Self.signposter.endInterval("PickObjectID", state)
         }
-        guard let packet = currentPacket, let token = selectableContext(),
+        guard let (packet, token) = selectable(),
               expectedContext == nil || expectedContext == token else { return .stale }
         guard viewportMetrics.toDrawablePixel(point) != nil else { return .empty }
         let snapshot = GPUResourceCache.withViewport(packet.documentID) {
@@ -1098,7 +1264,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickObject", state)
         }
 
-        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
+        guard let (packet, currentToken) = selectable() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
@@ -1138,7 +1304,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickComponent", state)
         }
 
-        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
+        guard let packet = selectable()?.packet else { return .stale }
         return PickService.pickComponent(
             at: viewPoint,
             viewport: viewportMetrics,
@@ -1153,10 +1319,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func boxSelectObjects(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         expectedContext: PickContextToken? = nil,
         useGPUIDPass: Bool = true
     ) -> PickOutcome<[ObjectID]> {
-        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
+        guard let (packet, currentToken) = selectable() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
@@ -1169,6 +1336,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         return PickService.boxSelectObjects(
             rect: rect,
+            region: region,
             viewport: viewportMetrics,
             packet: packet,
             gpuPickBuffer: gpuSnapshot,
@@ -1178,14 +1346,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func boxSelectComponents(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         activeObjectID: ObjectID,
         domain: ComponentDomain,
         xRay: Bool? = nil,
         expectedContext: PickContextToken? = nil
     ) -> PickOutcome<[UInt64]> {
-        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
+        guard let packet = selectable()?.packet else { return .stale }
         return PickService.boxSelectComponents(
             rect: rect,
+            region: region,
             viewport: viewportMetrics,
             packet: packet,
             activeObjectID: activeObjectID,
@@ -1220,7 +1390,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         hdrDesc.usage = [.renderTarget, .shaderRead]
         hdrDesc.storageMode = .private
         let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
-        depthDesc.usage = [.renderTarget]
+        depthDesc.usage = packet.volumes.isEmpty ? [.renderTarget] : [.renderTarget, .shaderRead]
         depthDesc.storageMode = .private
         let bgraDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         bgraDesc.usage = [.renderTarget, .shaderRead]

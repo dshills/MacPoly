@@ -202,7 +202,7 @@ extension USDSceneBuilder {
 
     /// Names what changes over time and has no counterpart here.
     mutating func reportChanges(_ node: Node, title: String) {
-        let read: Set = ["points", "normals", "extent", "velocities", "accelerations", "focalLength", "horizontalAperture", "verticalAperture", "inputs:intensity", "intensity", "inputs:exposure", "exposure"]
+        let read: Set = ["points", "normals", "extent", "velocities", "accelerations", "focalLength", "horizontalAperture", "verticalAperture", "horizontalApertureOffset", "verticalApertureOffset", "focusDistance", "fStop", "inputs:intensity", "intensity", "inputs:exposure", "exposure"]
         for prim in node.prims { for (key, property) in prim.properties where !key.hasPrefix("xformOp") && !read.contains(key) && samples.varies(property) {
             omit(key == "visibility" ? "Objects do not appear or disappear over time here, so this was left out" : "Changes of ‘\(key)’ over time were left out", title)
         } }
@@ -500,6 +500,12 @@ extension USDSceneBuilder {
         for item in lenses {
             switch snapshot.objects[item.object]?.kind {
             case .camera(let camera)?:
+                made.lens(item.object, .cameraShiftX, made.samples.map { shift(item.content, "horizontal", of: camera, at: $0.time) }, of: camera.optics)
+                made.lens(item.object, .cameraShiftY, made.samples.map { shift(item.content, "vertical", of: camera, at: $0.time) }, of: camera.optics)
+                if let focus = camera.optics.focus {
+                    made.lens(item.object, .cameraFocusDistance, made.samples.map { focusDistance(item.content, at: $0.time) ?? focus.distance }, of: camera.optics)
+                    made.lens(item.object, .cameraFStop, made.samples.map { number(item.content, "fStop", at: $0.time) ?? focus.fStop }, of: camera.optics)
+                }
                 guard case .perspective(let rest) = camera.projection else { continue }
                 made.numbers(.cameraFocalLength(item.object), made.samples.map { focalLength(item.content, at: $0.time) }, rest: rest, scale: rest)
             case .light(let light)?: made.numbers(.lightIntensity(item.object), made.samples.map { intensity(item.content, at: $0.time) }, rest: light.intensity, scale: light.intensity)
@@ -513,11 +519,11 @@ extension USDSceneBuilder {
                 let all = samples.numbers(property, at: sample.time) ?? []
                 return all.indices.contains(item.index) && all[item.index].isFinite ? all[item.index] : 0
             }
-            outside = outside || values.contains { $0 < -1e-4 || $0 > 1 + 1e-4 }
+            outside = outside || values.contains { !ShapeKey.limits.contains($0) }
             let rest = snapshot.objects[item.object]?.kind.meshData?.shapeKeys.first { $0.id == item.key }?.weight ?? 0
-            made.numbers(.shapeKeyWeight(item.object, item.key), values.map { min(1, max(0, $0)) }, rest: rest)
+            made.numbers(.shapeKeyWeight(item.object, item.key), values.map(ShapeKey.arriving), rest: rest)
         }
-        if outside { warn("Shape keys work from 0 to 100 percent. Values beyond that were limited.") }
+        if outside { warn("Shape keys work from -1000 to 1000 percent. Values beyond that were limited.") }
         if !stretched.isEmpty { warn("Bones cannot change size over time. Scaling of \(FBXImporter.list(stretched)) was left out.") }
         if !slanted.isEmpty { warn("Slanted scale cannot be kept while \(FBXImporter.list(slanted)) moves.") }
         for item in movers {
@@ -531,8 +537,8 @@ extension USDSceneBuilder {
             } catch { warn(try PointMotionReader.explain(error, object.name)) }
         }
         // A clip without keys still gives moving points their place on the timeline.
-        guard !made.clip.tracks.isEmpty || !snapshot.meshCaches.isEmpty else { return }
-        snapshot.clips[made.clip.id] = made.clip
-        snapshot.renderSettings.activeClipID = made.clip.id
+        guard !made.isEmpty || !snapshot.meshCaches.isEmpty else { return }
+        made.add(to: &snapshot)
+        snapshot.widenShapeKeysToMotion()
     }
 }

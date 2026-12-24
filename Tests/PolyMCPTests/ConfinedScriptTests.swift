@@ -4,14 +4,14 @@ import XCTest
 
 /// Runs scripts in the real sandbox and tries to get out of it.
 final class ConfinedScriptTests: XCTestCase {
-    private static let libraries = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Scripts").standardizedFileURL
+    fileprivate static let libraries = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Scripts").standardizedFileURL
     private let scene = DocumentSnapshot.makeDefault()
 
-    private func run(_ text: String, _ language: ScriptLanguage = .python, limits: ScriptLimits = .init(), environment: [String: String]? = nil,
+    private func run(_ text: String, _ language: ScriptLanguage = .python, limits: ScriptLimits = .init(), environment: [String: String]? = nil, libraries: URL = ConfinedScriptTests.libraries,
                      progress: @escaping (DocumentSnapshot, SelectionState) -> Void = { _, _ in }, isHeld: @escaping () -> Bool = { false },
                      cancelled: @escaping () -> Bool = { false }) throws -> ConfinedRun {
         try ScriptRunner.runConfined(text: text, language: language, label: "Agent", snapshot: scene, selection: .init(), services: .init(),
-                                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: Self.libraries,
+                                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: libraries,
                                      environment: environment ?? ProcessInfo.processInfo.environment,
                                      approve: { if case .permissions = $0 { true } else { false } }, progress: progress, isHeld: isHeld, cancelled: cancelled)
     }
@@ -136,6 +136,17 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: secret, encoding: .utf8), "secret")
     }
 
+    /// macOS runs an app straight from a download out of a place like this, whose real path starts with /private.
+    func testLibraryInATemporaryPlaceIsFound() throws {
+        try require(.python)
+        let place = FileManager.default.temporaryDirectory.appending(path: "libraries-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: place) }
+        try FileManager.default.copyItem(at: Self.libraries.appending(path: "Python"), to: place.appending(path: "Python"))
+        let done = try run("import macpoly\nprint('found it')\n", libraries: place)
+        XCTAssertTrue(done.output.contains("found it"), done.output)
+    }
+
     func testCompilersAreConfinedToo() throws {
         let secret = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".macpoly-sandbox-test-\(UUID().uuidString)")
         try Data("int leaked = 1;".utf8).write(to: secret)
@@ -180,6 +191,13 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertTrue(done.isCut)
         XCTAssertLessThanOrEqual(done.output.utf8.count, 1003)
         XCTAssertTrue(done.output.contains("NameError"), done.output)
+        // The error comes first here, and a flood of other output after it.
+        done = try run("import sys, traceback\ntry: nothing()\nexcept NameError: traceback.print_exc()\nsys.stderr.flush()\n"
+                       + "for i in range(5000): print('line', i)\nsys.exit(1)\n", limits: .init(outputBytes: 1000))
+        guard case .failed = done.result else { return XCTFail("\(done.result)") }
+        XCTAssertEqual(done.line, 2, done.output)
+        XCTAssertTrue(done.output.contains("NameError"), done.output)
+        XCTAssertTrue(done.output.contains("line 4999"), done.output)
         // Nothing is left behind.
         done = try run("import os\nprint(os.getcwd(), end='')")
         XCTAssertTrue(done.output.contains("/macpoly-script-"), done.output)

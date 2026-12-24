@@ -362,7 +362,8 @@ final class PolyEvaluationTests: XCTestCase {
         scene.objects[cube]?.constraints = [follow]
         scene.objects[target.id] = nil
         let missing = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
-        XCTAssertTrue(missing.hasBlockingErrors)
+        XCTAssertFalse(missing.hasBlockingErrors, "A deleted target is reported. It never takes the scene away.")
+        XCTAssertFalse(missing.instances.isEmpty)
         XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
     }
 
@@ -444,8 +445,8 @@ final class PolyEvaluationTests: XCTestCase {
 
         scene.objects[target.id] = nil
         let missing = evaluator.evaluate(snapshot: scene)
-        XCTAssertTrue(missing.hasBlockingErrors)
-        XCTAssertTrue(missing.skeletons.isEmpty)
+        XCTAssertFalse(missing.hasBlockingErrors)
+        XCTAssertEqual(missing.skeletons.first?.bones.count, arm.joints.count, "The arm stays in its pose")
         XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
 
         arm.ikConstraints[0].weight = 0
@@ -804,6 +805,16 @@ final class PolyEvaluationTests: XCTestCase {
         selection.mode = .edit
         XCTAssertNil(try edited(scene), "A plain shape is its own.")
         XCTAssertEqual(try edited(detailed)?.faces.map(\.id), cage.faces.map(\.id))
+        // The selection is drawn on the round surface, so each face of the cage has to know its part of it.
+        let packet = evaluator.evaluate(snapshot: detailed, quality: .viewport, selection: selection)
+        let shown = try XCTUnwrap(packet.instances.first { $0.objectID == id }), round = try XCTUnwrap(packet.meshes[shown.contentKey]?.meshHandle)
+        XCTAssertEqual(shown.facesPerCageFace, round.faceCount / cage.faceCount)
+        XCTAssertGreaterThan(shown.facesPerCageFace, 1)
+        for (i, face) in round.faces.enumerated() {
+            let center = round.faceCenter(faceID: face.id)
+            let nearest = cage.faces.min { simd_distance(cage.faceCenter(faceID: $0.id), center) < simd_distance(cage.faceCenter(faceID: $1.id), center) }
+            XCTAssertEqual(nearest?.id, cage.faces[i / shown.facesPerCageFace].id)
+        }
         var nodes = data
         nodes.geometryGraph = GeometryNodeGraph()
         scene.objects[id]?.kind = .mesh(nodes)
