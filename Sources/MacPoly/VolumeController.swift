@@ -255,7 +255,7 @@ final class VolumeController {
         guard edgeLook == nil, !edgesToSee.isEmpty else { return }
         edgeLook = Task { [weak self] in
             while let (id, bake, sides, size) = self?.nextEdge() {
-                let isReached = await Task.detached(priority: .utility) { !sides.isEmpty && engine.atEdge(bake, sides).contains { $0 > VolumeService.mostAtEdge } }.value
+                let isReached = await Task.detached(priority: .utility) { !sides.isEmpty && engine.atEdge(bake, sides) }.value
                 guard let self, !Task.isCancelled else { return }
                 self.edges[id] = Edge(digest: bake.digest, sides: sides, size: size, isReached: isReached)
             }

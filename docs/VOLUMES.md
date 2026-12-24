@@ -31,6 +31,12 @@ Each pass writes only its own cells and reads only what an earlier pass finished
 
 Frame *k* of a bake shows the gas after *k* frames, so the first frame is empty.
 
+## Room at the sides
+
+Gas that leaves the box is gone, and it fades out in front of open sides. When much of it is cut off there, the panel offers a larger box. It asks only when gas at an open side, other than the top, stays denser than 35 percent of what the densest gas of the bake usually is, for half a second on end.
+
+This is a cautious guess. It stays quiet for ordinary boxes, so it also misses some that are too narrow, above all thin smoke from a flat, wide source. If smoke or fire looks cut off, make the box larger yourself.
+
 ## Limits
 
 2,097,152 cells, 256 along a side, 2,000 frames, 480 MiB for one bake and 1 GiB for all bakes of a project. One bake has to fit into the undo history, which holds 512 MiB. `VolumeRun.estimate` gives the largest size a bake can have before it starts. Empty blocks are not stored, so most bakes are far smaller. A bake that outgrows the room left in the project stops with a message.

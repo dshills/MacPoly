@@ -186,8 +186,8 @@ final class VolumePanelTests: XCTestCase {
                        "2 finished bakes are not in the project yet. Closing now loses them.")
     }
 
-    /// A bake whose gas is at the edge to this degree in its last frame, after the first look at it.
-    private func edge(_ share: Double, _ change: (inout GasSettings) -> Void = { _ in }) async throws -> (Scene, VolumeController) {
+    /// A bake whose gas is at the edge or not, after the first look at it.
+    private func edge(_ isReached: Bool, _ change: (inout GasSettings) -> Void = { _ in }) async throws -> (Scene, VolumeController) {
         let scene = try scene(), volumes = controller(), looked = Flag()
         var volume = scene.volume
         change(&volume.simulation!)
@@ -196,7 +196,7 @@ final class VolumePanelTests: XCTestCase {
         volumes.engine.atEdge = { _, sides in
             XCTAssertTrue(!sides.contains(.top))
             looked.raise()
-            return [0, share]
+            return isReached
         }
         volumes.refresh(from: scene.host, after: .zero)
         // Without a side to look at there is nothing to wait for.
@@ -207,7 +207,7 @@ final class VolumePanelTests: XCTestCase {
     }
 
     func testABoxThatIsTooSmallSaysSoAndGrowsInOneUndoStep() async throws {
-        let (scene, volumes) = try await edge(1), host = scene.host
+        let (scene, volumes) = try await edge(true), host = scene.host
         let bake = host.volumeDocument.volumeBakes[scene.id], steps = host.history.undoCount
         XCTAssertTrue(volumes.needsLargerBox(scene.id, in: host.volumeDocument))
         volumes.makeBoxLarger(scene.id, in: host)
@@ -227,11 +227,11 @@ final class VolumePanelTests: XCTestCase {
     }
 
     func testTheHintStaysAwayWhenItWouldNotHelp() async throws {
-        for (name, share, sides) in [("little gas", 0.01, Set(GasSettings.Side.allCases)), ("closed", 1, []), ("open top only", 1, [.top])] as [(String, Double, Set<GasSettings.Side>)] {
-            let (scene, volumes) = try await edge(share) { $0.openSides = sides }
+        for (name, isReached, sides) in [("little gas", false, Set(GasSettings.Side.allCases)), ("closed", true, []), ("open top only", true, [.top])] as [(String, Bool, Set<GasSettings.Side>)] {
+            let (scene, volumes) = try await edge(isReached) { $0.openSides = sides }
             XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), name)
         }
-        let (scene, volumes) = try await edge(1)
+        let (scene, volumes) = try await edge(true)
         XCTAssertTrue(scene.host.applyVolume(.setLocked(objectIDs: [scene.id], locked: true)))
         let steps = scene.host.history.undoCount
         volumes.makeBoxLarger(scene.id, in: scene.host)
@@ -239,12 +239,11 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertTrue(scene.host.applyVolume(.setLocked(objectIDs: [scene.id], locked: false)))
         XCTAssertTrue(scene.host.applyVolume(.setVolumeBake(objectID: scene.id, nil)))
         XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), "Nothing is baked.")
-        XCTAssertTrue(VolumeService.live.atEdge(try Self.made(scene.id, scene.host.volumeDocument), [.left]).isEmpty, "Not measured yet, so the app says nothing.")
     }
 
     func testTheEdgeIsLookedAtOncePerBake() async throws {
-        let (scene, volumes) = try await edge(1), looks = Counter(), again = Flag()
-        volumes.engine.atEdge = { _, _ in looks.add(); again.raise(); return [0] }
+        let (scene, volumes) = try await edge(true), looks = Counter(), again = Flag()
+        volumes.engine.atEdge = { _, _ in looks.add(); again.raise(); return false }
         var volume = scene.volume
         volume.look.density = 9
         XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, volume)))
@@ -264,7 +263,7 @@ final class VolumePanelTests: XCTestCase {
     func testEditingDoesNotStartTheLookAgain() async throws {
         let scene = try scene(), host = scene.host, volumes = controller(), gate = Gate(), starts = Counter()
         XCTAssertTrue(host.applyVolume(.setVolumeBake(objectID: scene.id, try Self.made(scene.id, host.volumeDocument))))
-        volumes.engine.atEdge = { _, _ in starts.add(); try? gate.wait(); return [1] }
+        volumes.engine.atEdge = { _, _ in starts.add(); try? gate.wait(); return true }
         volumes.refresh(from: host, after: .zero)
         try await wait("the look") { starts.count == 1 }
         for step in 1...3 {

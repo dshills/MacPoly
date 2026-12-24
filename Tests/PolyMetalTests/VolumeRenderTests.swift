@@ -485,6 +485,7 @@ final class VolumeRenderTests: XCTestCase {
     /// Flames begin at uneven heights above a flat, wide source. The smoke below them must not stay behind as a gray slab.
     func testNoSlabOfSmokeStaysBelowAFlatFire() throws {
         let side = 96
+        var packets: [RenderPacket] = []
         // On the floor of the box, and above it.
         for low in [0, 0.125] {
             let bake = try VolumeBake.synthetic(dimensions: [48, 32, 48]) { _, q in
@@ -521,17 +522,17 @@ final class VolumeRenderTests: XCTestCase {
             print(String(format: "SLAB from %.3f, smoke below the flames %.2f, and in a fire %.2f of the smoke above", low, below[0], below[1]))
             XCTAssertGreaterThan(below[0], 0.6, "from \(low)")
             XCTAssertLessThan(below[1], below[0] * 0.5, "from \(low)")
-            // Every engine shows the same smoke.
-            let packet = try stage(.fire, glow: 1e-6, wall: true).packet(), small = 16
-            let raster = try picture(.raster, packet, side: small)
-            for engine in [Engine.metal, .cpu] {
-                let traced = try picture(engine, packet, side: small, samples: 64)
-                for row in small / 2..<small {
-                    let range = row * small + small / 4..<row * small + small * 3 / 4
-                    XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), from \(low)")
-                }
-            }
+            packets.append(try stage(.fire, glow: 1e-6, wall: true).packet())
         }
+        // Every engine shows the same smoke. Metal comes last, because a Mac without ray tracing hardware skips it.
+        let small = 16
+        for engine in [Engine.cpu, .metal] { for (i, packet) in packets.enumerated() {
+            let raster = try picture(.raster, packet, side: small), traced = try picture(engine, packet, side: small, samples: 64)
+            for row in small / 2..<small {
+                let range = row * small + small / 4..<row * small + small * 3 / 4
+                XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), source \(i)")
+            }
+        } }
     }
 
     /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.

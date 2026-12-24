@@ -61,7 +61,11 @@ final class BoneAttachmentTests: XCTestCase {
         doc.objects[hero]?.constraints = [.init(name: "Saddle", kind: .attachToBone(.init(bone: .init(skeletonID: other.id, jointID: other.joints[0].id, characterID: horse))))]
         let helmet = try skin("Helmet", rig, on: .init(skeletonID: rig.id, jointID: rig.joints[0].id, characterID: hero), in: &doc)
         let shown = try AssetExtract(.pose(pose), from: doc).snapshot
-        XCTAssertEqual(Set(shown.objects.keys), [hero, helmet], "Neither the horse nor the sword “\(sword)” wears the armature.")
+        let figures = Set(shown.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
+        XCTAssertEqual(figures, [hero, helmet], "Neither the horse nor the sword “\(sword)” wears the armature.")
+        // Two figures share an empty, which the picture does not show.
+        let rest = shown.objects.values.filter { !figures.contains($0.id) }
+        XCTAssertEqual(rest.map(\.kind), [.empty])
         XCTAssertEqual(shown.objects[hero]?.followsBone, false)
         XCTAssertEqual(shown.objects[helmet]?.followsBone, true)
         XCTAssertEqual(Set(shown.skeletons.keys), [rig.id])

@@ -7,12 +7,9 @@ public struct VolumeService: Sendable {
     public var status: @Sendable (ObjectID, DocumentSnapshot) -> VolumeRun.Status
     public var problems: @Sendable (ObjectID, DocumentSnapshot) -> [PhysicsProblem]
     public var bake: Bake
-    /// How dense the gas is at these open sides of its box, compared with the densest gas of the frame. One number from 0 to 1 per
-    /// baked frame, empty when it is not known. It may read every frame, so the answer should be kept.
-    /// `live` does not know it yet, so the app shows no hint: ordinary plumes reached the sides too often for the measure tried first.
-    public var atEdge: @Sendable (VolumeBake, Set<GasSettings.Side>) -> [Double] = { _, _ in [] }
-    /// From here on a larger box is offered. Not final, like the measure itself.
-    public static let mostAtEdge = 0.3
+    /// Whether much of the gas is at one of these open sides of its box, so that a larger one is offered. It misses some rather than
+    /// bother someone whose box is fine. It may read every frame, so the answer should be kept.
+    public var atEdge: @Sendable (VolumeBake, Set<GasSettings.Side>) -> Bool = { $0.staysAtEdge(openSides: $1) }
 
     public init(status: @escaping @Sendable (ObjectID, DocumentSnapshot) -> VolumeRun.Status,
                 problems: @escaping @Sendable (ObjectID, DocumentSnapshot) -> [PhysicsProblem], bake: @escaping Bake) {
