@@ -8,18 +8,22 @@ import simd
 /// Interface pictures of collision that keeps an arch open: the outlines on the canvas, and the Game Asset section.
 @MainActor
 extension InterfacePicture {
+    private static func change(_ state: DocumentEditorState, _ command: DocumentCommand) throws {
+        guard state.commit(command) else { throw CheckFailure(description: "Could not set up the picture: \(state.statusBannerMessage ?? "")") }
+    }
+
     private static func gate(_ state: DocumentEditorState) throws -> ObjectID {
         var stone = MaterialResource(name: "Sandstone", baseColorFactor: [0.62, 0.5, 0.36, 1])
         stone.roughnessFactor = 0.9
         stone.metallicFactor = 0
         let mesh = try PrecisionStructuralGenerators.archway()
         let object = SceneObject(name: "Ruined Gate", collectionID: state.snapshot.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stone.id])))
-        try state.setUp(.batch(commands: [
+        try change(state, .batch(commands: [
             .deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: false),
             .createMaterial(material: stone), .addObject(object: object, mesh: mesh)
         ], label: "Set Up Picture"))
         let made = try GameAssetRealization.hollowCollision(of: object.id, in: state.snapshot)
-        try state.setUp(.batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
+        try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
         UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.Game Asset")
         return object.id
     }
