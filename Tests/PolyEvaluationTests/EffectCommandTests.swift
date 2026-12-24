@@ -245,12 +245,13 @@ final class ParticleNeighborTests: XCTestCase {
         var scene = ParticleScene()
         let guide = try scene.add("Guide")
         let floor = try scene.add("Floor", physics: .init(kind: .obstacle, shape: .mesh))
-        scene.doc.objects[floor]?.kind = .mesh(.init(meshID: scene.doc.objects[floor]!.kind.meshData!.meshID,
+        let ground = try XCTUnwrap(scene.doc.objects[floor]?.kind.meshData?.meshID), shape = try XCTUnwrap(scene.doc.objects[guide]?.kind.meshData?.meshID)
+        scene.doc.objects[floor]?.kind = .mesh(.init(meshID: ground,
             modifiers: [ModifierSpec(kind: .boolean(operation: .union, targetObjectID: guide))]))
         func digest(_ weight: Double?) throws -> String {
             var doc = scene.doc
             if let weight {
-                doc.objects[guide]?.kind = .mesh(.init(meshID: doc.objects[guide]!.kind.meshData!.meshID,
+                doc.objects[guide]?.kind = .mesh(.init(meshID: shape,
                     shapeKeys: [ShapeKey(id: ShapeKeyID(rawValue: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!), name: "Up", weight: weight, vertexDeltas: [0: [0, 1, 0]])]))
             }
             return try PhysicsSetup(doc, sourceClipID: nil).digest()

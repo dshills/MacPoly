@@ -127,7 +127,8 @@ final class HeldEffectsTests: XCTestCase {
         let shot = AnimationClip(name: "Shot", fps: 24, startFrame: 0, endFrame: 24)
         s.doc.clips[shot.id] = shot
         s.doc.renderSettings.activeClipID = shot.id
-        s.doc.skeletons[s.rig.id]?.carrier = RigCarrier(objectID: s.hero, clipID: own)
+        let rig = s.rig.id, carrier = RigCarrier(objectID: s.hero, clipID: own)
+        s.doc.skeletons[rig]?.carrier = carrier
         let inputs = try ParticleInputs(s.doc, clipID: shot.id, emitter: s.sword)
         var (sampler, isAnimated) = inputs.places()
         XCTAssertTrue(isAnimated)
