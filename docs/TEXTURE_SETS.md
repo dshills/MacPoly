@@ -14,7 +14,7 @@ Select the objects and choose **Combine**. MacPoly packs their UV maps into a ne
 * **Even Detail** makes every surface equally sharp. **Detail as Before** gives more room to pieces that had larger images.
 * **Equal parts share a place** lets copies with the same material use the same part of the image. Turn it off for baked light.
 
-The set has a color image with opacity, one image for occlusion, roughness and metal, and a normal and a glow image when an object needs them. Normal maps are turned along with the pieces. Images that repeat across a surface are drawn out, so a floor with many small tiles needs a large image to stay sharp. An object without a usable UV map is unwrapped first, and a message says so.
+The set has a color image with opacity, one image for occlusion, roughness and metal, and a normal and a glow image when an object needs them. Normal maps are turned along with the pieces. Images that repeat across a surface are drawn out, so a floor with many small tiles needs a large image to stay sharp. An object without a usable UV map is unwrapped first, and a message says so. A [material that keeps its real size](REAL_MATERIALS.md) does not follow the UV map, so it has to have **Keep the true size** turned off first.
 
 Combining the same objects again updates the material. It draws from the shared images, so undo first if you want a larger size at full quality.
 

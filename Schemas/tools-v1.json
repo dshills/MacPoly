@@ -1300,6 +1300,14 @@
             "description" : "Reach of dirt in meters, before the object's scale.",
             "type" : "number"
           },
+          "drips" : {
+            "description" : "Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.",
+            "type" : "number"
+          },
+          "dust" : {
+            "description" : "Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.",
+            "type" : "number"
+          },
           "edgeAmount" : {
             "description" : "Opacity of worn edges, 0 to 1.",
             "type" : "number"
@@ -1324,6 +1332,10 @@
           "edges" : {
             "description" : "Show worn edges.",
             "type" : "boolean"
+          },
+          "fingerprints" : {
+            "description" : "Finger-size marks that dull the shine, 0 to 1. 0 turns them off.",
+            "type" : "number"
           },
           "includeSharing" : {
             "description" : "Also apply to or remove from the other unlocked objects with the same original material. Default false.",
@@ -1356,6 +1368,10 @@
             "description" : "Allow a new UV layout when the object has none that works. Default false.",
             "type" : "boolean"
           },
+          "wetness" : {
+            "description" : "Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.",
+            "type" : "number"
+          },
           "wornMetalness" : {
             "description" : "Metalness of worn edges, 0 to 1.",
             "type" : "number"
@@ -1371,7 +1387,72 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current."
+      "summary" : "Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current."
+    },
+    {
+      "changes" : true,
+      "name" : "material_real_size",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "along" : {
+            "description" : "Bricks in one row of the picture, for rows, 1 to 4000.",
+            "type" : "integer"
+          },
+          "count" : {
+            "description" : "Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.",
+            "type" : "integer"
+          },
+          "followsLength" : {
+            "description" : "Run the pattern along the longer side of the object, for wood.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "description" : "Material name or UUID.",
+            "type" : "string"
+          },
+          "meters" : {
+            "description" : "Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.",
+            "type" : "number"
+          },
+          "movesWithShape" : {
+            "description" : "Lay the pictures by the UV map at their real size, for characters and other shapes that bend.",
+            "type" : "boolean"
+          },
+          "spread" : {
+            "description" : "How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks.",
+            "enum" : [
+              "repeat",
+              "scatter",
+              "boards",
+              "rows"
+            ],
+            "type" : "string"
+          },
+          "turn" : {
+            "description" : "Turn of the pattern in degrees, clockwise, -360 to 360.",
+            "type" : "number"
+          },
+          "uvMeters" : {
+            "description" : "Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "material",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
     },
     {
       "changes" : false,

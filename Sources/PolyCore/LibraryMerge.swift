@@ -452,6 +452,7 @@ public enum LibraryService {
         .init("anisotropy",\.material.anisotropy),
         .init("volumeDensity",\.material.volumeDensity),
         .init("hairRoughness",\.material.hairRoughness),
+        .init("realSize",\.material.realSize),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,
     ] }

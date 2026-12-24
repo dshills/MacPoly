@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4576,6 +4576,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_draw": return try await handleCurveDraw(arguments)
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
             case "animation_markers": return try await handleAnimationMarkers(arguments)

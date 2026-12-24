@@ -389,6 +389,10 @@ export interface ObjectWearTool {
   readonly dirtColor?: Vector;
   /** Reach of dirt in meters, before the object's scale. */
   readonly dirtWidth?: number;
+  /** Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off. */
+  readonly drips?: number;
+  /** Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off. */
+  readonly dust?: number;
   /** Opacity of worn edges, 0 to 1. */
   readonly edgeAmount?: number;
   /** 0 is an even band, 1 leaves scattered chips. */
@@ -399,6 +403,8 @@ export interface ObjectWearTool {
   readonly edgeWidth?: number;
   /** Show worn edges. */
   readonly edges?: boolean;
+  /** Finger-size marks that dull the shine, 0 to 1. 0 turns them off. */
+  readonly fingerprints?: number;
   /** Also apply to or remove from the other unlocked objects with the same original material. Default false. */
   readonly includeSharing?: boolean;
   /** Starting point. Widths follow the object's size. */
@@ -409,10 +415,35 @@ export interface ObjectWearTool {
   readonly seed?: number;
   /** Allow a new UV layout when the object has none that works. Default false. */
   readonly unwrap?: boolean;
+  /** Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off. */
+  readonly wetness?: number;
   /** Metalness of worn edges, 0 to 1. */
   readonly wornMetalness?: number;
   /** Roughness of worn edges, 0 to 1. */
   readonly wornRoughness?: number;
+}
+
+export interface MaterialRealSizeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Bricks in one row of the picture, for rows, 1 to 4000. */
+  readonly along?: number;
+  /** Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number. */
+  readonly count?: number;
+  /** Run the pattern along the longer side of the object, for wood. */
+  readonly followsLength?: boolean;
+  /** Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size. */
+  readonly meters?: number;
+  /** Lay the pictures by the UV map at their real size, for characters and other shapes that bend. */
+  readonly movesWithShape?: boolean;
+  /** How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. */
+  readonly spread?: "repeat" | "scatter" | "boards" | "rows";
+  /** Turn of the pattern in degrees, clockwise, -360 to 360. */
+  readonly turn?: number;
+  /** Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
+  readonly uvMeters?: number;
 }
 
 export interface MaterialNodesCatalogTool {
@@ -7013,9 +7044,14 @@ export class Tools {
     return this.session.tool("curve_edit", settings);
   }
 
-  /** Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+  /** Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
   objectWear(settings: ObjectWearTool): Promise<ToolReply> {
     return this.session.tool("object_wear", settings);
+  }
+
+  /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
+  materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
+    return this.session.tool("material_real_size", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */

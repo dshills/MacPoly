@@ -21,11 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
-        excludes:
-          - pg_surface_pattern.cpp
-      # Drawing patterns into large images is fifty times slower without optimization, also in tests.
-      - path: Sources/PolyGeometry/src/pg_surface_pattern.cpp
-        compilerFlags: "-O2"
+        excludes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
+      # Drawing materials, wear and patterns is far too slow without optimization, also in Debug and tests.
+      - path: Sources/PolyGeometry/src
+        includes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
+        compilerFlags: ["-O2"]
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:
@@ -299,6 +299,10 @@ targets:
       - sdk: CoreMedia.framework
       - sdk: CoreVideo.framework
     postBuildScripts:
+      # Draws the materials that come with the app into .build/Libraries. The next step copies them into the app.
+      - name: Make the material library
+        basedOnDependencyAnalysis: false
+        script: bash "${SRCROOT}/Scripts/make_materials.sh" "${BUILT_PRODUCTS_DIR}/macpoly" "${SRCROOT}/.build/Libraries"
       - name: Embed macpoly CLI and Resources
         basedOnDependencyAnalysis: false
         outputFiles:

@@ -301,8 +301,8 @@ class Tools:
         """
         return self._run('curve_edit', {"action": action, "object": object, "at": at, "axis": axis, "basis": basis, "degrees": degrees, "end": end, "factor": factor, "handle": handle, "incoming": incoming, "offset": offset, "otherEnd": other_end, "otherObject": other_object, "outgoing": outgoing, "part": part, "pivot": pivot, "points": points, "position": position, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "scale": scale, "segment": segment, "shape": shape, "softRadius": soft_radius, "taperEnd": taper_end, "taperStart": taper_start, "thickness": thickness, "tiltDegrees": tilt_degrees, "tubeRadius": tube_radius})
 
-    def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
-        """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+    def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, drips: float | None = None, dust: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, fingerprints: float | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, wetness: float | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
+        """Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 
         action: Operation
         object: Mesh object name or UUID.
@@ -311,20 +311,40 @@ class Tools:
         dirt_breakup: 0 is even, 1 is blotchy.
         dirt_color: Linear RGB of dirt.
         dirt_width: Reach of dirt in meters, before the object's scale.
+        drips: Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+        dust: Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
         edge_amount: Opacity of worn edges, 0 to 1.
         edge_breakup: 0 is an even band, 1 leaves scattered chips.
         edge_color: Linear RGB of worn edges.
         edge_width: Reach of worn edges in meters, before the object's scale.
         edges: Show worn edges.
+        fingerprints: Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
         include_sharing: Also apply to or remove from the other unlocked objects with the same original material. Default false.
         preset: Starting point. Widths follow the object's size.
         resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096.
         seed: Variation, 0 to 4294967295.
         unwrap: Allow a new UV layout when the object has none that works. Default false.
+        wetness: Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
         worn_metalness: Metalness of worn edges, 0 to 1.
         worn_roughness: Roughness of worn edges, 0 to 1.
         """
-        return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
+        return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "drips": drips, "dust": dust, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "fingerprints": fingerprints, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wetness": wetness, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
+
+    def material_real_size(self, *, action: Literal["set", "remove", "inspect"], material: str, along: int | None = None, count: int | None = None, follows_length: bool | None = None, meters: float | None = None, moves_with_shape: bool | None = None, spread: Literal["repeat", "scatter", "boards", "rows"] | None = None, turn: float | None = None, uv_meters: float | None = None) -> Any:
+        """Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+
+        action: Operation
+        material: Material name or UUID.
+        along: Bricks in one row of the picture, for rows, 1 to 4000.
+        count: Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+        follows_length: Run the pattern along the longer side of the object, for wood.
+        meters: Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+        moves_with_shape: Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+        spread: How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks.
+        turn: Turn of the pattern in degrees, clockwise, -360 to 360.
+        uv_meters: Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+        """
+        return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.

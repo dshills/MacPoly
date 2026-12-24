@@ -677,6 +677,10 @@ pub struct ObjectWearTool<'a> {
     pub dirt_color: Option<Vector>,
     /// Reach of dirt in meters, before the object's scale.
     pub dirt_width: Option<f64>,
+    /// Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+    pub drips: Option<f64>,
+    /// Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
+    pub dust: Option<f64>,
     /// Opacity of worn edges, 0 to 1.
     pub edge_amount: Option<f64>,
     /// 0 is an even band, 1 leaves scattered chips.
@@ -687,6 +691,8 @@ pub struct ObjectWearTool<'a> {
     pub edge_width: Option<f64>,
     /// Show worn edges.
     pub edges: Option<bool>,
+    /// Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
+    pub fingerprints: Option<f64>,
     /// Also apply to or remove from the other unlocked objects with the same original material. Default false.
     pub include_sharing: Option<bool>,
     /// Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic.
@@ -697,6 +703,8 @@ pub struct ObjectWearTool<'a> {
     pub seed: Option<i64>,
     /// Allow a new UV layout when the object has none that works. Default false.
     pub unwrap: Option<bool>,
+    /// Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
+    pub wetness: Option<f64>,
     /// Metalness of worn edges, 0 to 1.
     pub worn_metalness: Option<f64>,
     /// Roughness of worn edges, 0 to 1.
@@ -711,18 +719,61 @@ impl Fields for ObjectWearTool<'_> {
         out.optional("dirtBreakup", &self.dirt_breakup);
         out.optional("dirtColor", &self.dirt_color);
         out.optional("dirtWidth", &self.dirt_width);
+        out.optional("drips", &self.drips);
+        out.optional("dust", &self.dust);
         out.optional("edgeAmount", &self.edge_amount);
         out.optional("edgeBreakup", &self.edge_breakup);
         out.optional("edgeColor", &self.edge_color);
         out.optional("edgeWidth", &self.edge_width);
         out.optional("edges", &self.edges);
+        out.optional("fingerprints", &self.fingerprints);
         out.optional("includeSharing", &self.include_sharing);
         out.optional("preset", &self.preset);
         out.optional("resolution", &self.resolution);
         out.optional("seed", &self.seed);
         out.optional("unwrap", &self.unwrap);
+        out.optional("wetness", &self.wetness);
         out.optional("wornMetalness", &self.worn_metalness);
         out.optional("wornRoughness", &self.worn_roughness);
+    }
+}
+
+/// The settings of `Tools::material_real_size`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialRealSizeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// Material name or UUID.
+    pub material: &'a str,
+    /// Bricks in one row of the picture, for rows, 1 to 4000.
+    pub along: Option<i64>,
+    /// Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+    pub count: Option<i64>,
+    /// Run the pattern along the longer side of the object, for wood.
+    pub follows_length: Option<bool>,
+    /// Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+    pub meters: Option<f64>,
+    /// Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+    pub moves_with_shape: Option<bool>,
+    /// How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows.
+    pub spread: Option<&'a str>,
+    /// Turn of the pattern in degrees, clockwise, -360 to 360.
+    pub turn: Option<f64>,
+    /// Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+    pub uv_meters: Option<f64>,
+}
+impl Fields for MaterialRealSizeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("material", &self.material);
+        out.optional("along", &self.along);
+        out.optional("count", &self.count);
+        out.optional("followsLength", &self.follows_length);
+        out.optional("meters", &self.meters);
+        out.optional("movesWithShape", &self.moves_with_shape);
+        out.optional("spread", &self.spread);
+        out.optional("turn", &self.turn);
+        out.optional("uvMeters", &self.uv_meters);
     }
 }
 
@@ -12073,9 +12124,14 @@ impl Tools<'_> {
         self.0.tool("curve_edit", &settings)
     }
 
-    /// Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+    /// Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
     pub fn object_wear(&self, settings: ObjectWearTool) -> Result<ToolReply> {
         self.0.tool("object_wear", &settings)
+    }
+
+    /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+    pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
+        self.0.tool("material_real_size", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.

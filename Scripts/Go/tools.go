@@ -527,6 +527,10 @@ type ObjectWearTool struct {
 	DirtColor *Vector `json:"dirtColor,omitempty"`
 	// Reach of dirt in meters, before the object's scale.
 	DirtWidth *float64 `json:"dirtWidth,omitempty"`
+	// Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+	Drips *float64 `json:"drips,omitempty"`
+	// Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
+	Dust *float64 `json:"dust,omitempty"`
 	// Opacity of worn edges, 0 to 1.
 	EdgeAmount *float64 `json:"edgeAmount,omitempty"`
 	// 0 is an even band, 1 leaves scattered chips.
@@ -537,6 +541,8 @@ type ObjectWearTool struct {
 	EdgeWidth *float64 `json:"edgeWidth,omitempty"`
 	// Show worn edges.
 	Edges *bool `json:"edges,omitempty"`
+	// Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
+	Fingerprints *float64 `json:"fingerprints,omitempty"`
 	// Also apply to or remove from the other unlocked objects with the same original material. Default false.
 	IncludeSharing *bool `json:"includeSharing,omitempty"`
 	// Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic.
@@ -547,15 +553,46 @@ type ObjectWearTool struct {
 	Seed *int `json:"seed,omitempty"`
 	// Allow a new UV layout when the object has none that works. Default false.
 	Unwrap *bool `json:"unwrap,omitempty"`
+	// Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
+	Wetness *float64 `json:"wetness,omitempty"`
 	// Metalness of worn edges, 0 to 1.
 	WornMetalness *float64 `json:"wornMetalness,omitempty"`
 	// Roughness of worn edges, 0 to 1.
 	WornRoughness *float64 `json:"wornRoughness,omitempty"`
 }
 
-// ObjectWear: Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+// ObjectWear: Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 func (t Tools) ObjectWear(settings ObjectWearTool) (*ToolReply, error) {
 	return t.scene.Tool("object_wear", settings)
+}
+
+// MaterialRealSizeTool holds the settings of Tools.MaterialRealSize.
+type MaterialRealSizeTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// Material name or UUID.
+	Material string `json:"material"`
+	// Bricks in one row of the picture, for rows, 1 to 4000.
+	Along *int `json:"along,omitempty"`
+	// Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+	Count *int `json:"count,omitempty"`
+	// Run the pattern along the longer side of the object, for wood.
+	FollowsLength *bool `json:"followsLength,omitempty"`
+	// Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+	Meters *float64 `json:"meters,omitempty"`
+	// Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+	MovesWithShape *bool `json:"movesWithShape,omitempty"`
+	// How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows.
+	Spread *string `json:"spread,omitempty"`
+	// Turn of the pattern in degrees, clockwise, -360 to 360.
+	Turn *float64 `json:"turn,omitempty"`
+	// Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+	UVMeters *float64 `json:"uvMeters,omitempty"`
+}
+
+// MaterialRealSize: Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, error) {
+	return t.scene.Tool("material_real_size", settings)
 }
 
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.

@@ -138,7 +138,9 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 ### Add wear and dirt
 
-**Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
+**Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md). Dust, drips, fingerprints and wetness have one slider each.
+
+**Real Size** keeps a material true to life on every object: a brick stays as long as a brick. See [Real materials](REAL_MATERIALS.md).
 
 ### Build shapes from nodes
 

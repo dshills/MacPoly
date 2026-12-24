@@ -121,7 +121,7 @@ public extension TextureSetMaker {
                 self = .fine(Self.traits(material).map(\.value))
             } catch {
                 let broken = original?.referencedImageIDs.contains { images[$0].map { $0.isMissingOrCorrupt || $0.format == .hdr } ?? true } ?? false
-                self = .bad(broken ? "a missing, damaged or HDR image" : "a material that cannot be drawn into images")
+                self = .bad(original?.realSize != nil ? "a material that keeps its real size" : broken ? "a missing, damaged or HDR image" : "a material that cannot be drawn into images")
             }
         }
 
