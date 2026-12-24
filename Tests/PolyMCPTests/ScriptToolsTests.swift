@@ -298,6 +298,26 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
     }
 
+    /// The tools run outside the sandbox, so every setting that names a file has to be refused before they start.
+    func testAConfinedScriptGivesNoToolAPath() throws {
+        let tools = MCPScriptTools(folder: folder, isConfined: true), places = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings)
+        var tried = Set<String>()
+        for schema in MCPScriptTools.schemas where ConfinedTools.allowed.contains(schema.name) {
+            for (name, setting) in schema.inputSchema["properties"]?.objectValue ?? [:] where places.contains(name) && MCPScriptTools.holdsText(setting) {
+                tried.insert("\(schema.name).\(name)")
+                for value in [#""/etc/hosts""#, #""a.png""#, #"" ""#, #"["/etc/hosts"]"#] {
+                    XCTAssertThrowsError(try tools.prepare(schema.name, settings: Data(#"{"\#(name)":\#(value)}"#.utf8)), "\(schema.name).\(name) \(value)") {
+                        XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, "\(schema.name).\(name) \(value)")
+                    }
+                }
+            }
+        }
+        // A tool that is new here can reach a file. Read its code before adding it.
+        XCTAssertEqual(tried, ["bake_maps.outputPath", "image_add.path", "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
+                               "render_frame.aovDir", "render_frame.outputPath", "render_multiview_contact_sheet.outputPath", "render_pathtraced_contact_sheet.outputPath",
+                               "scene_export_camera_presets_json.outputPath", "scene_reference_picture.path"])
+    }
+
     func testAScriptWaitsForItsBake() throws {
         let tools = MCPScriptTools(folder: nil)
         XCTAssertThrowsError(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke","wait":false}"#.utf8))) {
