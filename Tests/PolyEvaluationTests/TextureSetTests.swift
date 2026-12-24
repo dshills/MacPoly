@@ -1,0 +1,410 @@
+import PolyCore
+@testable import PolyEvaluation
+import PolyGeometry
+import XCTest
+import simd
+
+final class TextureSetTests: XCTestCase {
+    private typealias Image = PolyCore.ImageResource
+
+    // MARK: - Making scenes
+
+    private func image(_ name: String, _ size: Int = 64, srgb: Bool = false, _ pixel: (Int, Int) -> SIMD4<UInt8>) throws -> Image {
+        var data = Data(capacity: size * size * 4)
+        for y in 0..<size { for x in 0..<size { let p = pixel(x, y); data.append(contentsOf: [p.x, p.y, p.z, p.w]) } }
+        return Image(name: name, format: .png, width: size, height: size,
+                     encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: data, width: size, height: size, isSRGB: srgb).get())
+    }
+
+    private struct Scene {
+        var doc = DocumentSnapshot.makeEmpty(name: "Set")
+
+        @discardableResult mutating func add(_ name: String, _ mesh: MeshHandle, _ materials: [MaterialResource?], images: [Image] = [],
+                                             at transform: Transform = Transform()) -> ObjectID {
+            doc.meshes[mesh.meshID] = mesh
+            for material in materials { if let material { doc.materials[material.id] = material } }
+            for image in images { doc.images[image.id] = image }
+            var object = SceneObject(name: name, collectionID: doc.rootCollectionID,
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: materials.map { $0?.id })))
+            object.transform = transform
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            return object.id
+        }
+    }
+
+    private func cube() throws -> MeshHandle { try MeshHandle.cube().uvSmartUnwrap().get().mesh }
+    private func fresh(_ mesh: MeshHandle) throws -> MeshHandle {
+        // The same shape under an identity of its own.
+        try withExtendedLifetime(mesh) {
+            let index = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, UInt32($0)) })
+            return try MeshHandle.buildFromRaw(positions: mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) },
+                                               faceCornerCounts: mesh.faces.map(\.cornerCount), faceVertexIndices: mesh.corners.map { index[$0.vertexID]! },
+                                               cornerUVs: mesh.uvCoordinates(layerID: mesh.renderUVLayerID)).get().mesh
+        }
+    }
+
+    /// One square with its map over the whole image.
+    private func plane(_ side: Double = 1, up: Double = 0, cells: Int = 1, scale: Float = 1) throws -> MeshHandle {
+        var points = [SIMD3<Double>](), uvs = [SIMD2<Float>](), index = [UInt32]()
+        for y in 0...cells { for x in 0...cells { points.append([side * (Double(x) / Double(cells) - 0.5), up, side * (0.5 - Double(y) / Double(cells))]) } }
+        for y in 0..<cells { for x in 0..<cells {
+            for (dx, dy) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                index.append(UInt32((y + dy) * (cells + 1) + x + dx))
+                uvs.append(SIMD2(Float(x + dx), Float(y + dy)) / Float(cells) * scale)
+            }
+        } }
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: cells * cells), faceVertexIndices: index,
+                                           cornerUVs: uvs).get().mesh
+    }
+
+    private func apply(_ command: DocumentCommand, _ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: doc, selection: SelectionState()).get().snapshot
+    }
+
+    private func settings(_ size: Int = 512, _ change: (inout TextureSetSettings) -> Void = { _ in }) -> TextureSetSettings {
+        var s = TextureSetSettings()
+        s.name = "Props"
+        s.size = size
+        s.padding = 4
+        change(&s)
+        return s
+    }
+
+    // MARK: - Looking at surfaces
+
+    private struct Seen { var values = [SurfaceLook.Value](), normals = [SIMD3<Double>]() }
+
+    /// What an object shows at the middle and near the corners of its triangles, read the way a renderer reads it.
+    private func look(_ doc: DocumentSnapshot, _ id: ObjectID) throws -> Seen {
+        let object = try XCTUnwrap(doc.objects[id]), data = try XCTUnwrap(object.kind.meshData), mesh = try XCTUnwrap(doc.meshes[data.meshID])
+        let shape = try SurfaceShape(mesh), library = SurfaceImages(doc.images), display = try mesh.triangulateDisplay().get().displayMesh
+        var looks = [Int: SurfaceLook](), seen = Seen(), registers = [MaterialIR.Register]()
+        for slot in shape.usedSlots {
+            looks[slot] = try SurfaceLook((data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : nil).flatMap { doc.materials[$0] }, slot: slot,
+                                          shape: shape, layer: mesh.renderUVLayerID, world: matrix_identity_double4x4, spacing: 1e-9, library: library,
+                                          images: doc.images, purpose: "look")
+        }
+        withExtendedLifetime(display) {
+            // Triangles come sorted by material slot, which changes. The order of the corners stays.
+            let index = Array(display.indices)
+            for t in stride(from: 0, to: index.count, by: 3).sorted(by: { index[$0..<($0 + 3)].lexicographicallyPrecedes(index[$1..<($1 + 3)]) }) {
+                for w in [(0.34, 0.33), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+                    var texel = PGWearTexel()
+                    texel.corner = (index[t], index[t + 1], index[t + 2])
+                    texel.weight = (Float(w.0), Float(w.1), Float(1 - w.0 - w.1))
+                    let p = SurfacePoint(texel), look = looks[shape.slots[p.corner.0]]!
+                    seen.values.append(look.value(p, registers: &registers))
+                    seen.normals.append(look.normal(p))
+                }
+            }
+        }
+        return seen
+    }
+
+    /// The share of points that differ by more than a little.
+    private func difference(_ a: Seen, _ b: Seen, within: Double = 0.03) -> Double {
+        XCTAssertEqual(a.values.count, b.values.count)
+        var wrong = 0
+        for i in a.values.indices {
+            let x = a.values[i], y = b.values[i], glow = max(1, x.glow.max())
+            if simd_abs(x.color - y.color).max() > within || abs(x.alpha - y.alpha) > within || abs(x.roughness - y.roughness) > within
+                || abs(x.metal - y.metal) > within || abs(x.occlusion - y.occlusion) > within || simd_abs(x.glow - y.glow).max() > within * glow
+                || simd_dot(a.normals[i], b.normals[i]) < 0.998 { wrong += 1 }
+        }
+        return Double(wrong) / Double(max(1, a.values.count))
+    }
+
+    private func pixels(_ doc: DocumentSnapshot, _ id: ImageID?, srgb: Bool = false) throws -> [UInt8] {
+        let image = try XCTUnwrap(id.flatMap { doc.images[$0] })
+        return try XCTUnwrap(ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: srgb)).bytes
+    }
+
+    // MARK: - Combining
+
+    /// Ten props with soft images, bumps, glow, occlusion and factors of their own.
+    private func props() throws -> (Scene, [ObjectID]) {
+        var scene = Scene(), ids = [ObjectID]()
+        for i in 0..<10 {
+            let shift = Double(i) * 0.7
+            func wave(_ x: Int, _ f: Double) -> Double { 0.5 + 0.4 * sin(Double(x) / 64 * 2 * .pi * f + shift) }
+            func byte(_ v: Double) -> UInt8 { UInt8(max(0, min(255, (v * 255).rounded()))) }
+            let color = try image("Color \(i)", srgb: true) { x, y in [byte(wave(x, 1)), byte(wave(y, 1)), byte(wave(x + y, 1)), 255] }
+            let finish = try image("Finish \(i)") { x, y in [byte(wave(y, 1)), byte(wave(x, 1)), byte(wave(y, 1)), 255] }
+            let bump = try image("Bump \(i)") { x, y in
+                let n = simd_normalize(SIMD3(0.4 * sin(Double(x) / 64 * 2 * .pi + shift), 0.3 * cos(Double(y) / 64 * 2 * .pi), 1))
+                return [byte(n.x * 0.5 + 0.5), byte(n.y * 0.5 + 0.5), byte(n.z * 0.5 + 0.5), 255]
+            }
+            var material = MaterialResource(name: "Prop \(i)", baseColorFactor: [1, 0.8, 0.6, 1], metallicFactor: 0.7, roughnessFactor: 0.9)
+            material.baseColorTexture = TextureBinding(imageID: color.id)
+            if i % 3 != 2 { material.metallicRoughnessTexture = TextureBinding(imageID: finish.id) }
+            if i % 2 == 0 { material.occlusionTexture = TextureBinding(imageID: finish.id); material.occlusionStrength = 0.8 }
+            if i % 2 == 1 { material.normalTexture = TextureBinding(imageID: bump.id); material.normalScale = 0.8 }
+            if i == 4 { material.emissiveTexture = TextureBinding(imageID: color.id); material.emissiveFactor = [3, 2, 1] }
+            let turn = Quatd(axis: simd_normalize([1, 2, 3]), angleRadians: Double(i))
+            ids.append(scene.add("Prop \(i)", try fresh(cube()), [material], images: [color, finish, bump],
+                                 at: Transform(translation: [Double(i) * 3, 0, 0], rotation: turn, scale: SIMD3(repeating: 1 + Double(i % 3) * 0.5))))
+        }
+        return (scene, ids)
+    }
+
+    func testTenPropsShareOneMaterialAndLookTheSame() throws {
+        let (scene, ids) = try props()
+        var steps = [Double]()
+        let result = try TextureSetMaker.combine(ids, settings: settings(768), in: scene.doc) { steps.append($0) }
+        let after = try apply(result.command, scene.doc)
+        for id in ids {
+            XCTAssertEqual(after.objects[id]?.kind.meshData?.materialSlots, [result.materialID])
+            XCTAssertEqual(after.objects[id]?.transform, scene.doc.objects[id]?.transform)
+            XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.02, scene.doc.objects[id]?.name ?? "")
+        }
+        XCTAssertEqual(result.materialsBefore, 10)
+        XCTAssertEqual(Set(result.images.keys), ["color", "surface", "normal", "glow"])
+        XCTAssertEqual(after.images.count, scene.doc.images.count + 4)
+        XCTAssertEqual(after.materials.count, 11, "The old materials stay in the project.")
+        XCTAssertGreaterThan(result.coverage, 0.4)
+        XCTAssertEqual(steps, steps.sorted())
+        XCTAssertEqual(steps.last ?? 0, 1, accuracy: 1e-9)
+        guard case .batch(_, let label) = result.command else { return XCTFail("One undo step") }
+        XCTAssertEqual(label, "Make Texture Set")
+    }
+
+    func testPiecesOfDifferentObjectsKeepApart() throws {
+        let (scene, ids) = try props()
+        let result = try TextureSetMaker.combine(ids, settings: settings(512), in: scene.doc), after = try apply(result.command, scene.doc)
+        var owner = [Int](repeating: -1, count: 512 * 512), clashes = 0
+        let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: 512 * 512)
+        defer { texels.deallocate() }
+        for (i, id) in ids.enumerated() {
+            let mesh = try XCTUnwrap(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID] })
+            XCTAssertEqual(mesh.uvLayers.count, 2, "The old map stays.")
+            XCTAssertEqual(mesh.uvLayers.first { $0.id == mesh.renderUVLayerID }?.name, "Props")
+            _ = try SurfaceWearSampler(mesh: mesh).read(slot: nil, size: 512, rows: 0..<512, masks: false, into: texels)
+            for t in 0..<(512 * 512) where texels[t].corner.0 != .max {
+                if owner[t] >= 0, owner[t] != i { clashes += 1 }
+                owner[t] = i
+            }
+        }
+        XCTAssertEqual(clashes, 0)
+    }
+
+    func testSeveralSlotsBecomeOne() throws {
+        var mesh = try cube()
+        let half = withExtendedLifetime(mesh) { mesh.faces.prefix(3).map(\.id) }
+        mesh = try mesh.setFaceAttributes(faceIDs: half, materialSlot: 1).get().mesh
+        var scene = Scene()
+        let red = MaterialResource(name: "Red", baseColorFactor: [1, 0, 0, 1], roughnessFactor: 0.2)
+        let blue = MaterialResource(name: "Blue", baseColorFactor: [0, 0, 1, 1], metallicFactor: 1, roughnessFactor: 0.8)
+        let id = scene.add("Box", mesh, [red, blue])
+        let result = try TextureSetMaker.combine([id], settings: settings(256), in: scene.doc), after = try apply(result.command, scene.doc)
+        let made = try XCTUnwrap(after.meshes[mesh.meshID])
+        XCTAssertEqual(withExtendedLifetime(made) { Set(made.faces.map(\.materialSlot)) }, [0])
+        XCTAssertEqual(difference(try look(scene.doc, id), try look(after, id)), 0)
+        XCTAssertNil(result.images["normal"], "Nothing has bumps.")
+        XCTAssertNil(result.images["glow"])
+        XCTAssertNil(after.materials[result.materialID]?.occlusionTexture)
+    }
+
+    func testEqualPiecesShareAPlaceOnlyWithTheSameMaterial() throws {
+        func scene(_ same: Bool) throws -> (Scene, [ObjectID]) {
+            var scene = Scene(), ids = [ObjectID]()
+            let shared = MaterialResource(name: "Shared", baseColorFactor: [0.5, 0.2, 0.1, 1])
+            for i in 0..<4 {
+                let own = MaterialResource(name: "Own \(i)", baseColorFactor: [Double(i) / 4, 0.5, 0.1, 1])
+                ids.append(scene.add("Plate \(i)", try plane(), [same ? shared : own], at: Transform(translation: [Double(i) * 2, 0, 0])))
+            }
+            return (scene, ids)
+        }
+        let (equal, ids) = try scene(true)
+        let together = try TextureSetMaker.combine(ids, settings: settings(256) { $0.sharesPlaces = true }, in: equal.doc)
+        let apart = try TextureSetMaker.combine(ids, settings: settings(256) { $0.sharesPlaces = false }, in: equal.doc)
+        XCTAssertGreaterThan(together.pointsPerMeter, apart.pointsPerMeter * 1.8, "Sharing leaves four times the room.")
+        let (different, others) = try scene(false)
+        let result = try TextureSetMaker.combine(others, settings: settings(256) { $0.sharesPlaces = true }, in: different.doc)
+        let after = try apply(result.command, different.doc)
+        for id in others { XCTAssertEqual(difference(try look(different.doc, id), try look(after, id)), 0) }
+    }
+
+    func testRepeatingImageIsDrawnOut() throws {
+        let checks = try image("Checks", 32, srgb: true) { x, y in (x < 16) == (y < 16) ? [255, 255, 255, 255] : [0, 0, 0, 255] }
+        var tiles = MaterialResource(name: "Tiles")
+        tiles.baseColorTexture = TextureBinding(imageID: checks.id)
+        var scene = Scene()
+        let id = scene.add("Floor", try plane(2, cells: 5, scale: 3), [tiles], images: [checks])
+        let result = try TextureSetMaker.combine([id], settings: settings(1024), in: scene.doc), after = try apply(result.command, scene.doc)
+        XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id), within: 0.1), 0.05)
+    }
+
+    func testCutoutsMeetAtOneCutoff() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        for (i, cutoff) in [0.2, 0.8].enumerated() {
+            let fade = try image("Fade \(i)", 64, srgb: true) { x, _ in [200, 200, 200, UInt8(x * 4)] }
+            var leaf = MaterialResource(name: "Leaf \(i)")
+            leaf.baseColorTexture = TextureBinding(imageID: fade.id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+            leaf.alphaMode = .mask(cutoff: cutoff)
+            ids.append(scene.add("Leaf \(i)", try plane(cells: 6), [leaf], images: [fade], at: Transform(translation: [Double(i) * 2, 0, 0])))
+        }
+        let result = try TextureSetMaker.combine(ids, settings: settings(512), in: scene.doc), after = try apply(result.command, scene.doc)
+        XCTAssertEqual(after.materials[result.materialID]?.alphaMode, .mask(cutoff: 0.5))
+        for id in ids {
+            let before = try look(scene.doc, id), now = try look(after, id)
+            let wrong = zip(before.values, now.values).filter { ($0.alpha >= 0.5) != ($1.alpha >= 0.5) }.count
+            XCTAssertLessThanOrEqual(wrong, before.values.count / 25)
+            XCTAssertTrue(now.values.contains { $0.alpha < 0.5 } && now.values.contains { $0.alpha >= 0.5 })
+        }
+    }
+
+    func testSeeThroughObjectsStaySeeThrough() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        for i in 0..<2 {
+            var glass = MaterialResource(name: "Glass \(i)", baseColorFactor: [0.2, 0.6, 0.9, 0.25 + Double(i) * 0.5])
+            glass.alphaMode = .blend
+            ids.append(scene.add("Pane \(i)", try plane(), [glass], at: Transform(translation: [Double(i) * 2, 0, 0])))
+        }
+        let result = try TextureSetMaker.combine(ids, settings: settings(128), in: scene.doc), after = try apply(result.command, scene.doc)
+        XCTAssertEqual(after.materials[result.materialID]?.alphaMode, .blend)
+        for id in ids { XCTAssertEqual(difference(try look(scene.doc, id), try look(after, id)), 0) }
+        // Baking takes opacity from the detailed model.
+        let low = scene.add("Light", try plane(), [nil])
+        var bake = DetailBakeSettings()
+        bake.size = 64
+        bake.maps = [.color]
+        let baked = try apply(TextureSetMaker.bake([DetailPair(low: low, high: [ids[0]])], settings: bake, in: scene.doc).command, scene.doc)
+        XCTAssertEqual(try look(baked, low).values[0].alpha, 0.25, accuracy: 0.01)
+    }
+
+    func testFoldedMapsAreUnwrappedAndSaidSo() throws {
+        let bare = try fresh(cube()), flat = try bare.replacingUVLayer(bare.renderUVLayerID, coordinates: [SIMD2<Float>](repeating: [0.5, 0.5], count: bare.cornerCount))
+        var scene = Scene()
+        let id = scene.add("Bare", flat, [MaterialResource(name: "Paint", baseColorFactor: [0.1, 0.6, 0.3, 1])])
+        let result = try TextureSetMaker.combine([id], settings: settings(256), in: scene.doc), after = try apply(result.command, scene.doc)
+        XCTAssertTrue(result.notes.contains { $0.contains("unwrapped") }, "\(result.notes)")
+        XCTAssertEqual(difference(try look(scene.doc, id), try look(after, id)), 0)
+    }
+
+    func testMakingItAgainKeepsTheMaterial() throws {
+        let (scene, ids) = try props()
+        let first = try TextureSetMaker.combine(Array(ids.prefix(3)), settings: settings(512), in: scene.doc), once = try apply(first.command, scene.doc)
+        let second = try TextureSetMaker.combine(Array(ids.prefix(3)), settings: settings(1024), in: once), twice = try apply(second.command, once)
+        XCTAssertEqual(first.materialID, second.materialID)
+        XCTAssertEqual(twice.materials.count, once.materials.count)
+        for id in ids.prefix(3) { XCTAssertLessThan(difference(try look(scene.doc, id), try look(twice, id), within: 0.05), 0.05) }
+    }
+
+    func testOldMapsCanLeave() throws {
+        let (scene, ids) = try props()
+        let result = try TextureSetMaker.combine(ids, settings: settings(512) { $0.keepsMaps = false }, in: scene.doc), after = try apply(result.command, scene.doc)
+        for id in ids { XCTAssertEqual(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID]?.uvLayers.count }, 1) }
+    }
+
+    func testRefusalsSayWhatToDo() throws {
+        func fails(_ scene: Scene, _ ids: [ObjectID], _ word: String, line: UInt = #line) {
+            XCTAssertThrowsError(try TextureSetMaker.combine(ids, settings: settings(256), in: scene.doc), line: line) {
+                XCTAssertTrue("\($0) \($0.localizedDescription)".contains(word), "\($0)", line: line)
+            }
+        }
+        let paint = MaterialResource(name: "Paint"), coat = MaterialResource(name: "Lacquer", clearcoatFactor: 1)
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [1, 1, 1, 0.3])
+        glass.alphaMode = .blend
+        var scene = Scene()
+        let mesh = try cube(), a = scene.add("A", mesh, [paint]), b = scene.add("B", mesh, [paint])
+        let c = scene.add("C", try fresh(mesh), [coat]), d = scene.add("D", try fresh(mesh), [glass])
+        fails(scene, [], "Choose 1")
+        fails(scene, [a], "same mesh")
+        fails(scene, [a, b, c], "clear coat")
+        fails(scene, [a, b, d], "See-through")
+        XCTAssertNoThrow(try TextureSetMaker.combine([a, b], settings: settings(256), in: scene.doc))
+        scene.doc.objects[a]?.locked = true
+        fails(scene, [a, b], "ocked")
+    }
+
+    // MARK: - Baking
+
+    func testDetailGoesToTheRightObject() throws {
+        var scene = Scene(), pairs = [DetailPair]()
+        let looks = [MaterialResource(name: "Gold", baseColorFactor: [0.9, 0.5, 0.1, 1], metallicFactor: 1, roughnessFactor: 0.3),
+                     MaterialResource(name: "Lamp", baseColorFactor: [0.1, 0.2, 0.7, 1], metallicFactor: 0, roughnessFactor: 0.7, emissiveFactor: [4, 2, 0])]
+        for (i, material) in looks.enumerated() {
+            let place = Transform(translation: [Double(i) * 1.02, 0, 0], rotation: Quatd(axis: [0, 1, 0], angleRadians: Double(i)))
+            let low = scene.add("Box\(i)_low", try fresh(cube()), [MaterialResource(name: "Clay \(i)", baseColorFactor: [0.5, 0.5, 0.5, 1])], at: place)
+            let high = scene.add("Box\(i)_high", try fresh(cube()), [material], at: place)
+            pairs.append(DetailPair(low: low, high: [high]))
+        }
+        XCTAssertEqual(DetailPair.matching(scene.doc.objectOrder, in: scene.doc), pairs)
+        var bake = DetailBakeSettings()
+        bake.name = "Baked"
+        bake.size = 512
+        bake.packs = true
+        bake.maps = Set(DetailMap.allCases)
+        bake.occlusionSamples = 16
+        let result = try TextureSetMaker.bake(pairs, settings: bake, in: scene.doc), after = try apply(result.command, scene.doc)
+        for (pair, material) in zip(pairs, looks) {
+            let seen = try look(after, pair.low)
+            for v in seen.values {
+                XCTAssertLessThan(simd_abs(v.color - SIMD3(material.baseColorFactor.x, material.baseColorFactor.y, material.baseColorFactor.z)).max(), 0.02)
+                XCTAssertEqual(v.roughness, material.roughnessFactor, accuracy: 0.01)
+                XCTAssertEqual(v.metal, material.metallicFactor, accuracy: 0.01)
+                XCTAssertLessThan(simd_abs(v.glow - material.emissiveFactor).max(), 0.08)
+            }
+            XCTAssertEqual(after.objects[pair.high[0]], scene.doc.objects[pair.high[0]], "The detailed model stays as it is.")
+        }
+        XCTAssertLessThan(result.missed, 0.005)
+        let made = try XCTUnwrap(after.materials[result.materialID])
+        XCTAssertNotNil(result.images["curvature"])
+        XCTAssertNotNil(result.images["height"])
+        XCTAssertEqual(made.baseColorTexture?.imageID, result.images["color"])
+        XCTAssertFalse(made.allTextureBindings.contains { $0.imageID == result.images["curvature"] || $0.imageID == result.images["height"] })
+    }
+
+    func testBumpsOfTheDetailAreBaked() throws {
+        var bump = MaterialResource(name: "Bumpy"), scene = Scene()
+        let tilt = try image("Tilt", 32) { _, _ in [204, 128, 230, 255] }
+        bump.normalTexture = TextureBinding(imageID: tilt.id)
+        let high = scene.add("High", try plane(cells: 3), [bump], images: [tilt], at: Transform(translation: [0, 0.01, 0]))
+        // The map of the low plane is turned, so the same direction needs other numbers in its image.
+        let base = try plane(), turned = try base.replacingUVLayer(base.renderUVLayerID, coordinates: [[1, 0], [1, 1], [0, 1], [0, 0]])
+        let low = scene.add("Low", turned, [nil])
+        var bake = DetailBakeSettings()
+        bake.size = 128
+        bake.packs = false
+        bake.maps = [.normal]
+        let result = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc), after = try apply(result.command, scene.doc)
+        let wanted = try look(scene.doc, high).normals[0]
+        XCTAssertLessThan(wanted.y, 0.95)
+        for n in try look(after, low).normals { XCTAssertGreaterThan(simd_dot(n, wanted), 0.998) }
+        XCTAssertEqual(after.meshes, scene.doc.meshes, "Without packing the meshes stay.")
+    }
+
+    func testUnbakedMapsKeepTheirLook() throws {
+        var scene = Scene()
+        let low = scene.add("Low", try plane(), [MaterialResource(name: "Mine", baseColorFactor: [0.2, 0.7, 0.3, 1], roughnessFactor: 0.4)])
+        let high = scene.add("High", try plane(), [MaterialResource(name: "Theirs", baseColorFactor: [1, 0, 0, 1], metallicFactor: 1, roughnessFactor: 0.9)])
+        var bake = DetailBakeSettings()
+        bake.size = 64
+        bake.packs = false
+        bake.maps = [.metal]
+        let result = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        let v = try look(try apply(result.command, scene.doc), low).values[0]
+        XCTAssertLessThan(simd_abs(v.color - SIMD3(0.2, 0.7, 0.3)).max(), 0.02)
+        XCTAssertEqual(v.roughness, 0.4, accuracy: 0.01)
+        XCTAssertEqual(v.metal, 1, accuracy: 0.01)
+    }
+
+    func testBakingRefusesWhatCannotWork() throws {
+        var scene = Scene()
+        let low = scene.add("Low", try plane(), [nil]), other = scene.add("Other", try plane(), [nil]), far = scene.add("Far", try plane(), [nil], at: Transform(translation: [0, 50, 0]))
+        var bake = DetailBakeSettings()
+        bake.size = 64
+        bake.packs = false
+        bake.maps = [.color]
+        XCTAssertThrowsError(try TextureSetMaker.bake([DetailPair(low: low, high: [far])], settings: bake, in: scene.doc))
+        XCTAssertThrowsError(try TextureSetMaker.bake([DetailPair(low: low, high: [low])], settings: bake, in: scene.doc))
+        XCTAssertThrowsError(try TextureSetMaker.bake([DetailPair(low: low, high: [other]), DetailPair(low: other, high: [far])], settings: bake, in: scene.doc))
+        let near = scene.add("Near", try plane(), [nil])
+        XCTAssertThrowsError(try TextureSetMaker.bake([DetailPair(low: low, high: [near]), DetailPair(low: other, high: [near])], settings: bake, in: scene.doc),
+                             "Both lie on the same place of the map.")
+        bake.packs = true
+        XCTAssertNoThrow(try TextureSetMaker.bake([DetailPair(low: low, high: [near]), DetailPair(low: other, high: [near])], settings: bake, in: scene.doc))
+    }
+}

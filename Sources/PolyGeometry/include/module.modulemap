@@ -1,4 +1,5 @@
 module PolyGeometry {
     header "poly_geometry.h"
+    header "poly_surface_trace.h"
     export *
 }
