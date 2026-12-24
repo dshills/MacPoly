@@ -66,12 +66,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             guard NSDocumentController.shared.documents.contains(document) else {
                 self.document = nil
                 session.forgetProject()
-                throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
-                                   suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
+                throw Self.projectClosed
             }
             document.editorState.agent = self
             return document
         }
+        // Only a new call may move on to another project. The rest of this one was meant for the project that is gone.
+        guard callsRunning == 0 else { throw Self.projectClosed }
         if let front = NSApp.orderedWindows.lazy.compactMap({ $0.windowController?.document as? MacPolyDocument }).first {
             // A window the person already works in keeps its panels.
             join(front, control: front.isUntouchedStarter ? .watching : .together)
@@ -82,6 +83,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         join(fresh, control: .watching)
         return fresh
     }
+
+    private static let projectClosed = MCPToolError(
+        code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
+        suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
 
     private func join(_ project: MacPolyDocument, control: AgentControl) {
         if let old = document, old !== project, old.editorState.agent === self { old.editorState.agent = nil }
@@ -107,6 +112,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func begin(_ call: AgentCall) async throws {
         lastActive = .now
+        var home: DocumentID?
         if call.tool != "scene_new", call.tool != "scene_open" {
             let project = try project()
             if call.changesProject {
@@ -116,9 +122,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 }
                 guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
             }
+            // The person may have closed it while the agent waited.
+            home = try self.project().editorState.committedSnapshot.documentID
         }
         callsRunning += 1
-        session.begin(call.text)
+        session.begin(call.text, in: home)
     }
 
     func end(failed: Bool) -> [String] {
@@ -137,6 +145,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func status() -> AgentStatus {
         guard let project = try? project() else { return AgentStatus(mayBuild: true, control: session.control, project: nil) }
+        guard callsRunning == 0 else { return AgentStatus(mayBuild: session.control.agentMayBuild, control: session.control, project: project.displayName) }
         // Asking counts as looking, so the changes are told once.
         session.begin("Looking over the scene")
         session.didRead(project.editorState.committedSnapshot)
@@ -184,8 +193,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func applyCommand(_ command: DocumentCommand, label: String?) async throws
         -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        if try project().editorState.hasActivePreview { _ = await mayBuild(within: Self.patience) }
         let editor = try project().editorState
-        if editor.hasActivePreview { _ = await mayBuild(within: Self.patience) }
         let before = editor.committedSnapshot, chosen = editor.selection
         var name = label ?? ""
         try session.check(before) {
@@ -207,6 +216,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func undo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
         let editor = try project().editorState
+        try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.undoAuthor, editor.canUndo, "undo")
         let result = try editor.performUndoThrowing()
         session.didStep(to: result.snapshot)
@@ -215,6 +225,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func redo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
         let editor = try project().editorState
+        try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.redoAuthor, editor.canRedo, "redo")
         let result = try editor.performRedoThrowing()
         session.didStep(to: result.snapshot)
@@ -277,6 +288,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     /// A new or saved project gets a window of its own. The one the person has open stays as it is.
     func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) throws {
+        defer { if let document { session.moves(to: document.editorState.committedSnapshot.documentID) } }
         guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
         if let file = fileURL?.standardizedFileURL {
             if let open = controller.documents.lazy.compactMap({ $0 as? MacPolyDocument }).first(where: { $0.fileURL?.standardizedFileURL == file }) {
@@ -319,7 +331,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
             var last = Date.now, settled = 0
-            var seen: UUID?, bounds = BoundingBox3d.empty
+            var seen: UUID?, pieces = [BoundingBox3d]()
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
                 try? await Task.sleep(for: .milliseconds(16))
@@ -328,11 +340,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 last = now
                 if let packet = editor.currentPacket, packet.packetIdentity != seen {
                     seen = packet.packetIdentity
-                    bounds = .subject(of: packet.instances.filter(\.viewportVisible).map(\.worldBounds))
+                    let all = packet.instances.filter(\.viewportVisible).map(\.worldBounds), subject = BoundingBox3d.subject(of: all)
+                    pieces = all.filter { $0.isValid && all.count <= 2000 && subject.union($0) == subject }
+                    if pieces.isEmpty, subject.isValid { pieces = [subject] }
                 }
-                guard bounds.isValid else { settled += 1; continue }
+                guard !pieces.isEmpty else { settled += 1; continue }
                 var camera = editor.editorCamera
-                let goal = camera.watching(bounds, aspectRatio: editor.viewportAspectRatio)
+                let goal = camera.watching(pieces, aspectRatio: editor.viewportAspectRatio)
                 let away = simd_distance(camera.target, goal.target) + abs(camera.distance - goal.distance)
                 guard away > goal.distance * 0.002 || camera.activeSceneCameraID != nil else { settled += 1; continue }
                 settled = 0
@@ -354,9 +368,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 }
 
 extension EditorCameraState {
-    /// Looks from the same side and fits every corner of the box closely, above the caption at the bottom.
-    func watching(_ bounds: BoundingBox3d, aspectRatio: Double) -> EditorCameraState {
+    /// Looks from the same side and fits every piece closely, above the caption at the bottom.
+    func watching(_ pieces: [BoundingBox3d], aspectRatio: Double) -> EditorCameraState {
         var camera = self
+        let bounds = pieces.reduce(BoundingBox3d.empty) { $0.union($1) }
         camera.frame(bounds: bounds, aspectRatio: aspectRatio)
         guard !isOrthographic else { return camera }
         let aspect = max(aspectRatio, 0.2)
@@ -364,16 +379,24 @@ extension EditorCameraState {
         let upward = tan(CameraMath.verticalFOVRadians(focalLengthMM: focalLengthMM, aspectRatio: aspect) / 2)
         let toward = SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
         let right = SIMD3(cos(yaw), 0, -sin(yaw)), up = simd_cross(toward, right)
-        let half = simd_max((bounds.max - bounds.min) / 2, SIMD3(repeating: 0.2))
-        var distance = 0.5
-        for index in 0..<8 {
-            let side = SIMD3<Double>(index & 1 == 0 ? -1 : 1, index & 2 == 0 ? -1 : 1, index & 4 == 0 ? -1 : 1)
-            let corner = half * side, near = simd_dot(corner, toward)
-            // The caption covers about a fifth of the height.
-            distance = max(distance, near + 1.12 * abs(simd_dot(corner, right)) / across, near + 1.12 * abs(simd_dot(corner, up)) / (upward * 0.8))
+        // Every corner as steps to the right, up and toward the camera from the middle.
+        let corners = pieces.flatMap { piece in
+            (0..<8).map { index in
+                let corner = SIMD3(index & 1 == 0 ? piece.min.x : piece.max.x, index & 2 == 0 ? piece.min.y : piece.max.y, index & 4 == 0 ? piece.min.z : piece.max.z) - bounds.center
+                return SIMD3(simd_dot(corner, right), simd_dot(corner, up), simd_dot(corner, toward))
+            }
         }
-        camera.distance = min(max(distance, Self.minDistance), Self.maxDistance)
-        camera.target = bounds.center - up * (camera.distance * upward * 0.16)
+        // The caption covers about a fifth of the height.
+        let wide = across / 1.12, tall = upward * 0.8 / 1.12
+        /// The place along one axis that needs the least distance, and that distance.
+        func fit(_ axis: Int, _ slope: Double) -> (middle: Double, distance: Double) {
+            let high = corners.map { $0[axis] + $0.z * slope }.max() ?? 0, low = corners.map { $0[axis] - $0.z * slope }.min() ?? 0
+            return ((high + low) / 2, (high - low) / 2 / slope)
+        }
+        let x = fit(0, wide), y = fit(1, tall)
+        // One small piece alone should not fill the window.
+        camera.distance = min(max(x.distance, y.distance, 0.5 / tall, Self.minDistance), Self.maxDistance)
+        camera.target = bounds.center + right * x.middle + up * (y.middle - camera.distance * upward * 0.16)
         return camera
     }
 }

@@ -261,6 +261,198 @@ export interface MeshEditResult {
   resultCount: number;
 }
 
+/** The fields of mesh.layers. */
+export interface MeshLayersFields {
+  id: string;
+}
+
+/** What mesh.layers returns. */
+export interface MeshLayersResult {
+  uv: Json[];
+  color: Json[];
+}
+
+/** The fields of mesh.addLayer. */
+export interface MeshAddLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  name: string;
+}
+
+/** What mesh.addLayer returns. */
+export interface MeshAddLayerResult {
+  layerID: number;
+}
+
+/** The fields of mesh.setLayer. */
+export interface MeshSetLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  layerID: number;
+  name?: string;
+  index?: number;
+  active?: boolean;
+  render?: boolean;
+}
+
+/** The fields of mesh.removeLayer. */
+export interface MeshRemoveLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  layerID: number;
+}
+
+/** The fields of physics.refine. */
+export interface PhysicsRefineFields {
+  id: string;
+}
+
+/** What physics.refine returns. */
+export interface PhysicsRefineResult {
+  faces: number;
+}
+
+/** What rigs.list returns. */
+export interface RigsListResult {
+  rigs: Json[];
+}
+
+/** The fields of rig.get. */
+export interface RigGetFields {
+  skeletonID: string;
+}
+
+/** What rig.get returns. */
+export interface RigGetResult {
+  name: string;
+  bones: Json[];
+  poses: Json[];
+  ik: Json[];
+  shapes: Json[];
+}
+
+/** The fields of rig.remove. */
+export interface RigRemoveFields {
+  skeletonID: string;
+}
+
+/** The fields of rig.lockBone. */
+export interface RigLockBoneFields {
+  skeletonID: string;
+  boneID: string;
+  locked: boolean;
+}
+
+/** The fields of rig.parentBone. */
+export interface RigParentBoneFields {
+  skeletonID: string;
+  boneID: string;
+  parentBoneID?: string;
+}
+
+/** The fields of rig.mirrorBone. */
+export interface RigMirrorBoneFields {
+  skeletonID: string;
+  boneID: string;
+}
+
+/** What rig.mirrorBone returns. */
+export interface RigMirrorBoneResult {
+  bones: Json[];
+}
+
+/** The fields of rig.removePose. */
+export interface RigRemovePoseFields {
+  skeletonID: string;
+  poseID: string;
+}
+
+/** The fields of rig.matchIK. */
+export interface RigMatchIkFields {
+  skeletonID: string;
+  ikID: string;
+  value?: number;
+}
+
+/** The fields of rig.removeIK. */
+export interface RigRemoveIkFields {
+  skeletonID: string;
+  ikID: string;
+}
+
+/** The fields of rig.driveShape. */
+export interface RigDriveShapeFields {
+  skeletonID: string;
+  id: string;
+  shapeKeyID: string;
+  boneID?: string;
+  rotation?: Quaternion;
+  falloffDegrees?: number;
+  value?: number;
+  enabled?: boolean;
+}
+
+/** The fields of character.add. */
+export interface CharacterAddFields {
+  id: string;
+  skeletonID: string;
+  name: string;
+  build?: "hero" | "tall" | "small" | "stocky" | "realistic";
+  height?: number;
+  head?: number;
+  legs?: number;
+  width?: number;
+  skin?: Color;
+  hair?: Color;
+  top?: Color;
+  bottom?: Color;
+  shoes?: Color;
+  eyes?: Color;
+  translation?: Vector;
+  turnDegrees?: number;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+}
+
+/** What character.add returns. */
+export interface CharacterAddResult {
+  id: string;
+  skeletonID: string;
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of character.moves. */
+export interface CharacterMovesFields {
+  skeletonID: string;
+  name?: string;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.moves returns. */
+export interface CharacterMovesResult {
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of motion.check. */
+export interface MotionCheckFields {
+  skeletonID: string;
+  clipID?: string;
+  speed?: number;
+}
+
+/** What motion.check returns. */
+export interface MotionCheckResult {
+  clips: Json[];
+}
+
 /** The fields of materials.list. */
 export interface MaterialsListFields {
   offset?: number;
@@ -942,6 +1134,96 @@ export class Commands extends Session {
   /** Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
   async meshEdit(fields: MeshEditFields): Promise<MeshEditResult> {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
+  }
+
+  /** Lists the UV maps and color layers of a mesh. */
+  async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
+    return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
+  }
+
+  /** Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one. */
+  async meshAddLayer(fields: MeshAddLayerFields): Promise<MeshAddLayerResult> {
+    return (await this.command("mesh.addLayer", fields)) as unknown as MeshAddLayerResult;
+  }
+
+  /** Renames or moves a UV map or color layer, or makes it the one to edit or to render. */
+  async meshSetLayer(fields: MeshSetLayerFields): Promise<void> {
+    await this.command("mesh.setLayer", fields);
+  }
+
+  /** Removes a UV map or color layer. */
+  async meshRemoveLayer(fields: MeshRemoveLayerFields): Promise<void> {
+    await this.command("mesh.removeLayer", fields);
+  }
+
+  /** Splits the faces of cloth or a soft body that has too few to bend. */
+  async physicsRefine(fields: PhysicsRefineFields): Promise<PhysicsRefineResult> {
+    return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
+  }
+
+  /** Lists the armatures in the project. */
+  async rigsList(): Promise<RigsListResult> {
+    return (await this.command("rigs.list")) as unknown as RigsListResult;
+  }
+
+  /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+  async rigGet(fields: RigGetFields): Promise<RigGetResult> {
+    return (await this.command("rig.get", fields)) as unknown as RigGetResult;
+  }
+
+  /** Deletes an armature. Meshes bound to it keep their shape. */
+  async rigRemove(fields: RigRemoveFields): Promise<void> {
+    await this.command("rig.remove", fields);
+  }
+
+  /** Protects the weights of a bone from changes, or frees them. */
+  async rigLockBone(fields: RigLockBoneFields): Promise<void> {
+    await this.command("rig.lockBone", fields);
+  }
+
+  /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
+  async rigParentBone(fields: RigParentBoneFields): Promise<void> {
+    await this.command("rig.parentBone", fields);
+  }
+
+  /** Copies a bone and those below it to the other side. */
+  async rigMirrorBone(fields: RigMirrorBoneFields): Promise<RigMirrorBoneResult> {
+    return (await this.command("rig.mirrorBone", fields)) as unknown as RigMirrorBoneResult;
+  }
+
+  /** Deletes a saved pose. */
+  async rigRemovePose(fields: RigRemovePoseFields): Promise<void> {
+    await this.command("rig.removePose", fields);
+  }
+
+  /** Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump. */
+  async rigMatchIk(fields: RigMatchIkFields): Promise<void> {
+    await this.command("rig.matchIK", fields);
+  }
+
+  /** Removes an IK chain. */
+  async rigRemoveIk(fields: RigRemoveIkFields): Promise<void> {
+    await this.command("rig.removeIK", fields);
+  }
+
+  /** Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
+  async rigDriveShape(fields: RigDriveShapeFields): Promise<void> {
+    await this.command("rig.driveShape", fields);
+  }
+
+  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
+    return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
+  }
+
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
+    return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+  async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
+    return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
   }
 
   /** Lists the materials in the project, one page at a time. */
