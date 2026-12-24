@@ -3388,9 +3388,6 @@ fragment float4 pbr_fragment_instanced(
                     : distributionGGX(NdotH, clampedRoughness);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
                 float3 F = fresnelSchlick(HdotV, F0);
-                // What mirrors less than water does, such as the scalp under hair, has no bright edge either. From a refraction of 1.33 up this changes nothing.
-                float edge = mix(saturate(f0Dielectric * 50.0f), 1.0f, metallic);
-                if (edge < 1.0f) F = mix(F0, F, edge);
 
                 float3 kS = F;
                 float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
