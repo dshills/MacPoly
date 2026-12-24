@@ -16,11 +16,8 @@ struct ShapeSettingsForm: View {
                     TypedValueField(title: item.title, suffix: unit.symbol, value: unit.fromMeters(item.value), identifier: "macpoly.shape.\(item.id)",
                                     help: "\(item.title) of the shape.") { apply(item, unit.toMeters($0)) }
                 case .count(let range):
-                    HStack(spacing: 4) {
-                        TypedValueField(title: item.title, suffix: "", value: item.value, identifier: "macpoly.shape.\(item.id)",
-                                        help: "From \(range.lowerBound) to \(range.upperBound). More gives a smoother shape with more faces.") { apply(item, $0) }
-                        Stepper(item.title, value: Binding(get: { Int(item.value) }, set: { apply(item, Double($0)) }), in: range).labelsHidden()
-                    }
+                    TypedValueField(title: item.title, suffix: "", value: item.value, identifier: "macpoly.shape.\(item.id)",
+                                    help: "From \(range.lowerBound) to \(range.upperBound). More gives a smoother shape with more faces.", steps: range) { apply(item, $0) }
                 case .flag:
                     Toggle(item.title, isOn: Binding(get: { item.value != 0 }, set: { apply(item, $0 ? 1 : 0) }))
                         .font(.caption).accessibilityIdentifier("macpoly.shape.\(item.id)")

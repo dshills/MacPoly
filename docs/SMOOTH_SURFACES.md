@@ -4,7 +4,7 @@ A smooth surface is shaped by a grid of control points, also known as a NURBS su
 
 ## Use
 
-1. Open **Add** and pick Patch, Barrel, Smooth Ball or Smooth Ring under **Smooth Surfaces**. Or open an FBX file that contains one.
+1. Open **Add** and pick Patch, Barrel, Ball or Ring under **Smooth Surfaces**. Or open an FBX file that contains one.
 2. Choose **Edit Surface** in the inspector. Drag points in the picture, or select some and type exact values.
 3. Choose **Apply**. The whole edit is one undo step.
 4. **Convert** turns the surface, or a copy of it, into an ordinary mesh for the modeling tools.
