@@ -46,6 +46,7 @@ public enum AutomationRegistry {
     public static let operations = fields.keys.sorted()
 
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
+        .merging(AutomationTextures.fields) { first, _ in first }
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationColors.fields) { first, _ in first }
@@ -135,6 +136,8 @@ public enum AutomationRegistry {
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
+        let pairs: [AutomationTextures.Pair]?
+        let maps: [String]?
         let slot, index: Int?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
@@ -427,6 +430,7 @@ public enum AutomationRegistry {
                     ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)
+                    ?? AutomationTextures.perform(a, scene: scene, services: services)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }

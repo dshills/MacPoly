@@ -1,0 +1,93 @@
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+import XCTest
+
+final class TextureSetToolTests: XCTestCase {
+    private func scene() throws -> (DocumentSnapshot, [ObjectID]) {
+        var scene = DocumentSnapshot.makeEmpty(), ids = [ObjectID]()
+        for (i, name) in ["Crate_low", "Crate_high", "Barrel_low", "Barrel_high"].enumerated() {
+            let mesh = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+            let paint = MaterialResource(name: "\(name) paint", baseColorFactor: [Double(i) / 4, 0.5, 1, 1], metallicFactor: Double(i % 2))
+            var object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [paint.id])))
+            object.transform.translation = [Double(i / 2) * 5, 0, 0]
+            scene.meshes[mesh.meshID] = mesh
+            scene.materials[paint.id] = paint
+            scene.objects[object.id] = object
+            ids.append(object.id)
+        }
+        scene.objectOrder = ids
+        scene.collections[scene.rootCollectionID]?.objectIDs = ids
+        return (scene, ids)
+    }
+
+    private func report(_ result: MCPToolCallResult) -> [String: JSONValue]? {
+        result.content.lazy.compactMap { item -> [String: JSONValue]? in
+            guard let text = item.jsonValue.objectValue?["text"]?.stringValue else { return nil }
+            return (try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))?.objectValue
+        }.first
+    }
+
+    private func names(_ list: [String]) -> JSONValue { .array(list.map { .string($0) }) }
+    private func material(_ scene: DocumentSnapshot, _ id: ObjectID) -> MaterialResource? {
+        scene.objects[id]?.kind.meshData?.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0] }
+    }
+
+    func testTextureSetIsOneUndoStep() async throws {
+        let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let made = await registry.callTool(name: "texture_set", arguments: ["objects": names(["Crate_low", "Barrel_low"]), "name": .string("Props"), "size": .int(256), "padding": .int(4),
+                                                                            "detail": .string("asBefore")])
+        XCTAssertFalse(made.isError, "\(made)")
+        XCTAssertEqual(report(made)?["materialsBefore"]?.intValue, 2)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(material(after, ids[0])?.name, "Props")
+        XCTAssertEqual(material(after, ids[0]), material(after, ids[2]))
+        _ = await registry.callTool(name: "scene_undo", arguments: [:])
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), scene.semanticHash())
+        for bad in [["objects": names(["Nobody"])], ["objects": names(["Crate_low"]), "size": .int(7)], ["objects": names(["Crate_low"]), "detail": .string("best")]] as [[String: JSONValue]] {
+            let refused = await registry.callTool(name: "texture_set", arguments: bad)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+    }
+
+    func testDetailBakePairsByName() async throws {
+        let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let made = await registry.callTool(name: "detail_bake", arguments: ["matchNames": .array([]), "size": .int(256), "padding": .int(4), "maps": names(["color", "metal", "curvature"])])
+        XCTAssertFalse(made.isError, "\(made)")
+        XCTAssertEqual(report(made)?["objects"]?.arrayValue?.count, 2)
+        let after = await host.readSnapshot(), one = try XCTUnwrap(material(after, ids[0]))
+        XCTAssertEqual(one, material(after, ids[2]))
+        XCTAssertEqual(after.objects[ids[1]], scene.objects[ids[1]])
+        let curvature = report(made)?["images"]?.objectValue?["curvature"]?.stringValue.flatMap(ImageID.init(uuidString:))
+        XCTAssertNotNil(curvature.flatMap { after.images[$0] })
+        XCTAssertFalse(one.allTextureBindings.contains { $0.imageID == curvature })
+        for bad in [[:], ["pairs": .array([.object(["low": .string("Crate_low")])])], ["matchNames": names(["Crate_low"]), "maps": names(["smell"])]] as [[String: JSONValue]] {
+            let refused = await registry.callTool(name: "detail_bake", arguments: bad)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+    }
+
+    /// They are data for other tools. The tool used to replace the color with them.
+    func testCurvatureAndHeightLeaveTheColorAlone() async throws {
+        let (scene, ids) = try scene()
+        for map in ["curvature", "height"] {
+            func bake(_ more: [String: JSONValue]) async -> (MCPToolCallResult, DocumentSnapshot) {
+                let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+                let result = await MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()).callTool(name: "bake_maps", arguments: more.merging([
+                    "lowPolyObject": .string("Crate_low"), "highPolyObject": .string("Crate_high"), "mapType": .string(map), "width": .int(32), "height": .int(32)]) { a, _ in a })
+                return (result, await host.readSnapshot())
+            }
+            let (result, after) = await bake([:])
+            XCTAssertFalse(result.isError, "\(result)")
+            XCTAssertEqual(material(after, ids[0]), material(scene, ids[0]))
+            XCTAssertEqual(after.images.count, 1, "The image is in the project.")
+            let (_, kept) = await bake(["assignToMaterial": .bool(false)])
+            XCTAssertTrue(kept.images.isEmpty)
+            let (_, asked) = await bake(["assignToMaterial": .bool(true)])
+            XCTAssertNotNil(material(asked, ids[0])?.baseColorTexture)
+        }
+    }
+}

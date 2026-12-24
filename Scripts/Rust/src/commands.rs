@@ -1870,6 +1870,76 @@ impl Fields for MaterialClearTextureFields<'_> {
     }
 }
 
+/// The fields of textures.combine.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesCombineFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesCombineFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.combine returns.
+#[derive(Clone, Debug)]
+pub struct TexturesCombineResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesCombineResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesCombineResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of textures.bake.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeFields<'a> {
+    pub pairs: &'a [Json],
+    pub maps: Option<&'a [&'a str]>,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pairs", &self.pairs);
+        out.optional("maps", &self.maps);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bake returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakeResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of modifiers.list.
 #[derive(Clone, Copy, Default)]
 pub struct ModifiersListFields<'a> {
@@ -2425,6 +2495,16 @@ impl Scene {
     /// Removes a texture from a material.
     pub fn material_clear_texture(&self, fields: MaterialClearTextureFields) -> Result<()> {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
+    }
+
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
+        self.command("textures.combine", &fields)
+    }
+
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
+        self.command("textures.bake", &fields)
     }
 
     /// Lists the modifiers of an object, first to last.

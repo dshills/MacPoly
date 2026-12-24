@@ -1817,7 +1817,7 @@ public struct InspectorView: View {
                         if editorState.isBakingMap {
                             Button("Cancel Bake") { editorState.cancelMapBake() }
                         }
-                        Button("Bake & Assign to Material") {
+                        Button(bakeMapType == .curvature || bakeMapType == .height ? "Bake to Project Images" : "Bake & Assign to Material") {
                             if let highID = effectiveHighPoly {
                                 editorState.bakeHighToLowAndAssign(
                                     highPolyObjectID: highID,
