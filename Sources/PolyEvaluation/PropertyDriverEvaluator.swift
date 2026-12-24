@@ -146,6 +146,13 @@ public extension EvaluatedPose {
                     data.geometryGraph?.animate(key, to: value)
                     doc.objects[object]?.kind = .mesh(data)
                 }
+            case .modifierNumber:
+                guard var data = doc.objects[object]?.kind.meshData, let key = path.key,
+                      let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }),
+                      let range = data.modifiers[i].numbers.first(where: { $0.key == key })?.range else { continue }
+                // A curve may overshoot between its keys.
+                data.modifiers[i][number: key] = min(range.upperBound, max(range.lowerBound, value))
+                doc.objects[object]?.kind = .mesh(data)
             case .bevelWidth, .thickness, .deformFactor:
                 guard var data = doc.objects[object]?.kind.meshData,
                       let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }) else { continue }

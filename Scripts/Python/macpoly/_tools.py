@@ -751,7 +751,7 @@ class Tools:
         """
         return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
 
-    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "modifierNumber", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
         """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
 
         operation: Operation
@@ -1250,6 +1250,68 @@ class Tools:
         weights: One weight per position or point. Above 1 pulls the surface closer.
         """
         return self._run('surface_edit', {"action": action, "acrossCount": across_count, "acrossSmoothness": across_smoothness, "alongSmoothness": along_smoothness, "detail": detail, "direction": direction, "flipped": flipped, "material": material, "name": name, "object": object, "points": points, "positions": positions, "row": row, "shape": shape, "translation": translation, "weights": weights})
+
+    def modifier_shape(self, *, kind: Literal["body", "build", "follow", "hide", "project", "relief", "span", "triangulate", "waves"], object: str, modifier: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
+        """Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there.
+
+        kind: What to add. With 'modifier', the kind it already has.
+        object: Mesh object name or UUID.
+        modifier: Name or UUID of an existing modifier to change instead of adding one.
+        settings: Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID.
+        """
+        return self._run('modifier_shape', {"kind": kind, "object": object, "modifier": modifier, "settings": settings})
+
+    def modifier_limit(self, *, modifier: str, object: str, area: Literal["whole", "group", "bone", "mask", "height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, bone: str | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, hidden_in: Sequence[Literal["canvas", "editMode", "finalRender"]] | None = None, image: str | None = None, inverted: bool | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None) -> Any:
+        """Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+
+        modifier: Name or UUID of the modifier.
+        object: Mesh object name or UUID.
+        area: Where it works. Omit to leave that as it is.
+        axis: height: the object axis that points up (default y).
+        bone: bone: name or UUID of a bone that moves this mesh.
+        end: near: the area ends at this distance in meters (default 1).
+        from_: height: meters in object space where the area begins.
+        full: near: the area is full within this distance in meters (default 0.2).
+        group: group: name or UUID of the vertex group.
+        hidden_in: Places that leave the modifier out. An empty list shows it everywhere.
+        image: picture: name or UUID of a picture in the project. Bright parts are inside.
+        inverted: Work everywhere outside the area instead (default false).
+        near: near: name or UUID of the object to measure the distance from.
+        to: height: meters where the area is full.
+        uv_layer: picture: UV map ID. Omit for the main map.
+        """
+        return self._run('modifier_limit', {"modifier": modifier, "object": object, "area": area, "axis": axis, "bone": bone, "end": end, "from": from_, "full": full, "group": group, "hiddenIn": hidden_in, "image": image, "inverted": inverted, "near": near, "to": to, "uvLayer": uv_layer})
+
+    def modifier_copy(self, *, from_: str, to: Sequence[str], modifiers: Sequence[str] | None = None, replace: bool | None = None) -> Any:
+        """Copy modifiers from one mesh object to others in one undo step. Reports what could not come along.
+
+        from_: Object that has the modifiers.
+        to: Objects that receive them, by name or UUID.
+        modifiers: Names or UUIDs of the modifiers to copy. Omit for all of them.
+        replace: Remove the modifiers that the other objects have (default false).
+        """
+        return self._run('modifier_copy', {"from": from_, "to": to, "modifiers": modifiers, "replace": replace})
+
+    def group_edit(self, *, action: Literal["list", "assign", "fill", "rename", "remove"], object: str, area: Literal["height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, image: str | None = None, name: str | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None, vertex_i_ds: Sequence[int] | None = None, weight: float | None = None) -> Any:
+        """List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+
+        action: assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.
+        object: Mesh object name or UUID.
+        area: fill: what to measure.
+        axis: height: the object axis that points up (default y).
+        end: near: the area ends at this distance in meters (default 1).
+        from_: height: meters in object space where the area begins.
+        full: near: the area is full within this distance in meters (default 0.2).
+        group: Name or UUID of the group.
+        image: picture: name or UUID of a picture in the project. Bright parts are inside.
+        name: rename: the new name.
+        near: near: name or UUID of the object to measure the distance from.
+        to: height: meters where the area is full.
+        uv_layer: picture: UV map ID. Omit for the main map.
+        vertex_i_ds: assign: the vertices. Without IDs the current selection is used.
+        weight: assign: from 0 to 1 (default 1). 0 takes vertices out.
+        """
+        return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
 
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

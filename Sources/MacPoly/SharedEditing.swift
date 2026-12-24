@@ -22,12 +22,13 @@ final class SharedEditing {
     func isAlone(in editor: DocumentEditorState) -> Bool { alone != nil && alone == Set(editor.selection.selectedObjectIDs) }
     func setAlone(_ value: Bool, in editor: DocumentEditorState) { alone = value ? Set(editor.selection.selectedObjectIDs) : nil }
 
+    /// `setup` comes first in the same undo step, such as storing the picture that the change uses.
     @discardableResult
-    func change(_ command: DocumentCommand, in editor: DocumentEditorState) -> Bool {
+    func change(_ command: DocumentCommand, after setup: [DocumentCommand] = [], in editor: DocumentEditorState) -> Bool {
         do {
             // Worked out from the stored scene, so that the steps of a drag do not add up.
             let shared = try editor.history.committedSnapshot.sharing(command, with: objects(in: editor))
-            return run(shared.command, in: editor)
+            return run(setup.isEmpty ? shared.command : .batch(commands: setup + [shared.command], label: shared.command.undoLabel), in: editor)
         } catch {
             editor.reportTransientError(error.localizedDescription)
             return false

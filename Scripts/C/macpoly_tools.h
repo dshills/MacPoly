@@ -956,7 +956,7 @@ typedef struct {
     const char *facing; /* Side of the model the picture faces. One of: front, back, left, right, top, bottom. */
     mp_flag flip_horizontal; /* Mirror left to right. */
     mp_flag flip_vertical; /* Mirror top to bottom. */
-    mp_doubles from; /* Calibrate: first point as [x, y] from the top left of the picture. It stays in place. */
+    mp_doubles from_; /* Calibrate: first point as [x, y] from the top left of the picture. It stays in place. */
     mp_number height; /* Height. The width follows unless it is given too. */
     mp_flag locked; /* Keep it from being picked or changed. */
     const char *name; /* New name. */
@@ -979,7 +979,7 @@ static inline mp_tool_reply mp_tool_scene_reference_picture(mp_scene *scene, mp_
     mp_set_text(&w, "facing", settings.facing);
     mp_set_flag(&w, "flipHorizontal", settings.flip_horizontal);
     mp_set_flag(&w, "flipVertical", settings.flip_vertical);
-    mp_set_numbers(&w, "from", settings.from);
+    mp_set_numbers(&w, "from", settings.from_);
     mp_set_number(&w, "height", settings.height);
     mp_set_flag(&w, "locked", settings.locked);
     mp_set_text(&w, "name", settings.name);
@@ -1015,7 +1015,7 @@ typedef struct {
     const char *bone; /* gradient: bone name or UUID. */
     mp_integer bones; /* limit: most bones per vertex, 1 to 4, default 4. */
     mp_vector end; /* gradient: world position without weight. */
-    const char *from; /* mirror: the side to copy from. Default: the left side of the armature. One of: +X, -X. */
+    const char *from_; /* mirror: the side to copy from. Default: the left side of the armature. One of: +X, -X. */
     mp_flag radial; /* gradient: around start instead of along the line. */
     mp_integer repeats; /* smooth and sharpen: 1 to 200, default 3. */
     mp_vector start; /* gradient: world position with full weight. */
@@ -1031,7 +1031,7 @@ static inline mp_tool_reply mp_tool_rig_weight_tool(mp_scene *scene, mp_tool_rig
     mp_set_text(&w, "bone", settings.bone);
     mp_set_integer(&w, "bones", settings.bones);
     mp_set_vector(&w, "end", settings.end);
-    mp_set_text(&w, "from", settings.from);
+    mp_set_text(&w, "from", settings.from_);
     mp_set_flag(&w, "radial", settings.radial);
     mp_set_integer(&w, "repeats", settings.repeats);
     mp_set_vector(&w, "start", settings.start);
@@ -1291,7 +1291,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -2175,6 +2175,114 @@ static inline mp_tool_reply mp_tool_surface_edit(mp_scene *scene, mp_tool_surfac
     mp_set_vector(&w, "translation", settings.translation);
     mp_set_numbers(&w, "weights", settings.weights);
     return mp_tool(scene, "surface_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *kind; /* Required. What to add. With 'modifier', the kind it already has. One of: body, build, follow, hide, project, relief, span, triangulate, waves. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *modifier; /* Name or UUID of an existing modifier to change instead of adding one. */
+    const char *settings; /* JSON. Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID. */
+} mp_tool_modifier_shape_settings;
+/* Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there. */
+static inline mp_tool_reply mp_tool_modifier_shape(mp_scene *scene, mp_tool_modifier_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "modifier", settings.modifier);
+    mp_set_json(&w, "settings", settings.settings);
+    return mp_tool(scene, "modifier_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *modifier; /* Required. Name or UUID of the modifier. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *area; /* Where it works. Omit to leave that as it is. One of: whole, group, bone, mask, height, near, picture. */
+    const char *axis; /* height: the object axis that points up (default y). One of: x, y, z. */
+    const char *bone; /* bone: name or UUID of a bone that moves this mesh. */
+    mp_number end; /* near: the area ends at this distance in meters (default 1). */
+    mp_number from_; /* height: meters in object space where the area begins. */
+    mp_number full; /* near: the area is full within this distance in meters (default 0.2). */
+    const char *group; /* group: name or UUID of the vertex group. */
+    mp_texts hidden_in; /* Places that leave the modifier out. An empty list shows it everywhere. */
+    const char *image; /* picture: name or UUID of a picture in the project. Bright parts are inside. */
+    mp_flag inverted; /* Work everywhere outside the area instead (default false). */
+    const char *near; /* near: name or UUID of the object to measure the distance from. */
+    mp_number to; /* height: meters where the area is full. */
+    mp_integer uv_layer; /* picture: UV map ID. Omit for the main map. */
+} mp_tool_modifier_limit_settings;
+/* Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown. */
+static inline mp_tool_reply mp_tool_modifier_limit(mp_scene *scene, mp_tool_modifier_limit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "modifier", settings.modifier);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "area", settings.area);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_number(&w, "end", settings.end);
+    mp_set_number(&w, "from", settings.from_);
+    mp_set_number(&w, "full", settings.full);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_texts(&w, "hiddenIn", settings.hidden_in);
+    mp_set_text(&w, "image", settings.image);
+    mp_set_flag(&w, "inverted", settings.inverted);
+    mp_set_text(&w, "near", settings.near);
+    mp_set_number(&w, "to", settings.to);
+    mp_set_integer(&w, "uvLayer", settings.uv_layer);
+    return mp_tool(scene, "modifier_limit", mp_end(&w));
+}
+
+typedef struct {
+    const char *from_; /* Required. Object that has the modifiers. */
+    mp_texts to; /* Required. Objects that receive them, by name or UUID. */
+    mp_texts modifiers; /* Names or UUIDs of the modifiers to copy. Omit for all of them. */
+    mp_flag replace; /* Remove the modifiers that the other objects have (default false). */
+} mp_tool_modifier_copy_settings;
+/* Copy modifiers from one mesh object to others in one undo step. Reports what could not come along. */
+static inline mp_tool_reply mp_tool_modifier_copy(mp_scene *scene, mp_tool_modifier_copy_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "from", settings.from_);
+    mp_set_texts(&w, "to", settings.to);
+    mp_set_texts(&w, "modifiers", settings.modifiers);
+    mp_set_flag(&w, "replace", settings.replace);
+    return mp_tool(scene, "modifier_copy", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *area; /* fill: what to measure. One of: height, near, picture. */
+    const char *axis; /* height: the object axis that points up (default y). One of: x, y, z. */
+    mp_number end; /* near: the area ends at this distance in meters (default 1). */
+    mp_number from_; /* height: meters in object space where the area begins. */
+    mp_number full; /* near: the area is full within this distance in meters (default 0.2). */
+    const char *group; /* Name or UUID of the group. */
+    const char *image; /* picture: name or UUID of a picture in the project. Bright parts are inside. */
+    const char *name; /* rename: the new name. */
+    const char *near; /* near: name or UUID of the object to measure the distance from. */
+    mp_number to; /* height: meters where the area is full. */
+    mp_integer uv_layer; /* picture: UV map ID. Omit for the main map. */
+    mp_integers vertex_i_ds; /* assign: the vertices. Without IDs the current selection is used. */
+    mp_number weight; /* assign: from 0 to 1 (default 1). 0 takes vertices out. */
+} mp_tool_group_edit_settings;
+/* List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "area", settings.area);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_number(&w, "end", settings.end);
+    mp_set_number(&w, "from", settings.from_);
+    mp_set_number(&w, "full", settings.full);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_text(&w, "image", settings.image);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "near", settings.near);
+    mp_set_number(&w, "to", settings.to);
+    mp_set_integer(&w, "uvLayer", settings.uv_layer);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "group_edit", mp_end(&w));
 }
 
 typedef struct {
