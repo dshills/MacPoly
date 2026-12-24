@@ -37,6 +37,15 @@ final class SelectionRibbonTests: XCTestCase {
         XCTAssertTrue(deep.triangles([.init(from: SIMD3(0, 0, 3), to: SIMD3(1, 0, 4), color: orange)]).isEmpty)
     }
 
+    func testAxesAreThinnerThanASelection() {
+        var ribbon = SelectionRibbon(viewProjection: lens, verticalScale: scale, heightInPoints: height)
+        (ribbon.width, ribbon.border) = (1.5, 0.75)
+        let level = ribbon.triangles([.init(from: SIMD3(-0.3, 0, -5), to: SIMD3(0.3, 0, -5), color: orange)])
+        XCTAssertEqual(level.filter { $0.color == orange }.map { points($0.position, lens).y }.max()!, 0.75, accuracy: 0.01)
+        XCTAssertEqual(level.map { points($0.position, lens).y }.max()!, 0.75 + 0.75 + SelectionRibbon.soft, accuracy: 0.01)
+        XCTAssertEqual(Set(SceneRenderEncoder.axisEdges(cameraPos: .zero).map(\.color)).count, 5, "each half has a color of its own")
+    }
+
     func testNeighborsShareOneOutline() {
         let sides = SelectionRibbon.outline(of: [[1, 2, 3, 4], [2, 5, 6, 3]])
         XCTAssertEqual(sides.count, 6)

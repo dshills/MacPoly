@@ -17,6 +17,10 @@ struct SelectionRibbon {
     var forward: SIMD3<Float>?
 
     static let width: Float = 2.5, border: Float = 1.25, soft: Float = 0.75
+    /// In points. Other lines, such as the axes, are thinner.
+    var width = Self.width, border = Self.border
+    /// How far a ribbon comes toward the eye, as a share of its distance.
+    var lift: Float = 0.004
     static let borderColor = SIMD4<Float>(0.05, 0.05, 0.07, 0.80)
     /// Larger selections lose the border and the soft sides, and huge ones stay hairlines, so that editing stays quick.
     static let borderLimit = 3_000, limit = 30_000
@@ -34,12 +38,12 @@ struct SelectionRibbon {
         var result: [OverlayVertex] = []
         guard edges.count <= Self.borderLimit else {
             result.reserveCapacity(shapes.count * 6)
-            for shape in shapes { band(shape, from: -Self.width / 2, to: Self.width / 2, shape.color, shape.color, into: &result) }
+            for shape in shapes { band(shape, from: -width / 2, to: width / 2, shape.color, shape.color, into: &result) }
             return result
         }
         result.reserveCapacity(shapes.count * 36)
-        for shape in shapes { strip(shape, half: Self.width / 2 + Self.border, color: Self.borderColor, into: &result) }
-        for shape in shapes { strip(shape, half: Self.width / 2, color: shape.color, into: &result) }
+        for shape in shapes { strip(shape, half: width / 2 + border, color: Self.borderColor, into: &result) }
+        for shape in shapes { strip(shape, half: width / 2, color: shape.color, into: &result) }
         return result
     }
 
@@ -64,7 +68,6 @@ struct SelectionRibbon {
         guard length > 1e-12, length.isFinite else { return nil }
         let side = across / length
         // A ribbon faces the eye. Lift it, or half of it would sink into a slanted surface.
-        let lift: Float = 0.004
         if let forward { a -= forward * lift * simd_length(a); b -= forward * lift * simd_length(b) } else { a *= 1 - lift; b *= 1 - lift }
         return Shape(a: a, b: b, sideA: side * near * pointSize, sideB: side * far * pointSize, color: edge.color)
     }

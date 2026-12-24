@@ -17,7 +17,7 @@ final class BeautifulView {
         didSet { defaults.set(look?.rawValue, forKey: Self.key) }
     }
 
-    /// Brightness of the light canvas behind plain shapes, as a share of the usual one.
+    /// Brightness of the light canvas behind shapes that are not on the stage, as a share of the usual one.
     @ObservationIgnored var plainCanvas: Float = 0.42
 
     init(defaults: UserDefaults, isPlain: Bool) {
@@ -30,8 +30,9 @@ final class BeautifulView {
         guard let look, let packet else { renderer.stage = nil; return }
         renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
         guard renderer.showsStage(for: packet) else {
-            // Plain shapes are nearly white, and so is the light canvas behind them.
-            if !isDark, renderer.shadingMode == .solid { overlays.backdrop = overlays.backdrop?.dimmed(to: plainCanvas) }
+            // Plain shapes are nearly white, and so is the light canvas behind them. Views in the scene's own light share the
+            // darker one, so that switching does not jump. Wireframe keeps the bright one, because its thin lines are dark.
+            if !isDark, renderer.shadingMode != .wireframe { overlays.backdrop = overlays.backdrop?.dimmed(to: plainCanvas) }
             return
         }
         // The ground has its own grid.

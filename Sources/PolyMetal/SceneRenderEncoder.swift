@@ -148,7 +148,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
     private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
-    private enum OverlayBatch { case depthLines, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
+    private enum OverlayBatch { case depthLines, axisRibbons, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
@@ -1122,7 +1122,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost,
                                   onLight: overlayContext.backdrop?.isLight == true, onMiddle: overlayContext.backdrop?.isMiddle == true)
         }
-        if opts.showAxes {
+        // Red and blue are as bright as a canvas of middle brightness, so a thin line vanishes on it.
+        let axesAreRibbons = opts.showAxes && overlayContext.backdrop?.isMiddle == true
+        if opts.showAxes, !axesAreRibbons {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
         }
         // Selection was recorded while filling the placement buffer. Looking
@@ -1161,6 +1163,15 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             drawOverlayBuffer(encoder, .depthLines, prior, &current, depthLines, .line)
+        }
+        if axesAreRibbons {
+            var ribbon = Self.ribbon(for: packet, height: colorTarget.height, pixelsPerPoint: pixelsPerPoint)
+            (ribbon.width, ribbon.border, ribbon.lift) = (1.5, 0.75, 0.0005)
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            drawOverlayBuffer(encoder, .axisRibbons, prior, &current, ribbon.triangles(Self.axisEdges(cameraPos: camPos)), .triangle)
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
@@ -1265,10 +1276,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
             }
             if !selectedEdges.isEmpty {
-                let view = packet.activeCamera, axis = view.viewMatrix.inverse.columns.2
-                let ribbon = SelectionRibbon(viewProjection: view.cameraRelativeViewProjMatrix, verticalScale: Float(view.projMatrix.columns.1.y),
-                                             heightInPoints: Float(colorTarget.height) / max(pixelsPerPoint, 1),
-                                             forward: view.orthoWidth == nil ? nil : -simd_normalize(SIMD3(Float(axis.x), Float(axis.y), Float(axis.z))))
+                let ribbon = Self.ribbon(for: packet, height: colorTarget.height, pixelsPerPoint: pixelsPerPoint)
                 encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
                 encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                 encoder.setCullMode(.none)
@@ -1555,6 +1563,23 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             lines.append(OverlayVertex(position: relPos(SIMD3<Double>(-ext, 0, f), cameraPos), color: col))
             lines.append(OverlayVertex(position: relPos(SIMD3<Double>(ext, 0, f), cameraPos), color: col))
         }
+    }
+
+    private static func ribbon(for packet: RenderPacket, height: Int, pixelsPerPoint: Float) -> SelectionRibbon {
+        let view = packet.activeCamera, axis = view.viewMatrix.inverse.columns.2
+        return SelectionRibbon(viewProjection: view.cameraRelativeViewProjMatrix, verticalScale: Float(view.projMatrix.columns.1.y),
+                               heightInPoints: Float(height) / max(pixelsPerPoint, 1),
+                               forward: view.orthoWidth == nil ? nil : -simd_normalize(SIMD3(Float(axis.x), Float(axis.y), Float(axis.z))))
+    }
+
+    /// The axes as ribbons, the halves below zero in a darker color.
+    static func axisEdges(cameraPos: SIMD3<Double>) -> [SelectionRibbon.Edge] {
+        let red = SIMD4<Float>(1, 0.30, 0.28, 1), green = SIMD4<Float>(0.35, 0.95, 0.40, 1), blue = SIMD4<Float>(0.36, 0.66, 1, 1)
+        func edge(_ from: SIMD3<Double>, _ to: SIMD3<Double>, _ color: SIMD4<Float>, _ share: Float = 1) -> SelectionRibbon.Edge {
+            .init(from: relPos(from, cameraPos), to: relPos(to, cameraPos), color: SIMD4(color.x * share, color.y * share, color.z * share, 1))
+        }
+        return [edge([-10, 0, 0], .zero, red, 0.7), edge([0, 0, -10], .zero, blue, 0.7),
+                edge(.zero, [10, 0, 0], red), edge(.zero, [0, 0, 10], blue), edge(.zero, [0, 2, 0], green)]
     }
 
     private static func appendWorldAxes(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float) {
