@@ -174,6 +174,46 @@ final class PolyMetalTests: XCTestCase {
 
     // MARK: - 3. T04: CPU/Hybrid Picking, 6-pt Tolerance, Tie-Breaking, Box Select, X-Ray, Stale Rejection
 
+    /// A corner view shortens the edges a lot, which used to hide their middles behind the cube itself.
+    func testEveryPartOfAVisibleEdgeCanBePicked() throws {
+        let rootID = CollectionID(), cubeID = ObjectID(), cameraID = ObjectID(), meshID = MeshID()
+        let mesh = MeshHandle.cube(id: meshID, size: SIMD3(2, 2, 2))
+        let eye = SIMD3<Double>(3, 2.5, 4)
+        let snapshot = DocumentSnapshot(
+            rootCollectionID: rootID,
+            collections: [rootID: CollectionNode(id: rootID, name: "Scene", objectIDs: [cubeID, cameraID])],
+            objects: [
+                cubeID: SceneObject(id: cubeID, name: "Cube", collectionID: rootID, transform: .identity, kind: .mesh(MeshObjectData(meshID: meshID))),
+                cameraID: SceneObject(id: cameraID, name: "Camera", collectionID: rootID, transform: CameraMath.cameraWorldTransform(eye: eye, target: .zero),
+                                      kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36))))
+            ],
+            objectOrder: [cubeID, cameraID], meshes: [meshID: mesh])
+        let viewport = ViewportMetrics(boundsWidth: 800, boundsHeight: 600, drawableWidth: 800, drawableHeight: 600, origin: .topLeft)
+        let packet = SceneEvaluator().evaluate(snapshot: snapshot, aspectRatio: 800.0 / 600.0)
+        let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+        var visible = 0
+        for edge in mesh.edges {
+            let a = try XCTUnwrap(points[edge.v0]), b = try XCTUnwrap(points[edge.v1])
+            // The eye looks at the corner (1, 1, 1), so only the edges of the opposite corner are hidden.
+            let hidden = a == SIMD3(repeating: -1) || b == SIMD3(repeating: -1)
+            if !hidden { visible += 1 }
+            for share in stride(from: 0.1, through: 0.9, by: 0.05) {
+                let point = a + (b - a) * share
+                let spot = try XCTUnwrap(CameraMath.project(worldPoint: point, viewProjection: packet.activeCamera.viewProjMatrix, viewportSize: viewport.logicalSize))
+                let outcome = PickService.pickComponent(at: SIMD2(spot.x, spot.y), viewport: viewport, packet: packet, activeObjectID: cubeID, domain: .edge)
+                if hidden {
+                    if case .hit(let hit) = outcome { XCTAssertNotEqual(hit.elementID, edge.id, "Hidden edge \(a) to \(b) at \(share)") }
+                } else if case .hit(let hit) = outcome {
+                    XCTAssertEqual(hit.elementID, edge.id, "Edge \(a) to \(b) at \(share)")
+                    XCTAssertLessThan(simd_distance(hit.worldPoint, point), 1e-6, "Edge \(a) to \(b) at \(share)")
+                } else {
+                    XCTFail("Nothing picked on edge \(a) to \(b) at \(share)")
+                }
+            }
+        }
+        XCTAssertEqual(visible, 9)
+    }
+
     func testT04_PickingToleranceTieBreakingBoxSelectXRayAndStaleRejection() throws {
         // Build a scene with 3 cubes:
         // 1. Front cube at origin (visible, unlocked)
