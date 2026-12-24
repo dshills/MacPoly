@@ -1,4 +1,8 @@
-"""MacPoly v1 document API, Python 3.10+, standard library only."""
+"""MacPoly for Python, standard library only.
+
+Write scripts with `macpoly.script`. `Client` and `Transaction` send one
+document request at a time through the command line tool.
+"""
 from __future__ import annotations
 from array import array
 from base64 import b64decode, b64encode
@@ -166,3 +170,6 @@ class Client:
     def mesh(self, source: Path, obj: UUID) -> Mesh:
         reply = self.run(source, Transaction().call("mesh.read", id=str(obj)))
         return Mesh.from_reply(reply.results[0])
+
+
+from .script import Material, Object, Scene, ScriptError, script  # noqa: E402
