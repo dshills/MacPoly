@@ -30,6 +30,16 @@ public extension AutomationServices {
                 }
                 return item
             }
+        }, transferMotion: { clip, source, target, options, scene in
+            guard let move = scene.clips[clip], let armature = scene.skeletons[target] else { throw PolyCoreError.invalidOperation("Choose a clip and an armature.") }
+            let motion = try SkeletonMotion(move, of: source, in: scene, frames: options.frames, loops: options.loops, cancelled: { Task.isCancelled })
+            let made = try scene.bringMove(motion, to: target, corrections: options.corrections, settings: options.settings, name: options.name, replaces: options.replaces, cancelled: { Task.isCancelled })
+            let result = made.clip.motion
+            return (made.command, [
+                "clipID": made.clip.clipID.uuidString, "name": made.clip.name, "frames": result.frames, "fps": result.fps, "loops": result.loops, "speed": made.speed, "feetPlanted": result.plantsFeet,
+                "matches": armature.joints.compactMap { bone in made.match.sources[bone.id].map { ["boneID": bone.id.uuidString, "sourceBoneID": $0.uuidString] } },
+                "findings": made.unexpected, "notes": made.notes
+            ])
         }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
               attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
     }

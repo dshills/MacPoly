@@ -99,4 +99,66 @@ final class LostBoneTests: XCTestCase {
             }
         }
     }
+
+    /// A move from another character is only a new clip. The hand goes on holding its sword in it, also when its bone has another name by now.
+    func testABroughtMoveKeepsWhatTheHandHolds() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        func apply(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot }
+        func add(_ build: CharacterBody.Build, _ name: String, at place: SIMD3<Double>, _ move: HumanMove) throws -> (rig: SkeletonID, clip: ClipID, hand: JointID, sword: ObjectID) {
+            let made = try scene.characterCommand(CharacterBody(build), name: name, at: place, turn: 50, moves: .init(moves: [move]))
+            try apply(made.command)
+            let grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID)), hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+            let sword = SceneObject(name: "\(name) Sword", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position, rotation: .fromEulerXYZDegrees([20, 30, 40])), kind: .empty)
+            try apply(.addObject(object: sword))
+            try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), in: scene, at: .init(clipID: made.moves[0].clipID, frame: 0))))
+            return (made.skeletonID, made.moves[0].clipID, hand, sword.id)
+        }
+        let hero = try add(.hero, "Hero", at: [2, 0, -1], .walk), friend = try add(.small, "Friend", at: [-2, 0, 1], .run)
+        func bring(_ name: String?, replaces: Bool = false) throws -> BroughtMove {
+            try scene.bringMove(SkeletonMotion(try XCTUnwrap(scene.clips[friend.clip]), of: friend.rig, in: scene), to: hero.rig, name: name, replaces: replaces, checks: false)
+        }
+        func shown(_ sword: ObjectID, _ rig: SkeletonID, _ hand: JointID, _ clip: ClipID, _ frame: Int) throws -> (sword: simd_double4x4, hand: simd_double4x4) {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: frame)
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics.map(\.message))")
+            XCTAssertTrue(packet.missingTargetWarnings.isEmpty)
+            return (try XCTUnwrap(packet.worldMatrices[sword]), try XCTUnwrap(packet.skeletons.first { $0.id == rig }?.jointWorldMatrices[hand]))
+        }
+        let start = try shown(hero.sword, hero.rig, hero.hand, hero.clip, 0), grip = start.hand.inverse * start.sword
+        let others = try shown(friend.sword, friend.rig, friend.hand, friend.clip, 0), otherGrip = others.hand.inverse * others.sword
+        // The bone gets another name, as in a rig from elsewhere. Its identity stays.
+        var rig = try XCTUnwrap(scene.skeletons[hero.rig])
+        let named = rig.joints
+        rig.joints[try XCTUnwrap(rig.joints.firstIndex { $0.id == hero.hand })].name = "hand_r"
+        try apply(.updateSkeleton(skeleton: rig))
+        let objects = scene.objects
+
+        for (name, replaces) in [("Hero Run", false), ("Hero Run", true), ("Hero Walk", true)] {
+            let made = try bring(name, replaces: replaces)
+            try apply(made.command)
+            XCTAssertEqual(scene.skeletons[hero.rig]?.joints, rig.joints, name)
+            for id in [hero.sword, friend.sword] { XCTAssertEqual(scene.objects[id], objects[id], name) }
+            let link = try XCTUnwrap(scene.objects[hero.sword]?.constraints.first?.kind.attachment?.bone)
+            XCTAssertEqual(scene.bone(link)?.name, "hand_r", name)
+            var places = [SIMD4<Double>]()
+            for frame in [0, made.clip.motion.frames / 3, made.clip.motion.frames / 2] {
+                let now = try shown(hero.sword, hero.rig, hero.hand, made.clip.clipID, frame), other = try shown(friend.sword, friend.rig, friend.hand, made.clip.clipID, frame)
+                assertSamePlace(now.sword, now.hand * grip, 1e-9, "\(name), frame \(frame)")
+                assertSamePlace(other.sword, other.hand * otherGrip, 1e-9, "\(name), the friend, frame \(frame)")
+                places.append(now.sword.columns.3)
+            }
+            XCTAssertGreaterThan(simd_distance(places[0], places[2]), 0.05, "The brought move swings the sword.")
+        }
+
+        // Letting go is a cue in the clip. Such a clip is not replaced, and the message says why. Under another name the move still comes.
+        try apply(.changeAttachments(BoneAttachmentMotion.letGo([hero.sword], in: scene, at: .init(clipID: hero.clip, frame: 6))))
+        let cues = scene.influenceCurves(of: [hero.sword])
+        XCTAssertEqual(cues.map(\.clipID), [hero.clip])
+        XCTAssertThrowsError(try bring("Hero Walk", replaces: true)) { XCTAssertTrue($0.localizedDescription.contains("“Hero Walk” also moves other things"), $0.localizedDescription) }
+        // Ready moves follow the same rule. They look for the bones by their usual names.
+        var usual = scene
+        usual.skeletons[hero.rig]!.joints = named
+        XCTAssertThrowsError(try usual.humanMovesCommand(.init(moves: [.walk], replaces: true), skeletonID: hero.rig, name: "Hero")) { XCTAssertTrue($0.localizedDescription.contains("“Hero Walk” also moves other things"), $0.localizedDescription) }
+        try apply(bring("Hero Dash").command)
+        XCTAssertEqual(scene.influenceCurves(of: [hero.sword]), cues)
+    }
 }
