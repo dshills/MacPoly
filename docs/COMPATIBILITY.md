@@ -152,6 +152,14 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
+### 2.11 Links to deleted objects
+
+Deleting an object also removes the constraints, modifiers and node settings that need it. This adds nothing to the file and does not raise the reader version.
+
+- Projects saved earlier may still hold links to deleted objects. They open unchanged, and MacPoly does not clean them up. The inspector and the problem list name what is missing.
+- Smoke and fire keep their links to deleted emitters and obstacles, and library items keep what they were saved with.
+- For agents, `object_delete` also returns `notes`, plain sentences about what changed on other objects, and `changedLinks`, the same as a list. The existing fields stay as they were. The call now refuses to delete an object that something else is still carried by, moves along or reads, and says what to do first.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
