@@ -8,7 +8,7 @@ import simd
 /// The rules live in PolyCore and PolyEvaluation. This type connects them to the pointer and the document.
 @MainActor @Observable
 final class RigTool {
-    enum Stage: Equatable { case pose, weights, human }
+    enum Stage: Equatable { case pose, weights, area, human }
 
     /// A calculation away from the main thread. The artist can stop it.
     struct Job { let title: String; var share = 0.0; let work: WeightWork; let id: UUID }
@@ -75,9 +75,14 @@ final class RigTool {
         switch stage {
         case .pose: return rig(editor) != nil
         case .weights: return weights.objectID.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.skinBinding }?.skeletonID == skeletonID && rig(editor) != nil
+        case .area:
+            let groups = weights.objectID.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.vertexGroups }
+            return groups?.contains { $0.id == weights.group } ?? false
         case .human: return human.objectID.map { editor.snapshot.objects[$0] != nil } ?? false
         }
     }
+    /// True for bones and for vertex groups. Both use the same brush.
+    var isPainting: Bool { stage == .weights || stage == .area }
     func isPosing(_ editor: DocumentEditorState) -> Bool { stage == .pose && owns(editor) }
 
     func rig(_ editor: DocumentEditorState) -> SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }
@@ -136,6 +141,21 @@ final class RigTool {
         skeletonID = rig.id
         weights.start(object.id, joint: wanted ?? rig.joints[0].id, editor: editor)
         select([weights.joint ?? rig.joints[0].id], rig: rig)
+        redraw(editor)
+    }
+
+    /// Paints a vertex group of the active object.
+    func startArea(_ group: VertexGroupID, editor: DocumentEditorState) {
+        guard let object = editor.activeObject, object.kind.meshData?.vertexGroups.contains(where: { $0.id == group }) == true else {
+            editor.reportTransientError("Select the mesh that has this group first.")
+            return
+        }
+        guard !editor.snapshot.effectiveLocked(objectID: object.id) else {
+            editor.reportTransientError("Unlock “\(object.name)” before painting on it.")
+            return
+        }
+        guard enter(.area, editor: editor) else { return }
+        weights.start(object.id, group: group, editor: editor)
         redraw(editor)
     }
 
@@ -609,7 +629,7 @@ final class RigTool {
     func hover(_ point: NSPoint, view: QuadDrawTool.Lens?, surface: () -> ObjectPickHit?, editor: DocumentEditorState) -> Bool {
         guard owns(editor), !editor.hasActivePreview else { return false }
         switch stage {
-        case .weights: weights.hover(surface(), editor: editor); return true
+        case .weights, .area: weights.hover(surface(), editor: editor); return true
         case .human: human.hover(point, view: view, editor: editor); return true
         default: return false
         }
@@ -624,8 +644,8 @@ final class RigTool {
     func press(_ point: NSPoint, _ mods: NSEvent.ModifierFlags, view: QuadDrawTool.Lens?, surface: () -> ObjectPickHit?, editor: DocumentEditorState) -> Bool {
         guard owns(editor), !editor.hasActivePreview else { return false }
         switch stage {
-        case .weights:
-            if mods.contains(.command) { _ = pickBone(point, toggle: false, view: view, editor: editor) }
+        case .weights, .area:
+            if stage == .weights, mods.contains(.command) { _ = pickBone(point, toggle: false, view: view, editor: editor) }
             else if job == nil { weights.press(surface(), editor: editor) }
             return true
         case .human:
@@ -656,7 +676,7 @@ final class RigTool {
             if job != nil { cancelJob() } else { stop(editor: editor) }
             return true
         }
-        if stage == .weights, characters == "[" || characters == "]" {
+        if isPainting, characters == "[" || characters == "]" {
             weights.radius *= characters == "]" ? 1.15 : 1 / 1.15
             redraw(editor)
             return true
@@ -688,12 +708,18 @@ final class RigTool {
     }
 
     func brushCursor(in editor: DocumentEditorState) -> BrushCursorOverlayState? {
-        owns(editor) && stage == .weights ? weights.cursor : nil
+        owns(editor) && isPainting ? weights.cursor : nil
     }
 
     func overlay(editor: DocumentEditorState) -> SketchOverlayState? {
         guard owns(editor) else { return nil }
         if stage == .human { return human.overlay(editor: editor) }
+        if stage == .area {
+            var overlay = SketchOverlayState()
+            overlay.isOnTop = true
+            weights.addGuide(to: &overlay)
+            return overlay
+        }
         guard let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true

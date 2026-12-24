@@ -257,6 +257,136 @@ impl Fields for ObjectCollectionFields<'_> {
     }
 }
 
+/// The fields of objects.set.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsSetFields<'a> {
+    pub ids: &'a [&'a str],
+    pub visible: Option<bool>,
+    pub render_visible: Option<bool>,
+    pub locked: Option<bool>,
+    /// place, light, camera
+    pub part: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("visible", &self.visible);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("locked", &self.locked);
+        out.optional("part", &self.part);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.set returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsSetResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsSetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsSetResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.material.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsMaterialFields<'a> {
+    pub ids: &'a [&'a str],
+    pub slot: Option<i64>,
+    pub material_id: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsMaterialFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("slot", &self.slot);
+        out.optional("materialID", &self.material_id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.material returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsMaterialResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsMaterialResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsMaterialResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.modifier.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsModifierFields<'a> {
+    pub ids: &'a [&'a str],
+    pub kind: &'a str,
+    pub index: Option<i64>,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsModifierFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("kind", &self.kind);
+        out.optional("index", &self.index);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.modifier returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsModifierResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsModifierResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsModifierResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of scene.arrange.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeFields<'a> {
+    pub ids: Option<&'a [&'a str]>,
+    pub collection_i_ds: Option<&'a [&'a str]>,
+    /// before, after, inside
+    pub place: &'a str,
+    pub to_object_id: Option<&'a str>,
+    pub to_collection_id: Option<&'a str>,
+}
+
+impl Fields for SceneArrangeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("ids", &self.ids);
+        out.optional("collectionIDs", &self.collection_i_ds);
+        out.field("place", &self.place);
+        out.optional("toObjectID", &self.to_object_id);
+        out.optional("toCollectionID", &self.to_collection_id);
+    }
+}
+
 /// The fields of object.remove.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectRemoveFields<'a> {
@@ -736,6 +866,67 @@ impl Fields for MeshRemoveLayerFields<'_> {
         out.field("id", &self.id);
         out.field("layer", &self.layer);
         out.field("layerID", &self.layer_id);
+    }
+}
+
+/// The fields of mesh.paintColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPaintColorsFields<'a> {
+    pub id: &'a str,
+    pub positions: Buffer<'a>,
+    pub radius: f64,
+    pub color: Option<Vector>,
+    pub strength: Option<f64>,
+    pub hardness: Option<f64>,
+    /// paint, erase, smooth
+    pub mode: Option<&'a str>,
+    pub whole_faces: Option<bool>,
+    pub mirror: Option<bool>,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshPaintColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("positions", &self.positions);
+        out.field("radius", &self.radius);
+        out.optional("color", &self.color);
+        out.optional("strength", &self.strength);
+        out.optional("hardness", &self.hardness);
+        out.optional("mode", &self.mode);
+        out.optional("wholeFaces", &self.whole_faces);
+        out.optional("mirror", &self.mirror);
+        out.optional("faces", &self.faces);
+    }
+}
+
+/// What mesh.paintColors returns.
+#[derive(Clone, Debug)]
+pub struct MeshPaintColorsResult {
+    pub corners: i64,
+}
+
+impl FromJson for MeshPaintColorsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshPaintColorsResult {
+            corners: needed(json, "corners")?,
+        })
+    }
+}
+
+/// The fields of mesh.fillColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshFillColorsFields<'a> {
+    pub id: &'a str,
+    pub color: Vector,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshFillColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("color", &self.color);
+        out.optional("faces", &self.faces);
     }
 }
 
@@ -1813,6 +2004,76 @@ impl Fields for MaterialClearTextureFields<'_> {
     }
 }
 
+/// The fields of textures.combine.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesCombineFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesCombineFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.combine returns.
+#[derive(Clone, Debug)]
+pub struct TexturesCombineResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesCombineResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesCombineResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of textures.bake.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeFields<'a> {
+    pub pairs: &'a [Json],
+    pub maps: Option<&'a [&'a str]>,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pairs", &self.pairs);
+        out.optional("maps", &self.maps);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bake returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakeResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of modifiers.list.
 #[derive(Clone, Copy, Default)]
 pub struct ModifiersListFields<'a> {
@@ -2065,6 +2326,26 @@ impl Scene {
         self.command("object.collection", &fields).map(|_: Json| ())
     }
 
+    /// Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+    pub fn objects_set(&self, fields: ObjectsSetFields) -> Result<ObjectsSetResult> {
+        self.command("objects.set", &fields)
+    }
+
+    /// Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+    pub fn objects_material(&self, fields: ObjectsMaterialFields) -> Result<ObjectsMaterialResult> {
+        self.command("objects.material", &fields)
+    }
+
+    /// Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+    pub fn objects_modifier(&self, fields: ObjectsModifierFields) -> Result<ObjectsModifierResult> {
+        self.command("objects.modifier", &fields)
+    }
+
+    /// Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+    pub fn scene_arrange(&self, fields: SceneArrangeFields) -> Result<()> {
+        self.command("scene.arrange", &fields).map(|_: Json| ())
+    }
+
     /// Deletes objects and keeps their children.
     pub fn object_remove(&self, fields: ObjectRemoveFields) -> Result<()> {
         self.command("object.remove", &fields).map(|_: Json| ())
@@ -2148,6 +2429,16 @@ impl Scene {
     /// Removes a UV map or color layer.
     pub fn mesh_remove_layer(&self, fields: MeshRemoveLayerFields) -> Result<()> {
         self.command("mesh.removeLayer", &fields).map(|_: Json| ())
+    }
+
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    pub fn mesh_paint_colors(&self, fields: MeshPaintColorsFields) -> Result<MeshPaintColorsResult> {
+        self.command("mesh.paintColors", &fields)
+    }
+
+    /// Fills a mesh, or some of its faces, with one linear color.
+    pub fn mesh_fill_colors(&self, fields: MeshFillColorsFields) -> Result<()> {
+        self.command("mesh.fillColors", &fields).map(|_: Json| ())
     }
 
     /// Splits the faces of cloth or a soft body that has too few to bend.
@@ -2358,6 +2649,16 @@ impl Scene {
     /// Removes a texture from a material.
     pub fn material_clear_texture(&self, fields: MaterialClearTextureFields) -> Result<()> {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
+    }
+
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
+        self.command("textures.combine", &fields)
+    }
+
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
+        self.command("textures.bake", &fields)
     }
 
     /// Lists the modifiers of an object, first to last.
@@ -3312,6 +3613,28 @@ impl ModifierKind for BevelModifier<'_> {
     }
 }
 
+/// For `Object::add_modifier`. Builds a round body around the edges.
+#[derive(Clone, Copy, Default)]
+pub struct BodyModifier {
+    pub radius: Option<f64>,
+    pub detail: Option<i64>,
+    pub smoothing: Option<i64>,
+}
+
+impl Fields for BodyModifier {
+    fn write(&self, out: &mut Writer) {
+        out.optional("radius", &self.radius);
+        out.optional("detail", &self.detail);
+        out.optional("smoothing", &self.smoothing);
+    }
+}
+
+impl ModifierKind for BodyModifier {
+    fn name(&self) -> &'static str {
+        "body"
+    }
+}
+
 /// For `Object::add_modifier`. Adds, cuts out or keeps the overlap with another object.
 #[derive(Clone, Copy, Default)]
 pub struct BooleanModifier<'a> {
@@ -3330,6 +3653,40 @@ impl Fields for BooleanModifier<'_> {
 impl ModifierKind for BooleanModifier<'_> {
     fn name(&self) -> &'static str {
         "boolean"
+    }
+}
+
+/// For `Object::add_modifier`. Lets the faces appear one after another.
+#[derive(Clone, Copy, Default)]
+pub struct BuildModifier<'a> {
+    pub progress: Option<f64>,
+    pub seconds: Option<f64>,
+    pub start: Option<f64>,
+    /// rise, scatter, asMade
+    pub order: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    pub reversed: Option<bool>,
+    pub whole_parts: Option<bool>,
+    pub seed: Option<i64>,
+}
+
+impl Fields for BuildModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("progress", &self.progress);
+        out.optional("seconds", &self.seconds);
+        out.optional("start", &self.start);
+        out.optional("order", &self.order);
+        out.optional("axis", &self.axis);
+        out.optional("reversed", &self.reversed);
+        out.optional("wholeParts", &self.whole_parts);
+        out.optional("seed", &self.seed);
+    }
+}
+
+impl ModifierKind for BuildModifier<'_> {
+    fn name(&self) -> &'static str {
+        "build"
     }
 }
 
@@ -3438,6 +3795,49 @@ impl ModifierKind for DisplaceModifier {
     }
 }
 
+/// For `Object::add_modifier`. Moves with another object, such as clothing with a body.
+#[derive(Clone, Copy, Default)]
+pub struct FollowModifier<'a> {
+    pub target_object: Option<&'a str>,
+    /// surface, cage, object
+    pub manner: Option<&'a str>,
+    pub smoothing: Option<i64>,
+    pub strength: Option<f64>,
+    pub reach: Option<f64>,
+    pub fit: Option<&'a str>,
+}
+
+impl Fields for FollowModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("targetObject", &self.target_object);
+        out.optional("manner", &self.manner);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("strength", &self.strength);
+        out.optional("reach", &self.reach);
+        out.optional("fit", &self.fit);
+    }
+}
+
+impl ModifierKind for FollowModifier<'_> {
+    fn name(&self) -> &'static str {
+        "follow"
+    }
+}
+
+/// For `Object::add_modifier`. Leaves out part of the mesh.
+#[derive(Clone, Copy, Default)]
+pub struct HideModifier {}
+
+impl Fields for HideModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for HideModifier {
+    fn name(&self) -> &'static str {
+        "hide"
+    }
+}
+
 /// For `Object::add_modifier`. Mirrors the object.
 #[derive(Clone, Copy, Default)]
 pub struct MirrorModifier<'a> {
@@ -3460,6 +3860,61 @@ impl Fields for MirrorModifier<'_> {
 impl ModifierKind for MirrorModifier<'_> {
     fn name(&self) -> &'static str {
         "mirror"
+    }
+}
+
+/// For `Object::add_modifier`. Places pictures on the object as a projector would.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectModifier<'a> {
+    pub source: Option<&'a str>,
+    pub width: Option<f64>,
+    pub aspect: Option<f64>,
+    pub roll: Option<f64>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ProjectModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("source", &self.source);
+        out.optional("width", &self.width);
+        out.optional("aspect", &self.aspect);
+        out.optional("roll", &self.roll);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ProjectModifier<'_> {
+    fn name(&self) -> &'static str {
+        "project"
+    }
+}
+
+/// For `Object::add_modifier`. Raises the surface by the brightness of a picture.
+#[derive(Clone, Copy, Default)]
+pub struct ReliefModifier<'a> {
+    pub image: Option<&'a str>,
+    pub height: Option<f64>,
+    pub level: Option<f64>,
+    pub repeats: Option<f64>,
+    /// outward, x, y, z
+    pub direction: Option<&'a str>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ReliefModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("image", &self.image);
+        out.optional("height", &self.height);
+        out.optional("level", &self.level);
+        out.optional("repeats", &self.repeats);
+        out.optional("direction", &self.direction);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ReliefModifier<'_> {
+    fn name(&self) -> &'static str {
+        "relief"
     }
 }
 
@@ -3607,6 +4062,43 @@ impl ModifierKind for SolidifyModifier {
     }
 }
 
+/// For `Object::add_modifier`. Bends the object between two others, like a cable.
+#[derive(Clone, Copy, Default)]
+pub struct SpanModifier<'a> {
+    pub from_: Option<&'a str>,
+    pub to: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub leaving: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub arriving: Option<&'a str>,
+    pub stretch: Option<bool>,
+    pub bend: Option<f64>,
+    pub sag: Option<f64>,
+    pub roll: Option<f64>,
+}
+
+impl Fields for SpanModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("from", &self.from_);
+        out.optional("to", &self.to);
+        out.optional("axis", &self.axis);
+        out.optional("leaving", &self.leaving);
+        out.optional("arriving", &self.arriving);
+        out.optional("stretch", &self.stretch);
+        out.optional("bend", &self.bend);
+        out.optional("sag", &self.sag);
+        out.optional("roll", &self.roll);
+    }
+}
+
+impl ModifierKind for SpanModifier<'_> {
+    fn name(&self) -> &'static str {
+        "span"
+    }
+}
+
 /// For `Object::add_modifier`. Makes the surface smooth and round.
 #[derive(Clone, Copy, Default)]
 pub struct SubdivideModifier {
@@ -3651,6 +4143,56 @@ impl Fields for TransferModifier<'_> {
 impl ModifierKind for TransferModifier<'_> {
     fn name(&self) -> &'static str {
         "transfer"
+    }
+}
+
+/// For `Object::add_modifier`. Splits faces into triangles.
+#[derive(Clone, Copy, Default)]
+pub struct TriangulateModifier {}
+
+impl Fields for TriangulateModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for TriangulateModifier {
+    fn name(&self) -> &'static str {
+        "triangulate"
+    }
+}
+
+/// For `Object::add_modifier`. Makes waves or ripples that move with time.
+#[derive(Clone, Copy, Default)]
+pub struct WavesModifier<'a> {
+    /// rows, rings
+    pub shape: Option<&'a str>,
+    /// x, y, z
+    pub up: Option<&'a str>,
+    pub center: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub speed: Option<f64>,
+    pub shift: Option<f64>,
+    pub angle: Option<f64>,
+    pub fade: Option<f64>,
+}
+
+impl Fields for WavesModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("shape", &self.shape);
+        out.optional("up", &self.up);
+        out.optional("center", &self.center);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("speed", &self.speed);
+        out.optional("shift", &self.shift);
+        out.optional("angle", &self.angle);
+        out.optional("fade", &self.fade);
+    }
+}
+
+impl ModifierKind for WavesModifier<'_> {
+    fn name(&self) -> &'static str {
+        "waves"
     }
 }
 

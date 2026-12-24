@@ -64,6 +64,7 @@ public extension View {
 /// A titled group in a side panel. Every section opens and closes the same way and remembers its state.
 struct StudioSection<Trailing: View, Content: View>: View {
     @Environment(\.studioColors) private var colors
+    @Environment(\.isOnlyActive) private var isOnlyActive
     @AppStorage private var isOpen: Bool
     let title: String
     let systemImage: String
@@ -115,6 +116,7 @@ struct StudioSection<Trailing: View, Content: View>: View {
                             name
                         }
                         Spacer(minLength: 4)
+                        if isOpen, isOnlyActive { OnlyActiveNote() }
                     }
                     .frame(height: 34)
                     .contentShape(Rectangle())

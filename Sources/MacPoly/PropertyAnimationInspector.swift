@@ -19,9 +19,9 @@ private struct PropertyChoice: Identifiable {
 
     static func list(in doc: DocumentSnapshot, host: ObjectID) -> [Self] {
         var items = [Self]()
-        func add(_ owner: UUID, _ name: String, _ channels: [AnimatedChannel], element: UUID? = nil, key: String? = nil) {
+        func add(_ owner: UUID, _ name: String, _ channels: [AnimatedChannel], element: UUID? = nil, key: String? = nil, label: String? = nil) {
             for channel in channels {
-                items.append(Self(id: .init(owner, channel, element: element, key: key), label: "\(name) · \(key ?? channel.rawValue)"))
+                items.append(Self(id: .init(owner, channel, element: element, key: key), label: "\(name) · \(label ?? key ?? channel.rawValue)"))
             }
         }
         for id in [host] + doc.objectOrder.filter({ $0 != host }) {
@@ -49,6 +49,9 @@ private struct PropertyChoice: Identifiable {
                     case .solidify: add(owner, name, [.thickness], element: modifier.id.rawValue)
                     case .simpleDeform: add(owner, name, [.deformFactor], element: modifier.id.rawValue)
                     default: break
+                    }
+                    for number in modifier.numbers {
+                        add(owner, object.name + " · " + modifier.name, [.modifierNumber], element: modifier.id.rawValue, key: number.key, label: number.label)
                     }
                 }
                 if let graph = data.geometryGraph {

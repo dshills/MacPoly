@@ -247,3 +247,23 @@ public extension ChildOfInverse {
         try self.init(values: (0..<4).flatMap { [m[$0].x, m[$0].y, m[$0].z, $0 == 3 ? 1 : 0] })
     }
 }
+
+extension SceneObject {
+    /// The object's place relative to another parent. Every bone that holds it gets the difference, so its grip stays exactly as it was.
+    mutating func rebase(to next: Transform) throws {
+        guard next != transform else { return }
+        let change = transform.matrix * next.matrix.inverse
+        for index in constraints.indices {
+            guard var attachment = constraints[index].kind.attachment else { continue }
+            attachment.offset = try ChildOfInverse(affine: attachment.offset.matrix * change)
+            constraints[index].kind = .attachToBone(attachment)
+        }
+        transform = next
+    }
+
+    /// Why it cannot go under another parent while its place has keys.
+    var keyedParentProblem: PolyCoreError {
+        guard isAttachedToBone else { return .animatedReparentNotSupported(id) }
+        return .invalidOperation("“\(name)” has keys for its place, because it is picked up or let go. Under another object it would jump. Remove those keys first, or leave it where it is in the list.")
+    }
+}

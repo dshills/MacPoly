@@ -31,6 +31,7 @@ struct StudioGuideBar: View {
             now.rig = switch editor.rig.stage {
             case .pose: .pose(bones: editor.rig.bones.count)
             case .weights: .weights(gradient: editor.rig.weights.brush == .gradient)
+            case .area: .area(gradient: editor.rig.weights.brush == .gradient)
             case .human: .human
             case nil: nil
             }

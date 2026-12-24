@@ -76,7 +76,9 @@ extension DocumentEditorState {
             if selection.mode != .object { setInteractionMode(.object) }
             let near = selection.activeObjectID.flatMap { snapshot.objects[$0]?.collectionID }
             let paste = try snapshot.paste(clip, into: near, offset: inPlace ? .zero : ObjectClipboard.offset(in: snapshot))
+            let before = Set(snapshot.objects.keys)
             guard commit(paste.command) else { return }
+            bringIntoView(snapshot.objectOrder.filter { !before.contains($0) })
             ObjectClipboard.pasted(in: snapshot.documentID)
             statusBannerMessage = (["Pasted \(Self.counted(clip.names))."] + paste.notes).joined(separator: " ")
         } catch { reportTransientError(error.localizedDescription) }

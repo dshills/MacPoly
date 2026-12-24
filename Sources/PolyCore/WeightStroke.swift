@@ -25,6 +25,7 @@ public final class WeightStroke {
     private let mirrorGrid: PointGrid?
     private let locked: Set<UInt16>
     private let jointCount: Int
+    private let rest: UInt16?
     private let opposite: [UInt16?]
     private let center: Double
     private var nodes: [VertexSkinInfluence?]
@@ -41,6 +42,7 @@ public final class WeightStroke {
         grid = PointGrid(graph.positions, cell: max(graph.size / 48, 1e-6))
         locked = skeleton.lockedWeightIndices
         jointCount = skeleton.joints.count
+        rest = skeleton.weightRest
         let (plane, pairs) = skeleton.mirrorSides()
         center = plane
         let lookup = Dictionary(uniqueKeysWithValues: skeleton.joints.enumerated().map { ($1.id, UInt16($0)) })
@@ -119,7 +121,7 @@ public final class WeightStroke {
                 guard count > 0 else { continue }
                 wanted = old + (sum / count - old) * hit.share
             }
-            guard let value = MeshSkinBinding.painted(nodes[hit.node], joint: joint, to: wanted, jointCount: jointCount, locked: locked),
+            guard let value = MeshSkinBinding.painted(nodes[hit.node], joint: joint, to: wanted, jointCount: jointCount, locked: locked, rest: rest),
                   value != nodes[hit.node] else { continue }
             next.append((hit.node, value))
         }

@@ -713,8 +713,12 @@ struct BevelShape {
     bool carry = false;    // keep textures, seams and creases in place
     std::vector<PGVertexSource>* sources = nullptr;
     bool weighted = false; // each edge uses the width times its bevel weight
+    const std::unordered_map<uint64_t, float>* shares = nullptr; // used in place of the bevel weights, by edge ID
     bool custom(uint32_t segments) const { return vertices || profile != 0.5 || corner != PG_BEVEL_CORNER_SMOOTH || segments > 8; }
 };
+// The closed surface where a grid of values changes sign, inside being negative. Every edge has two faces.
+PGStatus surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& phi, uint32_t nx, uint32_t ny, uint32_t nz, PGVec3d origin, double cell,
+                         PGVec3d uvOrigin, double uvSpan, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus bevelMeshEdges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments,
                         bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics, const BevelShape& shape = {});
 

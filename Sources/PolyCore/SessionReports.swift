@@ -266,6 +266,7 @@ private extension DocumentCommand {
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
         case .moveObjectToCollection: return "Move to Collection"
+        case .arrangeScene: return "Arrange Scene List"
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary: return "Update Library"
         case .setSceneLayout: return "Update Scenes and View Layers"
@@ -339,6 +340,7 @@ private extension DocumentCommand {
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
         case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .setVertexGroups(_, _, let label): return label
         case .poseJoint: return "Pose Joint"
         case .setIKConstraint: return "Set IK Constraint"
         case .removeIKConstraint: return "Remove IK Constraint"

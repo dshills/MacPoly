@@ -294,14 +294,21 @@ final class BoneAttachTool {
     }
 
     /// The frame of the bone that carries an object, for moving it on its bone. Kept during a drag.
-    func frame(of id: ObjectID, _ editor: DocumentEditorState) -> simd_double4x4? {
-        guard editor.committedSnapshot.objects[id]?.isAttachedToBone == true else { return nil }
-        let moment = editor.attachmentMoment, key = HeldKey(revision: editor.committedSnapshot.revision, clip: moment.clipID, frame: moment.frame, ids: [id])
-        if let known = frames[id], known.key == key { return known.frame }
-        let frame = BoneAttachmentMotion.frames(of: [id], in: editor.committedSnapshot, at: moment)[id]
-        frames = frames.filter { $0.value.key.revision == key.revision }
-        frames[id] = (key, frame)
-        return frame
+    func frame(of id: ObjectID, _ editor: DocumentEditorState) -> simd_double4x4? { frames(of: [id], editor)[id] }
+
+    /// The same for several objects. The pose is worked out once for all of them.
+    func frames(of ids: [ObjectID], _ editor: DocumentEditorState) -> [ObjectID: simd_double4x4] {
+        let scene = editor.committedSnapshot, held = ids.filter { scene.objects[$0]?.isAttachedToBone == true }
+        guard !held.isEmpty else { return [:] }
+        let moment = editor.attachmentMoment
+        func key(_ id: ObjectID) -> HeldKey { HeldKey(revision: scene.revision, clip: moment.clipID, frame: moment.frame, ids: [id]) }
+        let new = held.filter { frames[$0]?.key != key($0) }
+        if !new.isEmpty {
+            let found = BoneAttachmentMotion.frames(of: new, in: scene, at: moment)
+            frames = frames.filter { $0.value.key.revision == scene.revision }
+            for id in new { frames[id] = (key(id), found[id]) }
+        }
+        return Dictionary(uniqueKeysWithValues: held.compactMap { id in frames[id]?.frame.map { (id, $0) } })
     }
 
     private func redraw(_ editor: DocumentEditorState) { editor.onRequestViewportRedraw?() }
