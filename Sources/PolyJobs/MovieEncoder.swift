@@ -7,6 +7,7 @@ import CoreVideo
 import CryptoKit
 import ImageIO
 import PolyCore
+import PolyMetal
 import PolyStorage
 
 // MARK: - Movie Export Request & Result (V1.1 Native Movie Export)
@@ -90,6 +91,7 @@ public final class MovieEncoder: Sendable {
         try validateRequest(request, frameCount: count)
 
         let token = RenderCancellationToken()
+        let frame = GraphicsResetReport.carried(frame)
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
                 try encodeStream(count: count, request: request, cancellation: token, frame: frame)

@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4518,7 +4518,14 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Dispatch
 
+    /// Every picture a tool makes says when the graphics chip was reset meanwhile, whatever the tool.
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
+        let count = GraphicsResetCount()
+        let result = await GraphicsResetReport.listening({ count.hear($0) }) { await runTool(name: name, arguments: arguments) }
+        return count.summary(of: "this").map { result.adding(note: $0) } ?? result
+    }
+
+    private func runTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
             try Self.checkSettings(of: name, in: arguments)
             switch name {
@@ -4648,6 +4655,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
+            case "character_hair": return try await handleHair(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
@@ -4689,6 +4697,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
+            case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
             case "game_asset_export": return try await handleGameAssetExport(arguments)
@@ -14934,8 +14943,10 @@ internal struct MCPToolRegistry: Sendable {
         }
         let shadersUsed = Array(Set(snapshot.materials.values.map(\.surfacePattern).filter { $0 != .none }.map(\.displayName))).sorted()
         let shaderBadges = shadersUsed.isEmpty
-            ? "<span class=\"pill\">Solid PBR 2.0</span>"
+            ? ""
             : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
+        let sky = snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
         let arButton = usdzFilename.map { fname in
             "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
         } ?? ""
@@ -14946,7 +14957,7 @@ internal struct MCPToolRegistry: Sendable {
         <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>\(title) — MacPoly Studio Portfolio</title>
+        <title>\(title) — MacPoly</title>
         <style>
           :root { color-scheme: dark; }
           body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: #0a0b0f; color: #f5f5f7; }
@@ -14970,16 +14981,16 @@ internal struct MCPToolRegistry: Sendable {
           <header>
             <div>
               <h1>\(title)</h1>
-              <div class="sub">Rendered natively on Apple Silicon Metal · \(engineLabel) · \(Int(renderMs.rounded())) ms</div>
+              <div class="sub">Made with MacPoly</div>
             </div>
             \(arButton)
           </header>
           <div class="hero"><img src="data:image/png;base64,\(b64)" alt="\(title)" /></div>
           <div class="grid">
             <div class="card"><div class="k">Objects</div><div class="v">\(snapshot.objects.count)</div></div>
-            <div class="card"><div class="k">Polygon Faces</div><div class="v">\(totalFaces)</div></div>
+            <div class="card"><div class="k">Faces</div><div class="v">\(totalFaces)</div></div>
             <div class="card"><div class="k">Materials</div><div class="v">\(snapshot.materials.count)</div></div>
-            <div class="card"><div class="k">Environment HDRI</div><div class="v">\(snapshot.environment.preset.rawValue)</div></div>
+            <div class="card"><div class="k">Sky</div><div class="v">\(sky)</div></div>
             <div class="card"><div class="k">View Transform</div><div class="v">\(snapshot.environment.postProcess.toneMapper.displayName)</div></div>
           </div>
           <div class="pills">\(shaderBadges)</div>

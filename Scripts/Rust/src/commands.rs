@@ -939,6 +939,7 @@ pub struct MeshPaintColorsFields<'a> {
     pub whole_faces: Option<bool>,
     pub mirror: Option<bool>,
     pub faces: Option<&'a [usize]>,
+    pub palette_color: Option<&'a str>,
 }
 
 impl Fields for MeshPaintColorsFields<'_> {
@@ -953,6 +954,7 @@ impl Fields for MeshPaintColorsFields<'_> {
         out.optional("wholeFaces", &self.whole_faces);
         out.optional("mirror", &self.mirror);
         out.optional("faces", &self.faces);
+        out.optional("paletteColor", &self.palette_color);
     }
 }
 
@@ -1646,6 +1648,57 @@ impl FromJson for CharacterAddResult {
     }
 }
 
+/// The fields of character.hair.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHairFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub style: Option<&'a str>,
+    /// locks, cards, strands
+    pub finish: Option<&'a str>,
+    pub length: Option<f64>,
+    pub volume: Option<f64>,
+    pub parting: Option<f64>,
+    pub curl: Option<f64>,
+    pub mess: Option<f64>,
+    pub density: Option<f64>,
+    pub seed: Option<i64>,
+    pub color: Option<Color>,
+}
+
+impl Fields for CharacterHairFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("style", &self.style);
+        out.optional("finish", &self.finish);
+        out.optional("length", &self.length);
+        out.optional("volume", &self.volume);
+        out.optional("parting", &self.parting);
+        out.optional("curl", &self.curl);
+        out.optional("mess", &self.mess);
+        out.optional("density", &self.density);
+        out.optional("seed", &self.seed);
+        out.optional("color", &self.color);
+    }
+}
+
+/// What character.hair returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHairResult {
+    pub id: String,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterHairResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHairResult {
+            id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
 /// The fields of character.moves.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterMovesFields<'a> {
@@ -2278,6 +2331,66 @@ impl Fields for MaterialClearTextureFields<'_> {
     }
 }
 
+/// What palette.get returns.
+#[derive(Clone, Debug)]
+pub struct PaletteGetResult {
+    pub has_palette: bool,
+    pub look: Option<String>,
+    pub looks: Vec<String>,
+    pub colors: Vec<Json>,
+    pub painted_objects: Option<Vec<String>>,
+}
+
+impl FromJson for PaletteGetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(PaletteGetResult {
+            has_palette: needed(json, "hasPalette")?,
+            look: maybe(json, "look")?,
+            looks: needed(json, "looks")?,
+            colors: needed(json, "colors")?,
+            painted_objects: maybe(json, "paintedObjects")?,
+        })
+    }
+}
+
+/// The fields of palette.edit.
+#[derive(Clone, Copy, Default)]
+pub struct PaletteEditFields<'a> {
+    pub collect: Option<bool>,
+    pub swatches: Option<&'a [Json]>,
+    pub looks: Option<&'a [Json]>,
+    pub look: Option<&'a str>,
+    pub links: Option<&'a [Json]>,
+    pub fills: Option<&'a [Json]>,
+    pub remove: Option<bool>,
+}
+
+impl Fields for PaletteEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collect", &self.collect);
+        out.optional("swatches", &self.swatches);
+        out.optional("looks", &self.looks);
+        out.optional("look", &self.look);
+        out.optional("links", &self.links);
+        out.optional("fills", &self.fills);
+        out.optional("remove", &self.remove);
+    }
+}
+
+/// What palette.edit returns.
+#[derive(Clone, Debug)]
+pub struct PaletteEditResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for PaletteEditResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(PaletteEditResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of textures.combine.
 #[derive(Clone, Copy, Default)]
 pub struct TexturesCombineFields<'a> {
@@ -2714,7 +2827,7 @@ impl Scene {
         self.command("mesh.removeLayer", &fields).map(|_: Json| ())
     }
 
-    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
     pub fn mesh_paint_colors(&self, fields: MeshPaintColorsFields) -> Result<MeshPaintColorsResult> {
         self.command("mesh.paintColors", &fields)
     }
@@ -2854,6 +2967,11 @@ impl Scene {
         self.command("character.add", &fields)
     }
 
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
+        self.command("character.hair", &fields)
+    }
+
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
@@ -2962,6 +3080,16 @@ impl Scene {
     /// Removes a texture from a material.
     pub fn material_clear_texture(&self, fields: MaterialClearTextureFields) -> Result<()> {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
+    }
+
+    /// Reads the palette of the project: its colors, its looks and what follows them.
+    pub fn palette_get(&self) -> Result<PaletteGetResult> {
+        self.command("palette.get", &NoFields)
+    }
+
+    /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+    pub fn palette_edit(&self, fields: PaletteEditFields) -> Result<PaletteEditResult> {
+        self.command("palette.edit", &fields)
     }
 
     /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.

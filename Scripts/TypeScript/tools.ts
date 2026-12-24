@@ -219,15 +219,21 @@ export interface MeshGroomTool {
   readonly action: "empty" | "bind" | "append" | "plant" | "inspect" | "stroke" | "configure" | "rebind" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Guide operation */
-  readonly brush?: "comb" | "grow" | "trim" | "smooth" | "density" | "radius";
+  /** 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
+  readonly braid?: number;
+  /** What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. */
+  readonly brush?: "comb" | "grab" | "slide" | "pinch" | "puff" | "smooth" | "grow" | "trim" | "density" | "radius";
   /** Interpolated children per guide, 0 to 16. */
   readonly children?: number;
   /** Child attraction to parent tips, 0 to 1. */
   readonly clump?: number;
   /** Guide count, 1 to 100000. */
   readonly count?: number;
-  /** Reverse density, size or comb. */
+  /** 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
+  readonly curl?: number;
+  /** 0 smooth to 1 wild single hairs. */
+  readonly frizz?: number;
+  /** Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
   readonly invert?: boolean;
   /** Initial guide length. */
   readonly length?: number;
@@ -1126,6 +1132,31 @@ export interface MotionCheckTool {
   readonly speed?: number;
 }
 
+export interface CharacterHairTool {
+  /** Name or UUID of the character, its armature or its hair. */
+  readonly character: string;
+  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+  readonly color?: string;
+  /** 0 straight to 1 curly. */
+  readonly curl?: number;
+  /** 0.3 to 4, where 1 is usual. More locks need more triangles. */
+  readonly density?: number;
+  /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
+  readonly finish?: "locks" | "cards" | "strands";
+  /** 0.3 to 3, where 1 is usual for the style. */
+  readonly length?: number;
+  /** 0 tidy to 1 wild. */
+  readonly mess?: number;
+  /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+  readonly part?: number;
+  /** Another number lays the locks a little differently. */
+  readonly seed?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** 0.3 to 2.5, where 1 is usual for the style. */
+  readonly volume?: number;
+}
+
 export interface MoveTransferTool {
   /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
   readonly to: string;
@@ -1533,7 +1564,7 @@ export interface SceneVolumeTool {
   readonly position?: Vector;
   /** Another number gives other whirls or patches. */
   readonly seed?: number;
-  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  /** Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
   readonly size?: Vector;
   /** First baked frame. Default 0. */
   readonly startFrame?: number;
@@ -1662,6 +1693,8 @@ export interface MeshPaintColorsTool {
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
   readonly mode?: "paint" | "erase" | "smooth";
+  /** Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
+  readonly paletteColor?: string;
   /** For stroke: 1 to 4096 points in meters, in order. */
   readonly points?: readonly Vector[];
   /** For stroke: brush radius in meters. */
@@ -1824,6 +1857,23 @@ export interface GameAssetPaletteTool {
   readonly objects?: readonly string[];
   /** Name of the shared material. Default Palette. Use the same name to add to it. */
   readonly palette?: string;
+}
+
+export interface ProjectPaletteTool {
+  /** Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+  readonly collect?: boolean;
+  /** Colors to add or change. */
+  readonly colors?: readonly ({ readonly name: string; readonly color?: string; readonly looks?: readonly ({ readonly look: string; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[]; readonly metallic?: number; readonly remove?: boolean; readonly rename?: string; readonly roughness?: number; })[];
+  /** Meshes or faces to paint with a palette color, on their points. */
+  readonly fills?: readonly ({ readonly color: string; readonly object: string; readonly faces?: readonly number[]; })[];
+  /** Materials that follow a color. They take its color, roughness and metal. */
+  readonly links?: readonly ({ readonly material: string; readonly color?: string; })[];
+  /** The look that the project shows from now on. */
+  readonly look?: string;
+  /** Looks to add or change. They are handled before the colors. */
+  readonly looks?: readonly ({ readonly name: string; readonly like?: string; readonly remove?: boolean; readonly rename?: string; })[];
+  /** Remove the whole palette. Everything keeps the colors it has. */
+  readonly remove?: boolean;
 }
 
 export interface MeshBevelTool {
@@ -7276,7 +7326,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7289,6 +7339,11 @@ export class Tools {
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
+  }
+
+  /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
+  characterHair(settings: CharacterHairTool): Promise<ToolReply> {
+    return this.session.tool("character_hair", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
@@ -7416,9 +7471,14 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
   gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_palette", settings);
+  }
+
+  /** Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+  projectPalette(settings: ProjectPaletteTool = {}): Promise<ToolReply> {
+    return this.session.tool("project_palette", settings);
   }
 
   /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */

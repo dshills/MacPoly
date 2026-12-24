@@ -14,6 +14,7 @@ enum AutomationRigging {
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
+        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
         "object.letGo": ["ids", "clipID", "frame"], "object.detachFromBone": ["ids", "clipID", "frame"],
@@ -60,6 +61,7 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
+        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
         if ["character.add", "character.moves", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }

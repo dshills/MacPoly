@@ -180,6 +180,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { volumeApart = Apart(newValue) }
     }
     private var volumeApart: Apart<SceneVolume>
+    /// The settings that made this hair, so that they can be changed. Nil on everything else.
+    public var hair: HairStyle? {
+        get { hairApart.value }
+        set { hairApart = Apart(newValue) }
+    }
+    private var hairApart: Apart<HairStyle>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -196,7 +202,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         gameAsset: GameAssetSpec? = nil,
         surfaceWear: SurfaceWear? = nil,
         physics: ObjectPhysics? = nil,
-        volume: SceneVolume? = nil
+        volume: SceneVolume? = nil,
+        hair: HairStyle? = nil
     ) {
         self.id = id
         self.name = name
@@ -213,11 +220,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
+        self.hairApart = Apart(hair)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume, hair
     }
 
     public init(from decoder: any Decoder) throws {
@@ -237,6 +245,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
+        hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -256,6 +265,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
         try c.encodeIfPresent(physics, forKey: .physics)
         try c.encodeIfPresent(volume, forKey: .volume)
+        try c.encodeIfPresent(hair, forKey: .hair)
     }
 }
 
@@ -274,6 +284,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// Colors that the whole project shares. At most one for now.
+    public var palettes: [ProjectPalette] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
@@ -818,6 +830,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             feedString(picture.depth.rawValue)
         }
+        for palette in palettes {
+            feedTag("palettes.v1")
+            if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
+        }
         for mark in assets {
             feedTag("asset-marks.v1")
             feedString(mark.id.uuidString)
@@ -1044,6 +1060,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let volume = o.volume {
                 feedTag("sceneVolume")
                 if let data = try? LibraryCoding.data(volume) { hasher.update(data: data) }
+            }
+
+            if let hair = o.hair {
+                feedTag("hairStyle")
+                if let data = try? LibraryCoding.data(hair) { hasher.update(data: data) }
             }
 
             switch o.kind {

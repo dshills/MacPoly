@@ -182,8 +182,8 @@ public enum ScriptingAPI {
         .init("mesh.setLayer", .meshEdit, "Renames or moves a UV map or color layer, or makes it the one to edit or to render.",
               "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
         .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
-        .init("mesh.paintColors", .meshEdit, "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.",
-              "id:id! positions:f64x3! radius:number! color:vector3 strength:number hardness:number mode:paint|erase|smooth wholeFaces:flag mirror:flag faces:integers",
+        .init("mesh.paintColors", .meshEdit, "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.",
+              "id:id! positions:f64x3! radius:number! color:vector3 strength:number hardness:number mode:paint|erase|smooth wholeFaces:flag mirror:flag faces:integers paletteColor:text",
               returns: "corners:integer!"),
         .init("mesh.fillColors", .meshEdit, "Fills a mesh, or some of its faces, with one linear color.", "id:id! color:vector3! faces:integers"),
         .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
@@ -225,6 +225,10 @@ public enum ScriptingAPI {
               "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
               returns: "id:id! name:text! skeletonID:id! clips:records! grip:record"),
+        .init("character.hair", .edit, "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. "
+                  + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.",
+              "id:id! skeletonID:id! style:" + choice(HairStyle.Cut.self) + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color",
+              returns: "id:id! triangles:integer!"),
         .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.",
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
@@ -267,6 +271,12 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
+        .init("palette.get", .materialRead, "Reads the palette of the project: its colors, its looks and what follows them.",
+              returns: "hasPalette:flag! look:text looks:texts! colors:records! paintedObjects:texts"),
+        .init("palette.edit", .materialEdit, "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. "
+              + "swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. "
+              + "links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.",
+              "collect:flag swatches:records looks:records look:text links:records fills:records remove:flag", returns: "notes:texts!"),
         .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",

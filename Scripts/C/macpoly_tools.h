@@ -317,11 +317,14 @@ static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_buildi
 typedef struct {
     const char *action; /* Required. Operation One of: empty, bind, append, plant, inspect, stroke, configure, rebind, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *brush; /* Guide operation One of: comb, grow, trim, smooth, density, radius. */
+    mp_number braid; /* 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
+    const char *brush; /* What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius. */
     mp_integer children; /* Interpolated children per guide, 0 to 16. */
     mp_number clump; /* Child attraction to parent tips, 0 to 1. */
     mp_integer count; /* Guide count, 1 to 100000. */
-    mp_flag invert; /* Reverse density, size or comb. */
+    mp_number curl; /* 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
+    mp_number frizz; /* 0 smooth to 1 wild single hairs. */
+    mp_flag invert; /* Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
     mp_number length; /* Initial guide length. */
     mp_integer material_slot; /* Zero-based emitter material slot. */
     mp_number max_distance; /* Maximum local projection distance. Required for rebind and plant. */
@@ -339,10 +342,13 @@ static inline mp_tool_reply mp_tool_mesh_groom(mp_scene *scene, mp_tool_mesh_gro
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "braid", settings.braid);
     mp_set_text(&w, "brush", settings.brush);
     mp_set_integer(&w, "children", settings.children);
     mp_set_number(&w, "clump", settings.clump);
     mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "frizz", settings.frizz);
     mp_set_flag(&w, "invert", settings.invert);
     mp_set_number(&w, "length", settings.length);
     mp_set_integer(&w, "materialSlot", settings.material_slot);
@@ -1372,7 +1378,7 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
@@ -1426,6 +1432,36 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_number(&w, "speed", settings.speed);
     return mp_tool(scene, "motion_check", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
+    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+    mp_number curl; /* 0 straight to 1 curly. */
+    mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
+    const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
+    mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
+    mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+    mp_integer seed; /* Another number lays the locks a little differently. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
+    mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
+} mp_tool_character_hair_settings;
+/* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
+static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_character_hair_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "density", settings.density);
+    mp_set_text(&w, "finish", settings.finish);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "part", settings.part);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "volume", settings.volume);
+    return mp_tool(scene, "character_hair", mp_end(&w));
 }
 
 typedef struct {
@@ -1866,7 +1902,7 @@ typedef struct {
     mp_texts open_sides; /* Sides of the box that gas leaves through. */
     mp_vector position; /* Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
     mp_integer seed; /* Another number gives other whirls or patches. */
-    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
     mp_integer start_frame; /* First baked frame. Default 0. */
     mp_number swirl; /* Keeps small whirls alive, 0 to 10. */
     mp_number temperature; /* Color of the hottest flames in kelvin, 500 to 20000. */
@@ -2042,6 +2078,7 @@ typedef struct {
     mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
     mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
     const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
+    const char *palette_color; /* Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
     mp_vectors points; /* For stroke: 1 to 4096 points in meters, in order. */
     mp_number radius; /* For stroke: brush radius in meters. */
     mp_number strength; /* For stroke: 0 to 1 (default 1). */
@@ -2057,6 +2094,7 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
     mp_set_number(&w, "hardness", settings.hardness);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "paletteColor", settings.palette_color);
     mp_set_vectors(&w, "points", settings.points);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "strength", settings.strength);
@@ -2249,13 +2287,35 @@ typedef struct {
     mp_texts objects; /* Mesh objects to move to the palette. Leave out to only change colors. */
     const char *palette; /* Name of the shared material. Default Palette. Use the same name to add to it. */
 } mp_tool_game_asset_palette_settings;
-/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
 static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_game_asset_palette_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_text(&w, "palette", settings.palette);
     return mp_tool(scene, "game_asset_palette", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag collect; /* Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+    const char *colors; /* JSON. Colors to add or change. */
+    const char *fills; /* JSON. Meshes or faces to paint with a palette color, on their points. */
+    const char *links; /* JSON. Materials that follow a color. They take its color, roughness and metal. */
+    const char *look; /* The look that the project shows from now on. */
+    const char *looks; /* JSON. Looks to add or change. They are handled before the colors. */
+    mp_flag remove; /* Remove the whole palette. Everything keeps the colors it has. */
+} mp_tool_project_palette_settings;
+/* Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+static inline mp_tool_reply mp_tool_project_palette(mp_scene *scene, mp_tool_project_palette_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "collect", settings.collect);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_json(&w, "fills", settings.fills);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_json(&w, "looks", settings.looks);
+    mp_set_flag(&w, "remove", settings.remove);
+    return mp_tool(scene, "project_palette", mp_end(&w));
 }
 
 typedef struct {

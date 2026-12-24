@@ -8,6 +8,9 @@ enum PaintGround {
     static let prefix = "~paint:"
     static let layerName = prefix + "ground"
     static func isHidden(_ name: String) -> Bool { name.hasPrefix(prefix) }
+
+    /// The plain color of a material, and the palette color it follows.
+    struct Tint: Hashable { let color: SIMD3<Double>; let paletteSlot: Int? }
 }
 
 public extension MeshHandle {
@@ -16,21 +19,35 @@ public extension MeshHandle {
 
     internal var groundLayerID: UInt32? { allColorLayers.first { $0.name == PaintGround.layerName }?.id }
 
-    /// Takes colors of materials, by slot, into every color layer.
-    internal func carrying(_ tints: [Int: SIMD3<Double>]) throws -> MeshHandle {
+    /// Takes colors of materials, by slot, into every color layer. Colors of a palette go on following it.
+    internal func carrying(_ tints: [Int: PaintGround.Tint]) throws -> MeshHandle {
         guard !tints.isEmpty else { return self }
-        var tint = [SIMD4<Float>](repeating: .one, count: cornerCount)
+        var tint = [SIMD4<Float>](repeating: .one, count: cornerCount), tintKeys = [SIMD4<Float>](repeating: PaletteKeys.outside, count: cornerCount)
         for face in faces {
-            guard let color = tints[Int(face.materialSlot)] else { continue }
-            for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) { tint[i] = SIMD4(SIMD3<Float>(color), 1) }
+            guard let own = tints[Int(face.materialSlot)] else { continue }
+            for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) {
+                tint[i] = SIMD4(SIMD3<Float>(own.color), 1)
+                if let slot = own.paletteSlot { tintKeys[i] = PaletteKeys.key(slot: slot) }
+            }
         }
-        func under(_ colors: [SIMD4<Float>]?) -> [SIMD4<Float>] { colors.map { zip($0, tint).map { $0 * $1 } } ?? tint }
+        func lay(_ id: UInt32, on mesh: MeshHandle) throws -> MeshHandle {
+            let colors = cornerColors(layerID: id) ?? [], old = paletteKeys(layerID: id)
+            // Bare corners take the color of the material with its place in the palette. A tinted mix has none.
+            let keys = colors.indices.map { colors[$0] == .one ? tintKeys[$0] : tint[$0] == .one ? old?[$0] ?? PaletteKeys.outside : PaletteKeys.outside }
+            let laid = zip(colors, tint).map { $0 * $1 }
+            return try (try? mesh.settingColors(laid, keys: keys, layerID: id)) ?? mesh.settingColors(laid, keys: nil, layerID: id)
+        }
         var next = self
-        for layer in colorLayers { next = try next.replacingColorLayer(layer.id, colors: under(cornerColors(layerID: layer.id))) }
-        if colorLayers.isEmpty { next = try next.addingColorLayer(name: ColorStroke.layerName, colors: tint) }
-        if let old = groundLayerID { return try next.replacingColorLayer(old, colors: under(groundColors)) }
+        if colorLayers.isEmpty {
+            next = try next.addingRawColorLayer(name: ColorStroke.layerName, colors: tint)
+            if let id = next.colorLayers.first?.id { next = try next.settingColors(tint, keys: tintKeys, layerID: id) }
+        } else {
+            for layer in colorLayers { next = try lay(layer.id, on: next) }
+        }
+        if let old = groundLayerID { return try lay(old, on: next) }
         // With all eight layers in use there is no place left for it. Erasing then leaves white.
-        return (try? next.addingColorLayer(name: PaintGround.layerName, colors: tint)) ?? next
+        guard let grounded = try? next.addingRawColorLayer(name: PaintGround.layerName, colors: tint), let id = grounded.groundLayerID else { return next }
+        return (try? grounded.settingColors(tint, keys: tintKeys, layerID: id)) ?? grounded
     }
 }
 
@@ -67,7 +84,7 @@ public extension ColorPainting {
         return nil
     }
 
-    /// Turns the materials white whose color the shapes carry now. A material that other shapes use as well stays as it is, and these shapes get a copy.
+    /// Turns the materials white whose color the shapes carry now. A material that other shapes use as well, or that follows the palette, stays as it is, and these shapes get a copy.
     static func whitening(_ shapes: [Shape], in scene: DocumentSnapshot) throws -> [DocumentCommand] {
         try recoloring(shapes.flatMap { shape in shape.slots.map { (shape.meshID, $0, SIMD3<Double>.one) } }, in: scene)
     }
@@ -78,34 +95,48 @@ public extension ColorPainting {
         guard let meshID = scene.objects[id]?.kind.meshData?.meshID else { throw PolyCoreError.invalidOperation("Colors can only be painted on meshes.") }
         var commands = [DocumentCommand]()
         if mesh.colorLayers.count == 1, let ground = mesh.groundColors {
-            var colors = [Int: SIMD4<Float>](), mixed = Set<Int>()
+            var colors = [Int: SIMD4<Float>](), mixed = Set<Int>(), linked = [DocumentCommand]()
             for face in mesh.faces { for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) {
                 let slot = Int(face.materialSlot)
                 if let known = colors[slot], known != ground[i] { mixed.insert(slot) }
                 colors[slot] = ground[i]
             } }
+            // A color of the palette comes back as the material that follows it.
+            if let palette = scene.palette, let keys = mesh.groundLayerID.flatMap({ mesh.paletteKeys(layerID: $0) }) {
+                for (slot, _) in colors.sorted(by: { $0.key < $1.key }) {
+                    let own = Set(mesh.faces.filter { Int($0.materialSlot) == slot }.flatMap { keys[Int($0.cornerStart)..<Int($0.cornerStart) + Int($0.cornerCount)] })
+                    guard own.count == 1, let swatch = palette.colors.first(where: { PaletteKeys.key(slot: $0.slot) == own.first }),
+                          let link = palette.links.first(where: { $0.slot == swatch.slot && scene.materials[$0.material] != nil }) else { continue }
+                    mixed.insert(slot)
+                    for user in scene.objects.values.sorted(by: { $0.id < $1.id }) {
+                        guard let data = user.kind.meshData, data.meshID == meshID, data.materialSlots.indices.contains(slot),
+                              let now = data.materialSlots[slot].flatMap({ scene.materials[$0] }), now.hasPlainColor, now.baseColorFactor.x == 1, now.baseColorFactor.y == 1, now.baseColorFactor.z == 1 else { continue }
+                        linked.append(.assignMaterial(objectID: user.id, slotIndex: slot, materialID: link.material))
+                    }
+                }
+            }
             // The shortest number that names the stored one, so 0.05 comes back as 0.05.
             func exact(_ value: Float) -> Double { Double("\(value)") ?? Double(value) }
             let back = colors.filter { !mixed.contains($0.key) && $0.value != .one }.map { (meshID, $0.key, SIMD3(exact($0.value.x), exact($0.value.y), exact($0.value.z))) }
-            commands = try recoloring(back.sorted { $0.1 < $1.1 }, in: scene, only: .one)
+            commands = try linked + recoloring(back.sorted { $0.1 < $1.1 }, in: scene, only: .one)
         }
         commands.append(.replaceMesh(meshID: meshID, newMesh: try mesh.removingLayer(layer, color: true), label: "Delete Color Layer"))
         return .batch(commands: commands, label: "Delete Color Layer")
     }
 
     /// Plain colors of the materials on a mesh, where all objects that share the mesh agree.
-    private static func ownColors(_ id: MeshID, _ mesh: MeshHandle, in scene: DocumentSnapshot) -> [Int: SIMD3<Double>] {
+    private static func ownColors(_ id: MeshID, _ mesh: MeshHandle, in scene: DocumentSnapshot) -> [Int: PaintGround.Tint] {
         let users = scene.objects.values.filter { $0.kind.meshData?.meshID == id }
         guard users.allSatisfy({ !scene.effectiveLocked(objectID: $0.id) }) else { return [:] }
-        var found = [Int: SIMD3<Double>]()
+        var found = [Int: PaintGround.Tint]()
         for slot in Set(mesh.faces.map { Int($0.materialSlot) }) {
-            let colors = users.map { user -> SIMD3<Double>? in
+            let colors = users.map { user -> PaintGround.Tint? in
                 guard let slots = user.kind.meshData?.materialSlots, slots.indices.contains(slot), let material = slots[slot].flatMap({ scene.materials[$0] }), material.hasPlainColor,
                       user.surfaceWear == nil else { return nil }
                 let c = material.baseColorFactor
-                return SIMD3(c.x, c.y, c.z)
+                return .init(color: SIMD3(c.x, c.y, c.z), paletteSlot: scene.palette?.slot(of: material.id))
             }
-            guard let first = colors.first, let color = first, colors.allSatisfy({ $0 == color }), color != .one, color.min() >= 0, color.max() <= 1 else { continue }
+            guard let first = colors.first, let color = first, colors.allSatisfy({ $0 == color }), color.color != .one || color.paletteSlot != nil, color.color.min() >= 0, color.color.max() <= 1 else { continue }
             found[slot] = color
         }
         return found
@@ -121,17 +152,33 @@ public extension ColorPainting {
             guard let data = scene.objects[id]?.kind.meshData, data.meshID == item.mesh, data.materialSlots.indices.contains(item.slot),
                   let material = data.materialSlots[item.slot].flatMap({ scene.materials[$0] }), material.hasPlainColor else { continue }
             let c = material.baseColorFactor, now = SIMD3(c.x, c.y, c.z)
-            if now != item.color, only == nil || now == only { uses[material.id, default: []].append(Use(object: id, slot: item.slot, color: item.color)) }
+            // A white of the palette can have another color in another look.
+            if now != item.color || only == nil && scene.palette?.slot(of: material.id) != nil, only == nil || now == only { uses[material.id, default: []].append(Use(object: id, slot: item.slot, color: item.color)) }
         } }
         let library = Set(scene.assets.filter { $0.target.kind == .material }.map { MaterialID($0.target.id) })
         var commands = [DocumentCommand](), names = Set(scene.materials.values.map(\.name))
         for (id, list) in uses.sorted(by: { $0.key < $1.key }) {
             guard var material = scene.materials[id] else { continue }
-            let elsewhere = library.contains(id) || scene.objects.values.contains { object in
+            let elsewhere = library.contains(id) || scene.palette?.slot(of: id) != nil || scene.objects.values.contains { object in
                 if object.surfaceWear?.slots.contains(where: { $0.original == id }) == true { return true }
                 return object.kind.meshData?.materialSlots.enumerated().contains { slot in slot.element == id && !list.contains { $0.object == object.id && $0.slot == slot.offset } } == true
             }
             func paint(_ color: SIMD3<Double>) { material.baseColorFactor = SIMD4(color, material.baseColorFactor.w) }
+            // Shapes that are painted one after the other share a material, and without their paint they get the first one back.
+            let plainName = material.name.replacingOccurrences(of: " Painted( [0-9]+)?$", with: "", options: .regularExpression)
+            func known(_ color: SIMD3<Double>) -> MaterialID? {
+                var wanted = material
+                wanted.baseColorFactor = SIMD4(color, material.baseColorFactor.w)
+                return scene.materials.values.filter { other in
+                    guard other.id != id, only != nil || scene.palette?.slot(of: other.id) == nil else { return false }
+                    let isNamed = only != nil ? other.name == plainName : other.name.range(of: "^\(NSRegularExpression.escapedPattern(for: "\(material.name.prefix(80)) Painted"))( [0-9]+)?$", options: .regularExpression) != nil
+                    return isNamed && other.copy(id: id, name: material.name) == wanted
+                }.min { $0.id < $1.id }?.id
+            }
+            if only != nil, plainName != material.name, let color = list.first?.color, list.allSatisfy({ $0.color == color }), let first = known(color) {
+                commands += list.map { .assignMaterial(objectID: $0.object, slotIndex: $0.slot, materialID: first) }
+                continue
+            }
             if !elsewhere, list.allSatisfy({ $0.color == list[0].color }) {
                 paint(list[0].color)
                 commands.append(.updateMaterial(material: material))
@@ -139,6 +186,7 @@ public extension ColorPainting {
             }
             var copies = [SIMD3<Double>: MaterialID]()
             for use in list {
+                if copies[use.color] == nil { copies[use.color] = known(use.color) }
                 if copies[use.color] == nil {
                     let base = "\(material.name.prefix(80)) Painted", new = MaterialID()
                     let name = names.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !names.contains($0) }! : base

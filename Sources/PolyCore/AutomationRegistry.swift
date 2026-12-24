@@ -50,6 +50,7 @@ public enum AutomationRegistry {
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationColors.fields) { first, _ in first }
+        .merging(AutomationPalette.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
         .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationStage.fields) { first, _ in first }
@@ -106,6 +107,9 @@ public enum AutomationRegistry {
         let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
         let detail: String?
         let moves: [String]?
+        let finish: String?
+        let length, volume, parting, curl, mess, density: Double?
+        let seed: Int?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
@@ -121,6 +125,14 @@ public enum AutomationRegistry {
         let color: [Double]?
         let mode: String?
         let wholeFaces, mirror: Bool?
+        let paletteColor: String?
+        // The palette of the project
+        let swatches: [PaletteEdit.Color]?
+        let looks: [PaletteEdit.Look]?
+        let look: String?
+        let links: [PaletteEdit.Link]?
+        let fills: [PaletteEdit.Fill]?
+        let collect, remove: Bool?
         // Lights and cameras
         let lookAt, degrees: [Double]?
         // Many objects at once
@@ -479,6 +491,7 @@ public enum AutomationRegistry {
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
+                    ?? AutomationPalette.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationStage.perform(a, scene: scene)

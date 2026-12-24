@@ -45,6 +45,28 @@ final class EditManyUITests: XCTestCase {
         XCTAssertTrue((height.value as? String)?.hasPrefix("3") == true, "\(height.value ?? "")")
     }
 
+    /// A name is kept when the person goes on somewhere else, and later keys do not land in it.
+    @MainActor
+    func testRenamingEndsWhenTheKeyboardGoesElsewhere() throws {
+        continueAfterFailure = false
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let canvas = element("macpoly.viewport.canvas", app)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 15))
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.rightClick()
+        app.menuItems["Rename"].firstMatch.click()
+        let field = element("macpoly.sceneTree.rename", app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("Tidy")
+        canvas.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tidy"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Shift and Command add a row to the selection and take it away again, wherever the row is clicked.
     @MainActor
     func testClicksWithKeysAddAndRemove() throws {

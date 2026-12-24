@@ -229,6 +229,8 @@ public indirect enum DocumentCommand: Sendable {
     case changeAttachments(BoneAttachmentChange)
     /// Replace detail levels and collision. Nil removes them.
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
+    /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
+    case setHairStyle(objectID: ObjectID, HairStyle?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -358,6 +360,7 @@ public indirect enum DocumentCommand: Sendable {
         case .removeConstraint: return "Remove Constraint"
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
+        case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -656,7 +659,8 @@ public enum DocumentReducer {
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
                         },
-                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
+                        hair: src.hair
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2254,6 +2258,13 @@ public enum DocumentReducer {
                 next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
                 affectedObjectIDs = [objectID]
 
+            case .setHairStyle(let objectID, let style):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A hairstyle needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = style?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.hair = style
+                affectedObjectIDs = [objectID]
+
             case .setObjectPhysics(let settings):
                 for (id, physics) in settings {
                     guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
@@ -2807,6 +2818,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

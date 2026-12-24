@@ -333,7 +333,9 @@ type MeshGroomTool struct {
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Guide operation One of: comb, grow, trim, smooth, density, radius.
+	// 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+	Braid *float64 `json:"braid,omitempty"`
+	// What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius.
 	Brush *string `json:"brush,omitempty"`
 	// Interpolated children per guide, 0 to 16.
 	Children *int `json:"children,omitempty"`
@@ -341,7 +343,11 @@ type MeshGroomTool struct {
 	Clump *float64 `json:"clump,omitempty"`
 	// Guide count, 1 to 100000.
 	Count *int `json:"count,omitempty"`
-	// Reverse density, size or comb.
+	// 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+	Curl *float64 `json:"curl,omitempty"`
+	// 0 smooth to 1 wild single hairs.
+	Frizz *float64 `json:"frizz,omitempty"`
+	// Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
 	Invert *bool `json:"invert,omitempty"`
 	// Initial guide length.
 	Length *float64 `json:"length,omitempty"`
@@ -1591,7 +1597,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1632,6 +1638,37 @@ type MotionCheckTool struct {
 // MotionCheck: Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
 func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
+}
+
+// CharacterHairTool holds the settings of Tools.CharacterHair.
+type CharacterHairTool struct {
+	// Name or UUID of the character, its armature or its hair.
+	Character string `json:"character"`
+	// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+	Color *string `json:"color,omitempty"`
+	// 0 straight to 1 curly.
+	Curl *float64 `json:"curl,omitempty"`
+	// 0.3 to 4, where 1 is usual. More locks need more triangles.
+	Density *float64 `json:"density,omitempty"`
+	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
+	Finish *string `json:"finish,omitempty"`
+	// 0.3 to 3, where 1 is usual for the style.
+	Length *float64 `json:"length,omitempty"`
+	// 0 tidy to 1 wild.
+	Mess *float64 `json:"mess,omitempty"`
+	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+	Part *float64 `json:"part,omitempty"`
+	// Another number lays the locks a little differently.
+	Seed *int `json:"seed,omitempty"`
+	// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+	Style *string `json:"style,omitempty"`
+	// 0.3 to 2.5, where 1 is usual for the style.
+	Volume *float64 `json:"volume,omitempty"`
+}
+
+// CharacterHair: Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hair", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -2172,7 +2209,7 @@ type SceneVolumeTool struct {
 	Position *Vector `json:"position,omitempty"`
 	// Another number gives other whirls or patches.
 	Seed *int `json:"seed,omitempty"`
-	// Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+	// Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
 	Size *Vector `json:"size,omitempty"`
 	// First baked frame. Default 0.
 	StartFrame *int `json:"startFrame,omitempty"`
@@ -2331,6 +2368,8 @@ type MeshPaintColorsTool struct {
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
 	Mode *string `json:"mode,omitempty"`
+	// Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
+	PaletteColor *string `json:"paletteColor,omitempty"`
 	// For stroke: 1 to 4096 points in meters, in order.
 	Points []Vector `json:"points,omitempty"`
 	// For stroke: brush radius in meters.
@@ -2585,9 +2624,92 @@ type GameAssetPaletteTool struct {
 	Palette *string `json:"palette,omitempty"`
 }
 
-// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 func (t Tools) GameAssetPalette(settings GameAssetPaletteTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_palette", settings)
+}
+
+// ProjectPaletteColorsLooks is one part of ProjectPaletteColorsLooks.
+type ProjectPaletteColorsLooks struct {
+	// Name of the look.
+	Look string `json:"look"`
+	// Color such as #6b4a2f.
+	Color *string `json:"color,omitempty"`
+	// 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteColors is one part of ProjectPaletteColors.
+type ProjectPaletteColors struct {
+	// Name of the color, such as Roof. A new name adds a color.
+	Name string `json:"name"`
+	// Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.
+	Color *string `json:"color,omitempty"`
+	// What this color is in single looks.
+	Looks []ProjectPaletteColorsLooks `json:"looks,omitempty"`
+	// 0 to 1, for materials. Default 0.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Take this color away. What followed it keeps its present color.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+	// 0 to 1, for materials. Default 0.8.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteFills is one part of ProjectPaletteFills.
+type ProjectPaletteFills struct {
+	// Name of the palette color.
+	Color string `json:"color"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Only these face IDs. Default the whole mesh.
+	Faces []int `json:"faces,omitempty"`
+}
+
+// ProjectPaletteLinks is one part of ProjectPaletteLinks.
+type ProjectPaletteLinks struct {
+	// Material name or UUID.
+	Material string `json:"material"`
+	// Name of the palette color to follow. Leave out to let the material go.
+	Color *string `json:"color,omitempty"`
+}
+
+// ProjectPaletteLooks is one part of ProjectPaletteLooks.
+type ProjectPaletteLooks struct {
+	// Name of the look. A new name adds a look.
+	Name string `json:"name"`
+	// For a new look: the look to start from. Default the one that shows.
+	Like *string `json:"like,omitempty"`
+	// Take this look away.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+}
+
+// ProjectPaletteTool holds the settings of Tools.ProjectPalette.
+type ProjectPaletteTool struct {
+	// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+	Collect *bool `json:"collect,omitempty"`
+	// Colors to add or change.
+	Colors []ProjectPaletteColors `json:"colors,omitempty"`
+	// Meshes or faces to paint with a palette color, on their points.
+	Fills []ProjectPaletteFills `json:"fills,omitempty"`
+	// Materials that follow a color. They take its color, roughness and metal.
+	Links []ProjectPaletteLinks `json:"links,omitempty"`
+	// The look that the project shows from now on.
+	Look *string `json:"look,omitempty"`
+	// Looks to add or change. They are handled before the colors.
+	Looks []ProjectPaletteLooks `json:"looks,omitempty"`
+	// Remove the whole palette. Everything keeps the colors it has.
+	Remove *bool `json:"remove,omitempty"`
+}
+
+// ProjectPalette: Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+func (t Tools) ProjectPalette(settings ProjectPaletteTool) (*ToolReply, error) {
+	return t.scene.Tool("project_palette", settings)
 }
 
 // MeshBevelTool holds the settings of Tools.MeshBevel.
