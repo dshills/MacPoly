@@ -80,8 +80,9 @@ extension InterfacePicture {
         try panel().choose(.ponytail)
         guard let hair = state.snapshot.hair(on: hero).first else { throw CheckFailure(description: "no hair") }
         try must(state.selection.selectedObjectIDs == [hero], "the character stays selected when it gets hair")
-        // Each is an action of its own. Undo joins what happens in one turn of the event loop.
-        try await Task.sleep(for: .milliseconds(300))
+        // An undo step closes when the next event arrives, as it does with a real click. A pause alone does not close it.
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(500))
         state.sharing.drag(true, in: state)
         for length in [1.1, 1.4, 1.7] { try panel().change { $0.length = length } }
         state.sharing.drag(false, in: state)
