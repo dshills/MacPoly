@@ -6983,6 +6983,48 @@
       "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
     },
     {
+      "changes" : true,
+      "name" : "mesh_budget",
+      "settings" : {
+        "properties" : {
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "onlyTell" : {
+            "description" : "Answer with the counts and change nothing (default false).",
+            "type" : "boolean"
+          },
+          "protect" : {
+            "description" : "Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.",
+            "items" : {
+              "description" : "A vertex group or bone.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "description" : "From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.",
+            "type" : "number"
+          },
+          "symmetric" : {
+            "description" : "Keep left and right alike when they are (default true).",
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "description" : "Triangles to end with. The result has this many or up to a few fewer.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "object",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
