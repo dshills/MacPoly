@@ -1574,6 +1574,8 @@ type CharacterAddColors struct {
 type CharacterAddTool struct {
 	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
 	Name string `json:"name"`
+	// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
+	Blinks *bool `json:"blinks,omitempty"`
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
 	Build  *string             `json:"build,omitempty"`
 	Colors *CharacterAddColors `json:"colors,omitempty"`
@@ -2331,7 +2333,7 @@ func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
 
 // FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
 type FaceSliderEditTool struct {
-	// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+	// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2341,11 +2343,13 @@ type FaceSliderEditTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// New name for rename.
 	Name *string `json:"name,omitempty"`
+	// With blink: true to blink by itself, false to stop.
+	On *bool `json:"on,omitempty"`
 	// New place in the object's space for place.
 	Position *Vector `json:"position,omitempty"`
 	// Shape keys for add. Default all. A left and a right key share one pad.
 	ShapeKeys []string `json:"shapeKeys,omitempty"`
-	// Slider name or UUID. Needed for every action but add.
+	// Slider name or UUID. Needed for every action but add and blink.
 	Slider *string `json:"slider,omitempty"`
 	// Knob from -1 (left) to 1 (right) for move. Default: as it is.
 	X *float64 `json:"x,omitempty"`
@@ -2353,7 +2357,7 @@ type FaceSliderEditTool struct {
 	Y *float64 `json:"y,omitempty"`
 }
 
-// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 func (t Tools) FaceSliderEdit(settings FaceSliderEditTool) (*ToolReply, error) {
 	return t.scene.Tool("face_slider_edit", settings)
 }
@@ -2589,6 +2593,8 @@ type GameAssetExportTool struct {
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
 	AtOrigin *bool `json:"atOrigin,omitempty"`
+	// Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
 	Clips []string `json:"clips,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
@@ -4186,6 +4192,8 @@ type ExportGlbTool struct {
 	OutputPath string `json:"outputPath"`
 	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
 	AllowLoss []string `json:"allowLoss,omitempty"`
+	// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
 	MotionPivots *bool `json:"motionPivots,omitempty"`
 	// Overwrite existing file (default true).

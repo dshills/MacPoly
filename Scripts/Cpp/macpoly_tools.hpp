@@ -169,7 +169,7 @@ public:
     mp_tool_reply camera_edit(mp_tool_camera_edit_settings settings) const { auto reply = mp_tool_camera_edit(raw, settings); check(raw); return reply; }
     /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
     mp_tool_reply shape_key_edit(mp_tool_shape_key_edit_settings settings) const { auto reply = mp_tool_shape_key_edit(raw, settings); check(raw); return reply; }
-    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    /// Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
     mp_tool_reply face_slider_edit(mp_tool_face_slider_edit_settings settings) const { auto reply = mp_tool_face_slider_edit(raw, settings); check(raw); return reply; }
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     mp_tool_reply mesh_paint_colors(mp_tool_mesh_paint_colors_settings settings) const { auto reply = mp_tool_mesh_paint_colors(raw, settings); check(raw); return reply; }

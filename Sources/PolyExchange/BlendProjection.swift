@@ -208,6 +208,11 @@ struct BlendProjection {
                     losses.insert("Object \(object.name) gets its own mesh copy, because Blender stores weights and shape keys on the mesh.")
                 }
                 if !data.faceControls.isEmpty { forced[.shapes(id)] = "face sliders" }
+                if data.blinking != nil {
+                    // The samples come from the scene itself. This copy must not blink a second time.
+                    data.blinking = nil
+                    if !source.clips.isEmpty { forced[.shapes(id)] = "automatic blinking" }
+                }
                 if data.shapeKeys.contains(where: { $0.basis != nil }) {
                     losses.insert("Object \(object.name): shape keys that build on another key are written as their own differences.")
                 }

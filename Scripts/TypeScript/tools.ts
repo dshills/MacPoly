@@ -1079,6 +1079,8 @@ export interface MotionTrailsTool {
 export interface CharacterAddTool {
   /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
+  /** Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
+  readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
   readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
@@ -1658,8 +1660,8 @@ export interface ShapeKeyEditTool {
 }
 
 export interface FaceSliderEditTool {
-  /** add makes sliders for keys that have none. */
-  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove" | "blink";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** With move: write a keyframe into this clip. */
@@ -1668,11 +1670,13 @@ export interface FaceSliderEditTool {
   readonly frame?: number;
   /** New name for rename. */
   readonly name?: string;
+  /** With blink: true to blink by itself, false to stop. */
+  readonly on?: boolean;
   /** New place in the object's space for place. */
   readonly position?: Vector;
   /** Shape keys for add. Default all. A left and a right key share one pad. */
   readonly shapeKeys?: readonly string[];
-  /** Slider name or UUID. Needed for every action but add. */
+  /** Slider name or UUID. Needed for every action but add and blink. */
   readonly slider?: string;
   /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
   readonly x?: number;
@@ -1838,6 +1842,8 @@ export interface GameAssetExportTool {
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
   readonly atOrigin?: boolean;
+  /** Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
+  readonly blinking?: boolean;
   /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
   readonly clips?: readonly string[];
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
@@ -2848,6 +2854,8 @@ export interface ExportGlbTool {
   readonly outputPath: string;
   /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
   readonly allowLoss?: readonly string[];
+  /** Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
+  readonly blinking?: boolean;
   /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
   readonly motionPivots?: boolean;
   /** Overwrite existing file (default true). */
@@ -7428,7 +7436,7 @@ export class Tools {
     return this.session.tool("shape_key_edit", settings);
   }
 
-  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  /** Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
   faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
     return this.session.tool("face_slider_edit", settings);
   }

@@ -1867,6 +1867,8 @@ impl Fields for MotionTrailsTool<'_> {
 pub struct CharacterAddTool<'a> {
     /// Name of the character. The armature is called '\<name> Rig' and the clips '\<name> Walk' and so on.
     pub name: &'a str,
+    /// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
+    pub blinks: Option<bool>,
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
@@ -1898,6 +1900,7 @@ pub struct CharacterAddTool<'a> {
 impl Fields for CharacterAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("name", &self.name);
+        out.optional("blinks", &self.blinks);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
         out.optional("detail", &self.detail);
@@ -2827,7 +2830,7 @@ impl Fields for ShapeKeyEditTool<'_> {
 /// The settings of `Tools::face_slider_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct FaceSliderEditTool<'a> {
-    /// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -2837,11 +2840,13 @@ pub struct FaceSliderEditTool<'a> {
     pub frame: Option<i64>,
     /// New name for rename.
     pub name: Option<&'a str>,
+    /// With blink: true to blink by itself, false to stop.
+    pub on: Option<bool>,
     /// New place in the object's space for place.
     pub position: Option<Vector>,
     /// Shape keys for add. Default all. A left and a right key share one pad.
     pub shape_keys: Option<&'a [&'a str]>,
-    /// Slider name or UUID. Needed for every action but add.
+    /// Slider name or UUID. Needed for every action but add and blink.
     pub slider: Option<&'a str>,
     /// Knob from -1 (left) to 1 (right) for move. Default: as it is.
     pub x: Option<f64>,
@@ -2855,6 +2860,7 @@ impl Fields for FaceSliderEditTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("frame", &self.frame);
         out.optional("name", &self.name);
+        out.optional("on", &self.on);
         out.optional("position", &self.position);
         out.optional("shapeKeys", &self.shape_keys);
         out.optional("slider", &self.slider);
@@ -3128,6 +3134,8 @@ pub struct GameAssetExportTool<'a> {
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
     pub at_origin: Option<bool>,
+    /// Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
+    pub blinking: Option<bool>,
     /// Animation clips to include, such as \["Idle", "Walk"\]. The first one becomes the main clip. By default all clips, and \[\] includes none.
     pub clips: Option<&'a [&'a str]>,
     /// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
@@ -3148,6 +3156,7 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("allOrNothing", &self.all_or_nothing);
         out.optional("allowLoss", &self.allow_loss);
         out.optional("atOrigin", &self.at_origin);
+        out.optional("blinking", &self.blinking);
         out.optional("clips", &self.clips);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
@@ -4872,6 +4881,8 @@ pub struct ExportGlbTool<'a> {
     pub output_path: &'a str,
     /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
     pub allow_loss: Option<&'a [&'a str]>,
+    /// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+    pub blinking: Option<bool>,
     /// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
     pub motion_pivots: Option<bool>,
     /// Overwrite existing file (default true).
@@ -4883,6 +4894,7 @@ impl Fields for ExportGlbTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
         out.optional("allowLoss", &self.allow_loss);
+        out.optional("blinking", &self.blinking);
         out.optional("motionPivots", &self.motion_pivots);
         out.optional("overwrite", &self.overwrite);
         out.optional("poseFrame", &self.pose_frame);
@@ -12590,7 +12602,7 @@ impl Tools<'_> {
         self.0.tool("shape_key_edit", &settings)
     }
 
-    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    /// Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
     pub fn face_slider_edit(&self, settings: FaceSliderEditTool) -> Result<ToolReply> {
         self.0.tool("face_slider_edit", &settings)
     }

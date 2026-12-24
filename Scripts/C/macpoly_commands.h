@@ -1274,6 +1274,7 @@ typedef struct {
     mp_color brows; /* optional */
     mp_color mouth; /* optional */
     mp_flag expressions; /* optional */
+    mp_flag blinks; /* optional */
     mp_vector translation; /* optional */
     mp_number turn_degrees; /* optional */
     mp_texts moves; /* optional */
@@ -1289,7 +1290,7 @@ typedef struct {
     mp_texts expressions;
     const mp_json *grip; /* optional */
 } mp_character_add_result;
-/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {

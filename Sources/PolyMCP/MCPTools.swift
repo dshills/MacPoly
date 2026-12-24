@@ -712,6 +712,7 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
+                    "blinking": MCPSchemaBuilder.boolean("Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -5260,6 +5261,7 @@ internal struct MCPToolRegistry: Sendable {
                 if !m.shapeKeys.isEmpty {
                     dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
                     if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
+                    if !m.blinkKeys.isEmpty || m.blinking != nil { dict["blinksByItself"] = .bool(m.blinking != nil) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -7194,8 +7196,8 @@ internal struct MCPToolRegistry: Sendable {
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
-        for key in ["motionPivots", "overwrite"] {
-            if let value = args[key], value.boolValue == nil {
+        for key in ["motionPivots", "overwrite", "blinking"] {
+            if let value = args[key], !value.isNull, value.boolValue == nil {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
         }
@@ -7216,7 +7218,8 @@ internal struct MCPToolRegistry: Sendable {
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
         )
-        let snapshot = await host.readSnapshot()
+        var snapshot = await host.readSnapshot()
+        if args["blinking"]?.boolValue == false { snapshot = snapshot.withoutBlinking() }
         let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
