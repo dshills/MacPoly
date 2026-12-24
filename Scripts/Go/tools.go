@@ -1276,7 +1276,7 @@ type AnimationEditTool struct {
 	Axis *int `json:"axis,omitempty"`
 	// insert with channel: bone name or UUID. object then names the skeleton.
 	Bone *string `json:"bone,omitempty"`
-	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
+	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
 	Channel *string `json:"channel,omitempty"`
 	// Clip name or UUID, defaults to active.
 	Clip *string `json:"clip,omitempty"`
@@ -1605,6 +1605,45 @@ type PhysicsSimulateTool struct {
 // PhysicsSimulate: Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
 func (t Tools) PhysicsSimulate(settings PhysicsSimulateTool) (*ToolReply, error) {
 	return t.scene.Tool("physics_simulate", settings)
+}
+
+// CameraEditTool holds the settings of Tools.CameraEdit.
+type CameraEditTool struct {
+	// set changes the camera. inspect only reports it. One of: set, inspect.
+	Action string `json:"action"`
+	// Camera name or UUID.
+	Camera string `json:"camera"`
+	// Blur what is out of focus. Shows in Realistic pictures.
+	Blur *bool `json:"blur,omitempty"`
+	// 0.1 to 1024. Smaller blurs more. Portraits use about 1.8.
+	FStop *float64 `json:"fStop,omitempty"`
+	// Lens in millimeters. Switches a camera without perspective to one with perspective.
+	FocalLength *float64 `json:"focalLength,omitempty"`
+	// Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
+	// Object name or UUID that stays sharp as it moves. null keeps the present distance. Null clears it.
+	FocusObject any `json:"focusObject,omitempty"`
+	// A world position to keep sharp. With focusObject the point moves with that object.
+	FocusPoint *Vector `json:"focusPoint,omitempty"`
+	// Lines in the camera view. Replaces the present ones. They never show in renders.
+	Guides []string `json:"guides,omitempty"`
+	// The camera follows orbiting and panning while the app looks through it.
+	MoveWithView *bool `json:"moveWithView,omitempty"`
+	// The side of the picture that the sensor spans. automatic is the longer side. One of: automatic, horizontal, vertical.
+	SensorFit *string `json:"sensorFit,omitempty"`
+	// Sensor height in millimeters, 1 to 1000. Full frame is 24.
+	SensorHeight *float64 `json:"sensorHeight,omitempty"`
+	// Sensor width in millimeters, 1 to 1000. Full frame is 36.
+	SensorWidth *float64 `json:"sensorWidth,omitempty"`
+	// Lens shift, as a part of the side that the sensor spans. -10 to 10.
+	ShiftRight *float64 `json:"shiftRight,omitempty"`
+	// Lens shift upward. Keeps tall buildings upright. -10 to 10.
+	ShiftUp *float64 `json:"shiftUp,omitempty"`
+}
+
+// CameraEdit: Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
+func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
+	return t.scene.Tool("camera_edit", settings)
 }
 
 // ImportSceneTool holds the settings of Tools.ImportScene.
@@ -3048,7 +3087,7 @@ func (t Tools) PoseEvaluate(settings PoseEvaluateTool) (*ToolReply, error) {
 type RenderFrameTool struct {
 	// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
 	AovDir *string `json:"aovDir,omitempty"`
-	// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).
+	// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
 	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
 	// Path tracer maximum bounces (1-16, default 6).
 	Bounces *int `json:"bounces,omitempty"`
@@ -3060,7 +3099,7 @@ type RenderFrameTool struct {
 	Denoise *bool `json:"denoise,omitempty"`
 	// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
-	// Thin-lens focus distance in meters (default 6.0).
+	// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
@@ -3070,11 +3109,13 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// Optional file path to save the rendered PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
+	// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
 	// Raster spatial supersampling count: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
-	// Path tracer samples per pixel (1-4096, default 32).
+	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Transparent alpha background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
