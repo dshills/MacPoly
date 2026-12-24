@@ -94,7 +94,7 @@ final class FaceExpressionTests: XCTestCase {
     }
 
     func testANewHeroHasKeysAndSlidersInOneStep() throws {
-        let scene = DocumentSnapshot.empty(), id = ObjectID(), body = CharacterBody()
+        let scene = DocumentSnapshot.makeEmpty(), id = ObjectID(), body = CharacterBody()
         let made = try scene.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk]))
         let done = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         let data = try XCTUnwrap(done.objects[id]?.kind.meshData)

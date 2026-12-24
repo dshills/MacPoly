@@ -188,8 +188,45 @@ extension InterfacePicture {
         print("SHAPES CHECK passed")
     }
 
+    /// A new hero as somebody adds it, whole or close to the face.
+    private static func hero(_ controller: StudioWindowController, _ detail: CharacterBody.Detail, look: [String: SIMD2<Double>] = [:], close: Bool, hair: SIMD3<Double>? = nil) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { try expect(state.commit(.deleteObjects(objectIDs: old, keepChildren: false)), "the scene is empty") }
+        let body = CharacterBody(.hero, detail: detail, colors: hair.map { [.hair: $0] } ?? [:]), id = ObjectID()
+        let made = try state.committedSnapshot.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: []))
+        try expect(state.commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add Hero")), "the hero is added")
+        state.shadingMode = .materialPreview
+        state.reevaluateScene()
+        let sliders = state.shapes.shown(state)
+        try expect(sliders.map(\.control.name) == ["Brows", "Blink", "Smile", "Open Mouth"], "a new hero shows its four sliders")
+        for item in sliders { if let value = look[item.control.name] { state.shapes.move(item, to: value, editor: state) } }
+        state.alignCamera(to: .front)
+        let chin = body.height * (1 - body.head), wide = body.height * body.head
+        let box = close ? BoundingBox3d(min: [-wide * 0.6, chin - wide * 0.2, -0.1], max: [wide * 1.1, body.height + wide * 0.1, 0.1])
+            : BoundingBox3d(min: [-body.height * 0.5, 0, -0.1], max: [body.height * 0.5, body.height, 0.1])
+        state.editorCamera.frame(bounds: box, marginFraction: 0.05, aspectRatio: state.viewportAspectRatio)
+        state.reevaluateScene()
+    }
+
+    private static var heroes: [InterfacePicture] {
+        let happy: [String: SIMD2<Double>] = ["Brows": [0, 0.6], "Smile": [0, 1], "Open Mouth": [0, -0.5]], raised: [String: SIMD2<Double>] = ["Brows": [0, 1]]
+        let large = NSSize(width: 1728, height: 1080), small = NSSize(width: 1024, height: 700)
+        return [
+            InterfacePicture("hero-face-low", size: large, settle: 4000) { try await hero($0, .lowPoly, look: happy, close: true) },
+            InterfacePicture("hero-face-high", size: large, settle: 6000) { try await hero($0, .high, look: happy, close: true) },
+            InterfacePicture("hero-face-blink", size: large, settle: 6000) { try await hero($0, .high, look: ["Blink": [0, 1]], close: true) },
+            InterfacePicture("hero-brows-dark", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.02, 0.015, 0.012]) },
+            InterfacePicture("hero-brows-blond", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.62, 0.40, 0.16]) },
+            InterfacePicture("hero-whole", size: large, settle: 4000) { try await hero($0, .lowPoly, close: false) },
+            InterfacePicture("hero-whole-light", size: large, appearance: .light, settle: 4000) { try await hero($0, .lowPoly, close: false) },
+            InterfacePicture("hero-whole-small", size: small, settle: 4000) { try await hero($0, .lowPoly, close: false) },
+            InterfacePicture("hero-face-small-light", size: small, appearance: .light, settle: 4000) { try await hero($0, .lowPoly, look: happy, close: true) }
+        ]
+    }
+
     static var shapes: [InterfacePicture] {
-        [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+        heroes + [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
             let look: StudioAppearance = light ? .light : .dark, end = light ? "-light" : ""
             return [NSSize(width: 1728, height: 1080), NSSize(width: 1024, height: 700)].flatMap { size -> [InterfacePicture] in
                 let name = end + (size.width < 1100 ? "-small" : "")
