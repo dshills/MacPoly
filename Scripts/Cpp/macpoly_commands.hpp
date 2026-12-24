@@ -72,6 +72,8 @@ public:
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    mp_mesh_reduce_result mesh_reduce(mp_mesh_reduce_fields fields) const { auto result = mp_cmd_mesh_reduce(raw, fields); check(raw); return result; }
     /// Lists the UV maps and color layers of a mesh.
     mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
     /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
