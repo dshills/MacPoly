@@ -141,7 +141,7 @@ public struct PackageReader: Sendable {
         var paintStacks: [MaterialID: PaintStack] = [:]
         var verifiedImageData: [String: (data: Data, header: ImageHeaderInfo)] = [:]
         var damagedImageReasons: [String: String] = [:]
-        var motions: [ObjectID: MotionMember.Loaded] = [:]
+        var motions: [String: MotionMember.Loaded] = [:]
         var cumulativeDecodedTextureBytes: UInt64 = 0
         var workingBytes: UInt64 = 0
 
@@ -175,8 +175,8 @@ public struct PackageReader: Sendable {
                 case .paint(let id, let stack):
                     try reserve(entry.bytes, member: entry.path)
                     paintStacks[id] = stack
-                case .motion(let id, let motion):
-                    motions[id] = motion
+                case .motion(let path, let motion):
+                    motions[path] = motion
                 case .json(let values):
                     verifiedJSONMembers[entry.path] = values
                 case .damagedImage(let reason):
@@ -421,7 +421,7 @@ public struct PackageReader: Sendable {
     private enum VerifiedMember: Sendable {
         case mesh(MeshID, MeshHandle)
         case paint(MaterialID, PaintStack)
-        case motion(ObjectID, MotionMember.Loaded)
+        case motion(String, MotionMember.Loaded)
         case json([String: CanonicalJSONValue])
         case image(Data, ImageHeaderInfo)
         case damagedImage(String)
@@ -432,12 +432,12 @@ public struct PackageReader: Sendable {
     /// mesh or JSON document leaves scope as soon as its decoded value is ready.
     private func verify(_ entry: InventoryEntry, in packageURL: URL) throws -> VerifiedMember {
         guard MotionMember.isMember(entry.path) else { return try verifyMember(entry, in: packageURL) }
-        let id = try MotionMember.objectID(of: entry.path)
-        guard entry.bytes <= MotionMember.maximumBytes else { return .motion(id, .damaged("The file is too large.")) }
+        _ = try MotionMember.objectID(of: entry.path)
+        guard entry.bytes <= MotionMember.maximumBytes else { return .motion(entry.path, .damaged("The file is too large.")) }
         do { return try verifyMember(entry, in: packageURL) } catch StorageError.inventoryMismatch(_, let detail) {
-            return .motion(id, .damaged(detail))
+            return .motion(entry.path, .damaged(detail))
         } catch StorageError.missingRequiredMember {
-            return .motion(id, .damaged("The file is missing."))
+            return .motion(entry.path, .damaged("The file is missing."))
         }
     }
 
@@ -507,7 +507,7 @@ public struct PackageReader: Sendable {
         }
         if MotionMember.isMember(path) {
             let id = try MotionMember.objectID(of: path)
-            return .motion(id, StoragePipeline.measure("MotionDecode") { MotionMember.load(data, for: id) })
+            return .motion(path, StoragePipeline.measure("MotionDecode") { MotionMember.load(data, for: id) })
         }
         if path.hasSuffix(".json") {
             return try StoragePipeline.measure("JSONDecode") {
@@ -609,7 +609,7 @@ extension PackageCodec.DecodedScenePayload {
     /// Both the package reader and the recovery reader restore every scene
     /// feature here. The caller selects the identity of the recovered copy.
     func snapshot(documentID: DocumentID, generation: UInt64, revision: UInt64,
-                  meshes: [MeshID: MeshHandle], motions: [ObjectID: MeshMotion], materials: [MaterialID: MaterialResource],
+                  meshes: [MeshID: MeshHandle], motions: [String: MeshMotion], materials: [MaterialID: MaterialResource],
                   paintStacks: [MaterialID: PaintStack],
                   images: [ImageID: ImageResource], clips: [ClipID: AnimationClip],
                   skeletons: [SkeletonID: SkeletonResource], renderSettings: RenderSettings,
@@ -640,6 +640,7 @@ extension PackageCodec.DecodedScenePayload {
             libraryLinks: self.libraryLinks,
             textBlocks: self.textBlocks,
             referencePictures: self.referencePictures,
+            assets: self.assets,
             drawing: self.drawing,
             shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
             compositeGraph: self.compositeGraph,
@@ -648,7 +649,10 @@ extension PackageCodec.DecodedScenePayload {
             grooms: self.grooms,
             paintStacks: paintStacks,
             physics: self.physics,
-            meshMotions: motions,
+            meshMotions: Dictionary(uniqueKeysWithValues: motionDigests.keys.compactMap { id in motions[MotionMember.path(for: id)].map { (id, $0) } }),
+            meshCaches: Dictionary(uniqueKeysWithValues: meshCacheRecords.compactMap { id, record in
+                motions[MotionMember.path(for: id, isCache: true)].map { (id, record.cache($0)) }
+            }),
             objects: self.objects,
             objectOrder: self.objectOrder,
             meshes: meshes,
@@ -669,9 +673,11 @@ extension PackageCodec.DecodedScenePayload {
 
         do {
             try snapshot.compositeGraph?.validate()
+            for cache in snapshot.meshCaches.values { try cache.validate() }
             try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
             try snapshot.validatePhysics()
+            try snapshot.checkAssets()
         } catch {
             throw StorageError.schemaValidationFailed(member: "scene.json", detail: error.localizedDescription)
         }

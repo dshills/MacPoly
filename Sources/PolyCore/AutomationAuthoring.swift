@@ -8,12 +8,16 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    /// Sets how much an IK chain counts and keeps the bones where they are.
+    public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
+    public var matchIK: IKMatch?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
-    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:]) {
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
+        self.matchIK = matchIK
         self.images = images
     }
 }

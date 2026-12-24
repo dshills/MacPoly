@@ -931,7 +931,7 @@ public enum SkinningEvaluator {
         SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
     }
 
-    static func extractRotation(_ m: simd_double4x4) -> Quatd {
+    public static func extractRotation(_ m: simd_double4x4) -> Quatd {
         let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
         let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
         let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)

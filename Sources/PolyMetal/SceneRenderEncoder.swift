@@ -18,6 +18,8 @@ public struct ViewportDrawTable: @unchecked Sendable {
     let meshHashes: [ObjectID: String]
     let previousHashes: [ObjectID: String]
     let xRay: Bool
+    /// False on the stage, where a rim shows the selection and the material keeps its own color.
+    let tinted: Bool
     private let pages: [(any MTLBuffer)?]
     private let nextID: UInt32
     private let directPicking: Bool
@@ -26,8 +28,8 @@ public struct ViewportDrawTable: @unchecked Sendable {
     var paintMaps: SurfaceMaps?
     private static let pageSize = 128
 
-    static func prepare(packet: RenderPacket, xRay: Bool, previous: Self?, cache: GPUResourceCache) -> Self {
-        if let previous, previous.packetIdentity == packet.packetIdentity, previous.xRay == xRay {
+    static func prepare(packet: RenderPacket, xRay: Bool, tinted: Bool = true, previous: Self?, cache: GPUResourceCache) -> Self {
+        if let previous, previous.packetIdentity == packet.packetIdentity, previous.xRay == xRay, previous.tinted == tinted {
             return previous
         }
         let prior = previous?.documentID == packet.documentID ? previous : nil
@@ -75,7 +77,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
         for start in stride(from: 0, to: visible.count, by: pageSize) {
             let end = min(start + pageSize, visible.count)
             let uniforms = visible[start..<end].map {
-                var uniform = SceneRenderEncoder.makeInstanceUniforms(instance: $0, includeSelectionTint: true,
+                var uniform = SceneRenderEncoder.makeInstanceUniforms(instance: $0, includeSelectionTint: tinted,
                                                                       xRay: xRay, pickMode: 0)
                 uniform.pickID = pickIDs[$0.objectID] ?? $0.pickID
                 return uniform
@@ -90,7 +92,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
         }
         return Self(packetIdentity: packet.packetIdentity, sceneIdentity: packet.sceneIdentity, documentID: packet.documentID,
                     visible: visible, pickIDs: pickIDs, packetIDs: packetIDs, meshHashes: hashes,
-                    previousHashes: cameraOnly ? [:] : (prior?.meshHashes ?? [:]), xRay: xRay, pages: pages, nextID: next, directPicking: direct)
+                    previousHashes: cameraOnly ? [:] : (prior?.meshHashes ?? [:]), xRay: xRay, tinted: tinted, pages: pages, nextID: next, directPicking: direct)
     }
 
     /// Keep speculative buffers local to this draw. Other views and pick passes
@@ -503,7 +505,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         return (frame, gpuLights, enableShadows)
     }
 
-    private static func computeDirectionalShadowMatrix(
+    static func computeDirectionalShadowMatrix(
         lightDirection: SIMD3<Double>,
         sceneBounds: BoundingBox3d,
         cameraPositionWorld: SIMD3<Double>
@@ -705,6 +707,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         forRender: Bool,
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
+        stage: StageFrame? = nil,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -741,10 +744,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
-        let hdriTex = cache.hdriTexture(for: packet.environment, images: packet.images)
+        let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
 
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
-        if !transparentBg &&
+        if let stage {
+            stage.drawBackground(encoder, pipelines: pipelines, shadow: boundShadow)
+        } else if !transparentBg &&
             frame.hdriVisibleInBackground > 0.5 &&
             frame.diagnosticMode == 0 &&
             (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced) {
@@ -813,8 +818,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
-        encoder.setRenderPipelineState(studio ? pipelines.studioPipeline :
-            (xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline))
+        let surface = stage == nil ? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
+            : pipelines.stagePipelines
+        encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
@@ -830,7 +836,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
-        if !xRay && !studio { binder.pipelines = (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline) }
+        binder.finish = stage.map { ($0.finish, packet.instances.count) }
+        if !xRay && !studio { binder.pipelines = (surface.opaque, surface.cutout) }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
@@ -845,12 +852,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let gpuMesh = mesh.gpu
 
                 encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-                let count = blendOnly ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
+                let count = blendOnly || binder.isFinished(instance) ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
                 cursor += count - 1
                 if blendOnly || prepared?.bind(index, encoder: encoder, fragment: true) != true {
                     var inst = Self.makeInstanceUniforms(
                         instance: instance,
-                        includeSelectionTint: includeSelectionTint,
+                        includeSelectionTint: includeSelectionTint && stage == nil,
                         xRay: xRay,
                         pickMode: 0
                     )
@@ -888,7 +895,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
             binder.pipelines = nil
-            encoder.setRenderPipelineState(pipelines.pbrXRayPipeline)
+            encoder.setRenderPipelineState(surface.blended)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
             let forward = packet.activeCamera.forward
@@ -986,6 +993,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         xRay: Bool,
         pixelsPerPoint: Float = 1,
         viewportTable: ViewportDrawTable? = nil,
+        stage: StageFrame? = nil,
         beforeHandles: ((any MTLRenderCommandEncoder) -> Void)? = nil
     ) {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -1011,7 +1019,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         passDesc.colorAttachments[0].storeAction = .store
         passDesc.depthAttachment.texture = depthTarget
         passDesc.depthAttachment.loadAction = .load
-        passDesc.depthAttachment.storeAction = .dontCare
+        // A settled picture is not drawn again, and its depth is needed under the next overlays.
+        passDesc.depthAttachment.storeAction = stage == nil ? .dontCare : .store
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
         encoder.label = "MacPoly.OverlaysPass"
@@ -1150,6 +1159,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     instance: activeInst,
                     selection: overlayContext.selection,
                     cameraPos: camPos,
+                    cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
                     triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
@@ -1206,7 +1216,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var topTriangles: [OverlayVertex] = []
         var topLines: [OverlayVertex] = []
         var topPoints: [OverlayVertex] = []
-        if (opts.showIcons || opts.showOutlines) && !packet.skeletons.isEmpty {
+        if (opts.showIcons || opts.showOutlines) && overlayContext.showsSkeletons && !packet.skeletons.isEmpty {
             Self.appendSkeletonOverlays(
                 lines: &topLines,
                 points: &topPoints,
@@ -1638,6 +1648,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         instance: RenderInstance,
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
+        cage: CageColors,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
@@ -1645,17 +1656,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let components = selection.components(for: instance.objectID)
         let active = selection.activeObjectID == instance.objectID ? components.active : nil
         // Color palette:
-        // - Normal cage: dark gray
+        // - Normal cage: dark gray, or what stands out from the material on the stage
         // - Seam edge: magenta #FF3B9A
         // - Sharp edge: cyan #22D3EE
         // - Selected edge/vertex/face: bright orange #FF9F0A
         // - Active element: pure white #FFFFFF
-        let normalCageColor = SIMD4<Float>(0.16, 0.17, 0.20, 0.85)
+        let normalCageColor = cage.edge
         let seamEdgeColor   = SIMD4<Float>(1.0, 59.0 / 255.0, 154.0 / 255.0, 1.0)
         let sharpEdgeColor  = SIMD4<Float>(34.0 / 255.0, 211.0 / 255.0, 238.0 / 255.0, 1.0)
         let selectedColor   = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 1.0)
         let activeColor     = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
-        let unselectedVert  = SIMD4<Float>(0.12, 0.13, 0.16, 0.92)
+        let unselectedVert  = cage.vertex
         let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 0.26)
         let activeFaceFill  = SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
 
@@ -2135,9 +2146,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         postTargetB: any MTLTexture,
         bloomHalfA: any MTLTexture,
         bloomHalfB: any MTLTexture,
-        packet: RenderPacket
+        packet: RenderPacket,
+        effects: PostProcessSettings? = nil,
+        turn: Float = 0
     ) -> any MTLTexture {
-        let pp = packet.environment.postProcess
+        let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
         let height = linearSource.height
         guard width >= 1, height >= 1 else { return linearSource }
@@ -2167,7 +2180,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             bloomIntensity: Float(pp.bloomIntensity),
             vignetteIntensity: Float(pp.vignetteIntensity),
             exposureLinear: exposureLinear,
-            blurDir: SIMD2<Float>(1, 0),
+            // Contact shading has no use for the second number but the turn of its pattern.
+            blurDir: SIMD2<Float>(1, turn),
             width: UInt32(width),
             height: UInt32(height),
             flags: flags
