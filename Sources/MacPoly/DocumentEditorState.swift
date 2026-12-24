@@ -634,8 +634,6 @@ public final class DocumentEditorState {
     }
 
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
-        // The camera may be gone after an undo.
-        if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
@@ -674,6 +672,8 @@ public final class DocumentEditorState {
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        // The camera may be gone after an undo.
+        if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         materialNodes.show(in: &evalSnapshot)
         // Paint that is not in the document yet shows on the canvas only.
         let painted = shot ? nil : paint.shown(evalSnapshot)

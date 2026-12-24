@@ -196,7 +196,7 @@ struct CameraViewfinderBar: View {
         .studioGlassPanel(cornerRadius: 10, elevated: false)
     }
 
-    private var readout: String {
+    var readout: String {
         var parts: [String] = []
         if let length = editor.currentPacket?.activeCamera.focalLengthMM { parts.append("\(Int(length.rounded())) mm") }
         if let focus = camera.optics.focus, focus.isEnabled {

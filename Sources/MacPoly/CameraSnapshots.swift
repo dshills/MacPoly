@@ -161,6 +161,25 @@ extension InterfacePicture {
         guard let lamp = state.snapshot.objects.values.first(where: { $0.name == "Coat" })?.transform.translation else { throw CheckFailure(description: "No coat") }
         try await click(lamp + [0, 0.05, 0.14], controller)
         try check(tool.focusCurve(id, in: state)?.keys.count == 2, "setting focus at another frame adds a key")
+        // The numbers above the picture follow playback, and tell the interface each time.
+        try await pause()
+        tool.setDistance(6, for: id, in: state)
+        let bar = CameraViewfinderBar(editor: state, id: id, camera: try data())
+        state.currentFrame = 0
+        var seen: Set<String> = [], told = 0
+        state.startPlayback()
+        for _ in 0..<20 {
+            let text = withObservationTracking { bar.readout } onChange: { MainActor.assumeIsolated { told += 1 } }
+            seen.insert(text)
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        state.stopPlayback()
+        print("CHECK readout while playing: \(seen.count) different, \(told) changes: \(seen.sorted().joined(separator: " | "))")
+        try check(seen.count > 4 && told > 4, "the focus distance above the picture follows playback")
+        state.currentFrame = 24
+        try await pause()
+        state.performUndo()
+        try await pause()
 
         // Moving with the view.
         let still = place()
@@ -192,6 +211,7 @@ extension InterfacePicture {
         state.setWorkspace(.model)
 
         // A drag shows every step at once and is one undo step.
+        try await pause()
         if var data = state.snapshot.objects[fresh]?.kind.cameraData {
             let before = state.history.undoCount, spot = state.currentPacket?.activeCamera
             state.cameraView.drag(true, in: state)
@@ -202,6 +222,7 @@ extension InterfacePicture {
             try check(state.history.undoCount == before && state.currentPacket?.activeCamera != spot, "a drag shows in the picture before letting go")
             state.cameraView.drag(false, in: state)
             try check(state.history.undoCount == before + 1 && state.committedSnapshot.objects[fresh]?.kind.cameraData?.optics.shiftX == 0.1, "a drag is one undo step")
+            try await pause()
             state.performUndo()
             try check(state.committedSnapshot.objects[fresh]?.kind.cameraData?.optics.shiftX == 0, "one undo takes the drag back")
         }
