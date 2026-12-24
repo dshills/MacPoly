@@ -1,6 +1,7 @@
 import AppKit
-import SwiftUI
+import PolyCore
 import PolyMCP
+import SwiftUI
 
 /// Settings, Agents: turn agents on, connect one, and see who is connected.
 struct AgentSettingsView: View {
