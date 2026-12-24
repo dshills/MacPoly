@@ -105,14 +105,14 @@ public extension GroomResource {
         let last = try validateAppend(to: mesh, count: count, length: length, radius: radius, segments: segments)
         let batch = try Self.bind(to: mesh, count: count, length: length, radius: radius, segments: segments,
             children: children, clump: clump, materialSlot: materialSlot, seed: seed &+ (last &* 0xD1342543DE82EF95))
-        if guides.isEmpty { return batch }
+        if guides.isEmpty, shape == .plain { return batch }
         var updated = guides
         updated.reserveCapacity(guides.count + count)
         for guide in batch.guides {
             updated.append(.init(id: last + guide.id, root: guide.root, points: guide.points,
                                  radius: guide.radius, density: guide.density))
         }
-        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot)
+        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot, shape: shape)
     }
 
     /// Surface hits are local to the evaluated emitter. Reject stale hits rather
@@ -133,7 +133,7 @@ public extension GroomResource {
             }
             updated.append(guide)
         }
-        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot)
+        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot, shape: shape)
     }
 
     private static func root(for hit: SurfaceHit, on mesh: MeshHandle, id: UInt64) throws -> GroomRoot {
@@ -219,13 +219,19 @@ public extension GroomResource {
             sum += hit.distance
             maximum = max(maximum, hit.distance)
         }
-        return GroomRebind(groom: try Self(guides: next, children: children, clump: clump, materialSlot: materialSlot),
+        return GroomRebind(groom: try Self(guides: next, children: children, clump: clump, materialSlot: materialSlot, shape: shape),
                            maximumDistance: maximum, meanDistance: sum / Double(guides.count))
     }
 
     func deformed(on mesh: MeshHandle, includeChildren: Bool = true) throws -> [GroomStrand] {
         let frames = try guides.map { try GroomFrame(mesh: mesh, guide: $0) }
         let copies = includeChildren ? children : 0
+        // Brushes and the solver work on the guides as they were combed.
+        func bent(_ points: [SIMD3<Double>], _ line: [SIMD3<Double>], _ strand: Int, _ id: UInt64) -> [SIMD3<Double>] {
+            guard includeChildren, shape != .plain else { return points }
+            var sampler = GroomSampler(state: id &* 0x9E37_79B9 &+ UInt64(strand) &+ 5)
+            return shape.bend(points, around: line, strand: strand, sampler: &sampler)
+        }
         var strands = [GroomStrand]()
         strands.reserveCapacity(guides.count * (copies + 1))
         for (i, guide) in guides.enumerated() {
@@ -233,7 +239,7 @@ public extension GroomResource {
             let parent = [frame.origin] + guide.points.map { frame.origin + frame.basis * SIMD3<Double>($0) }
             var sampler = GroomSampler(state: guide.id)
             if sampler.uniform() < Double(guide.density) || !includeChildren {
-                strands.append(.init(guideID: guide.id, childIndex: 0, points: parent, radius: Double(guide.radius)))
+                strands.append(.init(guideID: guide.id, childIndex: 0, points: bent(parent, parent, 0, guide.id), radius: Double(guide.radius)))
             }
             guard copies > 0 else { continue }
             // The stratified sampler emits guides in triangle order. Seek
@@ -255,7 +261,7 @@ public extension GroomResource {
                     let shift = origin - frame.origin + frame.basis * delta * weight
                     points.append(parent[j+1] + shift * (1 - Double(clump) * t))
                 }
-                strands.append(.init(guideID: guide.id, childIndex: child, points: points, radius: Double(guide.radius) * 0.7))
+                strands.append(.init(guideID: guide.id, childIndex: child, points: bent(points, parent, child, guide.id), radius: Double(guide.radius) * 0.7))
             }
         }
         return strands

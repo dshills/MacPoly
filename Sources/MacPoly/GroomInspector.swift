@@ -83,9 +83,6 @@ struct GroomInspector: View {
     let host: ObjectID
     @State private var count = 256
     @State private var distance = 0.02
-    @State private var children = 0
-    @State private var clump: Float = 0
-    @State private var slot = 0
     @State private var report = ""
     private var groom: GroomResource? { editor.snapshot.grooms[host] }
 
@@ -135,6 +132,43 @@ struct GroomInspector: View {
         }
     }
 
+    /// Settings of the finished hair. The guides stay as they were combed, so each can be changed at any time.
+    @ViewBuilder private func look(_ groom: GroomResource) -> some View {
+        amount("Extra Hairs", Double(groom.children), 0...16, { "\(Int($0.rounded()))" }) { try $0.configured(children: Int($1.rounded()), clump: $0.clump, materialSlot: $0.materialSlot) }
+        amount("Clump", Double(groom.clump)) { try $0.configured(children: $0.children, clump: Float($1), materialSlot: $0.materialSlot) }
+        shape("Curl", \.curl, groom)
+        shape("Frizz", \.frizz, groom)
+        shape("Braid", \.braid, groom)
+        if groom.shape.braid > 0, groom.children < 5 { StudioHint("A braid needs at least 5 extra hairs for each guide.") }
+        let slots = editor.snapshot.objects[host]?.kind.meshData?.materialSlots.count ?? 0
+        if slots > 1 {
+            Stepper("Material slot  \(groom.materialSlot + 1)", value: Binding(get: { Int(groom.materialSlot) }, set: { slot in
+                change { try $0.configured(children: $0.children, clump: $0.clump, materialSlot: UInt32(slot)) }
+            }), in: 0...(slots - 1))
+        }
+    }
+
+    private func shape(_ title: String, _ part: WritableKeyPath<GroomShape, Float>, _ groom: GroomResource) -> some View {
+        amount(title, Double(groom.shape[keyPath: part])) { groom, value in
+            var shape = groom.shape
+            shape[keyPath: part] = Float(value)
+            return try groom.configured(children: groom.children, clump: groom.clump, materialSlot: groom.materialSlot, shape: shape)
+        }
+    }
+
+    private func amount(_ title: String, _ value: Double, _ range: ClosedRange<Double> = 0...1, _ format: @escaping (Double) -> String = { "\(Int(($0 * 100).rounded()))%" },
+                        _ make: @escaping (GroomResource, Double) throws -> GroomResource) -> some View {
+        StudioSlider(title: title, value: value, range: range, dragging: { editor.sharing.drag($0, in: editor) }, format: format) { value in change { try make($0, value) } }
+    }
+
+    private func change(_ make: (GroomResource) throws -> GroomResource) {
+        guard let old = editor.committedSnapshot.grooms[host] else { return }
+        do {
+            let next = try make(old)
+            if next != groom { _ = editor.sharing.run(.setGroom(objectID: host, groom: next), in: editor) }
+        } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
     var body: some View {
         @Bindable var tool = editor.groomTool
         StudioSection("Hair and Fur", systemImage: "comb") {
@@ -161,13 +195,7 @@ struct GroomInspector: View {
                         }
                         Text("Drag on the surface in Object mode. Release to apply or press Esc to cancel.").font(.caption)
                     }
-                    Stepper("Children  \(children)", value: $children, in: 0...16)
-                    Slider(value: $clump, in: 0...1) { Text("Clump") }
-                    let slots = editor.snapshot.objects[host]?.kind.meshData?.materialSlots.count ?? 0
-                    if slots > 1 { Stepper("Material slot  \(slot + 1)", value: $slot, in: 0...(slots-1)) }
-                    Button("Apply strand settings") {
-                        update { _ in try groom.configured(children: children, clump: clump, materialSlot: UInt32(slot)) }
-                    }
+                    look(groom)
                     if !groom.guides.isEmpty {
                         TextField("Rebind limit (m)", value: $distance, format: .number)
                     }
@@ -203,9 +231,6 @@ struct GroomInspector: View {
                     tool.activeHost = nil
                 }
                 if groom?.guides.isEmpty != false { report = "" }
-                children = groom?.children ?? 0
-                clump = groom?.clump ?? 0
-                slot = Int(groom?.materialSlot ?? 0)
             }
         }
     }

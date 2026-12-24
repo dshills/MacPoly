@@ -56,12 +56,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case curveTools = "curve-tools.v1"
     case cameraOptics = "camera-optics.v1"
     case hairStyles = "hair-styles.v1"
+    case groomShape = "groom-shape.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .hairStyles, .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
+        case .hairStyles, .groomShape, .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
         case .modelingTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
@@ -94,6 +95,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     public var reason: String {
         switch self {
         case .hairStyles: return "Keep hairstyles adjustable."
+        case .groomShape: return "Curl, fray and braid groomed hair."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
@@ -258,6 +260,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
             }
             features.append(.grooms)
+            if snapshot.grooms.values.contains(where: { $0.shape != .plain }) { features.append(.groomShape) }
             if snapshot.grooms.values.contains(where: { $0.guides.isEmpty }) {
                 features.append(.emptyGroom)
             }

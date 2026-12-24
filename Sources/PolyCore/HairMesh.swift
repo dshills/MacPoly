@@ -135,7 +135,7 @@ public extension HairStyle {
         let built = try MeshHandle.buildFromRaw(id: meshID, positions: mesh.points.map(head.place.transformPoint), faceCornerCounts: mesh.faces.map { UInt32($0.count) },
                                                 faceVertexIndices: mesh.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: mesh.uvs, faceMaterialSlots: mesh.slots).get().mesh
         return Made(mesh: built, hasBand: mesh.slots.contains(1), triangles: mesh.faces.reduce(0) { $0 + $1.count - 2 },
-                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0022 * simd_length(head.place.transformDirection([0, 1, 0]))) : nil, place: head.place)
+                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0022 * simd_length(head.place.transformDirection([0, 1, 0])), shape: GroomShape(frizz: Float(mess) * 0.35)) : nil, place: head.place)
     }
 
     /// Several hairs through every lock, closer together toward the tip.
@@ -164,7 +164,7 @@ extension HairMesh {
 
 extension GroomResource {
     /// Hairs along given lines, rooted at the nearest places of a mesh.
-    static func hairs(on mesh: MeshHandle, lines: [[SIMD3<Double>]], radius: Double, children: Int = 5) throws -> GroomResource {
+    static func hairs(on mesh: MeshHandle, lines: [[SIMD3<Double>]], radius: Double, children: Int = 5, shape: GroomShape = .plain) throws -> GroomResource {
         let index = try mesh.makeSurfaceIndex().get(), rooted = lines.compactMap { line in line.first.flatMap { index.nearest(to: $0) }.map { ($0, line) } }
         let planted = try empty(on: mesh, children: children, clump: 0.35).planting(on: mesh, hits: rooted.map(\.0), length: 1, radius: radius, segments: 1)
         var guides = planted.guides
@@ -173,6 +173,6 @@ extension GroomResource {
             // The root sits on the skin, and the rest of the hair keeps its place.
             guides[i].points = line.indices.dropFirst().map { k in SIMD3<Float>(back * (line[k] + shift * max(0, 1 - Double(k) / 2) - frame.origin)) }
         }
-        return try GroomResource(guides: guides, children: children, clump: 0.35, materialSlot: 0)
+        return try GroomResource(guides: guides, children: children, clump: 0.35, materialSlot: 0, shape: shape)
     }
 }

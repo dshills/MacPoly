@@ -74,6 +74,6 @@ public extension GroomResource {
             }
         }
         if !changed { return self }
-        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot)
+        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot, shape: shape)
     }
 }

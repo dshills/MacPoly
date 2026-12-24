@@ -19,6 +19,9 @@ extension MCPToolRegistry {
                     "seed": S.integer("Distribution seed."),
                     "children": S.integer("Interpolated children per guide, 0 to 16."),
                     "clump": S.number("Child attraction to parent tips, 0 to 1."),
+                    "curl": S.number("0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later."),
+                    "frizz": S.number("0 smooth to 1 wild single hairs."),
+                    "braid": S.number("0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides."),
                     "materialSlot": S.integer("Zero-based emitter material slot."),
                     "maxDistance": S.number("Maximum local projection distance. Required for rebind and plant."),
                     "brush": S.string("Guide operation", enumValues: GroomBrushKind.allCases.map(\.rawValue)),
@@ -68,23 +71,26 @@ extension MCPToolRegistry {
             }
             let children = args["children"]?.intValue ?? groom?.children ?? 0
             let clump = Float(args["clump"]?.doubleValue ?? Double(groom?.clump ?? 0))
+            let now = groom?.shape ?? .plain
+            func share(_ key: String, _ old: Float) -> Float { args[key]?.doubleValue.map(Float.init) ?? old }
+            let shape = GroomShape(curl: share("curl", now.curl), frizz: share("frizz", now.frizz), braid: share("braid", now.braid))
             if action == "empty" {
                 guard args["count"] == nil || args["count"]?.intValue == 0 else {
                     throw MCPToolError(code: "GROOM_EMPTY_COUNT", message: "Use bind to create a populated layer.")
                 }
                 guard groom == nil else { throw MCPToolError(code: "GROOM_EXISTS", message: "A groom already exists. Append guides or remove the layer first.") }
-                groom = try .empty(on: mesh, children: children, clump: clump, materialSlot: slot)
+                groom = try .empty(on: mesh, children: children, clump: clump, materialSlot: slot).configured(children: children, clump: clump, materialSlot: slot, shape: shape)
             } else if action == "bind" {
                 guard groom == nil else { throw MCPToolError(code: "GROOM_EXISTS", message: "Remove or rebind the existing guides first.") }
                 groom = try .bind(to: mesh, count: Int(args["count"]?.intValue ?? 256),
                     length: args["length"]?.doubleValue ?? 0.15, radius: args["rootRadius"]?.doubleValue ?? 0.002,
                     segments: Int(args["segments"]?.intValue ?? 4), children: children, clump: clump, materialSlot: slot,
-                    seed: UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 1)))
+                    seed: UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 1))).configured(children: children, clump: clump, materialSlot: slot, shape: shape)
             } else {
                 guard let current = groom else { throw MCPToolError(code: "GROOM_NOT_FOUND", message: "Bind guides to this mesh first.") }
                 switch action {
                 case "append", "plant":
-                    guard children == current.children, clump == current.clump, slot == current.materialSlot else {
+                    guard children == current.children, clump == current.clump, slot == current.materialSlot, shape == current.shape else {
                         throw MCPToolError(code: "GROOM_SETTINGS", message: "Use configure to edit layer settings separately.")
                     }
                     let length = args["length"]?.doubleValue ?? 0.15
@@ -115,7 +121,7 @@ extension MCPToolRegistry {
                 case "inspect":
                     let strands = try current.deformed(on: mesh, includeChildren: false)
                     result["firstRoot"] = strands.first?.points.first.map { .from($0) } ?? .null
-                case "configure": groom = try current.configured(children: children, clump: clump, materialSlot: slot)
+                case "configure": groom = try current.configured(children: children, clump: clump, materialSlot: slot, shape: shape)
                 case "rebind":
                     let report = try current.rebound(to: mesh, maxDistance: args["maxDistance"]?.doubleValue ?? 0)
                     result["maximumDistance"] = .double(report.maximumDistance)
