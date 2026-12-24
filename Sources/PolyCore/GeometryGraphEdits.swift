@@ -170,7 +170,7 @@ public extension DocumentSnapshot {
         guard graph.narrowed(input).accepts(value) else {
             throw PolyCoreError.invalidOperation("The value for “\(input.name)” has the wrong type or is outside its range.")
         }
-        graph.inputValues[input.id] = value
+        graph.choose(value, for: input.id)
         var data = propertyAnimation ?? .init()
         for key in parts {
             guard let number = graph.animatedValue(key) else { continue }

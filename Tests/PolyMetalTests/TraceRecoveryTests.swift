@@ -227,7 +227,7 @@ final class TraceRecoveryTests: XCTestCase {
             try recovery.pause(after: lost, cancelled: { false })
             recovery.progress()
         }
-        XCTAssertThrowsError(try recovery.pause(after: lost, cancelled: { false })) { XCTAssertTrue($0.localizedDescription.contains("21 resets")) }
+        XCTAssertThrowsError(try recovery.pause(after: lost, cancelled: { false })) { XCTAssertTrue($0.localizedDescription.hasPrefix("The graphics chip was reset 21 times")) }
         let stuck = TraceRecovery(wait: { _ in })
         for _ in 0..<TraceRecovery.limitInARow { try stuck.pause(after: lost, cancelled: { false }) }
         XCTAssertThrowsError(try stuck.pause(after: lost, cancelled: { false }))

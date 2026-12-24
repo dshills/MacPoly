@@ -788,7 +788,8 @@ public final class CommandRegistry: @unchecked Sendable {
             ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
             ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
             ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
-            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face.")
+            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face."),
+            ("shapes.blink", "Blink by Itself", "Let the face blink about every four seconds, or stop it.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }

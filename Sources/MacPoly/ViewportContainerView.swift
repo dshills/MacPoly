@@ -253,15 +253,17 @@ struct ViewportContainerView: View {
     @ViewBuilder
     private func notice(_ text: String, _ symbol: String, help: String, action: String = "xmark",
                         dismiss: (() -> Void)? = nil) -> some View {
+        let isLong = text.count > 45
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
-            // A sentence that says what to do takes two or three lines. It must never be cut.
-            if text.count > 80 { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            // A sentence takes two or three lines. It must never be cut, also not in a small window,
+            // and it gets narrower before it pushes the view controls out of the canvas.
+            if isLong { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(idealWidth: 300, maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
             else { Text(text).monospacedDigit() }
             if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }
         .font(.system(size: 11.5, weight: .medium))
-        .padding(.horizontal, 10).padding(.vertical, text.count > 80 ? 6 : 0).frame(minHeight: 26)
+        .padding(.horizontal, 10).padding(.vertical, isLong ? 6 : 0).frame(minHeight: 26)
         .studioGlassPanel(cornerRadius: 8, elevated: false)
         if let dismiss {
             Button(action: dismiss) { label.contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityHint(help)
@@ -373,6 +375,8 @@ struct ViewportContainerView: View {
             return editorState.meshToolSummary(tool, values)
         case .budget(let budget):
             return budget.summary
+        case .volumeMesh(let session):
+            return session.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

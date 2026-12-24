@@ -220,6 +220,30 @@ extension InterfacePicture {
         _ = state.commit(.selectObjects(ids: chosen))
     }
 
+    /// Two heroes with guns, stopped while they aim. The guns were made the way the panel makes them.
+    private static func armed(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.undoManager = nil
+        var figures = [ObjectID]()
+        for gun in [HumanGun.rifle, .pistol] {
+            state.addCharacter(.hero)
+            guard let id = state.selection.activeObjectID, let rig = state.snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return try expect(false, "a figure") }
+            let made = try state.snapshot.gunCommand(GunRequest(gun, skeletonID: rig), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            try expect(state.addMoves((made.command, made.moves)), "a \(gun.rawValue) in the hand")
+            guard let aim = made.moves.first(where: { $0.motion.move == (gun == .rifle ? .rifleAim : .pistolAim) }) else { return try expect(false, "an aim") }
+            state.showClip(aim.clipID)
+            try expect(state.snapshot.objects[made.gunID]?.viewportVisible == true && state.snapshot.heldGuns(skeletonID: rig).count == 1, "the hand holds the \(gun.rawValue)")
+            figures.append(id)
+        }
+        state.stopPlayback()
+        state.updateSelection { $0.selectedObjectIDs = figures; $0.activeObjectID = figures.last }
+        state.frameSelection()
+        state.clearSelection()
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -401,7 +425,11 @@ extension InterfacePicture {
         let content = controller.window!.contentView!
         func reaches(_ x: Double, _ y: Double) -> NSView? { content.hitTest(content.superview!.convert(canvas.convert(NSPoint(x: x, y: y), to: nil), from: nil)) }
         try expect(reaches(300, 400) === canvas, "a press beside the panel reaches the canvas")
-        for x in [150.0, 250, 440] { try expect(reaches(x, 70) != nil && reaches(x, 70) !== canvas, "a press on the panel at \(x) reaches the panel") }
+        // The panel moves down when the Select tool shows its own panel, so look for its top edge first.
+        guard let top = stride(from: 60.0, through: 300, by: 1).first(where: { reaches(440, $0) !== canvas }) else { throw CheckFailure(description: "Check failed: the panel is on the canvas") }
+        for y in [top + 20, top + 35, top + 50] { for x in [150.0, 250, 440] {
+            try expect(reaches(x, y) != nil && reaches(x, y) !== canvas, "a press on the panel at \(x), \(y) reaches the panel")
+        } }
         try await gesture([NSPoint(x: 30, y: 60), NSPoint(x: canvas.bounds.width - 30, y: canvas.bounds.height - 30)], canvas)
         try expect(state.rig.bones.count == state.snapshot.skeletons[rigID]!.joints.count, "a box selects bones")
 
@@ -804,6 +832,7 @@ extension InterfacePicture {
                     try deletedCharacter(controller.macPolyDocument.editorState)
                 },
                 InterfacePicture("character-select" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 1500) { try await selectWhilePlaying($0) },
+                InterfacePicture("character-guns" + end, size: size, appearance: look, settle: 2500) { try await armed($0) },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }

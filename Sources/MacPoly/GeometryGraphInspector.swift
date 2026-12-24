@@ -56,13 +56,14 @@ struct GeometryGraphInspector: View {
                     return
                 }
                 var next = graph
-                next.inputValues[input.id] = graph.clamped(value, for: input)
+                next.choose(graph.clamped(value, for: input), for: input.id)
                 editor.changeGeometryGraph(next, for: object.id, moving: moving)
             }
             if keyed { Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(.tint).accessibilityLabel("Keyed") }
             Spacer(minLength: 0)
+            GeometryPaletteMenu(input: input, graph: graph, objectID: object.id, editor: editor)
             Menu {
-                Button("Reset to Default") { change(graph) { $0.inputValues[input.id] = nil } }.disabled(!chosen)
+                Button("Reset to Default") { change(graph) { $0.choose(nil, for: input.id) } }.disabled(!chosen)
                 let keys = GeometryNodeGraph.animationKeys(of: input)
                 Button(keys.isEmpty ? "Cannot Be Keyed" : "Add Key at Frame \(editor.currentFrame)") { editor.keyGeometryInput(input, value: value, of: object.id) }
                     .disabled(keys.isEmpty)
