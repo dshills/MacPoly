@@ -94,7 +94,7 @@ public struct AssetExtract: Sendable {
         try next.validateLibraryClosure()
         self.target = target
         self.name = name
-        self.snapshot = next
+        self.snapshot = try RealMaterialLibrary.finish(next)
         self.root = root
         self.holder = holder
     }

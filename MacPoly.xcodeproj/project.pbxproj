@@ -630,6 +630,7 @@
 		5C6DC821063B690DCC274663 /* WindmillBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2CE600B092BA00D2A78B2A /* WindmillBuilder.swift */; };
 		5C77FAF5F07438240BC9441A /* AssetPoseNodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADA71B6B2B8566C7707012E /* AssetPoseNodeTests.swift */; };
 		5C9FD91174583D5EDF7EC9A0 /* AutomationMCPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9744D73B09997A6A20A7709 /* AutomationMCPTests.swift */; };
+		5CB758171A70B71CDE1EADD1 /* pg_jpeg.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F0D98CB720D319F4EEF0AC6E /* pg_jpeg.cpp */; };
 		5CC56029B66310686864945D /* SettingCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A5EA86B0A72B7670274C43 /* SettingCheckTests.swift */; };
 		5D0D9A39B01E19E2CBB59F4E /* MeshShortestPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7DD783F897123D9D429B59B /* MeshShortestPath.swift */; };
 		5D1AA8817C45DDED60E55F1B /* ShaderPassStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D87DF01836E5973B816296B /* ShaderPassStorageTests.swift */; };
@@ -3895,6 +3896,7 @@
 		F088641C14CE6A90CFC76887 /* RecoveryDialogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryDialogView.swift; sourceTree = "<group>"; };
 		F0A26587B71FD89ED3DFF213 /* USDExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USDExchangeTests.swift; sourceTree = "<group>"; };
 		F0C902854BC2B311DF1838AC /* TriangleDeformationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriangleDeformationTests.swift; sourceTree = "<group>"; };
+		F0D98CB720D319F4EEF0AC6E /* pg_jpeg.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_jpeg.cpp; sourceTree = "<group>"; };
 		F0DC468D12D3A3E7D7369703 /* ModifierPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierPicker.swift; sourceTree = "<group>"; };
 		F14486F67D4203510DEDEC2C /* BlendSurfacePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendSurfacePlan.swift; sourceTree = "<group>"; };
 		F14992729B7F3EF67BBCD27B /* motion.usda */ = {isa = PBXFileReference; path = motion.usda; sourceTree = "<group>"; };
@@ -5035,6 +5037,7 @@
 				2B1B3A8615D06FD7566C5A95 /* pg_folds.hpp */,
 				09F9D3F2470358ED714C0D5B /* pg_gas.cpp */,
 				6736E85348D19CD65FE699D0 /* pg_grid_fill.cpp */,
+				F0D98CB720D319F4EEF0AC6E /* pg_jpeg.cpp */,
 				9C5B2DB42344D87E34A1397B /* pg_lattice.cpp */,
 				8AC232E43F256196E6A08D8F /* pg_math.hpp */,
 				294C5257FA17B31AEFF4BF33 /* pg_mesh_core.cpp */,
@@ -8037,6 +8040,7 @@
 				C40F8006EFCF71845B2A44CB /* pg_folds.cpp in Sources */,
 				FC9AB991D7279784A3A9754C /* pg_gas.cpp in Sources */,
 				EF8A4FB1022CD0F53BF1A570 /* pg_grid_fill.cpp in Sources */,
+				5CB758171A70B71CDE1EADD1 /* pg_jpeg.cpp in Sources */,
 				945A0BECB86298FC54D8FA2D /* pg_lattice.cpp in Sources */,
 				D7D50BAB2DFF544B09141C96 /* pg_mesh_core.cpp in Sources */,
 				BE201FD454D5C1652E03964F /* pg_mesh_layers.cpp in Sources */,

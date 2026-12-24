@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
-import ImageIO
 import PolyGeometry
-import UniformTypeIdentifiers
 
 /// The materials that come with MacPoly. Every picture is drawn from arithmetic
 /// by the kernel, at true size, so nothing here comes from a photo or a pack.
@@ -42,13 +40,14 @@ public struct RealMaterial: Sendable, Identifiable {
     }
 
     /// Draws the pictures and returns a finished material that uses them.
-    public func make(pixels wanted: Int? = nil, quality: Double = 0.88) throws -> (material: MaterialResource, images: [ImageResource]) {
-        let made = try draw(pixels: wanted, quality: quality, picture: nil)
+    public func make(pixels wanted: Int? = nil, quality: Double = 92) throws -> (material: MaterialResource, images: [ImageResource]) {
+        let made = try draw(pixels: wanted, quality: quality)
         return (made.material, made.images)
     }
 
-    /// Also draws a picture of the material on a ball, for the library.
-    func draw(pixels wanted: Int?, quality: Double, picture: Int?) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
+    /// `picture` also draws the material on a ball that many pixels wide, for the library.
+    /// `sketch` keeps small copies that are at most that wide.
+    func draw(pixels wanted: Int?, quality: Double, picture: Int? = nil, sketch: Int? = nil) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
         let index = try (0..<pg_synth_count()).first { index in
             var info = PGSynthInfo()
             guard pg_synth_info(index, &info) == PG_OK, let name = info.name else { return false }
@@ -62,7 +61,9 @@ public struct RealMaterial: Sendable, Identifiable {
             throw PolyCoreError.invalidOperation("Could not draw ‘\(name)’.")
         }
         func image(_ part: String, _ pixels: [UInt8], _ n: Int) throws -> ImageResource {
-            ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
+            var pixels = pixels, n = n
+            while let sketch, n > sketch, n.isMultiple(of: 2) { (pixels, n) = (Self.halved(pixels, size: n), n / 2) }
+            return ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
                           width: n, height: n, encodedBytes: try Self.jpeg(pixels, size: n, quality: quality))
         }
         // Shine changes slowly beside color and relief. Half the width looks the same and saves a fifth of the library.
@@ -102,7 +103,7 @@ public struct RealMaterial: Sendable, Identifiable {
         } } }
         guard status == PG_OK else { throw PolyCoreError.invalidOperation("Could not draw a picture of ‘\(name)’.") }
         return ImageResource(id: ImageID(Self.identity("picture:\(id)")), name: "\(name) Picture", format: .jpeg, width: size, height: size,
-                             encodedBytes: try Self.jpeg(out, size: size, quality: 0.9))
+                             encodedBytes: try Self.jpeg(out, size: size, quality: 92))
     }
 
     private static func halved(_ pixels: [UInt8], size: Int) -> [UInt8] {
@@ -123,20 +124,12 @@ public struct RealMaterial: Sendable, Identifiable {
     }
 
     private static func jpeg(_ pixels: [UInt8], size: Int, quality: Double) throws -> Data {
-        // Color and data pictures both carry the sRGB tag. It only labels the bytes, which stay as drawn.
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4, space: space,
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
-                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
-            throw PolyCoreError.invalidOperation("Could not prepare a material picture.")
-        }
-        let data = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+        var file = PGByteBuffer()
+        defer { pg_byte_buffer_free(&file) }
+        guard pixels.count == size * size * 4, pg_jpeg_write(pixels, UInt32(size), UInt32(size), Float(quality), &file) == PG_OK, let data = file.data else {
             throw PolyCoreError.invalidOperation("Could not write a material picture.")
         }
-        CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        guard CGImageDestinationFinalize(writer) else { throw PolyCoreError.invalidOperation("Could not write a material picture.") }
-        return data as Data
+        return Data(bytes: data, count: file.size)
     }
 }
 

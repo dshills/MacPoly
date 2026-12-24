@@ -1798,6 +1798,10 @@ typedef struct PGSynthBall {
 // Draws the pictures on a ball, for a library picture. RGBA8, size x size.
 PGStatus pg_synth_ball(const PGSynthBall* surface, uint32_t size, uint8_t* out);
 
+// Writes RGBA8 pixels as a JPEG file with every channel at full sharpness. Quality goes from 1 to 100.
+// Free the result with pg_byte_buffer_free.
+PGStatus pg_jpeg_write(const uint8_t* rgba, uint32_t width, uint32_t height, float quality, PGByteBuffer* out);
+
 // ============================================================================
 // Edit tools that return everything in one result
 // ============================================================================

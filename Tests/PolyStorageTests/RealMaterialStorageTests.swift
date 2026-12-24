@@ -1,3 +1,4 @@
+import ImageIO
 import PolyCore
 import PolyGeometry
 @testable import PolyStorage
@@ -72,6 +73,61 @@ final class RealMaterialStorageTests: XCTestCase {
         XCTAssertEqual(back.materials.count, RealMaterial.all.filter { $0.family == "Ceramic" }.count)
         XCTAssertTrue(back.materials.values.allSatisfy { $0.realSize != nil })
         XCTAssertTrue(back.assets.allSatisfy { $0.previewID.map { back.images[$0]?.width == 384 } == true })
+    }
+
+    func testLibrariesCarrySmallPicturesAndUsedMaterialsGetFullOnes() throws {
+        let library = try RealMaterialLibrary.project("Fabric"), velvet = try XCTUnwrap(RealMaterial.all.first { $0.id == "velvet" })
+        let used = library.materials.values.reduce(into: Set<ImageID>()) { $0.formUnion($1.referencedImageIDs) }
+        XCTAssertTrue(used.allSatisfy { library.images[$0].map { $0.width <= 256 } == true })
+        XCTAssertLessThan(library.images.values.reduce(0) { $0 + $1.encodedBytes.count }, 3_000_000)
+        let scene = DocumentSnapshot.makeDefault(), box = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        func use(_ method: AssetMethod, in scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, material: MaterialResource) {
+            let made = try AssetImport(.material(velvet.materialID), from: library, path: "Fabric", method: method, into: scene, slot: .init(objectID: box, index: 0))
+            let after = try DocumentReducer.apply(command: made.command, to: scene, selection: SelectionState()).get().snapshot
+            return (after, try XCTUnwrap(after.materials[XCTUnwrap(made.materialID)]))
+        }
+        for method in AssetMethod.allCases {
+            let got = try use(method, in: scene), images = got.material.referencedImageIDs.compactMap { got.scene.images[$0] }
+            XCTAssertEqual(images.map(\.width).sorted(), [1024, 2048, 2048], "\(method)")
+        }
+        // The same material again brings nothing new.
+        let once = try use(.reuse, in: scene).scene, twice = try use(.reuse, in: once).scene
+        XCTAssertEqual(once.images.count, twice.images.count)
+        XCTAssertEqual(once.materials.count, twice.materials.count)
+        // Everything of a library at once has full pictures too.
+        let ceramic = try RealMaterialLibrary.project("Ceramic")
+        let command = try LibraryService.prepare(.append, source: ceramic, path: "Ceramic", destination: scene).command()
+        let all = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
+        for material in all.materials.values where material.realSize != nil {
+            for id in material.referencedImageIDs { XCTAssertGreaterThanOrEqual(all.images[id]?.width ?? 0, 512, material.name) }
+        }
+    }
+
+    /// The system reads what the kernel writes, and every channel stays sharp.
+    func testPicturesAreWrittenSharply() throws {
+        for (width, height) in [(64, 64), (61, 35), (1, 1), (300, 9)] {
+            var pixels = [UInt8](repeating: 255, count: width * height * 4)
+            for y in 0..<height { for x in 0..<width {
+                let i = (y * width + x) * 4
+                // Single columns of red and rows of blue, which files with half the color blur together.
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = (x % 2 == 0 ? 160 : 96, 128, y % 2 == 0 ? 160 : 96)
+            } }
+            var file = PGByteBuffer()
+            defer { pg_byte_buffer_free(&file) }
+            XCTAssertEqual(pg_jpeg_write(pixels, UInt32(width), UInt32(height), 95, &file), PG_OK)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(Data(bytes: XCTUnwrap(file.data), count: file.size) as CFData, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            XCTAssertEqual([image.width, image.height], [width, height])
+            var back = [UInt8](repeating: 0, count: pixels.count)
+            let context = try XCTUnwrap(CGContext(data: &back, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                                  space: XCTUnwrap(image.colorSpace), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let worst = zip(pixels, back).enumerated().filter { $0.offset % 4 < 3 }.map { abs(Int($0.element.0) - Int($0.element.1)) }.max() ?? 0
+            XCTAssertLessThanOrEqual(worst, 14, "\(width) x \(height)")
+        }
+        var file = PGByteBuffer()
+        XCTAssertEqual(pg_jpeg_write([0, 0, 0, 0], 0, 1, 90, &file), PG_ERR_INVALID_ARGUMENT)
+        XCTAssertEqual(pg_jpeg_write([0, 0, 0, 0], 1, 1, 0, &file), PG_ERR_INVALID_ARGUMENT)
     }
 
     func testWeatherIsKeptAndNeedsTheNewReader() throws {
