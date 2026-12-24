@@ -192,6 +192,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { hairApart = Apart(newValue) }
     }
     private var hairApart: Apart<HairStyle>
+    /// The settings that made this piece of clothing, so that it can be fitted again. Nil on everything else.
+    public var garment: Garment? {
+        get { garmentApart.value }
+        set { garmentApart = Apart(newValue) }
+    }
+    private var garmentApart: Apart<Garment>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -209,7 +215,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         surfaceWear: SurfaceWear? = nil,
         physics: ObjectPhysics? = nil,
         volume: SceneVolume? = nil,
-        hair: HairStyle? = nil
+        hair: HairStyle? = nil,
+        garment: Garment? = nil
     ) {
         self.id = id
         self.name = name
@@ -227,11 +234,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
         self.hairApart = Apart(hair)
+        self.garmentApart = Apart(garment)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume, hair
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume, hair, garment
     }
 
     public init(from decoder: any Decoder) throws {
@@ -252,6 +260,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
+        garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -272,6 +281,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(physics, forKey: .physics)
         try c.encodeIfPresent(volume, forKey: .volume)
         try c.encodeIfPresent(hair, forKey: .hair)
+        try c.encodeIfPresent(garment, forKey: .garment)
     }
 }
 
@@ -1071,6 +1081,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let hair = o.hair {
                 feedTag("hairStyle")
                 if let data = try? LibraryCoding.data(hair) { hasher.update(data: data) }
+            }
+
+            if let garment = o.garment {
+                feedTag("garment")
+                if let data = try? LibraryCoding.data(garment) { hasher.update(data: data) }
             }
 
             switch o.kind {

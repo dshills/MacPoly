@@ -1438,7 +1438,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "hair"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "hair", "garment"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1543,6 +1543,7 @@ public enum PackageCodec {
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
+            if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -2250,6 +2251,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed hair settings on \(oName).")
                 }
             }
+            let garment = try oObj["garment"].map { value in
+                do {
+                    let garment = try JSONDecoder().decode(Garment.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard garment.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Clothing settings out of range.") }
+                    return garment
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2267,7 +2279,8 @@ public enum PackageCodec {
                 surfaceWear: surfaceWear,
                 physics: physics,
                 volume: volume,
-                hair: hair
+                hair: hair,
+                garment: garment
             )
             objectOrder.append(oid)
 

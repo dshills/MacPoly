@@ -1,0 +1,85 @@
+import Foundation
+import simd
+
+public extension DocumentSnapshot {
+    /// The clothes that follow the same armature as this figure, from the innermost to the outermost.
+    func garments(on id: ObjectID) -> [ObjectID] {
+        guard let rig = objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return [] }
+        return objectOrder.filter { objects[$0]?.garment != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+            .sorted { objects[$0]!.garment!.kind.layer < objects[$1]!.garment!.kind.layer }
+    }
+
+    /// The figure that wears this piece.
+    func wearer(ofGarment id: ObjectID) -> ObjectID? {
+        guard objects[id]?.garment != nil, let rig = objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return nil }
+        return wearer(following: rig)
+    }
+
+    /// Dresses a figure in exactly these pieces, in one undo step. A piece of a kind that it wears already takes the place of the old one,
+    /// everything else comes off. The body under the clothes is left out, and comes back when they do.
+    func dressCommand(_ pieces: [Garment], on wearer: ObjectID, label: String? = nil) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
+        guard let figure = objects[wearer], let data = figure.kind.meshData, let body = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to dress.") }
+        guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
+            throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")
+        }
+        guard Set(pieces.map(\.kind)).count == pieces.count else { throw PolyCoreError.invalidOperation("Choose each piece of clothing once.") }
+        let form = try FittingBody(body, binding: binding, rig: rig, world: matrix(of: wearer, asSeenBy: rig))
+        let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
+        var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), covered = Set<UInt64>(), worn = [FittedGarment]()
+        let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
+        if !gone.isEmpty { commands.append(.deleteObjects(objectIDs: gone, keepChildren: true)) }
+        var names = Set(objects.values.filter { !gone.contains($0.id) }.map { $0.name.lowercased() })
+        for piece in pieces.sorted(by: { $0.kind.layer < $1.kind.layer }) {
+            let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
+            let fit = try piece.fitted(to: form, over: worn)
+            worn.append(fit)
+            covered.formUnion(fit.covered)
+            let mesh = try fit.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: body.faceCount > 4000)
+            var slots = before?.kind.meshData?.materialSlots ?? []
+            for (i, color) in [piece.color, piece.trim].enumerated() {
+                let tint = SIMD4(color.x, color.y, color.z, 1)
+                if slots.indices.contains(i), var known = slots[i].flatMap({ materials[$0] }) {
+                    guard known.baseColorFactor != tint else { continue }
+                    known.baseColorFactor = tint
+                    commands.append(.updateMaterial(material: known))
+                } else {
+                    let new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    commands.append(.createMaterial(material: new))
+                    if slots.indices.contains(i) { slots[i] = new.id } else { slots.append(new.id) }
+                }
+            }
+            if before != nil {
+                commands.append(.replaceMesh(meshID: mesh.meshID, newMesh: mesh, label: "Fit Clothes"))
+                if slots != before?.kind.meshData?.materialSlots { for (i, slot) in slots.enumerated() { commands.append(.assignMaterial(objectID: id, slotIndex: i, materialID: slot)) } }
+            } else {
+                let name = names.contains(title.lowercased()) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0.lowercased()) } ?? title : title
+                names.insert(name.lowercased())
+                // It hangs from the figure, so that it goes along when the figure is moved, copied or deleted.
+                commands.append(.addObject(object: SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots))), mesh: mesh, meshName: name))
+            }
+            let pulls = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), fit.pulls))
+            commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
+            result.append((piece.kind, id, fit.faces.reduce(0) { $0 + $1.count - 2 }))
+        }
+        commands += hiding(covered, on: wearer, data)
+        return (.batch(commands: commands, label: label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")), result)
+    }
+
+    /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.
+    private func hiding(_ points: Set<UInt64>, on id: ObjectID, _ data: MeshObjectData) -> [DocumentCommand] {
+        let title = "Under Clothes"
+        let known = data.modifiers.first { modifier in
+            guard case .hide? = modifier.kind.shaping, case .group(let group)? = modifier.reach?.source else { return false }
+            return data.vertexGroups.contains { $0.id == group && $0.name == title }
+        }
+        var groups = data.vertexGroups, group = VertexGroup(name: title)
+        if let known, case .group(let at)? = known.reach?.source, let old = groups.first(where: { $0.id == at }) { group = old }
+        group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) }))
+        groups.removeAll { $0.id == group.id }
+        guard !points.isEmpty else {
+            return known.map { [.removeModifier(objectID: id, modifierID: $0.id), .setVertexGroups(objectID: id, groups: groups)] } ?? []
+        }
+        let set = DocumentCommand.setVertexGroups(objectID: id, groups: groups + [group])
+        return known != nil ? [set] : [set, .addModifier(objectID: id, modifier: ModifierSpec(name: title, kind: .shape(.hide), reach: .init(.group(group.id))), index: 0)]
+    }
+}
