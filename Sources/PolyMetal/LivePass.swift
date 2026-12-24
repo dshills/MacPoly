@@ -40,16 +40,22 @@ final class LivePass: Sendable {
     }
 
     /// Call before the buffer is committed.
-    func track(band buffer: any MTLCommandBuffer) { track(buffer, isBand: true) }
+    func track(band buffer: any MTLCommandBuffer) {
+        state.withLock { $0.open += 1 }
+        watch(buffer, isBand: true)
+    }
 
     /// The frame is the last buffer of its pass. `done` runs once, off the main thread, in the order of the frames.
     func track(frame buffer: any MTLCommandBuffer, done: @escaping @Sendable (Outcome) -> Void) {
-        state.withLock { $0.done = done }
-        track(buffer, isBand: false)
+        // In one step. Otherwise the last band could finish in between and end the pass before its frame.
+        state.withLock { state in
+            state.open += 1
+            state.done = done
+        }
+        watch(buffer, isBand: false)
     }
 
-    private func track(_ buffer: any MTLCommandBuffer, isBand: Bool) {
-        state.withLock { $0.open += 1 }
+    private func watch(_ buffer: any MTLCommandBuffer, isBand: Bool) {
         buffer.addCompletedHandler { [self] buffer in
             let simulated = simulatedFailure?(buffer)
             var failure: TraceBatchFailure?
