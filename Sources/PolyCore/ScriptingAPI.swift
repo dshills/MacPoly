@@ -133,7 +133,7 @@ public enum ScriptingAPI {
               returns: "total:integer! objects:records!"),
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
-        .init("object.add", .edit, "Adds a basic shape.",
+        .init("object.add", .edit, "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.",
               "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
@@ -260,10 +260,10 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
-        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.",
-              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
+              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
-              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -292,7 +292,7 @@ public enum ScriptingAPI {
         .init("extrude", on: "face", "Pulls faces out or pushes them in.", "distance:number! individual:flag"),
         .init("fill", on: "edge", "Closes an open border with a face."),
         .init("flipNormals", on: "face", "Turns faces inside out."),
-        .init("inset", on: "face", "Makes smaller faces inside faces.", "thickness:number! depth:number"),
+        .init("inset", on: "face", "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.", "thickness:number! depth:number individual:flag"),
         .init("loopCut", on: "edge", "Adds rings of edges across a strip of faces.", "count:integer slide:number"),
         .init("markSeam", on: "edge", "Marks edges as seams for unwrapping."),
         .init("markSharp", on: "edge", "Marks edges as sharp."),
@@ -379,9 +379,9 @@ public enum ScriptingAPI {
 
     static let combineSettings = Field.list("""
         size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
-        sharePlaces:flag keepMaps:flag
+        sharePlaces:flag keepMaps:flag trim:flag cut:flag
         """)
-    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag")
+    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag trim:flag cut:flag")
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
     static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
@@ -397,12 +397,13 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
-    private static let types: [String: String] = [
+    static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
         "integers": "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.", "flag": "true or false.",
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
-        "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
+        "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
+        "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
         "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
@@ -455,7 +456,7 @@ public enum ScriptingAPI {
                 throw ScriptError(.unknownCommand, "There is no command '\(name.prefix(64))' in this version of MacPoly.", command: index)
             }
             if let permission, !granted.contains(permission) {
-                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue).", command: index)
+                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue). Add it to the permissions the script asks for.", command: index)
             }
         }
     }

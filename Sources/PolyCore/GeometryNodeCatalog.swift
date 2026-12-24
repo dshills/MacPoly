@@ -50,7 +50,7 @@ public extension GeometryNodeKind {
         case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints,
              .curveToMesh, .meshEdgesToCurve, .objectInfo, .collectionInfo, .setPosition, .deleteGeometry,
              .separateGeometry, .switchGeometry, .translateInstances, .rotateInstances, .scaleInstances,
-             .boundingBox, .convexHull, .triangulate, .flipFaces, .shadeSmooth: true
+             .boundingBox, .convexHull, .triangulate, .flipFaces, .shadeSmooth, .storeValue, .storeOnPoints, .storeOnCurve: true
         default: false
         }
     }
@@ -101,6 +101,9 @@ public extension GeometryNodeKind {
         case .triangulate: "Triangulate"
         case .flipFaces: "Flip Faces"
         case .shadeSmooth: "Shade Smooth"
+        case .storeValue: "Store Value"
+        case .storeOnPoints: "Store Value on Points"
+        case .storeOnCurve: "Store Value on Curve"
         case .group: "Group"
         }
     }
@@ -111,13 +114,13 @@ public extension GeometryNodeKind {
         case .groupInput, .groupOutput, .group: nil
         case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus: .shapes
         case .curveSpline, .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
-             .curveToPoints, .curveToMesh, .meshEdgesToCurve: .curves
+             .curveToPoints, .curveToMesh, .meshEdgesToCurve, .storeOnCurve: .curves
         case .objectInfo, .collectionInfo: .scene
         case .transform, .setPositionNoise, .setPosition, .extrudeMesh, .mergeByDistance, .subdivide, .hairStrands,
-             .triangulate, .flipFaces, .shadeSmooth, .setMaterial, .boundingBox, .convexHull: .edit
+             .triangulate, .flipFaces, .shadeSmooth, .setMaterial, .boundingBox, .convexHull, .storeValue: .edit
         case .deleteGeometry, .separateGeometry: .select
         case .distributePointsOnFaces, .instanceOnPoints, .realizeInstances, .translateInstances, .rotateInstances,
-             .scaleInstances: .points
+             .scaleInstances, .storeOnPoints: .points
         case .joinGeometry, .booleanOp, .switchGeometry: .utility
         }
     }
@@ -165,6 +168,9 @@ public extension GeometryNodeKind {
         case .triangulate: "Splits every face into triangles."
         case .flipFaces: "Turns the selected faces around."
         case .shadeSmooth: "Shades the selected faces smooth or flat."
+        case .storeValue: "Gives points, faces or copies a named value that later nodes can read."
+        case .storeOnPoints: "Gives scattered points a named value. Copies placed on them keep it."
+        case .storeOnCurve: "Gives places along a curve a named value. A tube or points made from the curve keep it."
         case .group: "Several nodes as one, with settings of their own."
         }
     }
@@ -178,6 +184,7 @@ public extension GeometryNodeKind {
         case .extrudeMesh: ["selection": .bool, "distance": .float]
         case .deleteGeometry, .separateGeometry, .meshEdgesToCurve, .flipFaces, .shadeSmooth: ["selection": .bool]
         case .setCurveRadius: ["selection": .bool, "radius": .float]
+        case .storeValue, .storeOnPoints, .storeOnCurve: ["selection": .bool, "value": .float]
         case .translateInstances: ["selection": .bool, "translation": .vec3]
         case .rotateInstances: ["selection": .bool, "rotation": .vec3]
         case .scaleInstances: ["selection": .bool, "scale": .float]
@@ -294,6 +301,8 @@ public extension GeometryNodeKind {
                     P("local", "About Its Own Axes", .bool(true), help: "Turn this off to turn about the object's axes.")]
         case .scaleInstances: return [P("scale", "Scale", .vec3(SIMD3(1, 1, 1)), far)]
         case .shadeSmooth: return [P("smooth", "Smooth", .bool(true))]
+        case .storeValue: return GeometryStoredValue.settings
+        case .storeOnPoints, .storeOnCurve: return GeometryStoredValue.settings.filter { $0.key == "name" || $0.key == "value" }
         case .group: return []
         }
     }
@@ -312,6 +321,7 @@ extension GeometryNode {
             }
             try setting.check(value, on: name)
         }
+        if kind.storesValue { try GeometryStoredValue.check(self) }
     }
 
     /// The stored value, or the default when a key is missing.

@@ -112,7 +112,7 @@ extension DocumentEditorState {
 
     var selectionSetBlock: String? {
         if hasActivePreview { return "Apply or cancel the preview before using selection sets." }
-        if workspace == .render { return "Leave Render Studio to use selection sets." }
+        if workspace == .render { return "Leave the Render stage to use selection sets." }
         if isTexturePaintModeEnabled { return "Leave texture paint mode to use selection sets." }
         if selection.mode != .object { return "Switch to Object Mode to use selection sets." }
         return nil

@@ -29,9 +29,10 @@ public enum ScriptReport {
     /// cause last. The others name it first, but compilers can put warnings before it.
     public static func line(in output: String, file: String) -> Int? {
         let name = NSRegularExpression.escapedPattern(for: file)
+        // MacPoly's own library has a script.py, too, and it is often where an error comes up.
         let python = file.hasSuffix(".py")
         let place = #"(?:^|[/\s])\#(name):(\d{1,7})"#
-        for pattern in python ? [#"File "[^"\n]*\#(name)", line (\d{1,7})"#] : [place + #":\d+: (?:fatal )?error"#, place] {
+        for pattern in python ? [#"File "(?![^"\n]*/Python/macpoly/)(?:[^"\n]*/)?\#(name)", line (\d{1,7})"#] : [place + #":\d+: (?:fatal )?error"#, place] {
             guard let search = try? NSRegularExpression(pattern: pattern, options: .anchorsMatchLines) else { return nil }
             let matches = search.matches(in: output, range: NSRange(output.startIndex..., in: output))
             if let match = python ? matches.last : matches.first, let range = Range(match.range(at: 1), in: output) { return Int(output[range]) }

@@ -95,7 +95,7 @@ type ObjectAddResult struct {
 	MeshID string `json:"meshID"`
 }
 
-// ObjectAdd: Adds a basic shape.
+// ObjectAdd: Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
 func (s *Scene) ObjectAdd(fields ObjectAddFields) (ObjectAddResult, error) {
 	var result ObjectAddResult
 	err := s.Command("object.add", fields, &result)
@@ -1378,12 +1378,13 @@ type TexturesCombineFields struct {
 
 // TexturesCombineResult is what textures.combine returns.
 type TexturesCombineResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1400,9 +1401,10 @@ type TexturesBakeFields struct {
 
 // TexturesBakeResult is what textures.bake returns.
 type TexturesBakeResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
 // TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
@@ -1580,7 +1582,7 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
-// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.
+// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
 	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape})
@@ -2027,11 +2029,12 @@ func (m Mesh) FlipNormals(parts Parts) error {
 
 // InsetSettings are for Mesh.Inset.
 type InsetSettings struct {
-	Thickness float64  `json:"thickness"`
-	Depth     *float64 `json:"depth,omitempty"`
+	Thickness  float64  `json:"thickness"`
+	Depth      *float64 `json:"depth,omitempty"`
+	Individual *bool    `json:"individual,omitempty"`
 }
 
-// Inset: Makes smaller faces inside faces.
+// Inset: Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 func (m Mesh) Inset(parts Parts, settings InsetSettings) error {
 	return m.edit(parts, "inset", settings)
 }

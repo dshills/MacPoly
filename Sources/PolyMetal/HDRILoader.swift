@@ -590,6 +590,11 @@ public enum HDRILoader {
         return sx * sy
     }
 
+    /// One direction of a built-in sky, without rotation.
+    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>) -> SIMD3<Float> {
+        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction)), .zero)
+    }
+
     private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>) -> SIMD3<Float> {
         let y = dir.y
 

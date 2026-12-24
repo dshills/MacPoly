@@ -46,13 +46,13 @@ final class SceneListDrag {
         return found
     }
 
-    func begin(_ items: [SceneListItem]) -> NSItemProvider {
+    func begin(_ items: [SceneListItem]) {
         clear()
         self.items = items
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { done in done(Data(), nil); return nil }
-        return provider
     }
+
+    /// The rows were let go where nothing takes them.
+    func cancel() { clear() }
 
     /// The upper and lower edge of a row put things beside it, the middle puts them inside.
     func place(over row: Row, at y: CGFloat, height: CGFloat) -> SceneListPlace {
@@ -175,6 +175,9 @@ final class SceneListDrag {
     }
 
     #if DEBUG
+    /// What a drop on New Collection does, for checks off screen, where no drag of the system reaches the button.
+    @ObservationIgnored var dropOnNewCollection: (@MainActor () -> Bool)?
+
     /// For pictures of the interface.
     func show(_ items: [SceneListItem], at place: SceneListPlace, in scene: DocumentSnapshot) {
         (self.items, self.place, problem) = (items, place, nil)
@@ -183,31 +186,17 @@ final class SceneListDrag {
     #endif
 }
 
-/// Lets a row be dragged and take others in.
+/// Lets a row take others in. SceneListHandle lets it be dragged.
 struct SceneListRowDrag: ViewModifier {
     let editor: DocumentEditorState
     let drag: SceneListDrag
     let row: SceneListDrag.Row
-    let title: String
-    let symbol: String
-    let canMove: Bool
-    /// Called when the drag starts.
-    let items: () -> [SceneListItem]
     let open: @MainActor () -> Void
     @State private var height: CGFloat = 26
     @Environment(\.studioColors) private var colors
 
     func body(content: Content) -> some View {
-        Group {
-            if canMove {
-                content.onDrag { drag.begin(items()) } preview: {
-                    let count = items().count
-                    Label(count > 1 ? "\(count) rows" : title, systemImage: count > 1 ? "square.stack" : symbol)
-                        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.regularMaterial, in: Capsule())
-                }
-            } else { content }
-        }
+        content
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -263,11 +252,20 @@ struct SceneListGroupDrop: DropDelegate {
     let drag: SceneListDrag
     let done: @MainActor (CollectionID) -> Void
 
+    init(editor: DocumentEditorState, drag: SceneListDrag, done: @escaping @MainActor (CollectionID) -> Void) {
+        (self.editor, self.drag, self.done) = (editor, drag, done)
+        #if DEBUG
+        if SceneListHandleView.rehearsal != nil { drag.dropOnNewCollection = drop }
+        #endif
+    }
+
     func validateDrop(info: DropInfo) -> Bool { !drag.items.isEmpty && SceneListDrag.mayArrange(editor) }
     func dropEntered(info: DropInfo) { drag.moveOverNewCollection() }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func dropExited(info: DropInfo) { drag.leave(nil) }
-    func performDrop(info: DropInfo) -> Bool {
+    func performDrop(info: DropInfo) -> Bool { drop() }
+
+    private func drop() -> Bool {
         guard let id = drag.dropIntoNewCollection(in: editor) else { return false }
         done(id)
         return true

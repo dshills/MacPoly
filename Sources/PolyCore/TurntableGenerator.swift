@@ -175,6 +175,6 @@ public enum TurntableGenerator {
             frameCount: clampedFrames,
             fps: clampedFPS
         )
-        return (.batch(commands: cmds, label: "Create 360° Turntable (\(mode.rawValue))"), plan)
+        return (.batch(commands: cmds, label: "Make a Full Turn"), plan)
     }
 }

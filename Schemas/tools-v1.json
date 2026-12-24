@@ -245,7 +245,8 @@
             "enum" : [
               "vine",
               "fence",
-              "scatterAvoiding"
+              "scatterAvoiding",
+              "building"
             ],
             "type" : "string"
           }
@@ -256,7 +257,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object."
+      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ."
     },
     {
       "changes" : true,
@@ -272,7 +273,7 @@
             "type" : "boolean"
           },
           "steps" : {
-            "description" : "Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.",
+            "description" : "Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.",
             "items" : {
               "type" : "object"
             },
@@ -579,6 +580,144 @@
         "type" : "object"
       },
       "summary" : "Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group."
+    },
+    {
+      "changes" : true,
+      "name" : "building_add",
+      "settings" : {
+        "properties" : {
+          "balconies" : {
+            "description" : "Share of the upper windows with a balcony, 0 to 1. By default 0.3.",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "depth" : {
+            "description" : "Depth in meters. By default 8.",
+            "maximum" : 200,
+            "minimum" : 2,
+            "type" : "number"
+          },
+          "floors" : {
+            "description" : "Number of floors. By default 5.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "front" : {
+            "description" : "Windows in a row on the front and back. By default 5.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "groundColor" : {
+            "description" : "Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "height" : {
+            "description" : "Height of one floor in meters. By default 3.2.",
+            "maximum" : 20,
+            "minimum" : 2.4,
+            "type" : "number"
+          },
+          "lights" : {
+            "description" : "Share of the windows that are lit, 0 to 1. By default 0.35.",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "name" : {
+            "description" : "Name of the new object. By default Building.",
+            "type" : "string"
+          },
+          "panesAcross" : {
+            "description" : "Panes of glass side by side in a window. By default 2.",
+            "maximum" : 8,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "panesDown" : {
+            "description" : "Panes of glass above each other in a window. By default 1.",
+            "maximum" : 8,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "position" : {
+            "description" : "Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "seed" : {
+            "description" : "Another number puts balconies and lights elsewhere. By default 4.",
+            "maximum" : 9999,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "side" : {
+            "description" : "Windows in a row on each side. By default 3.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "simple" : {
+            "description" : "True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.",
+            "type" : "boolean"
+          },
+          "trimColor" : {
+            "description" : "Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "wallColor" : {
+            "description" : "Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "Width of the front in meters. By default 12.",
+            "maximum" : 200,
+            "minimum" : 2,
+            "type" : "number"
+          },
+          "windowHeight" : {
+            "description" : "Height of a window in meters. By default 1.7.",
+            "maximum" : 10,
+            "minimum" : 0.3,
+            "type" : "number"
+          },
+          "windowWidth" : {
+            "description" : "Width of a window in meters. By default 1.2.",
+            "maximum" : 10,
+            "minimum" : 0.3,
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable."
     },
     {
       "changes" : true,
@@ -1161,6 +1300,14 @@
             "description" : "Reach of dirt in meters, before the object's scale.",
             "type" : "number"
           },
+          "drips" : {
+            "description" : "Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.",
+            "type" : "number"
+          },
+          "dust" : {
+            "description" : "Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.",
+            "type" : "number"
+          },
           "edgeAmount" : {
             "description" : "Opacity of worn edges, 0 to 1.",
             "type" : "number"
@@ -1185,6 +1332,10 @@
           "edges" : {
             "description" : "Show worn edges.",
             "type" : "boolean"
+          },
+          "fingerprints" : {
+            "description" : "Finger-size marks that dull the shine, 0 to 1. 0 turns them off.",
+            "type" : "number"
           },
           "includeSharing" : {
             "description" : "Also apply to or remove from the other unlocked objects with the same original material. Default false.",
@@ -1217,6 +1368,10 @@
             "description" : "Allow a new UV layout when the object has none that works. Default false.",
             "type" : "boolean"
           },
+          "wetness" : {
+            "description" : "Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.",
+            "type" : "number"
+          },
           "wornMetalness" : {
             "description" : "Metalness of worn edges, 0 to 1.",
             "type" : "number"
@@ -1232,7 +1387,72 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current."
+      "summary" : "Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current."
+    },
+    {
+      "changes" : true,
+      "name" : "material_real_size",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "along" : {
+            "description" : "Bricks in one row of the picture, for rows, 1 to 4000.",
+            "type" : "integer"
+          },
+          "count" : {
+            "description" : "Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.",
+            "type" : "integer"
+          },
+          "followsLength" : {
+            "description" : "Run the pattern along the longer side of the object, for wood.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "description" : "Material name or UUID.",
+            "type" : "string"
+          },
+          "meters" : {
+            "description" : "Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.",
+            "type" : "number"
+          },
+          "movesWithShape" : {
+            "description" : "Lay the pictures by the UV map at their real size, for characters and other shapes that bend.",
+            "type" : "boolean"
+          },
+          "spread" : {
+            "description" : "How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks.",
+            "enum" : [
+              "repeat",
+              "scatter",
+              "boards",
+              "rows"
+            ],
+            "type" : "string"
+          },
+          "turn" : {
+            "description" : "Turn of the pattern in degrees, clockwise, -360 to 360.",
+            "type" : "number"
+          },
+          "uvMeters" : {
+            "description" : "Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "material",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
     },
     {
       "changes" : false,
@@ -2830,6 +3050,10 @@
       "name" : "texture_set",
       "settings" : {
         "properties" : {
+          "cut" : {
+            "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
+            "type" : "boolean"
+          },
           "detail" : {
             "description" : "even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).",
             "enum" : [
@@ -2859,7 +3083,7 @@
             "type" : "integer"
           },
           "rotation" : {
-            "description" : "How pieces may turn to fit (default quarter).",
+            "description" : "How pieces may turn to fit (default any).",
             "enum" : [
               "none",
               "quarter",
@@ -2872,8 +3096,12 @@
             "type" : "boolean"
           },
           "size" : {
-            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "description" : "Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).",
             "type" : "integer"
+          },
+          "trim" : {
+            "description" : "Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.",
+            "type" : "boolean"
           }
         },
         "required" : [
@@ -2881,13 +3109,17 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step."
+      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step."
     },
     {
       "changes" : true,
       "name" : "detail_bake",
       "settings" : {
         "properties" : {
+          "cut" : {
+            "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
+            "type" : "boolean"
+          },
           "distance" : {
             "description" : "How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.",
             "type" : "number"
@@ -2960,8 +3192,12 @@
             "type" : "array"
           },
           "size" : {
-            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "description" : "Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).",
             "type" : "integer"
+          },
+          "trim" : {
+            "description" : "Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.",
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -5617,7 +5853,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools."
+      "summary" : "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools."
     },
     {
       "changes" : true,
@@ -5791,6 +6027,10 @@
             ],
             "type" : "string"
           },
+          "nodes" : {
+            "description" : "mark and unmark: object whose geometry nodes are meant.",
+            "type" : "string"
+          },
           "normal" : {
             "description" : "use: direction the surface there faces. Default is up.",
             "items" : {
@@ -5801,7 +6041,11 @@
             "type" : "array"
           },
           "object" : {
-            "description" : "use: mesh object that gets a material. mark and unmark: the object.",
+            "description" : "use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.",
+            "type" : "string"
+          },
+          "pose" : {
+            "description" : "mark and unmark: name or ID of a saved pose of an armature.",
             "type" : "string"
           },
           "position" : {
@@ -5815,6 +6059,10 @@
           },
           "search" : {
             "description" : "list: words that all have to appear in the name, tags, catalog, author or project.",
+            "type" : "string"
+          },
+          "skeleton" : {
+            "description" : "use: armature that gets a pose, by name or ID. Otherwise the one that moves object.",
             "type" : "string"
           },
           "slot" : {
@@ -5843,7 +6091,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
+      "summary" : "Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
     },
     {
       "changes" : true,
@@ -7487,7 +7735,7 @@
             "type" : "number"
           },
           "intensity" : {
-            "description" : "Intensity (lux for directional, candela for point/spot).",
+            "description" : "Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.",
             "type" : "number"
           },
           "kind" : {
@@ -8644,7 +8892,7 @@
             "type" : "number"
           },
           "dispersion" : {
-            "description" : "V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).",
+            "description" : "Rainbow fire, as in a diamond, 0 to 1 (default 0).",
             "type" : "number"
           },
           "doubleSided" : {
@@ -8665,11 +8913,11 @@
             "type" : "number"
           },
           "iridescence" : {
-            "description" : "V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).",
+            "description" : "Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).",
             "type" : "number"
           },
           "iridescenceThicknessNM" : {
-            "description" : "V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).",
+            "description" : "Thin-film thickness in nanometers [100..1200] (default 420.0).",
             "type" : "number"
           },
           "metallic" : {
@@ -8681,7 +8929,7 @@
             "type" : "string"
           },
           "patternScale" : {
-            "description" : "V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).",
+            "description" : "3D procedural pattern spatial frequency in [0.05..100] (default 2.5).",
             "type" : "number"
           },
           "preset" : {
@@ -8703,11 +8951,11 @@
             "type" : "number"
           },
           "subsurface" : {
-            "description" : "V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).",
+            "description" : "Light through skin, wax or leaves, 0 to 1 (default 0).",
             "type" : "number"
           },
           "subsurfaceColor" : {
-            "description" : "V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).",
+            "description" : "Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).",
             "items" : {
               "type" : "number"
             },
@@ -8716,7 +8964,7 @@
             "type" : "array"
           },
           "surfacePattern" : {
-            "description" : "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
+            "description" : "Built-in surface pattern that needs no texture (default 'none').",
             "enum" : [
               "none",
               "marble",
@@ -8862,7 +9110,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters."
+      "summary" : "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
     },
     {
       "changes" : true,
@@ -9399,7 +9647,7 @@
       "settings" : {
         "properties" : {
           "aovDir" : {
-            "description" : "Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).",
+            "description" : "Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).",
             "type" : "string"
           },
           "apertureFStop" : {
@@ -9423,7 +9671,7 @@
             "type" : "boolean"
           },
           "engine" : {
-            "description" : "Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).",
+            "description" : "Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).",
             "enum" : [
               "raster",
               "pathtracer"
@@ -9489,7 +9737,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection."
+      "summary" : "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at."
     },
     {
       "changes" : false,
@@ -11121,7 +11369,7 @@
       "settings" : {
         "properties" : {
           "anamorphicGlare" : {
-            "description" : "V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).",
+            "description" : "Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).",
             "type" : "number"
           },
           "bloomEnabled" : {
@@ -11137,7 +11385,7 @@
             "type" : "number"
           },
           "chromaticAberration" : {
-            "description" : "V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).",
+            "description" : "Radial edge lateral chromatic aberration strength [0..1] (default 0.0).",
             "type" : "number"
           },
           "colorLook" : {
@@ -11159,7 +11407,7 @@
             "type" : "number"
           },
           "filmGrain" : {
-            "description" : "V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).",
+            "description" : "Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).",
             "type" : "number"
           },
           "fxaaEnabled" : {
@@ -11183,7 +11431,7 @@
             "type" : "number"
           },
           "toneMapper" : {
-            "description" : "V4.2 view transform / filmic tone mapper (default 'aces').",
+            "description" : "View transform / filmic tone mapper (default 'aces').",
             "enum" : [
               "aces",
               "agx",

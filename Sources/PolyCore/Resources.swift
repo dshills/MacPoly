@@ -601,6 +601,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var anisotropy: Double
     public var volumeDensity: Double
     public var hairRoughness: Double
+    /// Lay the pictures over the object at their true size. Nil follows the UV map.
+    public var realSize: RealSize?
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -685,7 +687,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize
     }
 
     public init(from decoder: any Decoder) throws {
@@ -722,6 +724,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         volumeDensity = try c.decodeIfPresent(Double.self, forKey: .volumeDensity) ?? 0
         hairRoughness = try c.decodeIfPresent(Double.self, forKey: .hairRoughness) ?? 0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
+        realSize = try c.decodeIfPresent(RealSize.self, forKey: .realSize)
     }
 
     public var allTextureBindings: [TextureBinding] {
