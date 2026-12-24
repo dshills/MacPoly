@@ -191,6 +191,10 @@ enum AutomationRigging {
         default:
             let id = try layer().id
             guard color || list.count > 1 else { throw AutomationError("\(a.op): a mesh keeps at least one UV map.") }
+            if color, let object = a.id {
+                do { return Outcome(command: try ColorPainting.removeLayer(id, of: object, in: scene)) }
+                catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
+            }
             return replaced(try mesh.removingLayer(id, color: color), "Remove Layer")
         }
     }

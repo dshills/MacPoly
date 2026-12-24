@@ -692,7 +692,7 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -3738,6 +3738,12 @@ public final class DocumentEditorState {
             reevaluateScene()
         }
         onRequestViewportRedraw?()
+    }
+
+    /// Plain gray would hide the first colors that somebody paints. After them the view stays as the person has it.
+    func showFirstColors() {
+        if workspace == .uvMaterials { if shadingBeforeMaterials == .solid { shadingBeforeMaterials = nil } }
+        else if shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
     }
 
     /// A stroke shows maps that are not in the document yet, or takes them away again.
