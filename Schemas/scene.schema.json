@@ -1457,8 +1457,21 @@
             "convexHull",
             "triangulate",
             "flipFaces",
-            "shadeSmooth"
+            "shadeSmooth",
+            "group"
           ]
+        },
+        "group": {
+          "description": "The group that a node of kind 'group' stands for, by its ID in the graph's groups. Requires the geometry-groups.v1 package feature.",
+          "$ref": "#/$defs/uuid"
+        },
+        "ports": {
+          "description": "What goes in or out, on the input and output node inside a group.",
+          "type": "array", "maxItems": 64,
+          "items": {
+            "type": "object", "required": ["id", "name", "type"],
+            "properties": { "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 }, "type": { "enum": ["geometry", "points", "curve"] } }
+          }
         },
         "canvasPosition": {
           "type": "array",
@@ -1575,6 +1588,7 @@
               "value": { "type": "object" },
               "minimum": { "type": "number" },
               "maximum": { "type": "number" },
+              "panel": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The heading the setting is shown under. Requires the geometry-groups.v1 package feature. Omitted when it has none of its own." },
               "targets": {
                 "type": "array", "maxItems": 64,
                 "items": {
@@ -1588,6 +1602,20 @@
         "inputValues": {
           "description": "What this object chose, by input ID. A missing entry uses the default.",
           "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
+        },
+        "groups": {
+          "description": "Every group that the graph uses, also inside other groups. Requires the geometry-groups.v1 package feature. Omitted when there are none.",
+          "type": "array", "maxItems": 256,
+          "items": {
+            "type": "object", "required": ["id", "name", "nodes", "links", "inputs"],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "name": { "type": "string", "minLength": 1 },
+              "nodes": { "type": "array", "items": { "type": "object" } },
+              "links": { "type": "array", "items": { "$ref": "#/$defs/geometryLink" } },
+              "inputs": { "$ref": "#/$defs/geometryGraph/properties/inputs" }
+            }
+          }
         }
       },
       "required": [
@@ -2323,6 +2351,7 @@
             "fit": { "enum": ["automatic", "horizontal", "vertical"] },
             "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
             "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "squeeze": { "description": "Of a wide-screen (anamorphic) lens. 1 when absent.", "type": "number", "minimum": 0.1, "maximum": 10 },
             "focus": {
               "type": "object",
               "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],

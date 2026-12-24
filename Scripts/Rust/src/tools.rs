@@ -179,7 +179,7 @@ impl Fields for GeoNodesApplyStarterTool<'_> {
 pub struct GeoNodesEditGraphTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
+    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
     pub steps: &'a Json,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -246,6 +246,93 @@ impl Fields for GeoNodesKeyInputTool<'_> {
         out.field("object", &self.object);
         out.optional("clip", &self.clip);
         out.optional("value", &self.value);
+    }
+}
+
+/// The settings of `Tools::geo_group_get`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupGetTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+}
+impl Fields for GeoGroupGetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+    }
+}
+
+/// The settings of `Tools::geo_group_create`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupCreateTool<'a> {
+    /// Name of the group.
+    pub name: &'a str,
+    /// The nodes to put in the group. The input and output of the graph stay outside.
+    pub nodes: &'a [&'a str],
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupCreateTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("name", &self.name);
+        out.field("nodes", &self.nodes);
+        out.field("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::geo_group_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupEditTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// New name for the group.
+    pub name: Option<&'a str>,
+    /// Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused.
+    pub remove_keys: Option<bool>,
+    /// Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}.
+    pub steps: Option<&'a Json>,
+}
+impl Fields for GeoGroupEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.optional("name", &self.name);
+        out.optional("removeKeys", &self.remove_keys);
+        out.optional("steps", &self.steps);
+    }
+}
+
+/// The settings of `Tools::geo_group_use`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUseTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// The objects that get the group.
+    pub objects: &'a [&'a str],
+    /// through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. One of: through, add, replace.
+    pub placement: Option<&'a str>,
+    /// Setting ID or name to value, the same for every object listed.
+    pub values: Option<&'a Json>,
+}
+impl Fields for GeoGroupUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.field("objects", &self.objects);
+        out.optional("placement", &self.placement);
+        out.optional("values", &self.values);
+    }
+}
+
+/// The settings of `Tools::geo_group_ungroup`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUngroupTool<'a> {
+    /// Name or UUID of the group's node in the graph.
+    pub node: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupUngroupTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("node", &self.node);
+        out.field("object", &self.object);
     }
 }
 
@@ -2401,6 +2488,8 @@ pub struct CameraEditTool<'a> {
     pub shift_right: Option<f64>,
     /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
     pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
 }
 impl Fields for CameraEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2419,6 +2508,7 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
     }
 }
 
@@ -11716,6 +11806,36 @@ impl Tools<'_> {
     /// Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.
     pub fn geo_nodes_key_input(&self, settings: GeoNodesKeyInputTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_key_input", &settings)
+    }
+
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    pub fn geo_group_list(&self) -> Result<ToolReply> {
+        self.0.tool("geo_group_list", &NoFields)
+    }
+
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    pub fn geo_group_get(&self, settings: GeoGroupGetTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_get", &settings)
+    }
+
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    pub fn geo_group_create(&self, settings: GeoGroupCreateTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_create", &settings)
+    }
+
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    pub fn geo_group_edit(&self, settings: GeoGroupEditTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_edit", &settings)
+    }
+
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    pub fn geo_group_use(&self, settings: GeoGroupUseTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_use", &settings)
+    }
+
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    pub fn geo_group_ungroup(&self, settings: GeoGroupUngroupTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_ungroup", &settings)
     }
 
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.

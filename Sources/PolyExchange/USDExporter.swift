@@ -791,6 +791,7 @@ public enum USDExporter {
                 lines.append("\(ci)float verticalApertureOffset = \(fmt(shift.y * span / aspect))")
                 lines.append("\(ci)custom token macpoly:sensorFit = \"\(optics.fit.rawValue)\"")
                 lines.append("\(ci)custom float2 macpoly:sensor = (\(fmt(optics.sensorWidthMM)), \(fmt(optics.sensorHeightMM)))")
+                if optics.squeeze != 1 { lines.append("\(ci)custom float macpoly:squeeze = \(fmt(optics.squeeze))") }
                 if let focus = optics.focus {
                     lines.append("\(ci)float focusDistance = \(fmt(focus.distance))")
                     lines.append("\(ci)float fStop = \(fmt(focus.isEnabled ? focus.fStop : 0))")

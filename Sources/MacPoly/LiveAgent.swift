@@ -12,6 +12,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     nonisolated let id: Int32
     private(set) var session: AgentSession
     private(set) weak var document: MacPolyDocument?
+    /// Whether it ever worked in a project. `document` is nil both before the first one and after the person closed it.
+    @ObservationIgnored private var hadProject = false
+    /// The person closed its project, and it has not started or opened another since.
+    var lostProject: Bool { hadProject && !(document.map { NSDocumentController.shared.documents.contains($0) } ?? false) }
     /// The agent asked for something and waits until the person lets it build.
     private(set) var isWaiting = false
     private(set) var isConnected = true
@@ -19,6 +23,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// Whether the view glides along with the work.
     var follows = true
     @ObservationIgnored private var glide: Task<Void, Never>?
+    var isGliding: Bool { glide != nil }
     @ObservationIgnored private var server: MacPolyMCPServer?
     @ObservationIgnored private var callsRunning = 0
 
@@ -62,16 +67,17 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     // MARK: The project it works in
 
     private func project() throws -> MacPolyDocument {
+        // The project in front may be the person's own. Only scene_new and scene_open lead to another one from here.
+        guard !lostProject else {
+            document = nil
+            session.forgetProject()
+            throw Self.projectClosed
+        }
         if let document {
-            guard NSDocumentController.shared.documents.contains(document) else {
-                self.document = nil
-                session.forgetProject()
-                throw Self.projectClosed
-            }
             document.editorState.agent = self
             return document
         }
-        // Only a new call may move on to another project. The rest of this one was meant for the project that is gone.
+        // A call that starts or opens a project looks before it has one.
         guard callsRunning == 0 else { throw Self.projectClosed }
         if let front = NSApp.orderedWindows.lazy.compactMap({ $0.windowController?.document as? MacPolyDocument }).first {
             // A window the person already works in keeps its panels.
@@ -85,8 +91,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     }
 
     private static let projectClosed = MCPToolError(
-        code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
-        suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
+        code: "PROJECT_CLOSED", message: "The person closed the project you were working in. Nothing was changed.",
+        suggestedAction: "Ask what they want next. scene_new starts a project and scene_open opens a saved one, also one that is open in MacPoly already.")
 
     private func join(_ project: MacPolyDocument, control: AgentControl) {
         if let old = document, old !== project, old.editorState.agent === self { old.editorState.agent = nil }
@@ -95,6 +101,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             session.start(control)
         }
         document = project
+        hadProject = true
         project.editorState.agent = self
         if control == .watching { project.editorState.showLitLook() }
     }
@@ -108,7 +115,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     // MARK: AgentAwareHost
 
-    func identify(_ name: String) { session.rename(AgentSession.friendlyName(name)) }
+    func identify(_ name: String) {
+        session.rename(AgentSession.friendlyName(name))
+        if !hadProject, LiveAgents.shared.isBack(session.name) { hadProject = true }
+    }
 
     func begin(_ call: AgentCall) async throws {
         lastActive = .now
@@ -138,13 +148,15 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         return news
     }
 
-    func say(_ text: String) {
+    func say(_ text: String) -> Bool {
         lastActive = .now
+        guard !lostProject else { return false }
         session.say(text)
+        return true
     }
 
     func status() -> AgentStatus {
-        guard let project = try? project() else { return AgentStatus(mayBuild: true, control: session.control, project: nil) }
+        guard let project = try? project() else { return AgentStatus(mayBuild: false, control: session.control, project: nil) }
         guard callsRunning == 0 else { return AgentStatus(mayBuild: session.control.agentMayBuild, control: session.control, project: project.displayName) }
         // Asking counts as looking, so the changes are told once.
         session.begin("Looking over the scene")
@@ -306,7 +318,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             return join(opened, control: .watching)
         }
         let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController?.document as? MacPolyDocument }.first
-        if let front, front.isUntouchedStarter, front.editorState.agent == nil || front.editorState.agent === self {
+        // After a loss, an untouched project in front is one that the person just started.
+        if !lostProject, let front, front.isUntouchedStarter, front.editorState.agent == nil || front.editorState.agent === self {
             front.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: nil)
             session.forgetProject()
             return join(front, control: .watching)
@@ -336,15 +349,17 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || editor.preferences.effectiveReduceMotion
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
-            var last = Date.now, settled = 0
+            var last = Date.now, settled = 0, cost = Duration.zero
             var seen: UUID?, pieces = [BoundingBox3d]()
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
-                try? await Task.sleep(for: .milliseconds(16))
+                // A heavy scene gets fewer pictures on the way, so that the app stays free for the work itself.
+                try? await Task.sleep(for: max(.milliseconds(16), cost * 2))
                 guard !Task.isCancelled, let self, self.follows, self.isQuiet, let editor else { return }
                 let now = Date.now, part = still ? 1 : 1 - exp(-now.timeIntervalSince(last) * 2.6)
                 last = now
-                if let packet = editor.currentPacket, packet.packetIdentity != seen {
+                // Shapes shown coarser during the glide have other sizes, and would move the goal back and forth.
+                if let packet = editor.currentPacket, packet.quality != .interactive, packet.packetIdentity != seen {
                     seen = packet.packetIdentity
                     let all = packet.instances.filter(\.viewportVisible).map(\.worldBounds), subject = BoundingBox3d.subject(of: all)
                     pieces = all.filter { $0.isValid && all.count <= 2000 && subject.union($0) == subject }
@@ -361,7 +376,9 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 camera.distance += (goal.distance - camera.distance) * part
                 camera.orthoWidth += (goal.orthoWidth - camera.orthoWidth) * part
                 editor.editorCamera = camera
-                editor.onRequestViewportRedraw?()
+                // The picture keeps the camera it was made with, so moving needs a new one. Playback makes its own.
+                guard !editor.isPlaying else { continue }
+                cost = ContinuousClock().measure { editor.reevaluateNavigation(lastPresentation: nil) }
             }
         }
     }
@@ -414,6 +431,8 @@ final class LiveAgents {
     static let shared = LiveAgents()
     private(set) var all: [LiveAgent] = []
     @ObservationIgnored private var exits: [Int32: any DispatchSourceProcess] = [:]
+    /// Agents that left lately, with their project. Their program may only be starting again.
+    @ObservationIgnored private var left: [(name: String, project: () -> MacPolyDocument?, at: Date)] = []
 
     /// One agent for each connected program, gone when that program ends.
     func agent(for process: Int32) -> LiveAgent {
@@ -429,8 +448,21 @@ final class LiveAgents {
 
     private func remove(_ process: Int32) {
         exits.removeValue(forKey: process)?.cancel()
-        all.first { $0.id == process }?.disconnect()
+        if let agent = all.first(where: { $0.id == process }) {
+            if agent.document != nil || agent.lostProject { left.append((agent.session.name, { [weak project = agent.document] in project }, .now)) }
+            agent.disconnect()
+        }
         all.removeAll { $0.id == process }
+    }
+
+    /// Whether an agent of this name left in the last ten minutes and the person closed its project.
+    func isBack(_ name: String) -> Bool {
+        left.removeAll { $0.at < .now - 600 }
+        guard let index = left.lastIndex(where: { entry in
+            entry.name == name && !(entry.project().map { NSDocumentController.shared.documents.contains($0) } ?? false)
+        }) else { return false }
+        left.remove(at: index)
+        return true
     }
 
     func disconnectAll() { for agent in all { remove(agent.id) } }
