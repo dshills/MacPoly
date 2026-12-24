@@ -295,6 +295,26 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
     return result;
 }
 
+mp_mesh_reduce_result mp_cmd_mesh_reduce(mp_scene *scene, mp_mesh_reduce_fields fields) {
+    mp_mesh_reduce_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_long(&w, "triangles", fields.triangles);
+    mp_put_texts(&w, "protect", fields.protect, false);
+    if (fields.protection.set) mp_put_double(&w, "protection", fields.protection.value);
+    if (fields.symmetric.set) mp_put_bool(&w, "symmetric", fields.symmetric.value);
+    const mp_json *reply = mp_command(scene, "mesh.reduce", mp_end(&w));
+    if (!reply) return result;
+    result.vertex_count = (long)mp_value(mp_get(reply, "vertexCount"));
+    result.edge_count = (long)mp_value(mp_get(reply, "edgeCount"));
+    result.face_count = (long)mp_value(mp_get(reply, "faceCount"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    result.before = (long)mp_value(mp_get(reply, "before"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields) {
     mp_mesh_layers_result result = {0};
     if (mp_failed(scene)) return result;

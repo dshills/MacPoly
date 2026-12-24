@@ -117,6 +117,10 @@ class Commands:
         """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
         return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
 
+    def mesh_reduce(self, *, id: str, triangles: int, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> dict:
+        """Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."""
+        return self.command('mesh.reduce', **{"id": id, "triangles": triangles, "protect": protect, "protection": protection, "symmetric": symmetric})
+
     def mesh_layers(self, *, id: str) -> dict:
         """Lists the UV maps and color layers of a mesh."""
         return self.command('mesh.layers', **{"id": id})

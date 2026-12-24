@@ -261,6 +261,25 @@ export interface MeshEditResult {
   resultCount: number;
 }
 
+/** The fields of mesh.reduce. */
+export interface MeshReduceFields {
+  id: string;
+  triangles: number;
+  protect?: readonly string[];
+  protection?: number;
+  symmetric?: boolean;
+}
+
+/** What mesh.reduce returns. */
+export interface MeshReduceResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  triangles: number;
+  before: number;
+  notes: string[];
+}
+
 /** The fields of mesh.layers. */
 export interface MeshLayersFields {
   id: string;
@@ -1218,6 +1237,11 @@ export class Commands extends Session {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
   }
 
+  /** Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+  async meshReduce(fields: MeshReduceFields): Promise<MeshReduceResult> {
+    return (await this.command("mesh.reduce", fields)) as unknown as MeshReduceResult;
+  }
+
   /** Lists the UV maps and color layers of a mesh. */
   async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
     return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
@@ -1779,6 +1803,11 @@ export class Mesh {
   /** Gives it other points and faces. */
   async replace(geometry: Geometry): Promise<void> {
     await this.object.scene.meshReplace({ id: this.object.id, ...pack(geometry) });
+  }
+
+  /** Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail. */
+  async reduce(triangles: number, protect?: readonly string[], protection?: number, symmetric?: boolean): Promise<void> {
+    await this.object.scene.meshReduce({ id: this.object.id, triangles, protect, protection, symmetric });
   }
 
   /** Rounds or cuts off edges. */
