@@ -10283,7 +10283,7 @@ internal struct MCPToolRegistry: Sendable {
         try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
     }
 
-    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+    func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
         let pose = try commandPose(snapshot)
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
         guard !packet.hasBlockingErrors else {

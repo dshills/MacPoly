@@ -138,12 +138,96 @@ final class VolumeToolTests: XCTestCase {
             (["emitters": .array([.string("Nobody")])], "Nobody"), (["emitters": .array([.object(["object": .string("Pot"), "power": .int(1)])])], "power"),
             (["emitters": .string("Pot")], "emitters"), (["emitters": .array([.string("Pot")]), "obstacles": .array([.string("Pot")])], "an emitter and an obstacle at the same time"),
             (["emitters": .array([.string("Plume")])], "Plume"), (["openSides": .array([.string("up")])], "up"), (["noise": .double(1)], "Only fog"),
+            (["detail": .string("ultra")], "finest"), (["detail": .string("fine"), "cells": .int(64)], "not both"), (["keep": .array([.string("bottom")])], "needs a new 'size'"),
+            (["size": vec([2, 5, 2]), "keep": .array([.string("bottom"), .string("top")])], "across from each other"),
+            (["size": vec([5, 5, 5]), "cells": .int(256)], "too many"), (["fit": .bool(true)], "'fit' is for add"),
+            (["obstacles": .array([.object(["object": .string("Lid"), "power": .int(1)])])], "power"), (["obstacles": .array([.int(1)])], "Each obstacle"),
             (["colour": .int(1)], "colour"), (["name": .string("Other")], "object_rename")
         ] as [([String: JSONValue], String)] {
             await assertRefused(stage, "scene_volume", "update", more.merging(["object": plume]) { a, _ in a }, text)
         }
         await assertRefused(stage, "scene_volume", "add", [:], "kind")
         await assertRefused(stage, "scene_volume", "explode", [:], "add, update, remove or inspect")
+    }
+
+    /// The switch beside each obstacle, and the chips for the detail.
+    func testObstaclesSwitchOffAndDetailChoosesTheCells() async throws {
+        let stage = stage(), plume = JSONValue.string("Plume")
+        let lid = JSONValue.string("Lid")
+        _ = try entry(await stage.call("scene_volume", "add", ["kind": .string("smoke"), "name": plume, "emitters": .array([.string("Pot")]),
+            "obstacles": .array([.object(["object": lid, "enabled": .bool(false)])]), "detail": .string("draft")]))
+        func smoke() async throws -> SceneVolume {
+            let scene = await stage.scene()
+            return try XCTUnwrap(scene.objects.values.first { $0.name == "Plume" }?.volume)
+        }
+        var volume = try await smoke()
+        XCTAssertEqual(volume.simulation?.obstacles.map(\.isEnabled), [false])
+        XCTAssertEqual(volume.simulation?.cells, 32)
+        let same = try entry(await stage.call("scene_volume", "update", ["object": plume, "obstacles": .array([lid])]))
+        XCTAssertEqual(same["obstacles"]?.arrayValue?.first?.objectValue?["enabled"], .bool(false), "A name alone keeps the switch.")
+        _ = try entry(await stage.call("scene_volume", "update", ["object": plume, "obstacles": .array([.object(["object": lid, "enabled": .bool(true)])])]))
+        volume = try await smoke()
+        XCTAssertEqual(volume.simulation?.obstacles.map(\.isEnabled), [true])
+
+        let slim = try entry(await stage.call("scene_volume", "update", ["object": plume, "size": vec([0.5, 5, 0.5]), "detail": .string("finest")]))
+        XCTAssertEqual(slim["cells"], .int(256))
+        XCTAssertEqual(slim["detail"], .string("finest"))
+        XCTAssertEqual(slim["largestCells"], .int(256))
+        let wide = try entry(await stage.call("scene_volume", "update", ["object": plume, "size": vec([5, 5, 5])]))
+        XCTAssertEqual(wide["cells"], .int(128), "A wider box gets fewer cells, as in the panel.")
+        let typed = try entry(await stage.call("scene_volume", "update", ["object": plume, "cells": .int(50)]))
+        XCTAssertEqual(typed["detail"], .null)
+    }
+
+    /// The same as dragging a dot: the side across from it and what hangs on the box stay where they are.
+    func testABoxGrowsFromTheSideThatStays() async throws {
+        let stage = stage(), plume = JSONValue.string("Plume")
+        _ = try entry(await stage.call("scene_volume", "add", ["kind": .string("smoke"), "name": plume, "size": vec([2, 2, 2]), "position": vec([1, 1, 0])]))
+        var scene = await stage.scene()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.name == "Plume" }?.id), pot = try XCTUnwrap(scene.objects.values.first { $0.name == "Pot" }?.id)
+        _ = try await stage.host.applyCommand(.reparentObject(objectID: pot, newParentID: id), label: nil)
+        scene = await stage.scene()
+        let before = scene.worldMatrix(objectID: pot), dragged = try XCTUnwrap(VolumeResize.command(id, axis: 1, to: 5, moving: .top, in: scene))
+        let expected = try DocumentReducer.apply(command: dragged, to: scene, selection: .init()).get().snapshot
+        let grown = try entry(await stage.call("scene_volume", "update", ["object": plume, "size": vec([2, 5, 2]), "keep": .array([.string("bottom")])]))
+        XCTAssertEqual(grown["position"]?.vec3Value, [1, 2.5, 0], "Its floor stays at 0.")
+        scene = await stage.scene()
+        XCTAssertEqual(scene.objects, expected.objects, "The panel and the tool do the same.")
+        XCTAssertEqual(scene.worldMatrix(objectID: pot), before)
+        let corner = try entry(await stage.call("scene_volume", "update", ["object": plume, "size": vec([4, 4, 2]), "keep": .array([.string("left"), .string("top")])]))
+        XCTAssertEqual(corner["position"]?.vec3Value, [2, 3, 0])
+        let middle = try entry(await stage.call("scene_volume", "update", ["object": plume, "size": vec([1, 1, 1])]))
+        XCTAssertEqual(middle["position"]?.vec3Value, [2, 3, 0])
+    }
+
+    /// Add in the app chooses the place and size. The tool can do the same.
+    func testFitChoosesTheBoxAsAddDoes() async throws {
+        let stage = stage(), fit = JSONValue.bool(true)
+        let smoke = try entry(await stage.call("scene_volume", "add", ["kind": .string("smoke"), "fit": fit, "fade": .double(0.7),
+            "emitters": .array([.object(["object": .string("Pot"), "smoke": .double(4)])])]))
+        var scene = await stage.scene()
+        let pot = try XCTUnwrap(scene.objects.values.first { $0.name == "Pot" }?.id)
+        let panel = VolumeAddition(.smoke, selected: [pot], bounds: [pot: BoundingBox3d(min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5])], in: scene) { $0 }
+        XCTAssertEqual(smoke["size"]?.vec3Value, panel.object.volume?.size)
+        XCTAssertEqual(smoke["position"]?.vec3Value, panel.object.transform.translation)
+        XCTAssertEqual(smoke["fade"]?.doubleValue, 0.7)
+        XCTAssertEqual(smoke["emitters"]?.arrayValue?.first?.objectValue?["smoke"]?.doubleValue, 4)
+        XCTAssertEqual(smoke["problems"], .array([]))
+
+        let fire = try entry(await stage.call("scene_volume", "add", ["kind": .string("fire"), "fit": fit, "name": .string("Hearth")]))
+        XCTAssertEqual(fire["name"], .string("Hearth"))
+        XCTAssertEqual(fire["emitters"]?.arrayValue?.first?.objectValue?["object"], .string("Fire Source"))
+        scene = await stage.scene()
+        let source = try XCTUnwrap(scene.objects.values.first { $0.name == "Fire Source" })
+        XCTAssertFalse(source.renderVisible)
+        let undone = try await stage.host.undo().snapshot
+        XCTAssertNil(undone.objects[source.id], "The box and its source are one undo step.")
+        let fog = try entry(await stage.call("scene_volume", "add", ["kind": .string("fog"), "fit": fit]))
+        XCTAssertEqual(fog["size"]?.vec3Value, [10, 3, 10])
+
+        await assertRefused(stage, "scene_volume", "add", ["kind": .string("smoke"), "fit": fit, "size": vec([1, 1, 1])], "Leave out 'position' and 'size'")
+        _ = try await stage.host.applyCommand(.transformObjects(transforms: [pot: Transform(scale: [30, 30, 30])], label: ""), label: nil)
+        await assertRefused(stage, "scene_volume", "add", ["kind": .string("smoke"), "fit": fit, "emitters": .array([.string("Pot")])], "larger than 20 meters")
     }
 
     func testTheRealSolverRunsThroughTheTool() async throws {
