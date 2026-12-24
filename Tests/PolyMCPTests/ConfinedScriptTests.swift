@@ -50,7 +50,7 @@ final class ConfinedScriptTests: XCTestCase {
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         withUnsafeMutablePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                XCTAssertEqual(bind(server, $0, length), 0)
+                XCTAssertEqual(Darwin.bind(server, $0, length), 0)
                 XCTAssertEqual(getsockname(server, $0, &length), 0)
             }
         }
