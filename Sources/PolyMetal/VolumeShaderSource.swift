@@ -74,6 +74,7 @@ enum VolumeShaderSource {
 
     // One place in the cells of a bake. Straight lines between cells show their steps, so pictures with time for it follow a smooth
     // curve through the nearest four cells along each side, a cubic B-spline. Eight samples between cells are enough for that.
+    // It wants the sharpened cells of `VolumeTextures.sharp`.
     inline float2 smokeCells(texture3d<float> cells, float3 q, bool smooth_) {
         if (!smooth_) return cells.sample(smokeSampler, q, level(0)).rg;
         float3 size = float3(cells.get_width(), cells.get_height(), cells.get_depth());
@@ -90,20 +91,25 @@ enum VolumeShaderSource {
         return sum;
     }
 
-    // Gas that leaves the box is gone at once. It thins out in front of open sides, so that no wall shows where there is none.
+    // Gas that leaves the box is gone at once. It thins out in front of open sides, sooner in some places than in others, so that no wall
+    // shows where there is none.
     inline float smokeRim(constant SmokeVolume& v, float3 q) {
         if (v.mask.w == 0u) return 1.0f;
-        float3 low = smoothstep(0.0f, max(v.fog.xyz, 1e-6f), q), high = smoothstep(0.0f, max(v.fog.xyz, 1e-6f), 1.0f - q);
+        float3 wide = max(v.fog.xyz, 1e-6f), room = min(q, 1.0f - q);
+        if (all(room >= wide + v.fog.w)) return 1.0f;
+        float bump = v.fog.w * smokeNoise(q * 5.0f, 7u);
+        float3 low = smoothstep(0.0f, wide, q - bump), high = smoothstep(0.0f, wide, 1.0f - q - bump);
         low = select(float3(1.0f), low, (uint3(v.mask.w) & uint3(1u, 4u, 16u)) != 0u);
         high = select(float3(1.0f), high, (uint3(v.mask.w) & uint3(2u, 8u, 32u)) != 0u);
-        return low.x * low.y * low.z * high.x * high.y * high.z;
+        float share = low.x * low.y * low.z * high.x * high.y * high.z;
+        return share * share;
     }
 
     // Light removed per metre at a place in the box.
-    inline float smokeDensity(constant SmokeVolume& v, uint index, float3 q, SmokeMaps density) {
+    inline float smokeDensity(constant SmokeVolume& v, uint index, float3 q, SmokeMaps density, bool smooth_) {
         if (v.cells.w > 0.5f) return v.color.w * smokeFog(v, q);
-        float now = smokeCells(density[index * 2u], q, v.mask.z != 0u).x;
-        if (v.cool.w > 0.0f) now = mix(now, smokeCells(density[index * 2u + 1u], q, v.mask.z != 0u).x, v.cool.w);
+        float now = smokeCells(density[index * 2u], q, smooth_).x;
+        if (v.cool.w > 0.0f) now = mix(now, smokeCells(density[index * 2u + 1u], q, smooth_).x, v.cool.w);
         // A damaged bake can hold infinity or NaN.
         return now > 0.0f ? v.color.w * min(now, 65504.0f) * smokeRim(v, q) : 0.0f;
     }
@@ -111,9 +117,11 @@ enum VolumeShaderSource {
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
-    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
-        float2 now = smokeCells(heat[index * 2u], q, v.mask.z != 0u);
-        if (v.cool.w > 0.0f) now = mix(now, smokeCells(heat[index * 2u + 1u], q, v.mask.z != 0u), v.cool.w);
+    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat, bool smooth_) {
+        float2 now = smokeCells(heat[index * 2u], q, smooth_);
+        if (v.cool.w > 0.0f) now = mix(now, smokeCells(heat[index * 2u + 1u], q, smooth_), v.cool.w);
+        // Sharpened cells can lie a little outside.
+        now = saturate(now);
         now.y *= smokeRim(v, q);
         if (!(now.y > 0.0f)) return 0.0f;
         // Tongues finer than the cells of a bake rise through the flames. Between them it is cooler.
@@ -166,7 +174,7 @@ enum VolumeShaderSource {
             float size = (span.to - span.from) / float(steps), offset = smokeRandom(random);
             for (uint s = 0u; s < steps; ++s) {
                 float t = span.from + (float(s) + offset) * size;
-                depth += smokeDensity(set.volumes[i], i, span.start + span.step * t, density) * size;
+                depth += smokeDensity(set.volumes[i], i, span.start + span.step * t, density, false) * size;
                 if (depth > 24.0f) return 0.0f;
             }
         }
@@ -177,7 +185,8 @@ enum VolumeShaderSource {
 
     // Chooses where a ray scatters, in proportion to the light removed there, and adds up the glow on its way. The volumes
     // are independent, so the nearest of their events is the event of all of them together.
-    inline SmokeHit smokeTravel(constant SmokeSet& set, SmokeMaps density, SmokeMaps heat, float3 origin, float3 direction,
+    // With `smooth_` the maps have to be the sharpened ones.
+    inline SmokeHit smokeTravel(constant SmokeSet& set, SmokeMaps density, SmokeMaps heat, bool smooth_, float3 origin, float3 direction,
                                 float limit, thread uint& random) {
         SmokeHit hit;
         hit.distance = INFINITY;
@@ -193,7 +202,7 @@ enum VolumeShaderSource {
             float left = -log(max(1.0f - smokeRandom(random), 1e-8f));
             for (uint s = 0u; s < steps; ++s) {
                 float t = span.from + (float(s) + offset) * size;
-                float removed = smokeDensity(set.volumes[i], i, span.start + span.step * t, density);
+                float removed = smokeDensity(set.volumes[i], i, span.start + span.step * t, density, smooth_);
                 if (removed * size > left) {
                     events[i] = span.from + float(s) * size + left / removed;
                     break;
@@ -215,9 +224,9 @@ enum VolumeShaderSource {
             float size = (span.to - span.from) / float(steps), offset = smokeRandom(random), through = 1.0f, veil = 1.0f;
             for (uint s = 0u; s < steps && through > 1e-4f; ++s) {
                 float3 q = span.start + span.step * (span.from + (float(s) + offset) * size);
-                float removed = smokeDensity(set.volumes[i], i, q, density), passes = exp(-removed * size);
+                float removed = smokeDensity(set.volumes[i], i, q, density, smooth_), passes = exp(-removed * size);
                 float share = removed * size > 1e-4f ? (1.0f - passes) / removed : size;
-                float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                float4 flame = smokeGlow(set.volumes[i], i, q, heat, smooth_);
                 hit.glow += flame.rgb * (through * share * smokeVeil(flame.w * size, veil));
                 through *= passes;
             }
@@ -282,7 +291,7 @@ enum VolumeShaderSource {
                 for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                     if (!crosses[i]) continue;
                     float a = max(from, spans[i].from), b = min(to, spans[i].to);
-                    if (b > a) depth += smokeDensity(set.volumes[i], i, spans[i].start + spans[i].step * (0.5f * (a + b)), density) * (b - a);
+                    if (b > a) depth += smokeDensity(set.volumes[i], i, spans[i].start + spans[i].step * (0.5f * (a + b)), density, false) * (b - a);
                 }
                 if (half_ == 0u) map.write(float4(exp(-min(depth, 24.0f))), uint3(column, z));
             }
@@ -312,7 +321,7 @@ enum VolumeShaderSource {
             float3 ends = max(-q / rate, (1.0f - q) / rate);
             float metres = min(ends.x, min(ends.y, ends.z)), size = metres / 12.0f, depth = 0.0f;
             if (!(metres > 0.0f) || !isfinite(metres)) metres = size = 0.0f;
-            for (uint s = 0u; s < 12u; ++s) depth += smokeDensity(set.volumes[index], index, q + rate * ((float(s) + 0.5f) * size), density) * size;
+            for (uint s = 0u; s < 12u; ++s) depth += smokeDensity(set.volumes[index], index, q + rate * ((float(s) + 0.5f) * size), density, false) * size;
             float through = exp(-min(depth, 24.0f));
             low += pow(max(-way, 0.0f), 2.0f) * through;
             high += pow(max(way, 0.0f), 2.0f) * through;
@@ -470,13 +479,13 @@ enum VolumeShaderSource {
                     removed[i] = 0.0f;
                     if (!crosses[i] || spans[i].from > middle || middle >= spans[i].to) continue;
                     float3 q = spans[i].start + spans[i].step * t;
-                    removed[i] = smokeDensity(set.volumes[i], i, q, density);
+                    removed[i] = smokeDensity(set.volumes[i], i, q, density, set.info.w != 0u);
                     total += removed[i];
                     SmokeOpen own = smokeOpen(openSides, openDepths, i, q);
                     open.low *= own.low;
                     open.high *= own.high;
                     if (smokeGlows(set.volumes[i])) {
-                        float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                        float4 flame = smokeGlow(set.volumes[i], i, q, heat, set.info.w != 0u);
                         glow += flame.rgb * smokeVeil(flame.w * size, veils[i]);
                     }
                 }

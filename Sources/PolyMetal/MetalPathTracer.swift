@@ -1857,10 +1857,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
         if let volumes = prepared.volumes {
-            var set = volumes.set(interactive: interactive, lights: Int(prepared.lightCount))
+            let smooth = volumes.smooth(cache: resourceCache)
+            var set = volumes.set(interactive: interactive, lights: Int(prepared.lightCount), smooth: smooth != nil)
             encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 26)
             encoder.setTextures(volumes.density, range: 13..<29)
             encoder.setTextures(volumes.heat, range: 29..<45)
+            encoder.setTextures(smooth?.density ?? volumes.density, range: 45..<61)
+            encoder.setTextures(smooth?.heat ?? volumes.heat, range: 61..<77)
         }
 
         let tg = Self.tileThreadgroupSize(for: pathTracePipeline)

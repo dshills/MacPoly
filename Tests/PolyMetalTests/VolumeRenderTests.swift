@@ -233,11 +233,22 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// Sharpening moves smoke between neighbours but adds none, and leaves even smoke alone.
+    func testSharpenedCellsHoldAsMuchSmoke() throws {
+        let even = VolumeTextures.sharp(try VolumeTextures.values(of: .synthetic(dimensions: [8, 8, 8]) { _, _ in (3, 0.4, 0.8) }, frame: 0), size: [8, 8, 8])
+        XCTAssertTrue(even.allSatisfy { abs($0.x - 3) < 1e-4 && abs($0.y - 0.4) < 0.01 && abs($0.z - 0.8) < 0.01 })
+        let bake = try VolumeBake.synthetic(dimensions: [8, 9, 10]) { _, q in (simd_length(q - 0.5) < 0.3 ? 5 : 0, q.x > 0.5 ? 1 : 0, 0) }
+        let stored = try VolumeTextures.values(of: bake, frame: 0), sharp = VolumeTextures.sharp(stored, size: bake.dimensions)
+        XCTAssertEqual(sharp.reduce(0) { $0 + $1.x }, stored.reduce(0) { $0 + $1.x }, accuracy: 0.01)
+        XCTAssertGreaterThan(sharp.map(\.x).max() ?? 0, 5)
+        XCTAssertTrue(sharp.allSatisfy { $0.x.isFinite })
+    }
+
     /// Uneven cells have to look the same in every picture, along the same smooth curve.
     func testEnginesReadCellsAlike() throws {
         let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, q in
             let cell = SIMD3<Int>(q * 8)
-            return ((cell.x * 3 + cell.y * 5 + cell.z * 7) % 4 == 0 ? 1 : 0, 0, 0)
+            return (cell.z < 5 && (cell.x + cell.y * 2) % 3 == 0 ? 1 : 0, 0, 0)
         }
         var stage = Stage()
         stage.width = 2
@@ -280,14 +291,20 @@ final class VolumeRenderTests: XCTestCase {
                 }
             }
         }
-        // At an open side gas thins out over six of 32 cells, which takes away as much as three full cells.
+        // Behind an open side a fifth of the box thins out, which takes away as much as 0.126 metres of it, and up to 0.1 more where it starts early.
         let even = try VolumeBake.synthetic(dimensions: [32, 32, 32]) { _, _ in (0.5, 0, 0) }
-        for (sides, metres) in [([.front], 1 - 3 / 32.0), ([.front, .back], 1 - 6 / 32.0)] as [(Set<GasSettings.Side>, Double)] {
+        for sides in [[.front], [.front, .back]] as [Set<GasSettings.Side>] {
             var stage = Stage(), volume = smoke(2)
             volume.simulation?.openSides = sides
             try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
             stage.volume(volume, bake: even)
-            for engine in Engine.allCases { check(engine, try picture(engine, stage.packet()), exp(-metres), "\(sides.count) open") }
+            let raster = mean(try picture(.raster, stage.packet())).value, lost = -log(raster), count = Double(sides.count)
+            XCTAssertGreaterThan(1 - lost, 0.125 * count)
+            XCTAssertLessThan(1 - lost, 0.226 * count)
+            for engine in [Engine.metal, .cpu] {
+                let found = mean(try picture(engine, stage.packet()))
+                XCTAssertEqual(found.value, raster, accuracy: 3 * found.error + 0.01 * raster, "\(engine), \(sides.count) open")
+            }
         }
         // Two boxes that overlap by half add up.
         var stage = Stage()
@@ -639,11 +656,12 @@ final class VolumeRenderTests: XCTestCase {
         try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
         let id = stage.volume(smoke(0.5), bake: bake)
         let first = try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none)
-        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+        // The stored frame for the light in the smoke, and the sharpened one for the picture.
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 2)
         let index = try XCTUnwrap(stage.objects.firstIndex { $0.id == id })
         stage.objects[index].volume?.look = VolumeLook(density: 1, color: [0.2, 0.4, 0.6], glow: 5, temperature: 3_000)
         XCTAssertNotEqual(try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none), first)
-        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 2)
     }
 
     func testFogShapesMatchBetweenEngines() throws {
@@ -828,6 +846,8 @@ final class VolumeRenderTests: XCTestCase {
             var (stage, bake) = try solved(kind)
             let last = stage.objects.count - 1, frame = 24.5, strength = kind == .fire ? 1.5 : 0.4
             stage.objects[last].volume?.look = VolumeLook(density: strength, color: .zero, anisotropy: 0)
+            // Closed for the picture only, because gas thins out in front of open sides.
+            stage.objects[last].volume?.simulation?.openSides = []
             try stage.panel([4, 4], at: [0, 1.5, -2], color: 0, glow: 1)
             // Straight through the box along z, the middles of the cells add up to the exact integral.
             let size = SIMD3(Int(bake.dimensions.x), Int(bake.dimensions.y), Int(bake.dimensions.z))
@@ -837,18 +857,41 @@ final class VolumeRenderTests: XCTestCase {
                 for i in cells.indices { column[i % (size.x * size.y)] += 0.5 * Double(Float16(bitPattern: UInt16(truncatingIfNeeded: cells[i]))) * 2 / Double(size.z) }
             }
             let side = 32
+            func at(_ cells: [Double], _ x: Double, _ y: Double) -> Double { cells[max(0, min(size.x - 1, Int(x))) + size.x * max(0, min(size.y - 1, Int(y)))] }
             let expected: [Double] = (0..<side * side).map { i in
                 let x = (Double(i % side) + 0.5) / Double(side) * 3 - 1.5, y = 1.5 - (Double(i / side) + 0.5) / Double(side) * 3
                 guard abs(x) < 1 else { return 1 }
                 let u = (x + 1) / 2 * Double(size.x) - 0.5, v = (y + 1.5) / 3 * Double(size.y) - 0.5, a = u.rounded(.down), b = v.rounded(.down)
-                func at(_ x: Double, _ y: Double) -> Double { column[max(0, min(size.x - 1, Int(x))) + size.x * max(0, min(size.y - 1, Int(y)))] }
-                let low = at(a, b) * (1 - (u - a)) + at(a + 1, b) * (u - a), high = at(a, b + 1) * (1 - (u - a)) + at(a + 1, b + 1) * (u - a)
+                let low = at(column, a, b) * (1 - (u - a)) + at(column, a + 1, b) * (u - a)
+                let high = at(column, a, b + 1) * (1 - (u - a)) + at(column, a + 1, b + 1) * (u - a)
                 return exp(-strength * (low * (1 - (v - b)) + high * (v - b)))
+            }
+            // Pixels follow a smooth curve through the sharpened cells: a cubic B-spline, which weighs a cell by its distance.
+            let sharp = column.indices.map { i -> Double in
+                let x = Double(i % size.x), y = Double(i / size.x), share = (Double.pi * Double.pi / 8 - 1) / 2
+                return column[i] * (1 + 4 * share) - share * (at(column, x - 1, y) + at(column, x + 1, y) + at(column, x, y - 1) + at(column, x, y + 1))
+            }
+            func weight(_ distance: Double) -> Double {
+                let d = abs(distance)
+                return d < 1 ? 2 / 3.0 - d * d + d * d * d / 2 : d < 2 ? pow(2 - d, 3) / 6 : 0
+            }
+            let curved: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 3 - 1.5, y = 1.5 - (Double(i / side) + 0.5) / Double(side) * 3
+                guard abs(x) < 1 else { return 1 }
+                let u = (x + 1) / 2 * Double(size.x) - 0.5, v = (y + 1.5) / 3 * Double(size.y) - 0.5
+                var sum = 0.0
+                for b in -1...2 { for a in -1...2 {
+                    let cx = u.rounded(.down) + Double(a), cy = v.rounded(.down) + Double(b)
+                    sum += at(sharp, cx, cy) * weight(u - cx) * weight(v - cy)
+                } }
+                return exp(-strength * max(0, sum))
             }
             XCTAssertLessThan(expected.min() ?? 1, 0.8, "\(kind) is too thin to tell")
             let packet = stage.packet(tick: Int64(frame * Double(TimeClock.ticksPerSecond) / 24))
             let raster = try picture(.raster, packet, side: side)
-            for i in expected.indices { XCTAssertEqual(Double(raster[i]), expected[i], accuracy: 0.02, "\(kind) pixel \(i)") }
+            for i in curved.indices { XCTAssertEqual(Double(raster[i]), curved[i], accuracy: 0.02, "\(kind) pixel \(i)") }
+            // However cells are read, as much light has to get through as they say.
+            XCTAssertEqual(mean(raster).value, expected.reduce(0, +) / Double(expected.count), accuracy: 0.01, "\(kind)")
             for engine in [Engine.metal, .cpu] {
                 let found = mean(try picture(engine, packet, side: side, samples: 64)), wanted = expected.reduce(0, +) / Double(expected.count)
                 // The pixels differ, so their spread overstates the noise. A hundredth is the tighter limit.

@@ -334,7 +334,8 @@ final class VolumeRasterPass: @unchecked Sendable {
         // The first picture of a view may be one of many while it moves. Those that follow it have time for smooth smoke.
         let number = resting?.sent ?? picture
         let steps = forRender ? Self.renderSteps : Self.viewportSteps
-        var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1, smooth: number.map { $0 > 0 } ?? forRender)
+        let smooth = number.map { $0 > 0 } ?? forRender ? scene.binding.smooth(cache: cache) : nil
+        var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1, smooth: smooth != nil)
         var frame = frame, shade = scene.shade
         // Uniform fog needs steps only to find where shadows fall into it.
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
@@ -346,8 +347,8 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
         encoder.setFragmentBytes(&pass, length: 32, index: 3)
         lights.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 4) }
-        encoder.setFragmentTextures(scene.binding.density, range: 0..<16)
-        encoder.setFragmentTextures(scene.binding.heat, range: 16..<32)
+        encoder.setFragmentTextures(smooth?.density ?? scene.binding.density, range: 0..<16)
+        encoder.setFragmentTextures(smooth?.heat ?? scene.binding.heat, range: 16..<32)
         encoder.setFragmentTexture(depth, index: 32)
         encoder.setFragmentTexture(shadowMap, index: 33)
         encoder.setFragmentTexture(scene.map, index: 35)

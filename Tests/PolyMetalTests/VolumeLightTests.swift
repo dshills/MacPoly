@@ -26,6 +26,8 @@ final class VolumeLightTests: XCTestCase {
         let root = scene.rootCollectionID, target = SIMD3(0, 1.2, 0)
         var volume = SceneObject(name: "Smoke", collectionID: root, transform: Transform(translation: target), kind: .empty)
         volume.volume = solved?.volume ?? SceneVolume(kind: .smoke, size: [1.6, 2.4, 1.6], look: look)
+        // This plume reaches the sides of its box. Closed, it keeps its shape, because these tests are about light.
+        if solved == nil { volume.volume?.simulation?.openSides = [] }
         let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: eye, target: target),
                                  kind: .camera(CameraData(projection: .orthographic(width: 2.8))))
         let lamps = lights.enumerated().map { index, light in
