@@ -17,6 +17,7 @@ pub enum Permission {
     EditMaterial,
     ReadModifier,
     EditModifier,
+    RunTools,
 }
 
 impl Permission {
@@ -30,6 +31,7 @@ impl Permission {
             Permission::EditMaterial => "material.edit",
             Permission::ReadModifier => "modifier.read",
             Permission::EditModifier => "modifier.edit",
+            Permission::RunTools => "tools.run",
         }
     }
 }

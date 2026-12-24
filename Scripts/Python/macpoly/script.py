@@ -13,7 +13,8 @@ from __future__ import annotations
 from array import array
 from base64 import b64decode, b64encode
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence
 from uuid import uuid4
 import json
 import os
@@ -21,6 +22,9 @@ import socket
 import sys
 
 from ._commands import BATCH, BUFFERS, MATERIAL_SETTINGS, PERMISSIONS, PROTOCOL, Commands, MeshOperations, ModifierKinds, Vector
+
+if TYPE_CHECKING:
+    from ._tools import Tools
 
 
 class ScriptError(RuntimeError):
@@ -45,6 +49,35 @@ def _unpack(kind: str, text: str) -> array:
     if sys.byteorder != "little":
         raw.byteswap()
     return raw
+
+
+@dataclass(frozen=True)
+class Picture:
+    """An image a tool made. `type` is a kind such as "image/png"."""
+    type: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class ToolReply:
+    """What a tool answers. `result` is its own JSON, and `selection` holds the IDs of the selected objects."""
+    result: Any
+    notes: list
+    pictures: list
+    selection: list
+
+    def __getitem__(self, key: Any) -> Any:
+        return self.result[key]
+
+
+class _Null:
+    """Clears a tool's setting that can be empty. None leaves it as it is."""
+
+    def __repr__(self) -> str:
+        return "macpoly.NULL"
+
+
+NULL = _Null()
 
 
 class _Connection:
@@ -204,6 +237,20 @@ class Scene(Commands):
 
     def command(self, op: str, **fields: Any) -> dict:
         return self.run([{"op": op, **fields}])[0]
+
+    @property
+    def tools(self) -> Tools:
+        """Every tool that agents have, by name."""
+        # Only scripts that use them need to load them.
+        from ._tools import Tools
+        return Tools(self.tool)
+
+    def tool(self, name: str, settings: Mapping[str, Any] = {}) -> ToolReply:
+        """Runs one tool by its own name and waits until it is done. The methods of `tools` call it."""
+        given = {key: None if value is NULL else value for key, value in settings.items() if value is not None}
+        reply = self._connection.call("session.tool", {"tool": name, "settings": given})
+        pictures = [Picture(item["type"], b64decode(item["data"])) for item in reply["pictures"]]
+        return ToolReply(reply["result"], reply["notes"], pictures, reply["selection"])
 
     def run(self, commands: Sequence[Mapping[str, Any]]) -> list:
         """Runs up to 512 commands that succeed or fail together."""

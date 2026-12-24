@@ -31,20 +31,20 @@ func stool(scene *macpoly.Scene, legs int) error {
 	if err != nil {
 		return err
 	}
-	if err := seat.Move(macpoly.Place{Position: &macpoly.Vector{0, 0.46, front}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
+	if err := seat.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.46, front}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
 		return err
 	}
-	points, faces, err := seat.ReadMesh()
+	shape, err := seat.Mesh().Read()
 	if err != nil {
 		return err
 	}
-	if err := seat.Edit(macpoly.Faces(highest(points, faces)), macpoly.Inset{Thickness: 0.15}); err != nil {
+	if err := seat.Mesh().Inset(macpoly.Faces(highest(shape)), macpoly.InsetSettings{Thickness: 0.15}); err != nil {
 		return err
 	}
-	if err := seat.Edit(macpoly.LastResult, macpoly.Extrude{Distance: -0.4}); err != nil {
+	if err := seat.Mesh().Extrude(macpoly.LastResult, macpoly.ExtrudeSettings{Distance: -0.4}); err != nil {
 		return err
 	}
-	if _, err := seat.AddModifier(macpoly.BevelModifier{Width: macpoly.Set(0.05), Segments: macpoly.Set(3)}); err != nil {
+	if _, err := seat.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.05), Segments: macpoly.Set(3)}); err != nil {
 		return err
 	}
 	if err := seat.SetMaterial(oak); err != nil {
@@ -60,7 +60,7 @@ func stool(scene *macpoly.Scene, legs int) error {
 		if err != nil {
 			return err
 		}
-		if err := leg.Move(macpoly.Place{
+		if err := leg.Place(macpoly.Place{
 			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
 			Rotation: &macpoly.Quaternion{z * math.Sin(lean/2), 0, -x * math.Sin(lean/2), math.Cos(lean / 2)}}); err != nil {
 			return err
@@ -77,12 +77,12 @@ func stool(scene *macpoly.Scene, legs int) error {
 	return nil
 }
 
-func highest(points []macpoly.Vector, faces [][]int) int {
+func highest(shape macpoly.Geometry) int {
 	best, height := 0, math.Inf(-1)
-	for i, face := range faces {
+	for i, face := range shape.Faces {
 		sum := 0.0
 		for _, point := range face {
-			sum += points[point][1]
+			sum += shape.Points[point][1]
 		}
 		if mean := sum / float64(len(face)); mean > height {
 			best, height = i, mean

@@ -334,7 +334,7 @@ targets:
           rm -rf "$scripting"
           mkdir -p "$scripting/Python/macpoly"
           cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
-          cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "$scripting/"
+          cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "${SRCROOT}/Scripts/TypeScript" "$scripting/"
           mkdir -p "$scripting/Rust"
           cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
           cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
