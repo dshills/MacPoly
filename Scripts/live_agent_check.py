@@ -56,6 +56,83 @@ def open_projects_are_kept(agent, folder):
     assert "Unsaved Work" not in names(agent)
 
 
+def closed_between_calls(agent, folder):
+    """After its project was closed, an agent touches no other project until it starts or opens one itself."""
+    count = 0
+
+    def theirs():
+        nonlocal count
+        count += 1
+        folder.action(f"projects{count}", "projects")
+        found = json.loads((folder / f"projects{count}.json").read_text())
+        return next(project for project in found if project["name"] == "Theirs")
+
+    saved = str(folder / "Between.macpoly")
+    agent.call("scene_new", template="empty", name="Saved")
+    agent.call("scene_save", path=saved)
+    agent.call("scene_new", template="empty", name="Closing")
+    agent.call("object_add_primitive", kind="cube", name="Ours")
+    folder.action("theirs", "new Theirs")
+    folder.action("shut", "close")
+    time.sleep(1)
+    before = theirs()
+    assert not before["hasAgent"], before
+    for tool, settings in [("object_add_light", {"kind": "point", "name": "Lost"}), ("scene_inspect", {}), ("object_add_camera", {"name": "Lost"})]:
+        assert agent.call(tool, refused=True, **settings)["code"] == "PROJECT_CLOSED"
+        assert theirs() == before, f"{tool} reached the person's project: {theirs()}"
+    status = agent.call("session_status")
+    assert status["project"] is None and not status["mayBuild"], status
+    assert theirs() == before, "asking joined the person's project"
+
+    # A new project gets a window of its own, even beside one that is still untouched.
+    agent.call("scene_new", template="empty", name="Next")
+    agent.call("object_add_primitive", kind="cube", name="Ours")
+    assert names(agent) == ["Ours"] and theirs() == before, theirs()
+    folder.action("shut2", "close")
+    agent.call("scene_open", path=saved)
+    assert names(agent) == [] and theirs() == before, theirs()
+
+
+@contextlib.contextmanager
+def agent_program(name, folder):
+    """An agent in a process of its own. Gives a function that calls a tool there."""
+    code = ("import json, sys, live_agent_check as check\n"
+            "agent = check.Agent(sys.argv[1])\n"
+            "agent.send('initialize', protocolVersion='2025-03-26', capabilities={}, clientInfo={'name': sys.argv[2], 'version': '1'})\n"
+            "for line in sys.stdin:\n"
+            "    tool, refused, settings = json.loads(line)\n"
+            "    print(json.dumps(agent.call(tool, refused=refused, **settings)), flush=True)\n")
+    process = subprocess.Popen([sys.executable, "-B", "-c", code, str(folder / "s"), name], cwd=pathlib.Path(__file__).parent,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def call(tool, refused=False, **settings):
+        process.stdin.write(json.dumps([tool, refused, settings]) + "\n")
+        process.stdin.flush()
+        return json.loads(process.stdout.readline())
+    try:
+        yield call
+    finally:
+        process.stdin.close()
+        process.wait(10)
+        time.sleep(0.5)
+
+
+def restarted_agent_joins_nothing(agent, folder):
+    """An agent whose program restarts is still the one whose project was closed. Another agent joins the project in front."""
+    with agent_program("claude-code", folder) as call:
+        call("scene_new", template="empty", name="Gone")
+        folder.action("mine", "new Mine")
+        folder.action("shut3", "close")
+    with agent_program("claude-code", folder) as call:
+        for _ in range(2):
+            answer = call("object_add_light", refused=True, kind="point", name="Lost")
+            assert answer["code"] == "PROJECT_CLOSED", answer
+        assert call("scene_new", template="empty", name="Fresh")["name"] == "Fresh"
+    with agent_program("cursor", folder) as call:
+        status = call("session_status")
+        assert status["project"] and status["mayBuild"], status
+
+
 def cabin_at_sunset(agent, folder):
     """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
     agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
@@ -231,11 +308,18 @@ def scripts_ask_first(agent, folder):
     broken = agent.call("script_run", refused=True, script=quick.replace("scene.add(", "scene.ad(", 1), language="py", label="Broken")
     later.join()
     assert broken["state"] == "failed" and broken["line"] == 6 and names(agent) == [], broken
+
+    # The question goes away with its project, and the agent is not stuck.
+    later = answer_later("close")
+    assert send(quick)["state"] == "stopped"
+    later.join()
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "PROJECT_CLOSED"
+    agent.call("scene_new", template="empty", name="After")
     folder.action("deny", "allowScripts off")
     assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
 
 
-CHECKS = [open_projects_are_kept, closed_project_stays_closed, cabin_at_sunset, scripts_ask_first]
+CHECKS = [open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, scripts_ask_first]
 
 
 class Folder(type(pathlib.Path())):

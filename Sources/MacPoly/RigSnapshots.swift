@@ -406,6 +406,22 @@ extension InterfacePicture {
                     _ = state.commit(.updateSkeleton(skeleton: rig))
                     state.rig.choose(head.id, toggle: false, editor: state)
                 },
+                rigPanel("moves", .moves, light: light) { state in
+                    let made = try state.snapshot.humanMovesCommand(.init(replaces: true), skeletonID: state.rig.skeletonID!)
+                    _ = state.commit(made.command)
+                },
+                InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+                    if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+                    for build in CharacterBody.Build.allCases { state.addCharacter(build) }
+                    try expect(state.snapshot.skeletons.count == 5 && state.snapshot.clips.count == 25, "five characters with five moves each")
+                    state.stopPlayback()
+                    state.currentFrame = 8
+                    state.alignCamera(to: .front)
+                    _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+                    state.frameSelection()
+                },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },
                 rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }
