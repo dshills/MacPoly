@@ -58,6 +58,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
+    case boneAttachments = "bone-attachments.v1"
     case geometryGroups = "geometry-groups.v1"
     case cameraOptics = "camera-optics.v1"
 
@@ -65,7 +66,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools, .geometryGroups: return "1.17.0"
@@ -101,6 +102,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
+        case .boneAttachments: return "Keep objects on the bones that carry them."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .volumes: return "Keep smoke, fire and fog with their baked frames."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
@@ -186,6 +188,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         var features: [PackageFeature] = []
         if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
+        if snapshot.usesBoneAttachments {
+            try snapshot.validateBoneAttachments()
+            features.append(.boneAttachments)
+        }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

@@ -33,7 +33,7 @@ final class RestingPlaceTests: XCTestCase {
         XCTAssertEqual(RestingPlace.scale(for: cube, among: [2.7, 1.62, 0.66, 0.86].map(box)), 0.5, "The starter shapes")
         XCTAssertEqual(RestingPlace.scale(for: cube, among: [box(400)]), 1, "It never grows")
         XCTAssertEqual(RestingPlace.scale(for: cube, among: [BoundingBox3d(min: SIMD3(-9, -0.1, -9), max: SIMD3(9, 0, 9))]), 1)
-        for kind in [PrimitiveKind.cube(), .plane(), .uvSphere(), .cylinder(), .cone(), .torus()] {
+        for kind in [PrimitiveKind.cube(), .plane(), .uvSphere(), .cylinder(), .cone(), .torus(), .circle(), .geoSphere()] {
             let whole = try kind.makeMesh(id: MeshID()).bounds, half = try kind.scaled(by: 0.5).makeMesh(id: MeshID()).bounds
             XCTAssertLessThan(simd_distance((whole.max - whole.min) * 0.5, half.max - half.min), 1e-9, "\(kind)")
         }

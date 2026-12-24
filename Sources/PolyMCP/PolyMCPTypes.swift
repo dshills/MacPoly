@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import PolyStorage
 
 // MARK: - Module Metadata
@@ -122,7 +123,8 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         label: String? = nil
     ) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         _ = label
-        switch history.commit(command: command, policy: .warn) {
+        let scene = history.committedSnapshot
+        switch history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), policy: .warn) {
         case .committed(_, _, let outcome):
             if let action = LastAction(command) { last = (action, history.newestStep) }
             return (outcome.snapshot, outcome.selection, outcome.diagnostics)
@@ -164,7 +166,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     public func changeLastAction(_ values: [(String, Double)]) throws -> LastAction {
         guard let last, let step = last.step else { throw PolyCoreError.invalidOperation("There is nothing to adjust yet.") }
         let next = try values.reduce(last.action) { try $0.setting($1.0, to: $1.1) }
-        switch history.replaceNewestStep(step, with: { try next.command(in: $0, selection: $1) }) {
+        switch history.replaceNewestStep(step, with: { try next.command(in: $0, selection: $1, at: .first(of: $0)) }) {
         case .committed:
             self.last = (next, history.newestStep)
             return next
@@ -176,7 +178,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     public func repeatLastAction() async throws -> LastAction {
         guard let last else { throw PolyCoreError.invalidOperation("There is nothing to repeat yet.") }
         let next = try last.action.again(selection: history.currentSelection)
-        _ = try await applyCommand(next.command(in: history.currentSnapshot, selection: history.currentSelection))
+        _ = try await applyCommand(next.command(in: history.currentSnapshot, selection: history.currentSelection, at: .first(of: history.currentSnapshot)))
         self.last = (next, history.newestStep)
         return next
     }

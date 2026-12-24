@@ -84,7 +84,7 @@ enum MCPToolGuide {
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
         ["fog", "mist", "haze", "atmosphere"], ["smoke", "fire", "flame", "flames", "steam", "campfire", "volume"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
-        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["attach", "hold", "carry", "wear", "grab"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
         ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
     ]
 
@@ -184,6 +184,12 @@ enum MCPToolGuide {
         case "object_duplicate": return with("Copying", "an object")
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
+        case "object_attach_to_bone":
+            switch settings["action"]?.stringValue {
+            case "list": return "Looking at the bones"
+            case "detach", "let_go": return with("Letting go of", "an object")
+            default: return with("Handing over", "an object")
+            }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"

@@ -745,7 +745,10 @@ internal enum StrictJSONValidator {
 // MARK: - Unique Name Helper
 
 internal struct UniqueNameAllocator {
-    private var usedNames = Set<String>()
+    private var usedNames: Set<String>
+
+    /// Reserved names are never given out.
+    init(reserving names: Set<String> = []) { usedNames = names }
 
     mutating func allocate(_ preferred: String, fallback: String) -> String {
         let trimmed = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
