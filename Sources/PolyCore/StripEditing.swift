@@ -182,8 +182,23 @@ public extension DocumentSnapshot {
             if let target { let l = try layer(target); settings.layers[l].strips.append(strip); sort(l) } else { newLayer([strip]) }
             selection = [strip.id]
 
-        case .update(let strip):
-            let at = try place(strip.id)
+        case .update(var strip):
+            let at = try place(strip.id), old = settings.layers[at.layer].strips[at.strip]
+            // A new length stretches the motion, and the strength over the strip with it.
+            if strip.influenceKeys == old.influenceKeys, strip.start < strip.end, old.start < old.end {
+                let scale = (Double(strip.end) - Double(strip.start)) / (Double(old.end) - Double(old.start))
+                if scale != 1, scale.isFinite {
+                    var keys = [ActionInfluenceKey]()
+                    for key in old.influenceKeys {
+                        guard let offset = Int64(exactly: (Double(key.offset) * scale).rounded()), offset > keys.last?.offset ?? -1 else { continue }
+                        keys.append(.init(offset: offset, value: key.value))
+                    }
+                    if let last = keys.indices.last, let end = old.influenceKeys.last, end.offset == old.end &- old.start {
+                        keys[last] = .init(offset: strip.end &- strip.start, value: end.value)
+                    }
+                    strip.influenceKeys = keys
+                }
+            }
             settings.layers[at.layer].strips[at.strip] = strip
             sort(at.layer)
             selection = [strip.id]

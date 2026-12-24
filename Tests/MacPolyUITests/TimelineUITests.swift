@@ -51,7 +51,7 @@ final class TimelineUITests: XCTestCase {
 
     @MainActor private func drag(_ item: XCUIElement, x: CGFloat, y: CGFloat = 0, from edge: CGVector = CGVector(dx: 0.5, dy: 0.5)) {
         let start = item.coordinate(withNormalizedOffset: edge)
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)))
     }
 
     @MainActor func testDraggingAKeyMovesItAndUndoBringsItBack() throws {

@@ -24,6 +24,8 @@ enum InterfaceSnapshots {
         override var backingScaleFactor: CGFloat { 2 }
         override var colorSpace: NSColorSpace? { NSScreen.main?.colorSpace ?? .sRGB }
         override var deviceDescription: [NSDeviceDescriptionKey: Any] { NSScreen.main?.deviceDescription ?? [:] }
+        /// AppKit asks for this whenever an animation starts, and stops the app when a screen has no display.
+        @objc(_displayIDForDisplayLink) func displayIDForDisplayLink() -> CGDirectDisplayID { CGMainDisplayID() }
     }
     /// `MACPOLY_OFFSCREEN=1` runs the whole app beyond every display, for checks that talk to it over a socket.
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
@@ -141,7 +143,10 @@ private extension NSWindow {
         return NSRect(origin: InterfaceSnapshots.origin, size: frame.size)
     }
     // After the exchange, this name calls AppKit's own getter.
-    @objc var snapshotScreen: NSScreen? { self is NSPanel ? snapshotScreen : InterfaceSnapshots.standInScreen ?? snapshotScreen }
+    /// Only the studio window gets the stand-in. AppKit's own windows, such as the one of the text cursor, stop the app with it.
+    @objc var snapshotScreen: NSScreen? {
+        windowController is StudioWindowController ? InterfaceSnapshots.standInScreen ?? snapshotScreen : snapshotScreen
+    }
     @objc var snapshotIsKey: Bool { true }
 }
 

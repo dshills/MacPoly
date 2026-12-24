@@ -55,8 +55,10 @@ GLB holds keys only. MacPoly samples a clip on every frame when it has eases, ha
 | MCP tool | Use |
 | --- | --- |
 | `animation_curves` | List curves, keys, handles, eases and modifiers |
-| `animation_edit` | `move`, `scaleTime`, `handle`, `interpolation`, `ease`, `delete`, `copy`, `duplicate`, `cut`, `modifiers`, `extrapolation` |
+| `animation_edit` | `move`, `scaleTime`, `handle`, `interpolation`, `ease`, `delete`, `copy`, `duplicate`, `cut`, `modifiers`, `extrapolation`, `insert` (an exact value, also the first key of a bone or property), `editableCopy` |
 | `animation_markers` | `inspect`, `add`, `update`, `remove`, with camera binding and the shot camera at a frame |
+| `animation_strips` | `inspect`, `add`, `set` (speed, repeats, backwards, fades, blend, strength), `move`, `trim`, `fade`, `split`, `duplicate`, `delete`, `mute`, `muteLayer`, `soloLayer`, `renameLayer`, `editKeys` |
+| `animation_clip` | List clips, rename one, change its frame range or rate, and choose the one that plays |
 
 Each edit is one undo step. Choose keys by UUID, or by object, curve and frame range:
 

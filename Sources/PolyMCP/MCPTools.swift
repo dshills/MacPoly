@@ -4495,6 +4495,8 @@ internal struct MCPToolRegistry: Sendable {
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
             case "animation_markers": return try await handleAnimationMarkers(arguments)
+            case "animation_strips": return try await handleAnimationStrips(arguments)
+            case "animation_clip": return try await handleAnimationClip(arguments)
             case "object_paint": return try await handlePaint(arguments)
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }

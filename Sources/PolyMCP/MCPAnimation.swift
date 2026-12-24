@@ -14,10 +14,10 @@ extension MCPToolRegistry {
                     "object": S.string("Only curves of this object, skeleton or material (name or UUID)."),
                     "keys": S.boolean("List every key. Default true. At most 5000 keys are listed.")
                 ])),
-            MCPToolSchema(name: "animation_edit", description: "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.",
+            MCPToolSchema(name: "animation_edit", description: "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.",
                 inputSchema: S.object(properties: [
                     "clip": clip,
-                    "operation": S.string("Operation", enumValues: ["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "editableCopy"]),
+                    "operation": S.string("Operation", enumValues: ["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"]),
                     "keys": S.array(items: strings, description: "Key UUIDs from animation_curves."),
                     "curves": S.array(items: strings, description: "Curve UUIDs, or labels such as Position."),
                     "object": S.string("Choose keys of this object, skeleton or material (name or UUID)."),
@@ -25,6 +25,12 @@ extension MCPToolRegistry {
                     "toFrame": S.number("Last frame of the chosen keys."),
                     "frames": S.number("move, duplicate: frames to shift by, may be a fraction."),
                     "value": S.number("move: amount added to the value. Degrees for rotation."),
+                    "frame": S.number("insert: frame of the key."),
+                    "channel": S.string("insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.", enumValues: ["position", "rotation", "scale"] + AnimatedChannel.allCases.filter { $0 != .jointAngle }.map(\.rawValue)),
+                    "bone": S.string("insert with channel: bone name or UUID. object then names the skeleton."),
+                    "element": S.string("insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value."),
+                    "key": S.string("insert with channel geometryInput, shaderInput or custom: name of the input or property."),
+                    "newValue": .object(["description": .string("insert: a number, or [x, y, z]. Rotation takes three angles in degrees.")]),
                     "axes": S.array(items: .object(["type": .string("integer")]), description: "move: axes the value applies to, 0 to 2. Default all."),
                     "pivotFrame": S.number("scaleTime: frame that stays in place."),
                     "factor": S.number("scaleTime: above 0. 2 is half the speed."),
@@ -33,7 +39,7 @@ extension MCPToolRegistry {
                     "slope": S.number("handle: units a second."),
                     "weight": S.number("handle: share of the segment it spans, 0 to 1. Default a third."),
                     "aligned": S.boolean("handle: turn the other handle too. Default true."),
-                    "interpolation": S.string("interpolation", enumValues: ["step", "linear", "cubicHermite"]),
+                    "interpolation": S.string("insert (default linear), interpolation", enumValues: ["step", "linear", "cubicHermite"]),
                     "ease": S.string("ease: shape. none makes the speed even. back and elastic overshoot.", enumValues: ["none"] + KeyEaseCurve.Shape.allCases.map(\.rawValue)),
                     "direction": S.string("ease: where it acts. Default easeInOut.", enumValues: KeyEaseCurve.Direction.allCases.map(\.rawValue)),
                     "toTimeFrame": S.number("copy, cut: frame of the first pasted key."),
@@ -50,7 +56,44 @@ extension MCPToolRegistry {
                     "name": S.string("Marker name."),
                     "frame": S.number("Frame of the marker, or for inspect the frame whose shot camera to report."),
                     "camera": S.string("Camera name or UUID to bind. An empty string removes the camera.")
-                ], required: ["operation"]))
+                ], required: ["operation"])),
+            MCPToolSchema(name: "animation_strips", description: "Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.",
+                inputSchema: S.object(properties: [
+                    "clip": clip,
+                    "operation": S.string("Operation", enumValues: ["inspect", "add", "set", "move", "trim", "fade", "split", "duplicate", "delete", "mute", "muteLayer", "soloLayer", "renameLayer", "editKeys"]),
+                    "strips": S.array(items: strings, description: "Strip UUIDs from inspect. set, trim, fade and editKeys take one."),
+                    "layer": S.string("add, muteLayer, soloLayer, renameLayer: layer name or UUID."),
+                    "source": S.string("add: name or UUID of the clip to play. A clip may play itself on top of its own keys."),
+                    "frame": S.number("add: first frame. trim: new frame of the edge. split: where to cut."),
+                    "edge": S.string("trim, fade: which end of the strip.", enumValues: ["start", "end"]),
+                    "frames": S.number("move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length."),
+                    "layers": S.integer("move: layers up, or down when negative. One past the top makes a new layer."),
+                    "on": S.boolean("mute, muteLayer, soloLayer: default true."),
+                    "name": S.string("renameLayer: new name."),
+                    "start": S.number("set: first frame. The strip keeps its length."),
+                    "end": S.number("set: last frame. The motion is stretched to fit."),
+                    "speed": S.number("set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end."),
+                    "sourceStart": S.number("set: first frame of the source to play."),
+                    "sourceEnd": S.number("set: last frame of the source to play."),
+                    "fadeIn": S.number("set: frames."), "fadeOut": S.number("set: frames."),
+                    "repeats": S.integer("set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster."),
+                    "backwards": S.boolean("set: play the source backwards."),
+                    "blend": S.string("set: how it meets the layers below.", enumValues: ActionMix.allCases.map(\.rawValue)),
+                    "muted": S.boolean("set: leave the strip out."),
+                    "strength": S.number("set: 0 to 1."),
+                    "rises": S.boolean("set: strength grows from nothing to full over the whole strip."),
+                    "fromObject": S.string("set: object in the source whose motion is moved to toObject. An empty string plays everything again."),
+                    "toObject": S.string("set: object that takes the motion of fromObject.")
+                ], required: ["operation"])),
+            MCPToolSchema(name: "animation_clip", description: "Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.",
+                inputSchema: S.object(properties: [
+                    "clip": clip,
+                    "activate": S.boolean("Make this the clip that plays and that other tools use by default."),
+                    "name": S.string("New name."),
+                    "startFrame": S.integer("First frame."), "endFrame": S.integer("Last frame."),
+                    "frameRate": S.integer("Frames a second. Keys keep their times in seconds."),
+                    "frameRateDenominator": S.integer("For rates such as 30000/1001. Default 1.")
+                ]))
         ]
     }()
 
@@ -191,6 +234,26 @@ extension MCPToolRegistry {
                 ease = .init(shape, way)
             }
             edits = [(clip.id, .ease(try keys(), ease))]
+        case "insert":
+            let goal: CurveTarget, label: String
+            if let channel = try optionalText("channel", args) {
+                guard args["curves"] == nil else { throw animationError("Give curves or channel, not both.") }
+                goal = try insertTarget(channel, args, in: snapshot)
+                label = channel
+            } else {
+                let curve = try oneCurve()
+                (goal, label) = (curve.target, curve.label)
+            }
+            let size = goal.componentCount
+            guard let raw = args["newValue"] else { throw animationError("Give newValue.") }
+            let numbers = raw.arrayValue?.map(\.doubleValue) ?? [raw.doubleValue]
+            guard !numbers.contains(nil), numbers.count == (size == 1 ? 1 : 3) else {
+                throw animationError("newValue of ‘\(label)’ is \(size == 1 ? "a number" : goal.isRotation ? "[x, y, z] in degrees" : "[x, y, z]").")
+            }
+            let v = numbers.compactMap { $0 }
+            let value: KeyframeValue = size == 1 ? .scalar(v[0]) : goal.isRotation ? .quat(Quatd.fromEulerXYZDegrees([v[0], v[1], v[2]])) : .vec3([v[0], v[1], v[2]])
+            guard let mode = InterpolationMode(rawValue: try optionalText("interpolation", args) ?? "linear") else { throw animationError("Use step, linear or cubicHermite.") }
+            edits = [(clip.id, .paste(KeyClipboard(value, interpolation: mode, on: goal, name: label), at: try ticks(number("frame", args), clip), onto: nil))]
         case "delete":
             // An empty choice must not mean everything.
             guard ["keys", "curves", "object", "fromFrame", "toFrame"].contains(where: { args[$0] != nil }) else {
@@ -218,7 +281,7 @@ extension MCPToolRegistry {
         default: throw animationError("Unknown operation ‘\(operation)’.")
         }
 
-        let label = ["cut": "Cut Keys", "copy": "Paste Keys", "duplicate": "Duplicate Keys"][operation] ?? edits[0].1.undoLabel
+        let label = ["cut": "Cut Keys", "copy": "Paste Keys", "duplicate": "Duplicate Keys", "insert": "Set Key"][operation] ?? edits[0].1.undoLabel
         let commands = edits.map { DocumentCommand.editCurves(clipID: $0.0, edit: $0.1) }
         let next = try await host.applyCommand(commands.count == 1 ? commands[0] : .batch(commands: commands, label: label), label: label).snapshot
         let changed = Set(next.keysLost(in: snapshot, clipID: target.id)), lost = snapshot.keysLost(in: next, clipID: target.id)
@@ -231,6 +294,31 @@ extension MCPToolRegistry {
         report["keysRemoved"] = .int(Int64(lost.count + left))
         if !notes.isEmpty { report["skipped"] = .array(notes.map(JSONValue.string)) }
         return .json(.object(report))
+    }
+
+    /// The channel a first key goes to. Pasting checks that the project still has it.
+    private func insertTarget(_ channel: String, _ args: [String: JSONValue], in snapshot: DocumentSnapshot) throws -> CurveTarget {
+        let owner = try curveOwner(try requireString("object", in: args), in: snapshot)
+        let element = try optionalText("element", args).map { text in
+            guard let id = UUID(uuidString: text) else { throw animationError("element is a UUID.") }
+            return id
+        }
+        var joint: JointID?
+        if let name = try optionalText("bone", args) {
+            guard let rig = snapshot.skeletons[SkeletonID(rawValue: owner)] else { throw animationError("object names no skeleton, so it has no bone ‘\(name)’.") }
+            let found = rig.joints.filter { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame || $0.name == name }
+            guard found.count == 1 else { throw animationError(found.isEmpty ? "‘\(rig.name)’ has no bone ‘\(name)’." : "Several bones are named ‘\(name)’. Use the UUID.") }
+            joint = found[0].id
+        }
+        let object = ObjectID(rawValue: owner), rig = SkeletonID(rawValue: owner)
+        switch channel {
+        case "position": return .track(joint.map { .jointTranslation(rig, $0) } ?? .objectTranslation(object))
+        case "rotation": return .track(joint.map { .jointRotation(rig, $0) } ?? .objectRotation(object))
+        case "scale": return .track(joint.map { .jointScale(rig, $0) } ?? .objectScale(object))
+        default:
+            guard let property = AnimatedChannel(rawValue: channel) else { throw animationError("Unknown channel ‘\(channel)’.") }
+            return .property(AnimatedPath(owner, property, element: element ?? joint?.rawValue, key: try optionalText("key", args)))
+        }
     }
 
     private func chosenCurves(_ args: [String: JSONValue], from all: [AnimationCurve], in snapshot: DocumentSnapshot) throws -> [AnimationCurve] {
@@ -340,6 +428,189 @@ extension MCPToolRegistry {
             report["shotCameraName"] = snapshot.objects[id].map { .string($0.name) }
         }
         return .json(.object(report))
+    }
+
+    // MARK: - Strips
+
+    func handleAnimationStrips(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        var snapshot = await host.readSnapshot()
+        let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
+        let operation = try requireString("operation", in: args), on = try optionalFlag("on", args, default: true)
+
+        func strips() throws -> Set<UUID> {
+            guard let names = args["strips"]?.arrayValue?.map({ $0.stringValue.flatMap(UUID.init) }), !names.isEmpty, !names.contains(nil) else {
+                throw animationError("strips is a list of strip UUIDs. List them with inspect.")
+            }
+            return Set(names.compactMap { $0 })
+        }
+        func strip() throws -> ActionStrip {
+            let ids = try strips()
+            guard ids.count == 1, let found = clip.strip(ids.first!) else { throw animationError("Give exactly one strip of this clip. List them with inspect.") }
+            return found
+        }
+        func layer() throws -> UUID {
+            let name = try requireString("layer", in: args)
+            let found = (clip.action?.layers ?? []).filter { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame || $0.name == name }
+            guard let first = found.first else { throw animationError("No layer ‘\(name)’ in this clip.") }
+            guard found.count == 1 else { throw animationError("Several layers are named ‘\(name)’. Use the UUID.") }
+            return first.id
+        }
+        func edge() throws -> StripEdge {
+            switch try requireString("edge", in: args) {
+            case "start": return .start
+            case "end": return .end
+            default: throw animationError("Use start or end for edge.")
+            }
+        }
+
+        let edit: StripEdit?
+        switch operation {
+        case "inspect": edit = nil
+        case "add":
+            let source = try resolveClip(try requireString("source", in: args), in: snapshot)
+            edit = .add(source.id, layer: args["layer"] == nil ? nil : try layer(), at: try ticks(number("frame", args), clip))
+        case "set": edit = .update(try changed(try strip(), args, clip: clip, in: snapshot))
+        case "move":
+            guard args["frames"] != nil || args["layers"] != nil else { throw animationError("Give frames, layers or both.") }
+            var up = 0
+            if let raw = args["layers"] {
+                guard let value = raw.intValue, (-256...256).contains(value) else { throw animationError("layers is a whole number from -256 to 256.") }
+                up = value
+            }
+            edit = .move(try strips(), ticks: try ticks(optionalNumber("frames", args) ?? 0, clip), layers: up)
+        case "trim": edit = .trim(try strip().id, try edge(), to: try ticks(number("frame", args), clip))
+        case "fade": edit = .fade(try strip().id, try edge(), length: try ticks(number("frames", args), clip))
+        case "split": edit = .split(try strips(), at: try ticks(number("frame", args), clip))
+        case "duplicate": edit = .duplicate(try strips(), ticks: try optionalNumber("frames", args).map { try ticks($0, clip) })
+        case "delete": edit = .delete(try strips())
+        case "mute": edit = .mute(try strips(), on)
+        case "muteLayer": edit = .muteLayer(try layer(), on)
+        case "soloLayer": edit = .soloLayer(try layer(), on)
+        case "renameLayer": edit = .renameLayer(try layer(), try requireString("name", in: args))
+        case "editKeys": edit = .editKeys(args["strips"] == nil ? nil : try strip().id)
+        default: throw animationError("Unknown operation ‘\(operation)’.")
+        }
+        var chosen = Set<UUID>()
+        if let edit {
+            let next = try snapshot.command(for: edit, clipID: clip.id)
+            chosen = next.selection
+            snapshot = try await host.applyCommand(next.command, label: edit.undoLabel).snapshot
+        }
+
+        let shown = snapshot.clips[clip.id] ?? clip
+        func frame(_ tick: Int64, _ timing: AnimationClip? = nil) -> JSONValue { .double((timing ?? shown).frame(atTick: tick)) }
+        func row(_ strip: ActionStrip) -> JSONValue {
+            let source = snapshot.clips[strip.clipID]
+            var item: [String: JSONValue] = [
+                "strip": .string(strip.id.uuidString), "source": .string(strip.clipID.uuidString), "sourceName": .string(source?.name ?? ""),
+                "start": frame(strip.start), "end": frame(strip.end), "sourceStart": frame(strip.sourceStart, source), "sourceEnd": frame(strip.sourceEnd, source),
+                "fadeIn": frame(strip.blendIn), "fadeOut": frame(strip.blendOut), "repeats": .int(Int64(strip.repeats)), "backwards": .bool(strip.reversed)]
+            item["speed"] = .double((Double(strip.sourceEnd) - Double(strip.sourceStart)) * Double(strip.repeats) / max(1, Double(strip.end) - Double(strip.start)))
+            item["blend"] = .string(strip.mix.rawValue)
+            item["muted"] = .bool(strip.muted)
+            item["strength"] = .double(strip.influence)
+            item["rises"] = .bool(!strip.influenceKeys.isEmpty)
+            if let slot = strip.slot {
+                item["fromObject"] = .string(snapshot.objects[slot.source]?.name ?? slot.source.uuidString)
+                item["toObject"] = .string(snapshot.objects[slot.target]?.name ?? slot.target.uuidString)
+            }
+            return .object(item)
+        }
+        let layers: [JSONValue] = (shown.action?.layers ?? []).map { layer in
+            .object(["layer": .string(layer.id.uuidString), "name": .string(layer.name), "muted": .bool(layer.muted), "solo": .bool(layer.solo),
+                     "strips": .array(layer.strips.map(row))])
+        }
+        var report: [String: JSONValue] = [
+            "clip": .string(clip.id.uuidString), "clipName": .string(shown.name), "layers": .array(layers),
+            "changed": .array(chosen.map(\.uuidString).sorted().map { .string($0) })]
+        if let open = shown.action?.tweakStripID { report["editingKeysOf"] = .string(open.uuidString) }
+        if let reason = snapshot.keyEditRefusal(clipID: clip.id) { report["readOnly"] = .string(reason) }
+        return .json(.object(report))
+    }
+
+    /// The strip with the settings of the details panel.
+    private func changed(_ old: ActionStrip, _ args: [String: JSONValue], clip: AnimationClip, in snapshot: DocumentSnapshot) throws -> ActionStrip {
+        guard let source = snapshot.clips[old.clipID] else { throw animationError("The clip this strip plays is missing.") }
+        guard args["end"] == nil || args["speed"] == nil else { throw animationError("Give end or speed, not both.") }
+        var strip = old
+        func tick(_ key: String, _ timing: AnimationClip) throws -> Int64? { try optionalNumber(key, args).map { try ticks($0, timing) } }
+        if let start = try tick("start", clip) {
+            let end = strip.end.addingReportingOverflow(start - strip.start)
+            guard !end.overflow else { throw animationError("A strip cannot move that far.") }
+            (strip.start, strip.end) = (start, end.partialValue)
+        }
+        if let start = try tick("sourceStart", source) { strip.sourceStart = start }
+        if let end = try tick("sourceEnd", source) { strip.sourceEnd = end }
+        if let raw = args["repeats"] {
+            guard let repeats = raw.intValue, (1...4096).contains(repeats) else { throw animationError("repeats is a whole number from 1 to 4096.") }
+            strip.repeats = repeats
+        }
+        if let end = try tick("end", clip) { strip.end = end }
+        if let speed = try optionalNumber("speed", args) {
+            guard (0.001...1000).contains(speed) else { throw animationError("speed is between 0.001 and 1000.") }
+            guard strip.sourceEnd > strip.sourceStart else { throw animationError("The strip plays a single frame, which has no speed. Give end.") }
+            let length = (Double(strip.sourceEnd) - Double(strip.sourceStart)) * Double(strip.repeats) / speed
+            guard length < 1e17 else { throw animationError("The strip would get too long. Use a higher speed.") }
+            strip.end = strip.start + max(1, Int64(length.rounded()))
+        }
+        if let length = try tick("fadeIn", clip) { strip.blendIn = length }
+        if let length = try tick("fadeOut", clip) { strip.blendOut = length }
+        strip.reversed = try optionalFlag("backwards", args, default: strip.reversed)
+        strip.muted = try optionalFlag("muted", args, default: strip.muted)
+        if let name = try optionalText("blend", args) {
+            guard let mix = ActionMix(rawValue: name) else { throw animationError("Use \(ActionMix.allCases.map(\.rawValue).joined(separator: ", ")) for blend.") }
+            strip.mix = mix
+        }
+        if let strength = try optionalNumber("strength", args) { strip.influence = strength }
+        if args["rises"] != nil {
+            strip.influenceKeys = try optionalFlag("rises", args, default: false) ? [.init(offset: 0, value: 0), .init(offset: strip.end - strip.start, value: 1)] : []
+        }
+        if let raw = args["fromObject"] {
+            guard let from = raw.stringValue else { throw animationError("fromObject is an object name or UUID.") }
+            strip.slot = from.isEmpty ? nil : .init(source: try resolveObject(from, in: snapshot).id, target: try resolveObject(try requireString("toObject", in: args), in: snapshot).id)
+        } else if args["toObject"] != nil { throw animationError("Give fromObject together with toObject.") }
+        guard strip != old else { throw animationError("Give at least one setting that changes the strip.") }
+        return strip
+    }
+
+    // MARK: - Clips
+
+    func handleAnimationClip(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        var snapshot = await host.readSnapshot()
+        let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
+        func whole(_ key: String) throws -> Int? {
+            guard let raw = args[key] else { return nil }
+            guard let value = raw.intValue, (-1_000_000_000...1_000_000_000).contains(value) else { throw animationError("\(key) is a whole number within 1,000,000,000.") }
+            return value
+        }
+        var commands = [DocumentCommand]()
+        let name = try optionalText("name", args), start = try whole("startFrame"), end = try whole("endFrame")
+        if name != nil || start != nil || end != nil {
+            // A loop key right after the last frame moves along with it.
+            let loop = clip.terminalKeyFrame.flatMap { old in end.map { $0 + old - clip.endFrame } }
+            commands.append(.updateClipRange(clipID: clip.id, fps: nil, startFrame: start, endFrame: end, terminalKeyFrame: loop, name: name))
+        }
+        let rate = try whole("frameRate"), divisor = try whole("frameRateDenominator")
+        guard divisor == nil || rate != nil else { throw animationError("Give frameRate together with frameRateDenominator.") }
+        if let rate {
+            // Stored only when it differs from the clip's own rate.
+            var action = clip.action ?? ActionSettings()
+            action.frameRate = rate == clip.fps && (divisor ?? 1) == 1 ? nil : try RationalRate(rate, divisor ?? 1)
+            commands.append(.setAction(clipID: clip.id, settings: action == ActionSettings() ? nil : action))
+        }
+        if try optionalFlag("activate", args, default: false), snapshot.renderSettings.activeClipID != clip.id {
+            var settings = snapshot.renderSettings
+            settings.activeClipID = clip.id
+            commands.append(.updateRenderSettings(settings))
+        }
+        if !commands.isEmpty { snapshot = try await host.applyCommand(.batch(commands: commands, label: "Change Animation"), label: nil).snapshot }
+        let active = snapshot.renderSettings.activeClipID
+        let rows: [JSONValue] = snapshot.clips.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) }.map { item in
+            .object(["clip": .string(item.id.uuidString), "name": .string(item.name), "active": .bool(item.id == active), "startFrame": .int(Int64(item.startFrame)),
+                     "endFrame": .int(Int64(item.endFrame)), "fps": .double(item.preciseFPS), "layers": .int(Int64(item.action?.layers.count ?? 0)),
+                     "readOnly": .bool(snapshot.keyEditRefusal(clipID: item.id) != nil)])
+        }
+        return .json(.object(["clip": .string(clip.id.uuidString), "clips": .array(rows)]))
     }
 
     // MARK: - Arguments

@@ -195,6 +195,10 @@ public struct KeyClipboard: Codable, Hashable, Sendable {
 
     public var channels: [Channel]
     public init(channels: [Channel]) { self.channels = channels }
+    /// One key ready to paste. It replaces a key at the same time and starts the curve when there is none.
+    public init(_ value: KeyframeValue, interpolation: InterpolationMode, on target: CurveTarget, name: String) {
+        channels = [.init(target: target, name: name, element: nil, keys: [Keyframe(tick: 0, value: value, interpolation: interpolation)], handles: [], eases: [])]
+    }
 
     public var keyCount: Int { channels.reduce(0) { $0 + $1.keys.count } }
     public var isEmpty: Bool { channels.allSatisfy(\.keys.isEmpty) }
