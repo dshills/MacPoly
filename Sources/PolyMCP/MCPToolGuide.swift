@@ -48,9 +48,10 @@ enum MCPToolGuide {
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
-        "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all"
+        "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
+        "game_asset_check", "game_asset_export"
     ]
-    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all"]
+    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
     /// True when a tool leaves the project as it is. It may still write a file. Unknown tools count as changing.
     static func onlyLooks(_ tool: String) -> Bool {
@@ -76,7 +77,8 @@ enum MCPToolGuide {
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
         ["fog", "mist", "haze", "atmosphere"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
-        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"]
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
     ]
 
     static func search(_ query: String) -> [MCPToolSchema] {
@@ -154,6 +156,7 @@ enum MCPToolGuide {
         case "object_rename", "object_reparent": return "Tidying the scene"
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
+        case "game_asset_set", "game_asset_check": return "Preparing game assets"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")

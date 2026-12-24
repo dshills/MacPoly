@@ -183,6 +183,7 @@ final class CommandCoverageTests: XCTestCase {
             case .addConstraint, .updateConstraint: .toolOnly("constraint_add")
             case .removeConstraint: .toolOnly("constraint_remove")
             case .setSurfaceWear: .toolOnly("object_wear")
+            case .setGameAsset: .toolOnly("game_asset_set")
             case .setObjectPhysics: .toolOnly("object_physics")
             case .setScenePhysics: .toolOnly("physics_scene")
             case .setPhysicsResult: .toolOnly("physics_simulate")
@@ -209,13 +210,13 @@ final class CommandCoverageTests: XCTestCase {
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
                  .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .updateClipRange, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents,
-                 .setGameAsset, .removeShapeKey, .setRenderIncluded: .missing
+                 .removeShapeKey, .setRenderIncluded: .missing
             }
         }
     }
 
     /// Lower these when a command closes a gap. Never raise them.
-    private let mayBeMissing = 28, mayNeedATool = 32
+    private let mayBeMissing = 27, mayNeedATool = 33
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
