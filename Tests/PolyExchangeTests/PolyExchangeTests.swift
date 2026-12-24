@@ -1190,14 +1190,14 @@ final class PolyExchangeTests: XCTestCase {
         ]]
         XCTAssertThrowsError(try GLBImporter.importGLB(data: try assembleGLB(jsonObj: linesJSON, bin: triBin)))
 
-        // 10. CUBICSPLINE quaternion rotation track explicitly rejected!
+        // 10. CUBICSPLINE rotation needs three values for every key
         var cubicQuatBin = triBin
         // Append 2 scalar times [0.0, 1.0] (8 bytes at offset 44)
         let timesOffset = cubicQuatBin.count
         appendFloats([0.0, 1.0], to: &cubicQuatBin)
-        // Append 6 vec4 values (3 per key * 2 keys = 96 bytes at offset 52)
+        // Append 5 vec4 values, one too few for 2 keys (80 bytes at offset 52)
         let quatsOffset = cubicQuatBin.count
-        for _ in 0..<6 {
+        for _ in 0..<5 {
             appendFloats([0, 0, 0, 1], to: &cubicQuatBin)
         }
         var cubicQuatJSON = baseJSON
@@ -1206,13 +1206,13 @@ final class PolyExchangeTests: XCTestCase {
             ["buffer": 0, "byteOffset": 0, "byteLength": 36],
             ["buffer": 0, "byteOffset": 36, "byteLength": 8],
             ["buffer": 0, "byteOffset": timesOffset, "byteLength": 8],
-            ["buffer": 0, "byteOffset": quatsOffset, "byteLength": 96]
+            ["buffer": 0, "byteOffset": quatsOffset, "byteLength": 80]
         ]
         cubicQuatJSON["accessors"] = [
             ["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"],
             ["bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"],
             ["bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR"],
-            ["bufferView": 3, "componentType": 5126, "count": 6, "type": "VEC4"]
+            ["bufferView": 3, "componentType": 5126, "count": 5, "type": "VEC4"]
         ]
         cubicQuatJSON["animations"] = [[
             "name": "BadCubicRot",
