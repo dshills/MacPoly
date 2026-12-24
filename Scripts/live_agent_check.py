@@ -533,13 +533,14 @@ def allowed_scripts_run_until_they_change(agent, folder):
     folder.action("again", "redo")
     assert len(names(agent)) == 17
     folder.action("backAgain", "undo")
+    assert names(agent) == []
 
     # One character, and a line that looks the same.
     assert asks(text.replace("0.55", "0.56"), "changed")
     assert asks(text + " ") and asks(text.replace("\n", "\r\n"))
     # Hebrew works through escapes, and the refusal says how. A letter that can pass for another is marked.
     agent.call("object_add_primitive", kind="cube", name="\u05d1\u05d9\u05ea")
-    find = 'import macpoly\nwith macpoly.script("Find", needs=["document.edit"]) as scene:\n    scene.add("\u05d1\u05d9\u05ea 2", "cube")\n    print(sorted(o.name for o in scene.objects))\n'
+    find = 'import macpoly\nwith macpoly.script("Find", needs=["document.edit"]) as scene:\n    scene.add("\u05d1\u05d9\u05ea 2", "cube")\n    print(sorted(o.name for o in scene.objects()))\n'
     refusal = agent.call("script_run", refused=True, script=find, language="py", label="Find")
     assert "\\u05D1" in refusal["message"], refusal
     done = send(find.replace("\u05d1\u05d9\u05ea", "\\u05D1\\u05D9\\u05EA"), "runScript", label="Find")

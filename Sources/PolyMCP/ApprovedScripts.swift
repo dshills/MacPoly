@@ -113,6 +113,15 @@ public final class ApprovedScripts {
         /// Counted from 1, in the old script for a removed line and in the new one for an added line.
         public let line: Int
         public let text: String
+        /// What differs from the line it stands against, as places in `shown`. Nil when the whole line is new or gone.
+        public fileprivate(set) var part: Range<Int>?
+
+        /// `shown` as the part before the difference, the difference and the rest.
+        public var pieces: (before: String, changed: String, after: String) {
+            let letters = Array(shown.unicodeScalars), part = part ?? 0..<letters.count
+            func words(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(letters[range])) }
+            return (words(0..<part.lowerBound), words(part), words(part.upperBound..<letters.count))
+        }
 
         /// The line with everything in it that would look like nothing: spaces at the end, tabs, unusual spaces and a return.
         public var shown: String {
@@ -155,6 +164,25 @@ public final class ApprovedScripts {
         while a < before.count || b < after.count {
             if let line = removed[a] { note(false, a, line); a += 1 } else if let line = added[b] { note(true, b, line); b += 1 } else { a += 1; b += 1 }
         }
-        return found
+        return compared(found)
+    }
+
+    /// Sets each new line against the old one that it replaced.
+    private nonisolated static func compared(_ changes: [LineChange]) -> [LineChange] {
+        var changes = changes, index = 0
+        while index < changes.count {
+            let old = changes[index...].prefix { !$0.isAdded }.indices, new = changes[old.upperBound...].prefix { $0.isAdded }.indices
+            for (a, b) in zip(old, new) {
+                let before = Array(changes[a].shown.unicodeScalars), after = Array(changes[b].shown.unicodeScalars)
+                let start = zip(before, after).prefix { $0 == $1 }.count
+                let end = zip(before.dropFirst(start).reversed(), after.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+                // Lines with little in common are easier to read whole.
+                guard (start + end) * 2 >= min(before.count, after.count) else { continue }
+                changes[a].part = start..<(before.count - end)
+                changes[b].part = start..<(after.count - end)
+            }
+            index = max(new.upperBound, index + 1)
+        }
+        return changes
     }
 }

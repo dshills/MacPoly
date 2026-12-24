@@ -85,6 +85,7 @@ final class ApprovedScriptTests: XCTestCase {
         let found = try XCTUnwrap(scripts.earlier(than: script(next)))
         XCTAssertEqual(found.approval.label, "Stairs")
         XCTAssertEqual(found.changes.map { "\($0.isAdded ? "+" : "-")\($0.line) \($0.text)" }, ["-3 step_3()", "+3 step_3(9)", "-10 step_10()", "+12 more()"])
+        XCTAssertEqual(found.changes.map(\.pieces.changed), ["", "9", "step_10()", "more()"], "Only what differs is picked out.")
         XCTAssertNil(scripts.earlier(than: script("entirely()\nnew()\nwork()\nhere()\nnow()\n", label: "New")))
         XCTAssertNil(scripts.earlier(than: script(next, .go)))
     }

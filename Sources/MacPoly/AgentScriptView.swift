@@ -78,6 +78,16 @@ struct AgentScriptQuestion: View {
         }
     }
 
+    /// The line with its difference picked out.
+    private func words(_ change: ApprovedScripts.LineChange) -> AttributedString {
+        guard !change.text.isEmpty else { return AttributedString("(empty line)") }
+        let pieces = change.pieces
+        var middle = AttributedString(pieces.changed)
+        middle.backgroundColor = (change.isAdded ? Color.green : .red).opacity(0.28)
+        if !change.isAdded { middle.strikethroughStyle = .single }
+        return AttributedString(pieces.before) + middle + AttributedString(pieces.after)
+    }
+
     private func changed(_ approval: ApprovedScript, _ changes: [ApprovedScripts.LineChange]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(changes.isEmpty ? "You allowed this script on \(approval.allowed.formatted(date: .abbreviated, time: .omitted)). It stopped early, or what scripts may do has changed since, so MacPoly asks again."
@@ -87,11 +97,11 @@ struct AgentScriptQuestion: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !changes.isEmpty {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(changes) { change in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(changes.prefix(200)) { change in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(change.isAdded ? "+" : "\u{2212}") \(change.line)").foregroundStyle(change.isAdded ? .green : .red).frame(width: 44, alignment: .trailing)
-                                Text(change.text.isEmpty ? "(empty line)" : change.shown).strikethrough(!change.isAdded).foregroundStyle(change.isAdded ? .primary : .secondary)
+                                Text(words(change)).foregroundStyle(change.isAdded ? .primary : .secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .accessibilityElement(children: .ignore)
@@ -101,7 +111,9 @@ struct AgentScriptQuestion: View {
                     .font(.system(size: 12, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: min(120, CGFloat(changes.count) * 18 + 6))
+                .frame(maxHeight: 150)
+                .fixedSize(horizontal: false, vertical: true)
+                if changes.count > 200 { Text("\(changes.count - 200) more lines differ.").font(.system(size: 11.5)).foregroundStyle(.secondary) }
             }
         }
         .padding(10)
