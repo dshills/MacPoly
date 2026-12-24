@@ -128,7 +128,8 @@ final class LibraryCharacterTests: XCTestCase {
         var hero = try hero()
         XCTAssertEqual(try AssetExtract(.object(hero.figure), from: hero.scene).root, hero.figure)
         XCTAssertNoThrow(try AssetImport(.object(hero.figure), from: hero.scene, path: "", method: .reuse, into: hero.scene))
-        hero.scene.propertyAnimation?.drivers.append(PropertyDriver(target: AnimatedPath(hero.figure.rawValue, .locationX), expression: "1", variables: [:]))
+        let push = PropertyDriver(target: AnimatedPath(hero.figure.rawValue, .locationX), expression: "1", variables: [:])
+        hero.scene.propertyAnimation?.drivers.append(push)
         XCTAssertNotEqual(try AssetExtract(.object(hero.figure), from: hero.scene).root, hero.figure)
         XCTAssertThrowsError(try AssetImport(.object(hero.figure), from: hero.scene, path: "", method: .reuse, into: hero.scene))
     }
