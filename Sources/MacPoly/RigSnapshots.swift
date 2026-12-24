@@ -432,7 +432,7 @@ extension InterfacePicture {
             model.forgetCorrections()
             if !light { model.correct(arm, nil) }
             try await wait("the move again") { model.result != nil && !model.isBusy }
-            let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones, pointed: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
+            let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones, lit: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
             window.styleMask = [.borderless]
             window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
             let size = host.sizeThatFits(in: NSSize(width: 700, height: 720))

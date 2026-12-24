@@ -12,12 +12,15 @@ struct MoveTransferView: View {
     @Environment(\.colorScheme) private var scheme
     /// The bone of the target under the pointer. It lights up in both figures.
     @State private var pointed: JointID?
+    /// The row that was clicked. It stays lit until it is clicked again.
+    @State private var held: JointID?
+    private var lit: JointID? { pointed ?? held }
     @State private var showsBones = false
 
-    init(model: MoveTransferModel, showsBones: Bool = false, pointed: JointID? = nil, close: @escaping () -> Void) {
+    init(model: MoveTransferModel, showsBones: Bool = false, lit: JointID? = nil, close: @escaping () -> Void) {
         _model = State(initialValue: model)
         _showsBones = State(initialValue: showsBones)
-        _pointed = State(initialValue: pointed)
+        _held = State(initialValue: lit)
         self.close = close
     }
 
@@ -30,9 +33,9 @@ struct MoveTransferView: View {
                 StudioHint("Any move, on any figure. Standing feet stay where they stand, and the pace suits the new legs.")
             }
             HStack(spacing: 10) {
-                card(sourceMenu, "move", Button("Choose a Motion File…") { choose() }.accessibilityIdentifier("macpoly.transfer.file"), hint: "Pick a move above, or drop a file here.", isEmpty: model.source == nil, model.result?.source, model.result.flatMap { r in pointed.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
+                card(sourceMenu, "move", Button("Choose a Motion File…") { choose() }.accessibilityIdentifier("macpoly.transfer.file"), hint: "Pick a move above, or drop a file here.", isEmpty: model.source == nil, model.result?.source, model.result.flatMap { r in lit.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
                 Image(systemName: "arrow.right").font(.system(size: 17, weight: .semibold)).foregroundStyle(colors.accent).accessibilityHidden(true)
-                card(targetMenu, "figure", Button("Add a Character") { model.addCharacter() }.accessibilityIdentifier("macpoly.transfer.addCharacter"), hint: "There is no figure in this project yet.", isEmpty: model.figures.isEmpty, model.result?.target, pointed, colors.accent)
+                card(targetMenu, "figure", Button("Add a Character") { model.addCharacter() }.accessibilityIdentifier("macpoly.transfer.addCharacter"), hint: "There is no figure in this project yet.", isEmpty: model.figures.isEmpty, model.result?.target, lit, colors.accent)
             }
             bones
             options
@@ -126,7 +129,7 @@ struct MoveTransferView: View {
                     Button(showsBones ? "Hide Bones" : "Check Bones") { withAnimation(.snappy(duration: 0.2)) { showsBones.toggle() } }.controlSize(.small).accessibilityIdentifier("macpoly.transfer.bones")
                 }
                 if showsBones {
-                    StudioHint("Each bone follows the one chosen next to it. Point at a row to see both light up.")
+                    StudioHint("Each bone follows the one chosen next to it. Point at a row or click it to see both light up.")
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 3) {
                             ForEach(sorted(target, match)) { bone in row(bone, match, source) }
@@ -160,8 +163,12 @@ struct MoveTransferView: View {
             .accessibilityIdentifier("macpoly.transfer.bone.\(bone.name)")
         }
         .padding(.leading, 6).padding(.vertical, 1)
-        .background(pointed == bone.id ? colors.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        // Orange like the bones it lights up, so the eye finds them.
+        .background(lit == bone.id ? Color.orange.opacity(0.24) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay { if lit == bone.id { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.orange, lineWidth: 1.5).allowsHitTesting(false) } }
         .contentShape(Rectangle())
+        .onTapGesture { held = held == bone.id ? nil : bone.id }
+        .accessibilityAction(named: "Show on the Figures") { held = held == bone.id ? nil : bone.id }
         .onHover { inside in if inside { pointed = bone.id } else if pointed == bone.id { pointed = nil } }
     }
 
