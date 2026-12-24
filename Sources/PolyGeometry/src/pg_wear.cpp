@@ -268,7 +268,7 @@ struct PGWearSessionOpaque {
         for (int64_t j = cv - 1; j <= cv + 1; ++j) {
             for (int64_t i = cu - 1; i <= cu + 1; ++i) {
                 auto h = [&](uint32_t k) { return lattice(i, j, side, settings.seed + 7001u + k); };
-                if (h(0) > amount * (0.15 + 1.1 * busy)) continue;
+                if (h(0) > amount * (0.25 + 1.2 * busy)) continue;
                 const double cx = (u - (static_cast<double>(i) + 0.2 + 0.6 * h(1))) * cell, cy = (v - (static_cast<double>(j) + 0.2 + 0.6 * h(2))) * cell;
                 const double turn = (h(3) - 0.5) * 2.2, c = std::cos(turn), s = std::sin(turn);
                 const double x = cx * c - cy * s, y = cx * s + cy * c;
