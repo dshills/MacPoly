@@ -59,4 +59,21 @@ final class BevelShapeStorageTests: XCTestCase {
         XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
         XCTAssertEqual(opened.edges.map(\.flags), both.edges.map(\.flags))
     }
+
+    func testSmoothSurfacesStayEditableAfterSaving() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let object = SceneObject(name: "Hood", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: MeshID())))
+        var surface = SurfaceSource(.torus)
+        surface.points[3].weight = 1.0 / 3
+        scene = try DocumentReducer.apply(command: .addGeometry(object: object, source: .surface(surface)), to: scene, selection: .init()).get().snapshot
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("modeling-tools.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let opened = try PackageReader().read(at: url).snapshot
+        XCTAssertFalse(opened.isReadOnly)
+        XCTAssertEqual(opened.geometrySources[try XCTUnwrap(object.kind.meshData?.meshID)], .surface(surface))
+        XCTAssertEqual(opened.semanticHash(), scene.semanticHash())
+    }
 }

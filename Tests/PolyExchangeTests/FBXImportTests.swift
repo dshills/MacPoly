@@ -30,6 +30,41 @@ final class FBXImportTests: XCTestCase {
         return try FBXImporter.importFBX(data: data, name: doc.name, options: options)
     }
 
+    func testASurfaceFromAnotherProgramStaysEditable() throws {
+        // An exact tube with a closed side, as modeling programs write it: eight points around and two along.
+        let start = SurfaceSource(.sphere), ring = start.row(2, along: .v).map { start.points[$0] }
+        var file = FBXFixture()
+        file.add("Model", 1, "Fender", "NurbsSurface")
+        var points = [Double]()
+        for height in [0.0, 300] { for p in ring { points += [p.position.x * 100, height, p.position.z * 100, p.weight] } }
+        func patch(_ id: Int64, _ values: [Double]) {
+            file.add("Geometry", id, "Body", "NurbsSurface", [], [
+                .init("NurbsSurfaceOrder", [.int(3), .int(2)]), .init("Dimensions", [.int(8), .int(2)]), .init("Step", [.int(6), .int(6)]),
+                .init("Form", [.text("Closed"), .text("Open")]), .init("Points", [.reals(values)]),
+                .init("KnotVectorU", [.reals(start.u.knots)]), .init("KnotVectorV", [.reals([0, 0, 1, 1])])])
+        }
+        patch(2, points)
+        file.link(1, 0)
+        file.link(2, 1)
+        file.add("Model", 3, "Broken", "NurbsSurface")
+        patch(4, Array(points.dropLast(4)))
+        file.link(3, 0)
+        file.link(4, 3)
+        let result = try file.imported(), scene = result.snapshot
+        let object = try XCTUnwrap(scene.objects.values.first { $0.name == "Fender" }), id = try XCTUnwrap(object.kind.meshData?.meshID)
+        guard case .surface(let surface) = scene.geometrySources[id] else { return XCTFail("Not editable") }
+        XCTAssertEqual([surface.u.count, surface.v.count, surface.u.wrap, surface.detail], [8, 2, 1, 6])
+        let mesh = try XCTUnwrap(scene.meshes[id]), world = scene.worldMatrix(objectID: object.id)
+        let places = mesh.vertices.map { v -> SIMD3<Double> in let p = world * SIMD4(v.position.x, v.position.y, v.position.z, 1); return SIMD3(p.x, p.y, p.z) }
+        // The file counts in centimeters.
+        for p in places { XCTAssertEqual(simd_length(SIMD2(p.x, p.z)), 1, accuracy: 1e-9) }
+        XCTAssertEqual(places.map(\.y).max() ?? 0, 3, accuracy: 1e-9)
+        XCTAssertEqual(mesh.vertexCount - mesh.edgeCount + mesh.faceCount, 0, "Closed around, open at the ends")
+        XCTAssertNoThrow(try surface.insertingRow(after: 3, along: .u))
+        XCTAssertNil(scene.objects.values.first { $0.name == "Broken" }?.kind.meshData)
+        XCTAssertTrue(messages(result).contains("Broken"))
+    }
+
     func testReopenedRigMatchesAtEveryFrame() throws {
         let arm = GameAssetFixtures.arm(), result = try reopened(arm.doc), doc = result.snapshot
         XCTAssertEqual(messages(result), "")

@@ -71,6 +71,17 @@ New edges should run exactly where the two cubes cross. No face should be missin
 | On the plain cube, select two edges on opposite sides and type Length `1` under **Selected Edges** | Both edges are 1 m long and stay centered |
 | Add a **Bevel** modifier, set More > Where to **Weighted Edges**, then type Bevel Weight `100` for one edge and `30` for another | The first gets a wide bevel, the second a narrow one, the others none |
 
+## Smooth surfaces
+
+| Do | Should happen |
+| --- | --- |
+| Open **Add** and click **Patch** under Smooth Surfaces | A smooth arch stands on the ground |
+| Choose **Edit Surface** in the inspector and drag a point in the picture | The lines of the surface follow the point |
+| Drag beside the points | The view turns and nothing else changes |
+| Click a point and choose **Add Row** | A new row of points is selected and the surface looks the same |
+| Choose Apply, then press Command-Z once | The whole edit is gone |
+| Choose **Convert > Convert in Place**, then press Tab | It is an ordinary mesh with points, edges and faces |
+
 ## As a first-time user
 
 | Do | Should happen |

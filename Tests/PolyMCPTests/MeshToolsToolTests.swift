@@ -89,6 +89,53 @@ final class MeshToolsToolTests: XCTestCase {
         }
     }
 
+    func testASurfaceIsMadeShapedAndConverted() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene(.cube())), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func edit(_ action: String, _ args: [String: JSONValue] = [:]) async -> MCPToolCallResult {
+            await registry.callTool(name: "surface_edit", arguments: args.merging(["action": .string(action)]) { a, _ in a })
+        }
+        func source() async -> SurfaceSource? {
+            for case .surface(let surface) in await host.readSnapshot().geometrySources.values { return surface }
+            return nil
+        }
+        typealias Args = [String: JSONValue]
+        func hood(_ more: Args = [:]) -> Args { more.merging(["object": .string("Hood")]) { a, _ in a } }
+        func place(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([.double(x), .double(y), .double(z)]) }
+        let grid: [JSONValue] = (0..<12).map { (k: Int) -> JSONValue in
+            let height = k == 5 ? 1.0 : 0.0
+            return place(Double(k % 4), height, -Double(k / 4))
+        }
+        let move: Args = ["points": .array([.int(6)]), "positions": .array([place(2, 2, -1)]), "weights": .array([.double(2)])]
+        let steps: [(String, Args)] = [
+            ("add", ["name": .string("Hood"), "positions": .array(grid), "acrossCount": .int(4)]), ("read", hood()), ("set_points", hood(move)),
+            ("add_row", hood(["direction": .string("along"), "row": .int(1)])), ("adjust", hood(["acrossSmoothness": .int(2), "detail": .int(3)]))
+        ]
+        for (action, args) in steps {
+            let result = await edit(action, args)
+            XCTAssertFalse(result.isError, action)
+        }
+        let made = await source(), surface = try XCTUnwrap(made)
+        XCTAssertEqual(surface.v.count, 4)
+        XCTAssertEqual(surface.u.degree, 2)
+        XCTAssertEqual(surface.detail, 3)
+        _ = try await host.undo()
+        let before = await source()
+        XCTAssertEqual(before?.detail, 8)
+        let wrong: [(String, Args)] = [
+            ("add", ["shape": .string("blob")]), ("add", ["positions": .array(grid)]), ("add_row", hood()),
+            ("remove_row", hood(["direction": .string("across"), "row": .int(9)])), ("set_points", hood(["points": .array([.int(99)]), "weights": .array([.double(1)])])),
+            ("adjust", hood()), ("read", ["object": .string("Part")]), ("read", hood(["detail": .int(1)])), ("melt", hood())
+        ]
+        for (action, args) in wrong {
+            let refused = await edit(action, args)
+            XCTAssertTrue(refused.isError, "\(action) \(args)")
+        }
+        let converted = await edit("convert", hood())
+        XCTAssertFalse(converted.isError)
+        let after = await source()
+        XCTAssertNil(after)
+    }
+
     func testAShapeIsAdjustedAfterwardsInOneStep() async throws {
         let before = scene(.cylinder()), host = InMemoryMCPDocumentHost(initialSnapshot: before), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         func set(_ args: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "object_set_shape", arguments: args.merging(["object": .string("Part")]) { a, _ in a }) }
