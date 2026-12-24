@@ -122,6 +122,40 @@ final class TraceRecoveryTests: XCTestCase {
         }
     }
 
+    func testWhatCountsAsAReset() {
+        func isReset(_ error: NSError?) -> Bool { TraceBatchFailure(cause: error, message: "").isReset }
+        XCTAssertTrue(isReset(Self.hang))
+        XCTAssertTrue(isReset(Self.victim))
+        XCTAssertTrue(isReset(Self.ignored))
+        // The same code as a refusal, with another text.
+        XCTAssertFalse(isReset(Self.error(.accessRevoked, "Insufficient Permission")))
+        XCTAssertFalse(isReset(Self.error(.pageFault)))
+        XCTAssertFalse(isReset(NSError(domain: "Other", code: Int(MTLCommandBufferError.timeout.rawValue))))
+        XCTAssertFalse(isReset(nil))
+    }
+
+    func testTheTracerStartsAlthoughItsFirstBuildIsLost() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        guard device.supportsRaytracing else { throw XCTSkip("Requires a graphics processor with Metal ray tracing.") }
+        var waited = 0.0
+        let faults = Faults(["BuildDummy": [1: Self.hang, 2: Self.victim]])
+        let tracer = try MetalPathTracer(device: device, library: nil, recovery: TraceRecovery(wait: { waited += $0 }), simulatedFailure: faults.judge)
+        XCTAssertEqual(faults.seen["BuildDummy"], 3)
+        XCTAssertEqual(waited, 0.75, accuracy: 0.001)
+        // An empty scene is drawn with the placeholders.
+        var scene = DocumentSnapshot.makeDefault()
+        scene.objects = scene.objects.filter { if case .mesh = $0.value.kind { false } else { true } }
+        scene.objectOrder = scene.objectOrder.filter { scene.objects[$0] != nil }
+        let empty = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+        let expected = try MetalPathTracer(device: device).renderFrame(packet: empty, width: 64, height: 48, settings: settings)
+        XCTAssertTrue(try tracer.renderFrame(packet: empty, width: 64, height: 48, settings: settings).rgba8SRGBBytes == expected.rgba8SRGBBytes)
+
+        let lost = Faults()
+        lost.always["BuildDummy"] = Self.hang
+        XCTAssertThrowsError(try MetalPathTracer(device: device, library: nil, recovery: TraceRecovery(wait: { _ in }), simulatedFailure: lost.judge))
+        XCTAssertEqual(lost.seen["BuildDummy"], TraceRecovery.limitInARow + 1)
+    }
+
     func testProgressStartsANewRowButNotANewPicture() throws {
         let recovery = TraceRecovery(wait: { _ in }), lost = TraceBatchFailure(cause: Self.hang, message: "hang")
         for _ in 0..<TraceRecovery.limitPerPicture {
@@ -181,7 +215,7 @@ final class TraceRecoveryTests: XCTestCase {
         for (width, height) in [(2560, 1600), (3840, 2160)] {
             var pictures = [[UInt8]]()
             for interval in [TimeInterval.infinity, 0] {
-                let faults = Faults(), tracer = try tracer(faults)
+                let faults = Faults(), tracer = try tracer(faults), lost = TraceBatchFailure.reported.withLock { $0.count }
                 tracer.checkpointInterval = interval
                 var peak: [String: Int] = [:], copies = [Double]()
                 faults.watch = { kind, buffer in
@@ -193,7 +227,9 @@ final class TraceRecoveryTests: XCTestCase {
                 let memory = peak.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value >> 20) MB" }.joined(separator: ", ")
                 print("COST \(width)x\(height), copies \(copies.map { String(format: "%.2f ms", $0) }), allocated at most: \(memory), "
                       + "\(String(format: "%.2f", Date().timeIntervalSince(start))) s")
-                XCTAssertEqual(copies.count, interval == 0 ? 3 : 0)
+                // A real reset can happen here too, and going back is one more copy. It did on 2026-12-23, and the picture was the same.
+                let resets = TraceBatchFailure.reported.withLock { $0.count } - lost
+                if resets == 0 { XCTAssertEqual(copies.count, interval == 0 ? 3 : 0) } else { print("COST a real reset lost \(resets) buffers") }
             }
             XCTAssertTrue(pictures[0] == pictures[1], "\(width)x\(height)")
         }

@@ -401,7 +401,8 @@ public final class MetalPathTracer: @unchecked Sendable {
     // A precompiled test kernel can induce an accepted-surface disagreement
     // without adding fault switches to the production shader or CLI.
     internal init(device: (any MTLDevice)?, resourceCache: GPUResourceCache? = nil,
-                  library supplied: (any MTLLibrary)?) throws {
+                  library supplied: (any MTLLibrary)?, recovery: TraceRecovery = TraceRecovery(),
+                  simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
         guard let dev = device else {
             throw PolyMetalError.noMetalDevice
         }
@@ -424,11 +425,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         self.commandQueue = queue
         self.resourceCache = cache
 
-        // Build minimal dummy BLAS/TLAS for safe binding on empty scenes
-        let (dBLAS, dTLAS) = try Self.buildDummyAccelerationStructures(device: dev, queue: queue)
+        // Build minimal dummy BLAS/TLAS for safe binding on empty scenes.
+        // Another app may reset the graphics processor at this moment. That must not make path tracing unavailable.
+        let (dBLAS, dTLAS) = try recovery.run(cancelled: { false }) {
+            try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure)
+        }
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS
+        self.simulatedFailure = simulatedFailure
     }
 
     // MARK: - Offscreen Hardware Ray-Traced Frame Render
@@ -2259,7 +2264,8 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     private static func buildDummyAccelerationStructures(
         device: any MTLDevice,
-        queue: any MTLCommandQueue
+        queue: any MTLCommandQueue,
+        simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
     ) throws -> (any MTLAccelerationStructure, any MTLAccelerationStructure) {
         let verts: [SIMD3<Float>] = [
             SIMD3<Float>(0, 0, 0),
@@ -2323,15 +2329,16 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy TLAS.")
         }
         tlas.label = "MacPoly.PT.DummyTLAS"
+        cmdBuf.label = "MacPoly.PT.BuildDummy"
 
         accel.build(accelerationStructure: blas, descriptor: blasDesc, scratchBuffer: blasScratch, scratchBufferOffset: 0)
         accel.build(accelerationStructure: tlas, descriptor: tlasDesc, scratchBuffer: tlasScratch, scratchBufferOffset: 0)
         accel.endEncoding()
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()
-        if cmdBuf.status != .completed {
-            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Dummy acceleration structure build failed")
-        }
+        let simulated = simulatedFailure?(cmdBuf)
+        try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed && simulated == nil,
+                                         error: cmdBuf.error ?? simulated, stage: "Placeholder")
 
         return (blas, tlas)
     }

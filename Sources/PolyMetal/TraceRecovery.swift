@@ -57,7 +57,8 @@ final class TraceRecovery {
 
 extension TraceBatchFailure {
     /// The work was lost in a reset: it hung, it was a victim of other work, or it was refused because of an earlier reset.
-    /// Metal reports a refusal with the code for revoked access. Only its text tells the two apart.
+    /// Metal reports a refusal with the code for revoked access. Only its text tells the two apart. Should Apple change that text, a refused
+    /// picture fails at once with Metal's own message, as it did before there was a recovery. The other two cases do not depend on a text.
     var isReset: Bool {
         if isTransient { return true }
         guard let cause, cause.domain == MTLCommandBufferErrorDomain, cause.code == MTLCommandBufferError.accessRevoked.rawValue else { return false }
@@ -86,7 +87,8 @@ final class TraceCheckpoint {
     init(of live: [any MTLTexture]) { self.live = live }
 
     /// Makes room for the copy when it is first needed. Without enough memory the picture goes on without copies, and a reset costs more.
-    /// The filter needs about as much memory after the copy is gone, so a picture with the filter needs hardly more at its peak.
+    /// Measured: 36 bytes per pixel while tracing. The highest use of a filtered picture went from 227 to 306 MB at 2560x1600 and from
+    /// 454 to 616 MB at 3840x2160, because the copy is gone before the filter starts.
     func prepare(device: any MTLDevice, hasRoom: (Int) -> Bool) -> Bool {
         guard saved.isEmpty else { return true }
         let shapes = live.map { texture in
