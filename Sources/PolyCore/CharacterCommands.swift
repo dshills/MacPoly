@@ -44,12 +44,13 @@ public extension DocumentSnapshot {
         var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
         rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
-        var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
+        var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
         for part in made.slots {
             let color = body.colors[part] ?? .one
             let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
+            if color != CharacterBody.ordinaryColor(part, body.detail) { ownColors.insert(material.id) }
         }
         let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
@@ -59,6 +60,13 @@ public extension DocumentSnapshot {
             let more = try scene.humanMovesCommand(moves, skeletonID: rig.id, name: name)
             commands.append(more.command)
             clips = more.moves
+        }
+        if var shared = palette {
+            // The figure takes the skin, hair and clothes of the palette, unless it was given colors of its own.
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
+            scene.revision = revision
+            for case let id? in slots { if let material = scene.materials[id] { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
+            commands.append(try scene.paletteCommand(shared, label: "Use \(shared.name)"))
         }
         return (.batch(commands: commands, label: "Add \(name)"), rig.id, clips)
     }

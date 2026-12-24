@@ -41,9 +41,14 @@ struct ColorPaintPanel: View {
             header
             tools
             brushSection
-            if paint.mode == .paint { colorSection }
+            if paint.mode == .paint {
+                colorSection
+                PaletteSection(editor: editor, place: .paint)
+            }
             layerSection
         }
+        .onAppear { paint.followPalette(editor) }
+        .onChange(of: editor.snapshot.palettes) { paint.followPalette(editor) }
     }
 
     // MARK: Header
@@ -151,7 +156,7 @@ struct ColorPaintPanel: View {
                 paint.color = simd_clamp(SIMD3(c.redComponent, c.greenComponent, c.blueComponent), .zero, .one)
             }), supportsOpacity: false)
             .accessibilityIdentifier("macpoly.colors.color.picker")
-            swatches(Self.ready.map { ($0.name, $0.color) }, "ready")
+            if editor.snapshot.palette == nil { swatches(Self.ready.map { ($0.name, $0.color) }, "ready") }
             if !paint.used.isEmpty, !paint.objects(editor).isEmpty {
                 StudioCaption("On This Shape")
                 swatches(paint.used.enumerated().map { ("Color \($0.offset + 1)", $0.element) }, "used")

@@ -146,6 +146,14 @@ A project where a Bevel modifier uses a profile, a corner shape, rounded corners
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
+### 2.9 A project palette needs reader 1.17.0
+
+A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
+- A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
+- A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

@@ -18,7 +18,9 @@ public extension DisplayMeshHandle {
 public extension MeshHandle {
     var hasCustomLayers: Bool { pg_mesh_has_custom_layers(rawRef) }
     var uvLayers: [MeshLayerInfo] { layerList(color: false) }
-    var colorLayers: [MeshLayerInfo] { layerList(color: true) }
+    /// The layers that people see. A layer that ties colors to a palette goes along with the layer it belongs to.
+    var colorLayers: [MeshLayerInfo] { allColorLayers.filter { !$0.name.hasPrefix(PaletteKeys.prefix) } }
+    internal var allColorLayers: [MeshLayerInfo] { layerList(color: true) }
     var activeUVLayerID: UInt32 { uvLayers.first(where: \.active)?.id ?? 0 }
     var renderUVLayerID: UInt32 { uvLayers.first(where: \.render)?.id ?? 0 }
     var activeColorLayerID: UInt32? { colorLayers.first(where: \.active)?.id }
@@ -46,7 +48,7 @@ public extension MeshHandle {
 
     /// Linear RGBA per corner. No color layer means no vertex tint.
     func cornerColors(layerID: UInt32? = nil) -> [SIMD4<Float>]? {
-        guard let id = layerID ?? renderColorLayerID, colorLayers.contains(where: { $0.id == id }) else { return nil }
+        guard let id = layerID ?? renderColorLayerID, allColorLayers.contains(where: { $0.id == id }) else { return nil }
         if cornerCount == 0 { return [] }
         guard let colors = pg_mesh_color_layer(rawRef, id) else { return nil }
         return withExtendedLifetime(self) {
@@ -77,9 +79,20 @@ public extension MeshHandle {
         try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors)
     }
 
+    /// Corners that get another color no longer follow a palette.
     func replacingColorLayer(_ id: UInt32, colors: [SIMD4<Float>]) throws -> MeshHandle {
+        guard var keys = paletteKeys(layerID: id), let old = cornerColors(layerID: id), old.count == colors.count else { return try replacingLayerColors(id, colors: colors) }
+        for i in colors.indices where colors[i] != old[i] { keys[i] = PaletteKeys.outside }
+        return try settingColors(colors, keys: keys, layerID: id)
+    }
+
+    internal func replacingLayerColors(_ id: UInt32, colors: [SIMD4<Float>]) throws -> MeshHandle {
         try editLayer(PG_LAYER_REPLACE, id: id, color: true, colors: colors)
     }
+    internal func addingRawColorLayer(name: String, colors: [SIMD4<Float>]) throws -> MeshHandle {
+        try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors)
+    }
+    internal func removingRawColorLayer(_ id: UInt32) throws -> MeshHandle { try editLayer(PG_LAYER_DELETE, id: id, color: true) }
 
     func activatingColorLayer(_ id: UInt32) throws -> MeshHandle {
         try editLayer(PG_LAYER_EDIT, id: id, color: true)
@@ -90,22 +103,27 @@ public extension MeshHandle {
     }
 
     func renamingLayer(_ id: UInt32, color: Bool = false, name: String) throws -> MeshHandle {
-        try editLayer(PG_LAYER_RENAME, id: id, color: color, name: name)
+        let renamed = try editLayer(PG_LAYER_RENAME, id: id, color: color, name: name)
+        guard color, let keys = keyLayer(of: id) else { return renamed }
+        return try renamed.editLayer(PG_LAYER_RENAME, id: keys, color: true, name: PaletteKeys.layerName(for: name))
     }
 
     func movingLayer(_ id: UInt32, color: Bool = false, to index: Int) throws -> MeshHandle {
-        try editLayer(PG_LAYER_MOVE, id: id, color: color, destination: index)
+        let shown = color ? colorLayers : [], all = color ? allColorLayers : []
+        let place = shown.indices.contains(index) ? all.firstIndex { $0.id == shown[index].id } ?? index : index
+        return try editLayer(PG_LAYER_MOVE, id: id, color: color, destination: place)
     }
 
     func removingLayer(_ id: UInt32, color: Bool = false) throws -> MeshHandle {
-        try editLayer(PG_LAYER_DELETE, id: id, color: color)
+        guard color, let keys = keyLayer(of: id) else { return try editLayer(PG_LAYER_DELETE, id: id, color: color) }
+        return try removingRawColorLayer(keys).removingRawColorLayer(id)
     }
 
     private func editLayer(_ action: PGLayerAction, id: UInt32 = 0, color: Bool = false,
                            destination: Int = 0, name: String = "", uv: [SIMD2<Float>]? = nil,
                            colors: [SIMD4<Float>]? = nil) throws -> MeshHandle {
         if action == PG_LAYER_ADD || action == PG_LAYER_RENAME {
-            let layers = color ? colorLayers : uvLayers
+            let layers = color ? allColorLayers : uvLayers
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   name.utf8.count <= 127, !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
                   !layers.contains(where: { $0.name == name && ($0.id != id || action == PG_LAYER_ADD) }) else {

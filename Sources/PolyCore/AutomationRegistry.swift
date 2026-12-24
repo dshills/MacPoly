@@ -50,6 +50,7 @@ public enum AutomationRegistry {
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationColors.fields) { first, _ in first }
+        .merging(AutomationPalette.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
         .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
@@ -116,6 +117,14 @@ public enum AutomationRegistry {
         let color: [Double]?
         let mode: String?
         let wholeFaces, mirror: Bool?
+        let paletteColor: String?
+        // The palette of the project
+        let swatches: [PaletteEdit.Color]?
+        let looks: [PaletteEdit.Look]?
+        let look: String?
+        let links: [PaletteEdit.Link]?
+        let fills: [PaletteEdit.Fill]?
+        let collect, remove: Bool?
         // Many objects at once
         let part, place: String?
         let collectionIDs: [CollectionID]?
@@ -428,6 +437,7 @@ public enum AutomationRegistry {
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
+                    ?? AutomationPalette.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)

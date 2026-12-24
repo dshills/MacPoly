@@ -20,7 +20,10 @@ final class ColorPaintTool {
     var strength = 1.0
     var softness = 0.5
     /// sRGB.
-    var color = SIMD3(0.90, 0.36, 0.22)
+    var color = SIMD3(0.90, 0.36, 0.22) { didSet { if color != oldValue { paletteSlot = nil } } }
+    /// The palette color that is painted with. Another color lets go of it.
+    private(set) var paletteSlot: Int?
+    @ObservationIgnored private weak var paletteEditor: DocumentEditorState?
     var wholeFaces = false { didSet { choseFaces = true } }
     var isMirrored = false
     var onlySelectedFaces = false
@@ -88,6 +91,27 @@ final class ColorPaintTool {
         editor.paint.editor = editor
         return editor.paint.selectedFaces
     }
+
+    // MARK: - Palette
+
+    func paint(with slot: Int) {
+        guard let paint = paletteEditor?.snapshot.palette?.paint(slot: slot) else { return }
+        color = Self.srgb(SIMD3<Float>(paint.color))
+        paletteSlot = slot
+        mode = .paint
+    }
+
+    /// Keeps the brush on its palette color when the look or the color changes, also by undo.
+    func followPalette(_ editor: DocumentEditorState) {
+        paletteEditor = editor
+        guard let slot = paletteSlot else { return }
+        guard let paint = editor.snapshot.palette?.paint(slot: slot) else { paletteSlot = nil; return }
+        color = Self.srgb(SIMD3<Float>(paint.color))
+        paletteSlot = slot
+    }
+
+    /// The exact color of the palette, without the way through the color picker.
+    private var ink: SIMD3<Double> { paletteSlot.flatMap { paletteEditor?.snapshot.palette?.paint(slot: $0)?.color } ?? Self.linear(color) }
 
     // MARK: - Preparation
 
@@ -211,8 +235,8 @@ final class ColorPaintTool {
     // MARK: - Strokes
 
     private func brush(pressure: Double) -> ColorBrush {
-        ColorBrush(radius: radius, strength: strength * min(1, max(0.05, pressure)), hardness: 1 - softness, color: Self.linear(color), mode: mode,
-                   wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored)
+        ColorBrush(radius: radius, strength: strength * min(1, max(0.05, pressure)), hardness: 1 - softness, color: ink, mode: mode,
+                   wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored, paletteSlot: paletteSlot)
     }
 
     func hover(_ hit: ObjectPickHit?, editor: DocumentEditorState) {
@@ -319,7 +343,7 @@ final class ColorPaintTool {
         do {
             guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Select a shape first.") }
             if faces?.isEmpty == true { throw PolyCoreError.invalidOperation("Select faces in Edit mode first.") }
-            _ = editor.commit(try ColorPainting.fill(ids, color: Self.linear(color), faces: faces, in: editor.committedSnapshot))
+            _ = editor.commit(try ColorPainting.fill(ids, color: ink, faces: faces, paletteSlot: paletteSlot, in: editor.committedSnapshot))
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
