@@ -1127,7 +1127,7 @@ public final class ViewportMTKView: MTKView {
             case "d":
                 if editorState.references.duplicateSelected(in: editorState) { return }
                 if !editorState.selection.selectedObjectIDs.isEmpty {
-                    _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+                    editorState.duplicate(editorState.selection.selectedObjectIDs, linked: false)
                 }
                 return
             default: break
@@ -1145,7 +1145,7 @@ public final class ViewportMTKView: MTKView {
                 }
             case "d":
                 if !editorState.selection.selectedObjectIDs.isEmpty {
-                    _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+                    editorState.duplicate(editorState.selection.selectedObjectIDs, linked: true)
                 }
                 return
             default: break

@@ -128,7 +128,7 @@ struct StudioGuideBar: View {
             .accessibilityIdentifier("macpoly.status.renderProgress")
         }
         if chrome.width >= 1240 {
-            Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: visibleFaces))
+            Text(StudioGuide.countText(objects: editor.snapshot.countedObjects, faces: visibleFaces))
                 .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                 .accessibilityIdentifier("macpoly.status.sceneStats")
         }

@@ -92,9 +92,7 @@ extension DocumentSnapshot {
                 next.trackID = id
                 return next
             }
-            let base = renamed(clip.name)
-            var title = base, number = 1
-            while titles.contains(title) { title = base + String(format: ".%03d", number); number += 1 }
+            let title = NumberedName.unused(renamed(clip.name), among: titles)
             titles.insert(title)
             let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
             clips[made.id] = made

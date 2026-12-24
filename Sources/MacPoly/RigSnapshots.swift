@@ -26,7 +26,23 @@ extension InterfacePicture {
         let quietRows = SceneTreeIndex(scene, filter: .init(), selected: [], showsHelpers: false), all = SceneTreeIndex(scene, filter: .init(), selected: [])
         let few: Int = quietRows.total, every: Int = all.total
         try expect(few == before + 1, "helpers stay out of the list until somebody poses")
-        try expect(every == scene.objects.count && every == few + quiet.count && every > few, "posing brings them back")
+        try expect(every == few && all.rows.count == quietRows.rows.count + quiet.count && !quiet.isEmpty, "posing lists them, and a figure still counts as one thing")
+        try expect(few == scene.countedObjects, "the list and the status bar count the same")
+        try expect(state.shadingMode != .solid, "a first figure shows its colors")
+        state.selectAll()
+        try expect(state.selection.selectedObjectIDs.count == few, "Select All takes \(state.selection.selectedObjectIDs.count) of \(few) things")
+        let first = state.boxes(of: [hero.id])[hero.id] ?? .empty
+        state.duplicate([hero.id], linked: false)
+        let copy = state.selection.activeObjectID, second = copy.flatMap { state.boxes(of: [$0])[$0] } ?? .empty
+        try expect(second.isValid && second.min.x >= first.max.x, "a copy stands beside the first figure")
+        try expect(copy.flatMap { state.snapshot.objects[$0]?.name } == "Hero.001", "the copy has a number")
+        state.duplicate([hero.id], linked: false)
+        let third = state.selection.activeObjectID.flatMap { state.boxes(of: [$0])[$0] } ?? .empty
+        try expect(third.isValid && third.min.x >= second.max.x, "the next copy does not stand in the one before")
+        state.performUndo()
+        state.performUndo()
+        try expect(state.snapshot.objects.count == scene.objects.count, "each copy is one step to undo")
+        state.updateSelection { $0.selectedObjectIDs = [hero.id]; $0.activeObjectID = hero.id }
         let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
         try expect(search.matched == quiet.count, "a search finds the helpers")
         let more = try scene.humanMovesCommand(.init(moves: [.frontFlip, .swordSlash], replaces: true), skeletonID: scene.skeletons.keys.first!)

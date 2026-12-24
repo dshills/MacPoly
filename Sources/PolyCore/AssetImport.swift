@@ -200,10 +200,6 @@ extension DocumentSnapshot {
 
     /// "Chair" becomes "Chair.001" when another object is already called that.
     fileprivate func unusedName(_ name: String, for id: ObjectID) -> String {
-        let used = Set(objects.values.filter { $0.id != id }.map(\.name))
-        guard used.contains(name) else { return name }
-        var number = 1
-        while used.contains(name + String(format: ".%03d", number)) { number += 1 }
-        return name + String(format: ".%03d", number)
+        NumberedName.unused(name, among: Set(objects.values.filter { $0.id != id }.map(\.name)))
     }
 }

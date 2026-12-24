@@ -2722,13 +2722,7 @@ public enum DocumentReducer {
     }
 
     static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
-        let existing = Set(snapshot.objects.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var index = 1
-        while existing.contains("\(base).\(String(format: "%03d", index))") {
-            index += 1
-        }
-        return "\(base).\(String(format: "%03d", index))"
+        NumberedName.unused(base, among: Set(snapshot.objects.values.map(\.name)))
     }
 
     private static func orderedUnique<T: Hashable>(_ items: [T]) -> [T] {

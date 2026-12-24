@@ -1554,9 +1554,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let selectable = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let selectable = snapshot.selectableObjects
                 sel.selectedObjectIDs = selectable
                 sel.activeObjectID = selectable.last
             case .edit:
@@ -1572,9 +1570,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let all = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let all = snapshot.selectableObjects
                 let current = Set(sel.selectedObjectIDs)
                 let inverted = all.filter { !current.contains($0) }
                 sel.selectedObjectIDs = inverted
