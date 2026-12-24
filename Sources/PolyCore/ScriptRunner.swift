@@ -17,9 +17,11 @@ public struct ScriptProgram: Sendable, Equatable {
 
     /// The program that runs each kind of file, with the arguments before the file name.
     static let languages: [String: [String]] = ["py": ["python3"], "go": ["go", "run"], "js": ["node"], "rb": ["ruby"], "sh": ["sh"]]
+    /// The programs that compile each kind of file. compile.sh runs them. Rust links with Apple's tools.
+    static let compilers = ["c": ["clang"], "cpp": ["clang++"], "cc": ["clang++"], "cxx": ["clang++"], "rs": ["rustc", "clang"]]
 
     /// An executable file runs as it is. Others need a known extension.
-    /// `libraries` is the folder with the Python and Go client code. `python` is
+    /// `libraries` is the folder with the client code of each language. `python` is
     /// the Python the person chose, which comes before the file's own choice.
     public init(script: URL, arguments: [String] = [], libraries: URL?, python: URL? = nil,
                 environment: [String: String] = ProcessInfo.processInfo.environment) throws {
@@ -55,13 +57,19 @@ public struct ScriptProgram: Sendable, Equatable {
             self.arguments = [script.path] + arguments
             return
         }
+        if let compilers = Self.compilers[kind], let libraries {
+            if let absent = compilers.first(where: { Self.locate($0, environment) == nil }) { throw ScriptRunError.start(Self.missing(absent)) }
+            executable = URL(filePath: "/bin/sh")
+            self.arguments = [libraries.appending(path: "compile.sh").path, script.path] + arguments
+            return
+        }
         if FileManager.default.isExecutableFile(atPath: script.path) {
             executable = script
             self.arguments = arguments
             return
         }
         guard let command = Self.languages[kind] else {
-            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py) or Go (.go) script.")
+            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py), Go (.go), Rust (.rs), C++ (.cpp) or C (.c) script.")
         }
         guard let program = Self.locate(command[0], environment) else { throw ScriptRunError.start(Self.missing(command[0])) }
         executable = program
@@ -75,18 +83,20 @@ public struct ScriptProgram: Sendable, Equatable {
 
     static func canStart(_ program: URL) -> Bool {
         FileManager.default.isExecutableFile(atPath: program.path)
-            && (hasDeveloperTools || !program.path.hasPrefix("/usr/bin/python3"))
+            && (hasDeveloperTools || !["/usr/bin/python3", "/usr/bin/clang"].contains { program.path.hasPrefix($0) })
     }
 
     private static func missing(_ command: String) -> String {
         switch command {
         case "python3": "This script needs Python, which is not on this Mac yet. You can get it from python.org."
         case "go": "This script needs Go, which is not on this Mac yet. You can get it from go.dev."
+        case "rustc": "This script needs Rust, which is not on this Mac yet. You can get it from rust-lang.org."
+        case "clang", "clang++": "This script needs Apple's developer tools, which are not on this Mac yet. To install them, run xcode-select --install in Terminal."
         default: "This script needs \(command), which was not found on this Mac."
         }
     }
 
-    /// Without Apple's developer tools, /usr/bin/python3 only offers to install them.
+    /// Without Apple's developer tools, /usr/bin/python3 and clang only offer to install them.
     private static var hasDeveloperTools: Bool {
         ["/Library/Developer/CommandLineTools", "/var/db/xcode_select_link", "/Applications/Xcode.app"]
             .contains { FileManager.default.fileExists(atPath: $0) }
@@ -96,8 +106,9 @@ public struct ScriptProgram: Sendable, Equatable {
     static func places(_ environment: [String: String]) -> [String] {
         let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
         let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        let home = environment["HOME"].map { [$0 + "/.cargo/bin"] } ?? []
         var seen = Set<String>()
-        return (path.filter { !system.contains($0) } + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"] + system)
+        return (path.filter { !system.contains($0) } + home + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"] + system)
             .filter { seen.insert($0).inserted }
     }
 

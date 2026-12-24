@@ -319,7 +319,10 @@ targets:
           rm -rf "$scripting"
           mkdir -p "$scripting/Python/macpoly"
           cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
-          cp -Rf "${SRCROOT}/Scripts/Go" "$scripting/Go"
+          cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "$scripting/"
+          mkdir -p "$scripting/Rust"
+          cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
+          cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
           if [ -d "${SRCROOT}/docs" ]; then
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
             cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true

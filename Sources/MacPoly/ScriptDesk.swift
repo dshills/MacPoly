@@ -8,9 +8,25 @@ import PolyEvaluation
 @Observable
 final class ScriptDesk {
     enum Language: String, CaseIterable, Codable {
-        case python = "py", go
-        var title: String { self == .python ? "Python" : "Go" }
-        var coloring: TextLineMap.Language { self == .python ? .python : .go }
+        case python = "py", go, rust = "rs", cpp, c
+        var title: String {
+            switch self {
+            case .python: "Python"
+            case .go: "Go"
+            case .rust: "Rust"
+            case .cpp: "C++"
+            case .c: "C"
+            }
+        }
+        var coloring: TextLineMap.Language {
+            switch self {
+            case .python: .python
+            case .go: .go
+            case .rust: .rust
+            case .cpp: .cpp
+            case .c: .c
+            }
+        }
 
         init?(file name: String) {
             guard let match = Self.allCases.first(where: { name.lowercased().hasSuffix("." + $0.rawValue) }) else { return nil }
@@ -143,6 +159,47 @@ final class ScriptDesk {
             }
 
             """
+        case .rust: """
+            use macpoly::*;
+
+            fn main() {
+                run("Add a sphere", &[Permission::EditDocument], |scene| {
+                    let ball = scene.add("Sphere", "sphere")?;
+                    ball.place(Place { position: Some([0.0, 1.0, 0.0]), ..Default::default() })?;
+                    println!("Added a sphere");
+                    Ok(())
+                });
+            }
+
+            """
+        case .cpp: """
+            #include <iostream>
+
+            #include "macpoly.hpp"
+
+            int main() {
+                return macpoly::run("Add a sphere", macpoly::EditDocument, [](macpoly::Scene &scene) {
+                    auto ball = scene.add("Sphere", "sphere");
+                    ball.move({.position = {0, 1, 0}});
+                    std::cout << "Added a sphere" << std::endl;
+                });
+            }
+
+            """
+        case .c: """
+            #include <stdio.h>
+
+            #include "macpoly.h"
+
+            int main(void) {
+                mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
+                mp_object ball = mp_add(scene, "Sphere", "sphere");
+                mp_move(ball, (mp_place){.position = mp_vec(0, 1, 0)});
+                printf("Added a sphere\\n");
+                return mp_finish(scene, "Add a sphere");
+            }
+
+            """
         }
     }
 
@@ -150,7 +207,9 @@ final class ScriptDesk {
     static var examples: [URL] {
         guard let folder = Bundle.main.resourceURL?.appending(path: "Examples/Scripting") else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { Language(file: $0.lastPathComponent) != nil }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        return Language.allCases.flatMap { language in
+            files.filter { Language(file: $0.lastPathComponent) == language }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
     }
 
     func start(_ language: Language) { show(Self.starter(language), name: "Untitled.\(language.rawValue)", file: nil) }

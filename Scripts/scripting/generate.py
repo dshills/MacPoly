@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Writes the Python and Go commands from Schemas/scripting-v1.json.
+"""Writes the commands of every language from Schemas/scripting-v1.json.
 
 generate.py           write the files
 generate.py --check   fail if they are not current
 
 Another language needs one more function here and a small connection of its own.
+The C++ library is a layer on the C one.
 """
 import json
 import re
@@ -167,7 +168,271 @@ def go():
     return subprocess.run(["gofmt"], input=text, capture_output=True, text=True, check=True).stdout
 
 
-FILES = {"Scripts/Python/macpoly/_commands.py": python, "Scripts/Go/commands.go": go}
+# C
+
+C = {"id": "const char *", "ids": "mp_texts ", "text": "const char *", "texts": "mp_texts ", "choice": "const char *", "number": "mp_number ",
+     "integer": "mp_integer ", "flag": "mp_flag ", "integers": "mp_integers ", "vector3": "mp_vector ", "quaternion": "mp_quaternion ",
+     "color": "mp_color ", "points": "mp_doubles ", "settings": "const char *", "record": "const mp_json *", "records": "const mp_json *",
+     "f64x3": "mp_doubles ", "f32x2": "mp_floats ", "f32x4": "mp_floats ", "u32": "mp_uints ", "u32x2": "mp_uints "}
+C_PLAIN = {"number": "double ", "integer": "long ", "flag": "bool "}
+C_PARTS = {"vector3": "xyz", "quaternion": "xyzw", "color": ("red", "green", "blue", "opacity")}
+C_ITEM = {"mp_doubles ": "double", "mp_floats ": "float", "mp_uints ": "uint32_t"}
+
+
+def choices(field):
+    return ", ".join(field["values"]) if field["type"] == "choice" and len(field["values"]) <= 8 else ""
+
+
+def permission_names():
+    return [("_".join(reversed(name.split("."))).upper(), name) for name in API["permissions"]]
+
+
+def c_struct(name, fields):
+    out = ["typedef struct {"]
+    for field in fields:
+        kind = C_PLAIN.get(field["type"], C[field["type"]]) if field["required"] else C[field["type"]]
+        notes = [choices(field)] if choices(field) else []
+        if field["type"] == "settings":
+            notes.append("JSON")
+        if not field["required"]:
+            notes.append("optional")
+        out.append(f"    {kind}{snake(field['name'])};" + (f" /* {', '.join(notes)} */" if notes else ""))
+    return out + [f"}} {name};"]
+
+
+def c_put(field, holder):
+    kind, key, value, needed = field["type"], field["name"], f"{holder}.{snake(field['name'])}", field["required"]
+    flag = "true" if needed else "false"
+    if kind in C_PARTS:
+        parts = ", ".join(f"{value}.{p}" for p in C_PARTS[kind])
+        put = f'mp_put_numbers(&w, "{key}", (double[]){{{parts}}}, {len(C_PARTS[kind])});'
+        return put if needed else f"if ({value}.set) {put}"
+    if kind in C_PLAIN:
+        call = {"number": "double", "integer": "long", "flag": "bool"}[kind]
+        return f'mp_put_{call}(&w, "{key}", {value});' if needed else f'if ({value}.set) mp_put_{call}(&w, "{key}", {value}.value);'
+    if kind == "settings":
+        return f'mp_put_json(&w, "{key}", {value});'
+    if kind == "points":
+        put = f'mp_put_numbers(&w, "{key}", {value}.items, {value}.count);'
+        return put if needed else f"if ({value}.items) {put}"
+    if C[kind] in C_ITEM:
+        return f'mp_put_buffer(&w, "{key}", {value}.items, {value}.count * sizeof({C_ITEM[C[kind]]}), {flag});'
+    return f'mp_put_{ {"ids": "texts", "texts": "texts", "integers": "integers"}.get(kind, "text")}(&w, "{key}", {value}, {flag});'
+
+
+def c_take(field):
+    kind, name = field["type"], snake(field["name"])
+    value = f'mp_get(reply, "{field["name"]}")'
+    if kind in ("id", "text", "choice"):
+        return f"    result.{name} = mp_text({value});"
+    if kind in ("ids", "texts"):
+        return f"    result.{name} = mp_take_texts(scene, {value});"
+    if kind in ("record", "records"):
+        return f"    result.{name} = {value};"
+    if kind == "flag":
+        return f"    result.{name} = {value} && {value}->flag;"
+    if kind in ("number", "integer"):
+        return f"    result.{name} = ({C_PLAIN[kind].strip()})mp_value({value});"
+    if kind in ("vector3", "quaternion"):
+        return f"    result.{name} = mp_take_{'vector' if kind == 'vector3' else 'quaternion'}({value});"
+    item = C_ITEM[C[kind]]
+    return f"    result.{name}.items = mp_take_buffer(scene, {value}, sizeof({item}), &result.{name}.count);"
+
+
+def c_function(command):
+    """The signature, the type of the fields and the type of the result."""
+    name = snake_command(command["name"])
+    fields = f"mp_{name}_fields" if command["fields"] else None
+    result = f"mp_{name}_result" if command["result"] else None
+    return f"{result or 'void'} mp_cmd_{name}(mp_scene *scene" + (f", {fields} fields" if fields else "") + ")", fields, result
+
+
+def c_edit(operation):
+    name = snake(operation["name"])
+    settings = f"mp_{name}_settings" if operation["settings"] else None
+    whole = operation["on"] == "all"
+    return f"void mp_{name}(mp_object object" + ("" if whole else ", mp_parts parts") + (f", {settings} settings" if settings else "") + ")", settings, whole
+
+
+def c_header():
+    out = [f"/* {NOTE} */", "#ifndef MACPOLY_COMMANDS_H", "#define MACPOLY_COMMANDS_H", "", "#ifdef __cplusplus", 'extern "C" {', "#endif", "",
+           f"#define MP_PROTOCOL {API['protocol']}", f"#define MP_BATCH {API['limits']['batchCommands']} /* The most steps of one mp_batch. */", "",
+           "/* What a script can ask for. */", "enum {"]
+    out += [f"    MP_{name} = 1 << {i}," for i, (name, _) in enumerate(permission_names())] + ["};", ""]
+    out += ["/* Mesh operations. */", ""]
+    for operation in API["meshOperations"]:
+        signature, settings, _ = c_edit(operation)
+        out += c_struct(settings, operation["settings"]) if settings else []
+        out += [f"/* {operation['summary']} */", signature + ";", ""]
+    out += ["/* Modifiers. Settings that are left out use the values MacPoly starts with. */", ""]
+    for kind in API["modifiers"]:
+        name = snake(kind["name"])
+        out += c_struct(f"mp_{name}_modifier", kind["settings"])
+        out += [f"/* {kind['summary']} */", f"mp_modifier mp_add_{name}(mp_object object, mp_{name}_modifier settings);", ""]
+    out += ["/* Materials. Settings that are left out keep their values. */", *c_struct("mp_material_settings", API["materialSettings"]),
+            "mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings);",
+            "void mp_change_material(mp_material material, mp_material_settings settings);", "",
+            "/* Every command by its own name. */", ""]
+    for command in API["commands"]:
+        signature, fields, result = c_function(command)
+        out += c_struct(fields, command["fields"]) if fields else []
+        out += c_struct(result, command["result"]) if result else []
+        out += [f"/* {command['summary']} */", signature + ";", ""]
+    return "\n".join(out + ["#ifdef __cplusplus", "}", "#endif", "#endif", ""])
+
+
+def c_source():
+    names = permission_names()
+    out = [f"/* {NOTE} */", '#include "macpoly_private.h"', "",
+           "const char *const mp_permission_names[] = {" + ", ".join(json.dumps(n) for _, n in names) + "};",
+           f"const size_t mp_permission_count = {len(names)};", ""]
+    for command in API["commands"]:
+        signature, fields, result = c_function(command)
+        out += [signature + " {"]
+        if result:
+            out.append(f"    {result} result = {{0}};")
+        out += [f"    if (mp_failed(scene)) return{' result' if result else ''};", "    mp_writer w = mp_begin(scene);"]
+        out += ["    " + c_put(f, "fields") for f in command["fields"]]
+        call = f'mp_command(scene, "{command["name"]}", mp_end(&w));'
+        out += [f"    const mp_json *reply = {call}", "    if (!reply) return result;", *[c_take(f) for f in command["result"]], "    return result;"] if result else ["    " + call]
+        out += ["}", ""]
+
+    def settings_json(fields):
+        return ["    mp_writer w = mp_begin(scene);", *["    " + c_put(f, "settings") for f in fields]]
+
+    out += ["static void edit(mp_object object, mp_parts parts, const char *operation, const char *settings) {",
+            "    mp_cmd_mesh_edit(object.scene, (mp_mesh_edit_fields){.id = object.id, .operation = operation, .vertices = parts.vertices, .edges = parts.edges,",
+            "        .faces = parts.faces, .target = parts.target, .settings = settings});", "}", ""]
+    for operation in API["meshOperations"]:
+        signature, settings, whole = c_edit(operation)
+        out += [signature + " {"]
+        if settings:
+            out += ["    mp_scene *scene = object.scene;", "    if (mp_failed(scene)) return;", *settings_json(operation["settings"])]
+        out += [f'    edit(object, {"(mp_parts){0}" if whole else "parts"}, "{operation["name"]}", {"mp_end(&w)" if settings else "NULL"});', "}", ""]
+    out += ["static mp_modifier modifier(mp_object object, const char *kind, const char *settings) {",
+            "    mp_modifier made = {.object = object};", "    mp_new_id(made.id);",
+            "    mp_cmd_modifier_add(object.scene, (mp_modifier_add_fields){.id = object.id, .modifier_id = made.id, .kind = kind, .settings = settings});",
+            "    return made;", "}", ""]
+    for kind in API["modifiers"]:
+        name = snake(kind["name"])
+        out += [f"mp_modifier mp_add_{name}(mp_object object, mp_{name}_modifier settings) {{", "    mp_scene *scene = object.scene;",
+                *settings_json(kind["settings"]), f'    return modifier(object, "{kind["name"]}", mp_end(&w));', "}", ""]
+    out += ["static const char *surface(mp_scene *scene, mp_material_settings settings) {", *settings_json(API["materialSettings"]), "    return mp_end(&w);", "}", "",
+            "mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings) {",
+            "    mp_material made = {.scene = scene};", "    mp_new_id(made.id);",
+            "    mp_cmd_material_add(scene, (mp_material_add_fields){.material_id = made.id, .name = name, .settings = surface(scene, settings)});",
+            "    return made;", "}", "", "void mp_change_material(mp_material material, mp_material_settings settings) {",
+            "    mp_cmd_material_set(material.scene, (mp_material_set_fields){.material_id = material.id, .settings = surface(material.scene, settings)});", "}", ""]
+    return "\n".join(out)
+
+
+# C++
+
+CPP_WORDS = {"delete", "union", "operator", "switch", "default"}
+
+
+def cpp_name(name):
+    return snake(name) + ("_" if snake(name) in CPP_WORDS else "")
+
+
+def cpp():
+    out = [f"// {NOTE}", "// Part of macpoly.hpp.", "#pragma once", ""]
+    out += ["// What a script can ask for. Join them with |."]
+    for name, permission in permission_names():
+        verb, thing = name.split("_", 1)
+        out.append(f"inline constexpr unsigned {verb.capitalize()}{pascal(permission.split('.')[0])} = MP_{name};")
+    out += ["", "// Every command by its own name.", "class Commands {", "public:", "    mp_scene *raw = nullptr;", ""]
+    for command in API["commands"]:
+        _, fields, result = c_function(command)
+        name = snake_command(command["name"])
+        call = f"mp_cmd_{name}(raw{', fields' if fields else ''})"
+        body = f"auto result = {call}; check(raw); return result;" if result else f"{call}; check(raw);"
+        out += [f"    /// {command['summary']}", f"    {result or 'void'} {name}({fields + ' fields' if fields else ''}) const {{ {body} }}"]
+    out += ["};", "", "struct Modifier {", "    mp_modifier raw;", "    std::string id() const { return raw.id; }",
+            "    /// Makes it, and those above it, part of the mesh.", "    void apply() const { mp_apply(raw); check(raw.object.scene); }", "};", "",
+            "// Mesh operations and modifiers.", "class Shape {", "public:", "    mp_object raw;", ""]
+    for operation in API["meshOperations"]:
+        _, settings, whole = c_edit(operation)
+        optional = settings and not any(f["required"] for f in operation["settings"])
+        parameters = ([] if whole else ["mp_parts parts"]) + ([f"{settings} settings" + (" = {}" if optional else "")] if settings else [])
+        passed = ", ".join(["raw"] + ([] if whole else ["parts"]) + (["settings"] if settings else []))
+        out += [f"    /// {operation['summary']}", f"    void {cpp_name(operation['name'])}({', '.join(parameters)}) const {{ mp_{snake(operation['name'])}({passed}); check(raw.scene); }}"]
+    out.append("")
+    for kind in API["modifiers"]:
+        name = snake(kind["name"])
+        optional = " = {}" if not any(f["required"] for f in kind["settings"]) else ""
+        out += [f"    /// {kind['summary']}", f"    Modifier add_{name}(mp_{name}_modifier settings{optional}) const {{ Modifier made{{mp_add_{name}(raw, settings)}}; check(raw.scene); return made; }}"]
+    return "\n".join(out + ["};", ""])
+
+
+# Rust
+
+RUST = {"id": "&'a str", "ids": "&'a [&'a str]", "text": "&'a str", "texts": "&'a [&'a str]", "choice": "&'a str", "number": "f64", "integer": "i64",
+        "integers": "&'a [usize]", "flag": "bool", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color", "points": "&'a [f64]",
+        "settings": "&'a dyn Fields", "f64x3": "Buffer<'a>", "f32x2": "&'a [f32]", "f32x4": "&'a [f32]", "u32": "&'a [u32]", "u32x2": "&'a [u32]"}
+RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
+               "vector3": "Vector", "quaternion": "Quaternion", "record": "Json", "records": "Vec<Json>", "f64x3": "Vec<f64>", "f32x2": "Vec<f32>",
+               "f32x4": "Vec<f32>", "u32": "Vec<u32>", "u32x2": "Vec<u32>"}
+
+
+def rust_borrows(fields):
+    return "<'a>" if any("'a" in RUST[f["type"]] for f in fields) else ""
+
+
+def rust_struct(name, comment, fields):
+    life = rust_borrows(fields)
+    # A reference to settings has no default value.
+    plain = all(f["type"] != "settings" or not f["required"] for f in fields)
+    out = [f"/// {comment}", f"#[derive(Clone, Copy{', Default' if plain else ''})]", f"pub struct {name}{life} {{"]
+    for field in fields:
+        kind = RUST[field["type"]]
+        if choices(field):
+            out.append(f"    /// {choices(field)}")
+        out.append(f"    pub {snake(field['name'])}: {kind if field['required'] else f'Option<{kind}>'},")
+    out += ["}", "", f"impl Fields for {name}{life.replace(chr(39) + 'a', chr(39) + '_')} {{", f"    fn write(&self, {'out' if fields else '_'}: &mut Writer) {{"]
+    out += [f'        out.{"field" if f["required"] else "optional"}("{f["name"]}", &self.{snake(f["name"])});' for f in fields]
+    return out + ["    }", "}", ""]
+
+
+def rust():
+    out = [f"// {NOTE}", "", "use crate::*;", "", f"pub(crate) const PROTOCOL: i64 = {API['protocol']};",
+           "/// The most steps of one batch.", f"pub const BATCH: usize = {API['limits']['batchCommands']};", "",
+           "/// Something a script can ask for. Ask only for what it needs.", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]", "pub enum Permission {"]
+    names = [("".join(w.capitalize() for w in reversed(p.split("."))), p) for p in API["permissions"]]
+    out += [f"    {n}," for n, _ in names] + ["}", "", "impl Permission {", "    pub fn name(self) -> &'static str {", "        match self {"]
+    out += [f'            Permission::{n} => "{p}",' for n, p in names] + ["        }", "    }", "}", ""]
+    methods = []
+    for command in API["commands"]:
+        name = "".join(pascal(p) for p in command["name"].split("."))
+        if command["fields"]:
+            out += rust_struct(name + "Fields", f"The fields of {command['name']}.", command["fields"])
+        if command["result"]:
+            out += [f"/// What {command['name']} returns.", "#[derive(Clone, Debug)]", f"pub struct {name}Result {{"]
+            for f in command["result"]:
+                kind = RUST_RESULT[f["type"]]
+                out.append(f"    pub {snake(f['name'])}: {kind if f['required'] else f'Option<{kind}>'},")
+            out += ["}", "", f"impl FromJson for {name}Result {{", "    fn from_json(json: &Json) -> Option<Self> {", f"        Some({name}Result {{"]
+            out += [f'            {snake(f["name"])}: {"needed" if f["required"] else "maybe"}(json, "{f["name"]}")?,' for f in command["result"]]
+            out += ["        })", "    }", "}", ""]
+        parameter, passed = (f", fields: {name}Fields", "&fields") if command["fields"] else ("", "&NoFields")
+        methods += [f"    /// {command['summary']}", f"    pub fn {snake_command(command['name'])}(&self{parameter}) -> Result<{name + 'Result' if command['result'] else '()'}> {{"]
+        methods += [f'        self.command("{command["name"]}", {passed}){"" if command["result"] else ".map(|_: Json| ())"}', "    }", ""]
+    out += ["/// Every command by its own name.", "impl Scene {", *methods[:-1], "}", ""]
+    for group, suffix, trait, method in (("meshOperations", "", "MeshOperation", "Object::edit"), ("modifiers", "Modifier", "ModifierKind", "Object::add_modifier")):
+        for item in API[group]:
+            name = pascal(item["name"]) + suffix
+            out += rust_struct(name, f"For `{method}`. {item['summary']}", item["settings"])
+            life = rust_borrows(item["settings"]).replace("'a", "'_")
+            out += [f"impl {trait} for {name}{life} {{", "    fn name(&self) -> &'static str {", f'        "{item["name"]}"', "    }", "}", ""]
+    out += rust_struct("MaterialSettings", "Describes a surface. Settings that are left out keep their values.", API["materialSettings"])
+    text = "\n".join(out)
+    if shutil.which("rustfmt") is None:
+        sys.exit("rustfmt is needed to write the Rust file. It comes with Rust.")
+    return subprocess.run(["rustfmt", "--edition", "2021", "--config", "max_width=140"], input=text, capture_output=True, text=True, check=True).stdout
+
+
+FILES = {"Scripts/Python/macpoly/_commands.py": python, "Scripts/Go/commands.go": go, "Scripts/C/macpoly_commands.h": c_header,
+         "Scripts/C/macpoly_commands.c": c_source, "Scripts/Cpp/macpoly_commands.hpp": cpp, "Scripts/Rust/src/commands.rs": rust}
 
 
 def main():

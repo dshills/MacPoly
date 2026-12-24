@@ -104,7 +104,7 @@ struct TextStudioBuffer: NSViewRepresentable {
             case #selector(NSResponder.insertNewline(_:)):
                 let text = view.string as NSString, cursor = view.selectedRange()
                 let line = text.substring(with: NSRange(text.lineRange(for: NSRange(location: cursor.location, length: 0)).location..<cursor.location))
-                let opens = line.last { !$0.isWhitespace }.map { owner.language == .go ? "{([".contains($0) : ":([{".contains($0) } ?? false
+                let opens = line.last { !$0.isWhitespace }.map { owner.language == .python ? ":([{".contains($0) : "{([".contains($0) } ?? false
                 let step = opens ? (owner.language == .go ? "\t" : "    ") : ""
                 view.insertText("\n" + line.prefix { $0 == " " || $0 == "\t" } + step, replacementRange: cursor)
             default: return false

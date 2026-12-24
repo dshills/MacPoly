@@ -179,6 +179,11 @@ final class ScriptRunnerTests: XCTestCase {
         XCTAssertTrue(python.environment["PATH"]?.hasSuffix("/usr/bin:/bin:/usr/sbin:/sbin") == true)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: odd.path)
         XCTAssertEqual(try ScriptProgram(script: odd, libraries: nil, environment: home).executable.lastPathComponent, "tool.xyz")
+        // Compiled files never run as they are, even on a disk where every file is executable.
+        let source = try fake("tool.c", "")
+        let compiled = try ScriptProgram(script: source, arguments: ["a"], libraries: libraries, environment: home)
+        XCTAssertEqual(compiled.executable.path, "/bin/sh")
+        XCTAssertEqual(compiled.arguments, ["/Library/Scripting/compile.sh", source.path, "a"])
         // The file is executable but names no program.
         XCTAssertThrowsError(try ScriptRunner.run(ScriptProgram(script: odd, libraries: nil), snapshot: scene, selection: .init(), label: "x",
             services: .init(), approve: { _ in true }, output: { _, _ in }, cancelled: { false }))

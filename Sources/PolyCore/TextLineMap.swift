@@ -5,7 +5,7 @@ import Foundation
 public struct TextLineMap: Sendable {
     public enum Style: Sendable { case keyword, string, number, comment }
     /// The languages with colored text.
-    public enum Language: Sendable { case python, go }
+    public enum Language: Sendable { case python, go, c, cpp, rust }
     public private(set) var starts = [0]
     public private(set) var tokens: [(NSRange, Style)] = []
     public let length: Int
@@ -24,6 +24,12 @@ public struct TextLineMap: Sendable {
                        "if","else","elif","from","as","while","try","except","class","def","return"]
         case .go: ["package","import","func","return","var","const","type","struct","map","range","for","if","else","switch",
                    "case","default","break","continue","defer","go","nil","true","false"]
+        case .c, .cpp:
+            ["if","else","for","while","do","switch","case","default","break","continue","return","struct","enum","union","typedef",
+                  "static","const","void","char","int","long","float","double","unsigned","bool","sizeof","true","false","NULL",
+             "class","namespace","using","template","auto","new","delete","public","private","try","catch","throw","nullptr","constexpr","this"]
+        case .rust: ["fn","let","mut","const","static","if","else","for","in","while","loop","match","break","continue","return","struct","enum",
+                     "impl","trait","type","use","mod","pub","self","Self","as","move","ref","where","unsafe","dyn","true","false","None","Some","Ok","Err"]
         }
         func word(_ c: UInt16) -> Bool { (65...90).contains(c) || (97...122).contains(c) || c == 95 }
         func digit(_ c: UInt16) -> Bool { (48...57).contains(c) }
@@ -35,7 +41,7 @@ public struct TextLineMap: Sendable {
             if language == .python ? c == 35 : c == 47 && i < length && units[i] == 47 {
                 while i < length && units[i] != 10 && units[i] != 13 { i += 1 }
                 style = .comment
-            } else if language == .go && c == 47 && i < length && units[i] == 42 {
+            } else if language != .python && c == 47 && i < length && units[i] == 42 {
                 i += 1
                 while i < length && !(units[i] == 47 && units[i-1] == 42 && i > start+2) { i += 1 }
                 i = min(i+1,length)
@@ -45,8 +51,10 @@ public struct TextLineMap: Sendable {
                 while i < length && units[i] != 96 { i += 1 }
                 i = min(i+1,length)
                 style = .string
+            } else if language == .rust && c == 39 && !(i+1 < length && (units[i] == 92 || units[i+1] == 39)) {
+                // The name of a lifetime, such as 'a.
             } else if c == 39 || c == 34 {
-                while i < length && units[i] != 10 && units[i] != 13 {
+                while i < length && ((units[i] != 10 && units[i] != 13) || (language == .rust && c == 34)) {
                     let char = units[i]
                     i += 1
                     if char == c { break }

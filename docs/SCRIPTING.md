@@ -1,6 +1,6 @@
 # Scripts
 
-A script can build and change a scene in any language. Python and Go come with a library. Every script is one undo step.
+A script can build and change a scene in any language. Python, Go, Rust, C++ and C come with a library. Every script is one undo step.
 
 ## In the app
 
@@ -59,6 +59,52 @@ func build(scene *macpoly.Scene) error {
 }
 ```
 
+## Rust
+
+Scripts use the Rust on your Mac, version 1.88 or later. You can get it from [rust-lang.org](https://www.rust-lang.org). A script is one file and needs no Cargo project.
+
+```rust
+use macpoly::*;
+
+fn main() {
+    run("Make a table", &[Permission::EditDocument], |scene| {
+        let top = scene.add("Top", "cube")?;
+        top.place(Place { position: Some([0.0, 0.75, 0.0]), scale: Some([1.2, 0.04, 0.7]), ..Default::default() })
+    });
+}
+```
+
+## C++
+
+Scripts use C++20 and Apple's developer tools. To install them, run `xcode-select --install` in Terminal. A refused command throws `macpoly::Error`.
+
+```cpp
+#include "macpoly.hpp"
+
+int main() {
+    return macpoly::run("Make a table", macpoly::EditDocument, [](macpoly::Scene &scene) {
+        scene.add("Top", "cube").move({.position = {0, 0.75, 0}, .scale = {1.2, 0.04, 0.7}});
+    });
+}
+```
+
+## C
+
+C needs the same tools as C++. After an error every later call does nothing, and `mp_finish` prints the error, so a script checks once at the end.
+
+```c
+#include "macpoly.h"
+
+int main(void) {
+    mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
+    mp_object top = mp_add(scene, "Top", "cube");
+    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0), .scale = mp_vec(1.2, 0.04, 0.7)});
+    return mp_finish(scene, "Make a table");
+}
+```
+
+MacPoly compiles a Rust, C++ or C script each time you run it, which takes up to a few seconds. For a larger program, build it yourself with the libraries in `MacPoly.app/Contents/Resources/Scripting` and run the finished program as a script.
+
 ## From the command line
 
 The tool is inside the app, at `MacPoly.app/Contents/Helpers/macpoly`. It works on a copy and never changes the project you name.
@@ -82,4 +128,4 @@ An executable file with a first line such as `#!/usr/bin/env ruby` runs as it is
 
 The changes are made after `session.finish`, once the script has ended without an error. The socket is private to you and exists only while the script runs.
 
-[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. IDs are UUIDs, and MacPoly answers with them in lowercase. `macpoly script describe` prints the same. The Python and Go commands are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.
+[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. IDs are UUIDs, and MacPoly answers with them in lowercase. `macpoly script describe` prints the same. The commands of every language are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.

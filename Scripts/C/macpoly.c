@@ -1,0 +1,588 @@
+#include "macpoly_private.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+typedef struct block { struct block *next; } block;
+
+struct mp_scene {
+    int socket;
+    long count;
+    bool failed;
+    char code[48];
+    char *message;
+    block *kept;
+    char *input; /* What came after the last line. */
+    size_t input_length, input_room;
+};
+
+const mp_parts MP_ALL = {.target = "all"};
+const mp_parts MP_LAST_RESULT = {.target = "result"};
+
+/* Memory */
+
+static void *need(void *memory) {
+    if (memory) return memory;
+    fputs("macpoly: out of memory\n", stderr);
+    exit(1);
+}
+
+void *mp_keep(mp_scene *scene, size_t size) {
+    size_t head = (sizeof(block) + 15) / 16 * 16;
+    if (size > SIZE_MAX - head) need(NULL);
+    block *made = need(calloc(1, head + size));
+    made->next = scene->kept;
+    scene->kept = made;
+    return (char *)made + head;
+}
+
+/* Errors */
+
+static void refuse(mp_scene *scene, const char *code, const char *message) {
+    if (scene->failed) return;
+    scene->failed = true;
+    snprintf(scene->code, sizeof scene->code, "%s", code);
+    scene->message = need(strdup(message));
+}
+
+bool mp_failed(const mp_scene *scene) { return scene->failed; }
+const char *mp_error(const mp_scene *scene) { return scene->message ? scene->message : ""; }
+const char *mp_error_code(const mp_scene *scene) { return scene->code; }
+void mp_clear_error(mp_scene *scene) {
+    free(scene->message);
+    scene->message = NULL;
+    scene->failed = false;
+    scene->code[0] = 0;
+}
+void mp_fail(mp_scene *scene, const char *message) { refuse(scene, "script", message); }
+
+/* Writing JSON */
+
+static void add(mp_writer *w, const char *text, size_t length) {
+    if (w->length + length + 1 > w->room) {
+        w->room = (w->length + length + 1) * 2;
+        w->text = need(realloc(w->text, w->room));
+    }
+    memcpy(w->text + w->length, text, length);
+    w->length += length;
+    w->text[w->length] = 0;
+}
+
+static void put(mp_writer *w, const char *text) { add(w, text, strlen(text)); }
+
+static void put_quoted(mp_writer *w, const char *text) {
+    put(w, "\"");
+    for (const char *c = text; *c; c++) {
+        unsigned char byte = (unsigned char)*c;
+        if (byte == '"' || byte == '\\') { char pair[2] = {'\\', *c}; add(w, pair, 2); }
+        else if (byte < 32) { char escape[8]; snprintf(escape, sizeof escape, "\\u%04x", byte); put(w, escape); }
+        else add(w, c, 1);
+    }
+    put(w, "\"");
+}
+
+static void put_number(mp_writer *w, double value) {
+    if (!isfinite(value)) { refuse(w->scene, "invalid_command", "Numbers must be finite."); value = 0; }
+    char text[32];
+    snprintf(text, sizeof text, "%.17g", value);
+    put(w, text);
+}
+
+static void put_key(mp_writer *w, const char *key) {
+    if (w->has_fields) put(w, ",");
+    w->has_fields = true;
+    put_quoted(w, key);
+    put(w, ":");
+}
+
+mp_writer mp_begin(mp_scene *scene) {
+    mp_writer w = {.scene = scene};
+    put(&w, "{");
+    return w;
+}
+
+const char *mp_end(mp_writer *w) {
+    put(w, "}");
+    char *text = memcpy(mp_keep(w->scene, w->length + 1), w->text, w->length + 1);
+    free(w->text);
+    w->text = NULL;
+    return text;
+}
+
+void mp_put_text(mp_writer *w, const char *key, const char *value, bool required) {
+    if (!value && !required) return;
+    put_key(w, key);
+    put_quoted(w, value ? value : "");
+}
+void mp_put_json(mp_writer *w, const char *key, const char *json) { if (json) { put_key(w, key); put(w, json); } }
+void mp_put_double(mp_writer *w, const char *key, double value) { put_key(w, key); put_number(w, value); }
+void mp_put_bool(mp_writer *w, const char *key, bool value) { put_key(w, key); put(w, value ? "true" : "false"); }
+void mp_put_long(mp_writer *w, const char *key, long value) {
+    char text[32];
+    snprintf(text, sizeof text, "%ld", value);
+    put_key(w, key);
+    put(w, text);
+}
+void mp_put_numbers(mp_writer *w, const char *key, const double *values, size_t count) {
+    put_key(w, key);
+    put(w, "[");
+    for (size_t i = 0; i < count; i++) { if (i) put(w, ","); put_number(w, values[i]); }
+    put(w, "]");
+}
+void mp_put_integers(mp_writer *w, const char *key, mp_integers values, bool required) {
+    if (!values.items && !required) return;
+    put_key(w, key);
+    put(w, "[");
+    for (size_t i = 0; i < values.count; i++) {
+        char text[16];
+        snprintf(text, sizeof text, i ? ",%d" : "%d", values.items[i]);
+        put(w, text);
+    }
+    put(w, "]");
+}
+void mp_put_texts(mp_writer *w, const char *key, mp_texts values, bool required) {
+    if (!values.items && !required) return;
+    put_key(w, key);
+    put(w, "[");
+    for (size_t i = 0; i < values.count; i++) { if (i) put(w, ","); put_quoted(w, values.items[i]); }
+    put(w, "]");
+}
+
+static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/* Macs are little-endian, so numbers in memory already have the right order. */
+void mp_put_buffer(mp_writer *w, const char *key, const void *items, size_t bytes, bool required) {
+    if (!items && !required) return;
+    const unsigned char *raw = items;
+    put_key(w, key);
+    put(w, "\"");
+    for (size_t i = 0; i < bytes; i += 3) {
+        size_t left = bytes - i;
+        uint32_t three = (uint32_t)raw[i] << 16 | (left > 1 ? (uint32_t)raw[i + 1] << 8 : 0) | (left > 2 ? raw[i + 2] : 0);
+        char four[4] = {digits[three >> 18], digits[three >> 12 & 63], left > 1 ? digits[three >> 6 & 63] : '=', left > 2 ? digits[three & 63] : '='};
+        add(w, four, 4);
+    }
+    put(w, "\"");
+}
+
+/* Reading JSON. Text is decoded in place, because it never gets longer. */
+
+typedef struct { mp_scene *scene; char *at; int depth; bool bad; } reader;
+
+static void space(reader *r) { while (*r->at == ' ' || *r->at == '\t' || *r->at == '\r' || *r->at == '\n') r->at++; }
+
+static uint32_t hex(reader *r) {
+    uint32_t value = 0;
+    for (int i = 0; i < 4; i++) {
+        char c = *r->at;
+        int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (digit < 0) { r->bad = true; return 0; }
+        value = value << 4 | (uint32_t)digit;
+        r->at++;
+    }
+    return value;
+}
+
+static const char *read_text(reader *r) {
+    char *start = ++r->at, *out = start;
+    while (*r->at && *r->at != '"') {
+        if (*r->at != '\\') { *out++ = *r->at++; continue; }
+        char c = *++r->at;
+        if (!c) break;
+        r->at++;
+        if (c != 'u') {
+            const char *from = "bfnrt", *to = "\b\f\n\r\t", *found = strchr(from, c);
+            *out++ = found ? to[found - from] : c;
+            continue;
+        }
+        uint32_t code = hex(r);
+        if (code >= 0xD800 && code < 0xDC00 && r->at[0] == '\\' && r->at[1] == 'u') {
+            r->at += 2;
+            code = 0x10000 + ((code - 0xD800) << 10) + ((hex(r) - 0xDC00) & 0x3FF);
+        }
+        if (code < 0x80) *out++ = (char)code;
+        else if (code < 0x800) { *out++ = (char)(0xC0 | code >> 6); *out++ = (char)(0x80 | (code & 63)); }
+        else if (code < 0x10000) { *out++ = (char)(0xE0 | code >> 12); *out++ = (char)(0x80 | (code >> 6 & 63)); *out++ = (char)(0x80 | (code & 63)); }
+        else { *out++ = (char)(0xF0 | code >> 18); *out++ = (char)(0x80 | (code >> 12 & 63)); *out++ = (char)(0x80 | (code >> 6 & 63)); *out++ = (char)(0x80 | (code & 63)); }
+    }
+    if (*r->at != '"') { r->bad = true; return ""; }
+    r->at++;
+    *out = 0;
+    return start;
+}
+
+static mp_json read_value(reader *r) {
+    mp_json value = {.kind = MP_NULL};
+    space(r);
+    char c = *r->at;
+    if (r->bad) return value;
+    if (c == '"') { value.kind = MP_TEXT; value.text = read_text(r); return value; }
+    if (!strncmp(r->at, "true", 4)) { value.kind = MP_BOOL; value.flag = true; r->at += 4; return value; }
+    if (!strncmp(r->at, "false", 5)) { value.kind = MP_BOOL; r->at += 5; return value; }
+    if (!strncmp(r->at, "null", 4)) { r->at += 4; return value; }
+    if (c != '[' && c != '{') {
+        char *end;
+        value.kind = MP_NUMBER;
+        value.number = strtod(r->at, &end);
+        r->bad = end == r->at;
+        r->at = end;
+        return value;
+    }
+    char close = c == '[' ? ']' : '}';
+    value.kind = c == '[' ? MP_LIST : MP_RECORD;
+    if (++r->depth > 64) { r->bad = true; return value; }
+    r->at++;
+    mp_json *items = NULL;
+    const char **keys = NULL;
+    size_t room = 0;
+    for (space(r); *r->at != close && !r->bad; space(r)) {
+        if (value.count) { if (*r->at != ',') { r->bad = true; break; } r->at++; space(r); }
+        if (value.count == room) {
+            room = room ? room * 2 : 8;
+            items = need(realloc(items, room * sizeof *items));
+            keys = need(realloc(keys, room * sizeof *keys));
+        }
+        keys[value.count] = "";
+        if (close == '}') {
+            if (*r->at != '"') { r->bad = true; break; }
+            keys[value.count] = read_text(r);
+            space(r);
+            if (*r->at != ':') { r->bad = true; break; }
+            r->at++;
+        }
+        items[value.count] = read_value(r);
+        value.count++;
+    }
+    if (!r->bad) r->at++;
+    r->depth--;
+    if (value.count) {
+        value.items = memcpy(mp_keep(r->scene, value.count * sizeof *items), items, value.count * sizeof *items);
+        value.keys = memcpy(mp_keep(r->scene, value.count * sizeof *keys), keys, value.count * sizeof *keys);
+    }
+    free(items);
+    free(keys);
+    return value;
+}
+
+const mp_json *mp_get(const mp_json *record, const char *key) {
+    if (record && record->kind == MP_RECORD)
+        for (size_t i = 0; i < record->count; i++) if (!strcmp(record->keys[i], key)) return &record->items[i];
+    return NULL;
+}
+const char *mp_text(const mp_json *value) { return value && value->kind == MP_TEXT ? value->text : ""; }
+double mp_value(const mp_json *value) { return value && value->kind == MP_NUMBER ? value->number : 0; }
+
+static double item(const mp_json *list, size_t i) { return list && list->kind == MP_LIST && i < list->count ? mp_value(&list->items[i]) : 0; }
+
+mp_vector mp_take_vector(const mp_json *v) {
+    mp_vector out = {.x = item(v, 0), .y = item(v, 1), .z = item(v, 2), .set = v != NULL};
+    return out;
+}
+mp_quaternion mp_take_quaternion(const mp_json *v) {
+    mp_quaternion out = {.x = item(v, 0), .y = item(v, 1), .z = item(v, 2), .w = item(v, 3), .set = v != NULL};
+    return out;
+}
+mp_texts mp_take_texts(mp_scene *scene, const mp_json *value) {
+    mp_texts out = {0};
+    if (!value || value->kind != MP_LIST || !value->count) return out;
+    const char **items = mp_keep(scene, value->count * sizeof *items);
+    for (size_t i = 0; i < value->count; i++) items[i] = mp_text(&value->items[i]);
+    out.items = items;
+    out.count = value->count;
+    return out;
+}
+
+const void *mp_take_buffer(mp_scene *scene, const mp_json *value, size_t size, size_t *count) {
+    *count = 0;
+    if (!value) return NULL;
+    static const signed char bad = -1;
+    signed char table[256];
+    memset(table, bad, sizeof table);
+    for (int i = 0; i < 64; i++) table[(unsigned char)digits[i]] = (signed char)i;
+    const char *text = mp_text(value);
+    size_t length = strlen(text);
+    while (length && text[length - 1] == '=') length--;
+    unsigned char *raw = mp_keep(scene, length * 3 / 4 + 1);
+    size_t bytes = 0;
+    uint32_t bits = 0;
+    for (size_t i = 0; i < length; i++) {
+        int digit = table[(unsigned char)text[i]];
+        if (digit < 0) { refuse(scene, "invalid_reply", "MacPoly sent a damaged buffer."); return NULL; }
+        bits = bits << 6 | (uint32_t)digit;
+        if (i % 4) raw[bytes++] = (unsigned char)(bits >> (6 - 2 * (i % 4)));
+    }
+    if (bytes % size) { refuse(scene, "invalid_reply", "MacPoly sent an incomplete buffer."); return NULL; }
+    *count = bytes / size;
+    return raw;
+}
+
+/* The connection */
+
+static void lost(mp_scene *scene) { refuse(scene, "cancelled", "MacPoly closed the connection."); }
+
+static bool send_all(mp_scene *scene, const char *text, size_t length) {
+    while (length) {
+        ssize_t sent = write(scene->socket, text, length);
+        if (sent < 0 && errno == EINTR) continue;
+        if (sent <= 0) { lost(scene); return false; }
+        text += sent;
+        length -= (size_t)sent;
+    }
+    return true;
+}
+
+/* One line, without its end. */
+static char *receive(mp_scene *scene) {
+    size_t searched = 0;
+    for (;;) {
+        char *end = scene->input_length > searched ? memchr(scene->input + searched, '\n', scene->input_length - searched) : NULL;
+        if (end) {
+            size_t length = (size_t)(end - scene->input);
+            char *line = mp_keep(scene, length + 1);
+            memcpy(line, scene->input, length);
+            scene->input_length -= length + 1;
+            memmove(scene->input, end + 1, scene->input_length);
+            return line;
+        }
+        searched = scene->input_length;
+        if (scene->input_room - scene->input_length < 65536) {
+            scene->input_room = scene->input_room * 2 + 65536;
+            scene->input = need(realloc(scene->input, scene->input_room));
+        }
+        ssize_t got = read(scene->socket, scene->input + scene->input_length, scene->input_room - scene->input_length);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) { lost(scene); return NULL; }
+        scene->input_length += (size_t)got;
+    }
+}
+
+/* `context` names the refused command in the message. */
+static const mp_json *call(mp_scene *scene, const char *method, const char *params, const char *context) {
+    if (scene->failed) return NULL;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "jsonrpc", "2.0", true);
+    mp_put_long(&w, "id", ++scene->count);
+    mp_put_text(&w, "method", method, true);
+    mp_put_json(&w, "params", params);
+    put(&w, "}\n");
+    bool sent = send_all(scene, w.text, w.length);
+    free(w.text);
+    char *line = sent ? receive(scene) : NULL;
+    if (!line) return NULL;
+    reader r = {.scene = scene, .at = line};
+    mp_json *reply = mp_keep(scene, sizeof *reply);
+    *reply = read_value(&r);
+    const mp_json *error = mp_get(reply, "error"), *result = mp_get(reply, "result");
+    if (r.bad || (!error && !result)) { refuse(scene, "invalid_reply", "MacPoly sent a reply that could not be read."); return NULL; }
+    if (error) {
+        const char *text = mp_text(mp_get(error, "message"));
+        size_t room = strlen(text) + (context ? strlen(context) : 0) + 3;
+        char *message = mp_keep(scene, room);
+        /* Many messages already start with the command. */
+        if (context && strncmp(text, context, strlen(context))) snprintf(message, room, "%s: %s", context, text);
+        else snprintf(message, room, "%s", text);
+        refuse(scene, mp_text(mp_get(mp_get(error, "data"), "code")), message);
+        return NULL;
+    }
+    return result;
+}
+
+const mp_json *mp_batch(mp_scene *scene, const mp_step *steps, size_t count) {
+    if (scene->failed) return NULL;
+    mp_writer w = {.scene = scene};
+    put(&w, "{\"commands\":[");
+    for (size_t i = 0; i < count; i++) {
+        const char *fields = steps[i].fields ? steps[i].fields : "{}";
+        put(&w, i ? ",{\"op\":" : "{\"op\":");
+        put_quoted(&w, steps[i].name);
+        if (strcmp(fields, "{}")) { put(&w, ","); put(&w, fields + 1); } else put(&w, "}");
+    }
+    put(&w, "]");
+    const mp_json *results = mp_get(call(scene, "session.run", mp_end(&w), count == 1 ? steps->name : NULL), "results");
+    if (scene->failed) return NULL;
+    if (results && results->kind == MP_LIST && results->count == count) return results;
+    refuse(scene, "invalid_reply", "MacPoly sent an incomplete reply.");
+    return NULL;
+}
+
+const mp_json *mp_command(mp_scene *scene, const char *name, const char *fields) {
+    mp_step step = {name, fields};
+    const mp_json *results = mp_batch(scene, &step, 1);
+    return results ? results->items : NULL;
+}
+
+mp_scene *mp_open(unsigned needs) {
+    mp_scene *scene = need(calloc(1, sizeof *scene));
+    scene->socket = -1;
+    const char *path = getenv("MACPOLY_SOCKET"), *token = getenv("MACPOLY_TOKEN");
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    if (!path || !token || strlen(path) >= sizeof address.sun_path) {
+        refuse(scene, "invalid_request", "Run this script in MacPoly, or with: macpoly script run <script> --project <project> --preview");
+        return scene;
+    }
+    strcpy(address.sun_path, path);
+    scene->socket = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (scene->socket < 0 || connect(scene->socket, (struct sockaddr *)&address, sizeof address)) { lost(scene); return scene; }
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+    setsockopt(scene->socket, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
+    const char *names[32];
+    mp_texts permissions = {names, 0};
+    for (size_t i = 0; i < mp_permission_count; i++) if (needs >> i & 1) names[permissions.count++] = mp_permission_names[i];
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "token", token, true);
+    mp_put_long(&w, "protocol", MP_PROTOCOL);
+    mp_put_text(&w, "client", "c", true);
+    mp_put_texts(&w, "permissions", permissions, true);
+    call(scene, "session.open", mp_end(&w), NULL);
+    return scene;
+}
+
+void mp_commit(mp_scene *scene, const char *label) {
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "label", label, true);
+    call(scene, "session.finish", mp_end(&w), NULL);
+}
+
+void mp_discard(mp_scene *scene) {
+    if (!scene) return;
+    /* Without session.finish, MacPoly drops the copy. */
+    if (scene->socket >= 0) close(scene->socket);
+    for (block *b = scene->kept; b;) { block *next = b->next; free(b); b = next; }
+    free(scene->message);
+    free(scene->input);
+    free(scene);
+}
+
+int mp_finish(mp_scene *scene, const char *label) {
+    mp_commit(scene, label);
+    bool failed = scene->failed;
+    if (failed) fprintf(stderr, "%s\n", scene->message);
+    mp_discard(scene);
+    return failed;
+}
+
+/* The scene */
+
+void mp_new_id(char id[37]) {
+    unsigned char b[16];
+    arc4random_buf(b, sizeof b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    for (int i = 0, at = 0; i < 16; i++) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) id[at++] = '-';
+        at += snprintf(id + at, (size_t)(37 - at), "%02x", b[i]);
+    }
+}
+
+mp_parts mp_faces(const int *numbers, size_t count) { return (mp_parts){.faces = {numbers, count}}; }
+mp_parts mp_edges(const int *numbers, size_t count) { return (mp_parts){.edges = {numbers, count}}; }
+mp_parts mp_vertices(const int *numbers, size_t count) { return (mp_parts){.vertices = {numbers, count}}; }
+
+mp_object mp_add(mp_scene *scene, const char *name, const char *shape) {
+    mp_object object = {.scene = scene};
+    char mesh[37];
+    mp_new_id(object.id);
+    mp_new_id(mesh);
+    mp_cmd_object_add(scene, (mp_object_add_fields){.id = object.id, .mesh_id = mesh, .name = name, .primitive = shape});
+    return object;
+}
+
+mp_objects mp_list(mp_scene *scene) {
+    mp_object *items = NULL;
+    const char **names = NULL;
+    size_t count = 0;
+    for (long total = 1; (long)count < total;) {
+        mp_objects_list_result page = mp_cmd_objects_list(scene, (mp_objects_list_fields){.offset = mp_int((long)count), .count = mp_int(1024)});
+        if (scene->failed || !page.objects || !page.objects->count) break;
+        total = page.total;
+        size_t added = page.objects->count;
+        items = need(realloc(items, (count + added) * sizeof *items));
+        names = need(realloc(names, (count + added) * sizeof *names));
+        for (size_t i = 0; i < added; i++, count++) {
+            items[count].scene = scene;
+            snprintf(items[count].id, sizeof items->id, "%s", mp_text(mp_get(&page.objects->items[i], "id")));
+            names[count] = mp_text(mp_get(&page.objects->items[i], "name"));
+        }
+    }
+    mp_objects out = {0};
+    if (count) {
+        out.items = memcpy(mp_keep(scene, count * sizeof *items), items, count * sizeof *items);
+        out.names = memcpy(mp_keep(scene, count * sizeof *names), names, count * sizeof *names);
+        out.count = count;
+    }
+    free(items);
+    free(names);
+    return out;
+}
+
+mp_object mp_find(mp_scene *scene, const char *name) {
+    mp_object found = {.scene = scene};
+    mp_objects all = mp_list(scene);
+    size_t matches = 0;
+    for (size_t i = 0; i < all.count; i++) if (!strcmp(all.names[i], name)) { found = all.items[i]; matches++; }
+    if (matches != 1 && !scene->failed) {
+        char message[320];
+        snprintf(message, sizeof message, "%zu objects are named \"%.200s\".", matches, name);
+        mp_fail(scene, message);
+    }
+    return found;
+}
+
+void mp_select(mp_scene *scene, const mp_object *objects, size_t count) {
+    const char **ids = mp_keep(scene, (count + 1) * sizeof *ids);
+    for (size_t i = 0; i < count; i++) ids[i] = objects[i].id;
+    mp_cmd_selection_set(scene, (mp_selection_set_fields){.ids = {ids, count}});
+}
+
+void mp_move(mp_object object, mp_place place) {
+    mp_cmd_object_transform(object.scene, (mp_object_transform_fields){.id = object.id, .translation = place.position, .rotation = place.rotation, .scale = place.scale});
+}
+void mp_rename(mp_object object, const char *name) { mp_cmd_object_rename(object.scene, (mp_object_rename_fields){.id = object.id, .name = name}); }
+void mp_remove(mp_object object) {
+    const char *id = object.id;
+    mp_cmd_object_remove(object.scene, (mp_object_remove_fields){.ids = {&id, 1}});
+}
+void mp_set_parent(mp_object object, mp_object parent) {
+    mp_cmd_object_parent(object.scene, (mp_object_parent_fields){.id = object.id, .parent_id = parent.id});
+}
+void mp_set_material(mp_object object, mp_material material) {
+    mp_cmd_material_assign(object.scene, (mp_material_assign_fields){.id = object.id, .material_id = material.id});
+}
+
+mp_mesh mp_read_mesh(mp_object object) {
+    mp_mesh_read_result data = mp_cmd_mesh_read(object.scene, (mp_mesh_read_fields){.id = object.id});
+    mp_mesh mesh = {0};
+    if (object.scene->failed) return mesh;
+    size_t count = data.positions.count / 3;
+    mp_vector *points = mp_keep(object.scene, (count + 1) * sizeof *points);
+    for (size_t i = 0; i < count; i++) points[i] = mp_vec(data.positions.items[i * 3], data.positions.items[i * 3 + 1], data.positions.items[i * 3 + 2]);
+    return (mp_mesh){points, count, data.counts.items, data.counts.count, data.indices.items, data.indices.count};
+}
+
+mp_object mp_add_mesh(mp_scene *scene, const char *name, mp_mesh mesh) {
+    mp_object object = {.scene = scene};
+    char id[37];
+    mp_new_id(object.id);
+    mp_new_id(id);
+    double *positions = mp_keep(scene, (mesh.point_count + 1) * 3 * sizeof *positions);
+    for (size_t i = 0; i < mesh.point_count; i++) {
+        positions[i * 3] = mesh.points[i].x;
+        positions[i * 3 + 1] = mesh.points[i].y;
+        positions[i * 3 + 2] = mesh.points[i].z;
+    }
+    mp_cmd_mesh_add(scene, (mp_mesh_add_fields){.id = object.id, .mesh_id = id, .name = name, .positions = {positions, mesh.point_count * 3},
+        .counts = {mesh.counts, mesh.face_count}, .indices = {mesh.indices, mesh.index_count}});
+    return object;
+}
+
+void mp_apply(mp_modifier modifier) {
+    mp_cmd_modifier_apply(modifier.object.scene, (mp_modifier_apply_fields){.id = modifier.object.id, .modifier_id = modifier.id});
+}

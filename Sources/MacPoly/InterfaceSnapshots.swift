@@ -296,7 +296,6 @@ struct InterfacePicture {
             if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
             await panel.desk.findPythons()
             try await until(panel.desk)
-            controller.macPolyDocument.editorState.frameSelection()
         }
     }
 
@@ -322,7 +321,8 @@ struct InterfacePicture {
 
     private static let scripts = [
         scriptsWindow("new", until: startNew), scriptsWindow("ask", until: askOnly), scriptsWindow("done", until: run),
-        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
+        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken),
+        scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
     static let all: [InterfacePicture] = [

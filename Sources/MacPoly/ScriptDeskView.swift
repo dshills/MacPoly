@@ -125,7 +125,7 @@ struct ScriptDeskView: View {
         panel.showsHiddenFiles = true
         // A virtual environment's Python is a link, and it only works by its own name.
         panel.resolvesAliases = false
-        if panel.runModal() == .OK, let program = panel.url { Task { await desk.choosePython(at: program) } }
+        if let program = choose(panel) { Task { await desk.choosePython(at: program) } }
     }
 
     private func ask(_ question: ScriptDesk.Question) -> some View {
@@ -224,8 +224,8 @@ struct ScriptDeskView: View {
         case .open:
             let panel = NSOpenPanel()
             panel.allowedContentTypes = Self.types
-            panel.message = "Choose a Python or Go script."
-            if panel.runModal() == .OK, let file = panel.url { desk.open(file) }
+            panel.message = "Choose a Python, Go, Rust, C++ or C script."
+            if let file = choose(panel) { desk.open(file) }
         }
     }
 
@@ -235,8 +235,17 @@ struct ScriptDeskView: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = desk.name
         panel.allowedContentTypes = desk.language.flatMap { UTType(filenameExtension: $0.rawValue) }.map { [$0] } ?? Self.types
-        guard panel.runModal() == .OK, let file = panel.url else { return false }
+        guard let file = choose(panel) else { return false }
         return desk.save(to: file)
+    }
+
+    /// The project's window becomes active after a file panel, so this gives the keys back to the script.
+    private func choose(_ panel: NSSavePanel) -> URL? {
+        defer {
+            let window = NSApp.windows.first { ($0 as? ScriptWindow)?.desk === desk }
+            Task { window?.makeKeyAndOrderFront(nil) }
+        }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private static let types = ScriptDesk.Language.allCases.compactMap { UTType(filenameExtension: $0.rawValue) }

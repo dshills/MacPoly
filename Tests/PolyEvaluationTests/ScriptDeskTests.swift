@@ -78,6 +78,27 @@ extension DocumentEditorState {
         XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
     }
 
+    func testEveryLanguageStartsWithAScriptThatRuns() async throws {
+        let desk = desk()
+        for language in ScriptDesk.Language.allCases {
+            let count = editor.committedSnapshot.objects.count
+            desk.start(language)
+            XCTAssertFalse(desk.isEdited)
+            desk.start()
+            try await wait("\(language.title) question") { desk.question != nil || !desk.isRunning }
+            desk.answer(true)
+            try await wait("\(language.title) end") { !desk.isRunning }
+            XCTAssertEqual(desk.output.map(\.text), ["Added a sphere\n"], language.title)
+            XCTAssertEqual(editor.committedSnapshot.objects.count, count + 1, language.title)
+        }
+        // A mistake shows its line in the script, not in the library.
+        desk.start(.c)
+        desk.text = desk.text.replacingOccurrences(of: "mp_move(ball", with: "mp_move(bell")
+        desk.start()
+        try await wait("mistake") { !desk.isRunning }
+        guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+    }
+
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {
         let desk = desk(), before = editor.committedSnapshot
         desk.start()

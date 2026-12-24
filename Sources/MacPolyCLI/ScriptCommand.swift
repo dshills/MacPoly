@@ -21,7 +21,7 @@ struct ScriptOptions: Sendable, Equatable {
                              document.edit, mesh.read, mesh.edit, material.read, material.edit,
                              modifier.read, modifier.edit. Nothing is allowed by default.
       --python <program>     Python that runs a .py script. The first one found on this Mac by default.
-      --libraries <folder>   Folder with the Python and Go client code.
+      --libraries <folder>   Folder with the client code of each language.
       --json                 Print one JSON result. What the script prints goes to stderr.
 
     These permissions cover the project only. A script is a normal program that can
