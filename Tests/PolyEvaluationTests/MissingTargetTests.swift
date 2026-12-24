@@ -248,6 +248,58 @@ final class MissingTargetTests: XCTestCase {
         }
     }
 
+    /// The lost object may be named deep inside: in a group, in a group within a group, or by a setting of the group.
+    func testANodeInsideAGroupWithoutItsObjectDoesNothingToo() throws {
+        let after = ModifierKind.subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true)
+        let expected = mesh(look(try modified(doc, [after])))
+        func wrapped(_ nodes: [GeometryNode], _ links: [NodeLink], inputs: [GeometryGraphInput] = [], values: [String: NodeValue] = [:],
+                     inner: [GeometryNodeGroup] = []) -> (graph: GeometryNodeGraph, group: GeometryNodeGroup) {
+            // The last node hands on the geometry, inside and outside.
+            let end = GeometryNode(name: "Out", kind: .groupOutput, ports: [.init(id: "Geometry", name: "Geometry", type: .geometry)])
+            let last = nodes[nodes.count - 1]
+            let group = GeometryNodeGroup(name: "Wrapped", nodes: nodes + [end],
+                                          links: links + [NodeLink(fromNodeID: last.id, fromSocket: "Geometry", toNodeID: end.id, toSocket: "Geometry")],
+                                          inputs: inputs)
+            let host = GeometryNode(name: "Wrapped", kind: .group, parameters: values, group: group.id)
+            let out = GeometryNode(name: "Out", kind: .groupOutput)
+            return (GeometryNodeGraph(name: "Grouped", nodes: [host, out],
+                                      links: [NodeLink(fromNodeID: host.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")],
+                                      groups: inner + [group]), group)
+        }
+        func reader(_ object: ObjectID) -> GeometryNode {
+            GeometryNode(name: "Read", kind: .objectInfo, parameters: ["object": .string(object.uuidString)])
+        }
+        func deeper(_ object: ObjectID) -> GeometryNodeGraph {
+            let first = wrapped([reader(object)], [])
+            return wrapped([first.graph.nodes[0]], [], inner: [first.group]).graph
+        }
+        func chosen(_ object: ObjectID) -> GeometryNodeGraph {
+            let node = GeometryNode(name: "Read", kind: .objectInfo)
+            let input = GeometryGraphInput(id: "source", name: "Source", kind: .object, value: .string(""), targets: [.init(node.id, key: "object")])
+            return wrapped([node], [], inputs: [input], values: ["source": .string(object.uuidString)]).graph
+        }
+        func packet(_ graph: GeometryNodeGraph) throws -> RenderPacket {
+            try graph.validateForEvaluation()
+            var scene = try modified(doc, [after])
+            var data = try XCTUnwrap(scene.objects[follower]?.kind.meshData)
+            data.geometryGraph = graph
+            scene.objects[follower]?.kind = .mesh(data)
+            return look(scene)
+        }
+        let kinds: [(String, (ObjectID) -> GeometryNodeGraph)] = [("group", { wrapped([reader($0)], []).graph }), ("group in a group", deeper),
+                                                                  ("setting of the group", chosen)]
+        for (name, graph) in kinds {
+            let lost = try packet(graph(ObjectID()))
+            XCTAssertEqual(mesh(lost), expected, name)
+            XCTAssertEqual(lost.instances.count, 2, name)
+            expectReport(lost, "Follower", on: follower.uuidString)
+            // With its object, the same graph works and nothing is reported.
+            let found = try packet(graph(box))
+            XCTAssertFalse(found.diagnostics.contains { $0.severity == .error }, name)
+            XCTAssertEqual(found.missingTargetWarnings.count, 0, name)
+        }
+    }
+
     /// The goal of inverse kinematics can be deleted like any other object.
     func testABoneGoalCanBeDeleted() throws {
         var arm = SkeletonResource.makeTwoBoneRig()

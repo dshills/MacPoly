@@ -265,7 +265,7 @@ public extension GeometryNodeKind {
     var inputSockets: [String: NodeSocketType] {
         switch self {
         case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline,
-             .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo: [:]
+             .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo, .group: [:]
         case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints: ["Curve": .curve]
         case .curveToMesh: ["Curve": .curve, "Profile": .curve]
         case .instanceOnPoints: ["Points": .points, "Instance": .geometry]
@@ -276,7 +276,7 @@ public extension GeometryNodeKind {
 
     var outputSockets: [String: NodeSocketType] {
         switch self {
-        case .groupOutput: [:]
+        case .groupOutput, .group: [:]
         case .distributePointsOnFaces, .curveToPoints: ["Points": .points]
         case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
              .meshEdgesToCurve: ["Curve": .curve]
@@ -302,6 +302,12 @@ public extension GeometryNodeGraph {
     }
 
     func validateForEvaluation() throws {
+        try validateGroups()
+        try validateNodes(inGroup: false)
+    }
+
+    /// Checks the nodes, links and inputs, but not the groups they use.
+    internal func validateNodes(inGroup: Bool) throws {
         guard (1...2).contains(formatVersion), nodes.count <= 16384, links.count <= 65536,
               Set(links.map(\.id)).count == links.count else {
             throw fieldFailure("Unsupported geometry graph version, size or duplicate link.")
@@ -325,12 +331,15 @@ public extension GeometryNodeGraph {
                 }
             }
             if formatVersion == 1 {
-                guard node.fields == nil, !node.muted, node.kind != .realizeInstances, !node.kind.needsSceneGraph else {
+                guard node.fields == nil, !node.muted, node.kind != .realizeInstances, node.kind != .group, !node.kind.needsSceneGraph else {
                     throw fieldFailure("Upgrade the graph to version 2 to use '\(node.name)'.")
                 }
                 continue
             }
-            if node.muted, node.kind.bypassSocket == nil { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
+            guard (node.kind == .group) == (node.group != nil), node.ports == nil || inGroup && [.groupInput, .groupOutput].contains(node.kind) else {
+                throw fieldFailure("Only a group node names a group, and only a group lists what goes in and out: '\(node.name)'.")
+            }
+            if node.muted, !canMute(node) { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
             if let fields = node.fields {
                 let accepted = node.kind.fieldOutputs
                 guard !accepted.isEmpty else {
@@ -349,7 +358,7 @@ public extension GeometryNodeGraph {
                     }
                 }
             }
-            try node.validateSettings()
+            if node.kind == .group { try validateSettings(ofGroup: node) } else { try node.validateSettings() }
             if node.kind == .realizeInstances {
                 for key in ["start", "count"] {
                     guard let value = node.parameters[key] else { continue }
@@ -362,8 +371,8 @@ public extension GeometryNodeGraph {
         var incoming: [NodeID: Set<String>] = [:]
         for link in links {
             let from = byID[link.fromNodeID], to = byID[link.toNodeID]
-            guard let output = from?.kind.outputSockets[link.fromSocket],
-                  output == to?.kind.inputSockets[link.toSocket],
+            guard let output = from.flatMap({ outputSockets(of: $0)[link.fromSocket] }),
+                  output == to.flatMap({ inputSockets(of: $0)[link.toSocket] }),
                   incoming[link.toNodeID, default: []].insert(link.toSocket).inserted else {
                 throw fieldFailure("Missing, incompatible or duplicate geometry link \(from?.name ?? "?").\(link.fromSocket) → \(to?.name ?? "?").\(link.toSocket).")
             }
