@@ -2661,28 +2661,6 @@ static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_ed
 }
 
 typedef struct {
-    mp_flag collect; /* Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
-    const char *colors; /* JSON. Colors to add or change. */
-    const char *fills; /* JSON. Meshes or faces to paint with a palette color, on their points. */
-    const char *links; /* JSON. Materials that follow a color. They take its color, roughness and metal. */
-    const char *look; /* The look that the project shows from now on. */
-    const char *looks; /* JSON. Looks to add or change. They are handled before the colors. */
-    mp_flag remove; /* Remove the whole palette. Everything keeps the colors it has. */
-} mp_tool_project_palette_settings;
-/* Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
-static inline mp_tool_reply mp_tool_project_palette(mp_scene *scene, mp_tool_project_palette_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_flag(&w, "collect", settings.collect);
-    mp_set_json(&w, "colors", settings.colors);
-    mp_set_json(&w, "fills", settings.fills);
-    mp_set_json(&w, "links", settings.links);
-    mp_set_text(&w, "look", settings.look);
-    mp_set_json(&w, "looks", settings.looks);
-    mp_set_flag(&w, "remove", settings.remove);
-    return mp_tool(scene, "project_palette", mp_end(&w));
-}
-
-typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     mp_integer triangles; /* Required. Triangles to end with. The result has this many or up to a few fewer. */
     mp_flag only_tell; /* Answer with the counts and change nothing (default false). */

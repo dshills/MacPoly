@@ -3202,6 +3202,36 @@ impl Fields for ProjectPaletteTool<'_> {
     }
 }
 
+/// The settings of `Tools::project_palette`.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectPaletteTool<'a> {
+    /// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+    pub collect: Option<bool>,
+    /// Colors to add or change.
+    pub colors: Option<&'a Json>,
+    /// Meshes or faces to paint with a palette color, on their points.
+    pub fills: Option<&'a Json>,
+    /// Materials that follow a color. They take its color, roughness and metal.
+    pub links: Option<&'a Json>,
+    /// The look that the project shows from now on.
+    pub look: Option<&'a str>,
+    /// Looks to add or change. They are handled before the colors.
+    pub looks: Option<&'a Json>,
+    /// Remove the whole palette. Everything keeps the colors it has.
+    pub remove: Option<bool>,
+}
+impl Fields for ProjectPaletteTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collect", &self.collect);
+        out.optional("colors", &self.colors);
+        out.optional("fills", &self.fills);
+        out.optional("links", &self.links);
+        out.optional("look", &self.look);
+        out.optional("looks", &self.looks);
+        out.optional("remove", &self.remove);
+    }
+}
+
 /// The settings of `Tools::mesh_bevel`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshBevelTool<'a> {
@@ -3679,36 +3709,6 @@ impl Fields for GroupEditTool<'_> {
         out.optional("uvLayer", &self.uv_layer);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("weight", &self.weight);
-    }
-}
-
-/// The settings of `Tools::project_palette`.
-#[derive(Clone, Copy, Default)]
-pub struct ProjectPaletteTool<'a> {
-    /// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
-    pub collect: Option<bool>,
-    /// Colors to add or change.
-    pub colors: Option<&'a Json>,
-    /// Meshes or faces to paint with a palette color, on their points.
-    pub fills: Option<&'a Json>,
-    /// Materials that follow a color. They take its color, roughness and metal.
-    pub links: Option<&'a Json>,
-    /// The look that the project shows from now on.
-    pub look: Option<&'a str>,
-    /// Looks to add or change. They are handled before the colors.
-    pub looks: Option<&'a Json>,
-    /// Remove the whole palette. Everything keeps the colors it has.
-    pub remove: Option<bool>,
-}
-impl Fields for ProjectPaletteTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.optional("collect", &self.collect);
-        out.optional("colors", &self.colors);
-        out.optional("fills", &self.fills);
-        out.optional("links", &self.links);
-        out.optional("look", &self.look);
-        out.optional("looks", &self.looks);
-        out.optional("remove", &self.remove);
     }
 }
 
@@ -12672,6 +12672,11 @@ impl Tools<'_> {
         self.0.tool("project_palette", &settings)
     }
 
+    /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+    pub fn project_palette(&self, settings: ProjectPaletteTool) -> Result<ToolReply> {
+        self.0.tool("project_palette", &settings)
+    }
+
     /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
     pub fn mesh_bevel(&self, settings: MeshBevelTool) -> Result<ToolReply> {
         self.0.tool("mesh_bevel", &settings)
@@ -12725,11 +12730,6 @@ impl Tools<'_> {
     /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
-    }
-
-    /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
-    pub fn project_palette(&self, settings: ProjectPaletteTool) -> Result<ToolReply> {
-        self.0.tool("project_palette", &settings)
     }
 
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.

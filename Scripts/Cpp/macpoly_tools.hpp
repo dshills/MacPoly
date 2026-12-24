@@ -213,8 +213,6 @@ public:
     mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
     /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
-    /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
-    mp_tool_reply project_palette(mp_tool_project_palette_settings settings = {}) const { auto reply = mp_tool_project_palette(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

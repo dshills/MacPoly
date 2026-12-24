@@ -1532,19 +1532,6 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
 
-    def project_palette(self, *, collect: bool | None = None, colors: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, links: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, looks: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> Any:
-        """Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
-
-        collect: Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
-        colors: Colors to add or change.
-        fills: Meshes or faces to paint with a palette color, on their points.
-        links: Materials that follow a color. They take its color, roughness and metal.
-        look: The look that the project shows from now on.
-        looks: Looks to add or change. They are handled before the colors.
-        remove: Remove the whole palette. Everything keeps the colors it has.
-        """
-        return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
-
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 

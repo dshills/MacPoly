@@ -2163,23 +2163,6 @@ export interface GroupEditTool {
   readonly weight?: number;
 }
 
-export interface ProjectPaletteTool {
-  /** Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
-  readonly collect?: boolean;
-  /** Colors to add or change. */
-  readonly colors?: readonly ({ readonly name: string; readonly color?: string; readonly looks?: readonly ({ readonly look: string; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[]; readonly metallic?: number; readonly remove?: boolean; readonly rename?: string; readonly roughness?: number; })[];
-  /** Meshes or faces to paint with a palette color, on their points. */
-  readonly fills?: readonly ({ readonly color: string; readonly object: string; readonly faces?: readonly number[]; })[];
-  /** Materials that follow a color. They take its color, roughness and metal. */
-  readonly links?: readonly ({ readonly material: string; readonly color?: string; })[];
-  /** The look that the project shows from now on. */
-  readonly look?: string;
-  /** Looks to add or change. They are handled before the colors. */
-  readonly looks?: readonly ({ readonly name: string; readonly like?: string; readonly remove?: boolean; readonly rename?: string; })[];
-  /** Remove the whole palette. Everything keeps the colors it has. */
-  readonly remove?: boolean;
-}
-
 export interface MeshBudgetTool {
   /** Mesh object name or UUID. */
   readonly object: string;
@@ -7551,11 +7534,6 @@ export class Tools {
   /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
-  }
-
-  /** Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
-  projectPalette(settings: ProjectPaletteTool = {}): Promise<ToolReply> {
-    return this.session.tool("project_palette", settings);
   }
 
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
