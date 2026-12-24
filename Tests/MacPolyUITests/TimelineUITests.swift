@@ -36,9 +36,10 @@ final class TimelineUITests: XCTestCase {
     }
 
     @MainActor private func tab(_ name: String, _ app: XCUIApplication) {
-        let picker = element("macpoly.timeline.viewModePicker", app)
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch.click()
+        // Each of the three buttons carries the identifier of the whole control.
+        let button = app.buttons.matching(NSPredicate(format: "identifier == 'macpoly.timeline.viewModePicker' AND label == %@", name)).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the \(name) tab")
+        button.click()
     }
 
     @MainActor private func part(_ words: String..., app: XCUIApplication) -> XCUIElement {
@@ -71,18 +72,22 @@ final class TimelineUITests: XCTestCase {
         defer { app.terminate() }
         tab("Curves", app)
         let point = part("Cube, Position X", "frame 0", app: app)
-        XCTAssertTrue(point.waitForExistence(timeout: 5))
+        XCTAssertTrue(point.waitForExistence(timeout: 5), "the point at frame 0")
         point.click()
-        element("macpoly.timeline.easing", app).click()
+        let easing = element("macpoly.timeline.easing", app)
+        XCTAssertTrue(easing.wait(for: \.isEnabled, toEqual: true, timeout: 5), "clicking the point selects it")
+        easing.click()
         let smooth = app.buttons["Smooth"].firstMatch
-        XCTAssertTrue(smooth.waitForExistence(timeout: 5))
+        XCTAssertTrue(smooth.waitForExistence(timeout: 5), "the Easing popover")
         smooth.click()
-        app.typeKey(.escape, modifierFlags: [])
         let handle = part("Cube, Position X", "frame 0", "right handle", app: app)
-        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "Smooth gives the point handles")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(smooth.waitForNonExistence(timeout: 5), "Escape closes the popover")
+        XCTAssertTrue(handle.exists && easing.isEnabled, "Escape closes only the popover and keeps the point selected")
         let before = handle.frame
         drag(handle, x: 30, y: -40)
-        XCTAssertNotEqual(handle.frame.midY, before.midY, accuracy: 5)
+        XCTAssertNotEqual(handle.frame.midY, before.midY, accuracy: 5, "the handle follows the pointer")
     }
 
     @MainActor func testDraggingAStripMovesIt() throws {
@@ -93,9 +98,11 @@ final class TimelineUITests: XCTestCase {
         let add = element("macpoly.strips.add", app)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.click()
-        app.menuItems.matching(NSPredicate(format: "title CONTAINS 'its own keys'")).firstMatch.click()
+        // The menu does not show up among the elements of the app, so the keyboard picks its first entry: the animation's own keys.
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
         let strip = part("frame 0 to", app: app)
-        XCTAssertTrue(strip.waitForExistence(timeout: 5))
+        XCTAssertTrue(strip.waitForExistence(timeout: 5), "the animation's own keys as a strip")
         drag(strip, x: 120)
         XCTAssertTrue(strip.waitForNonExistence(timeout: 5), "the strip starts later")
         XCTAssertEqual(count(", frame ", " to ", app: app), 1, "it is somewhere else now")

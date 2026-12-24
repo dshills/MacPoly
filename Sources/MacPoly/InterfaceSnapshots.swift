@@ -16,16 +16,26 @@ enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
     nonisolated static let origin = NSPoint(x: -30_000, y: -30_000)
-    /// AppKit places a popover on the screen of its window, and off screen there is none. This one surrounds the studio window.
-    static var standInScreen: NSScreen?
-    final class StandInScreen: NSScreen {
+    /// AppKit places a popover on the screen of its window, and off screen there is none. While `usesStandInScreen` is on, the
+    /// main screen of this process claims to surround the studio window. It stays the real object, because AppKit stops the
+    /// app when a screen made by hand lacks something.
+    private(set) static var standInScreen: NSScreen?
+    static var usesStandInScreen = false {
+        didSet {
+            guard usesStandInScreen != oldValue else { return }
+            if usesStandInScreen, let main = NSScreen.main ?? NSScreen.screens.first, object_getClass(main) == NSScreen.self {
+                object_setClass(main, StandInScreen.self)
+                standInScreen = main
+            } else if let used = standInScreen {
+                object_setClass(used, NSScreen.self)
+                standInScreen = nil
+            }
+        }
+    }
+    /// No stored properties: a real screen turns into this class and back.
+    private final class StandInScreen: NSScreen {
         override var frame: NSRect { NSRect(x: InterfaceSnapshots.origin.x - 200, y: InterfaceSnapshots.origin.y - 200, width: 2400, height: 1800) }
         override var visibleFrame: NSRect { frame }
-        override var backingScaleFactor: CGFloat { 2 }
-        override var colorSpace: NSColorSpace? { NSScreen.main?.colorSpace ?? .sRGB }
-        override var deviceDescription: [NSDeviceDescriptionKey: Any] { NSScreen.main?.deviceDescription ?? [:] }
-        /// AppKit asks for this whenever an animation starts, and stops the app when a screen has no display.
-        @objc(_displayIDForDisplayLink) func displayIDForDisplayLink() -> CGDirectDisplayID { CGMainDisplayID() }
     }
     /// `MACPOLY_OFFSCREEN=1` runs the whole app beyond every display, for checks that talk to it over a socket.
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
@@ -90,7 +100,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady, standInScreen) = (nil, nil, nil)
+        (cutout, isReady, usesStandInScreen) = (nil, nil, false)
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -115,6 +125,7 @@ enum InterfaceSnapshots {
         try bitmap.representation(using: .png, properties: [:])?
             .write(to: folder.appendingPathComponent(picture.name + ".png"))
         print("SNAPSHOT \(picture.name) \(image.width)x\(image.height)")
+        usesStandInScreen = false
         for sheet in window.sheets { window.endSheet(sheet) }
         for other in NSApp.windows where other !== window { other.orderOut(nil) }
         window.orderOut(nil)

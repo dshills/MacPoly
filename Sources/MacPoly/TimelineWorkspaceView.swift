@@ -134,6 +134,7 @@ public struct TimelineWorkspaceView: View {
                     }
                 }
                 .padding(12)
+                .escapeCloses($showingCreateClipPopover)
             }
 
             if let clip = active {
@@ -310,12 +311,12 @@ public struct TimelineWorkspaceView: View {
             Button("Easing", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { showsEasing = true }
                 .disabled(keys.easedSegments.isEmpty)
                 .help(keys.easedSegments.isEmpty ? "Select a key first. Easing shapes the motion from it to the next key." : "How the motion gets from one key to the next")
-                .popover(isPresented: $showsEasing, arrowEdge: .top) { EasingPicker(editor: editorState).environment(\.studioColors, colors) }
+                .popover(isPresented: $showsEasing, arrowEdge: .top) { EasingPicker(editor: editorState).environment(\.studioColors, colors).escapeCloses($showsEasing) }
                 .accessibilityIdentifier("macpoly.timeline.easing")
             Button("Modifiers", systemImage: "waveform.path") { showsModifiers = true }
                 .disabled(keys.clip == nil || keys.curves.isEmpty)
                 .help("Add noise, waves or steps to a curve, and choose what happens after its last key")
-                .popover(isPresented: $showsModifiers, arrowEdge: .top) { CurveModifierPanel(editor: editorState).environment(\.studioColors, colors) }
+                .popover(isPresented: $showsModifiers, arrowEdge: .top) { CurveModifierPanel(editor: editorState).environment(\.studioColors, colors).escapeCloses($showsModifiers) }
                 .accessibilityIdentifier("macpoly.timeline.modifiers")
 
             exactValues

@@ -229,7 +229,7 @@ extension InterfacePicture {
         try await pause()
         MarkerEdit.change(new, clip: clip(), editor: state) { $0.name = "Cut"; $0.camera = shot.wide }
         // AppKit places the popover, as it does on a display.
-        InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
+        InterfaceSnapshots.usesStandInScreen = true
         guard let second = start.markers.dropFirst().first else { throw CheckFailure(description: "No second marker") }
         try click(lane, [try flag(second.id)], count: 2)
         try await pause(600)
@@ -244,6 +244,18 @@ extension InterfacePicture {
         MarkerEdit.change(second.id, clip: clip(), editor: state) { $0.tick += 10 * one }
         try await pause(600)
         try check(try isAtFlag(), "the popover follows its marker")
+        MarkerEdit.change(second.id, clip: clip(), editor: state) { $0.tick += 2 * one }
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows a second move")
+        state.performUndo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows an undo")
+        state.performUndo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows back to the start")
+        state.performRedo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows a redo")
         lane.popover?.close()
         let loose = MarkerLaneNSView(editor: state, source: lane.source)
         loose.frame = lane.frame
@@ -252,7 +264,7 @@ extension InterfacePicture {
         try await pause()
         state.performUndo()
         try await pause()
-        InterfaceSnapshots.standInScreen = nil
+        InterfaceSnapshots.usesStandInScreen = false
         try check(state.snapshot.shotCamera(clipID: shot.clip, frame: 60) == shot.wide && state.snapshot.shotCamera(clipID: shot.clip, frame: 59) == shot.close, "a marker switches the camera")
         try await pause()
         state.performUndo()
@@ -271,6 +283,7 @@ extension InterfacePicture {
         defer { state.agent = nil }
         state.agent = agent
         func tryBothWays(_ what: String, _ drag: () throws -> Void) async throws {
+            agent.handBack()
             agent.pause()
             try check(!agent.personMayEdit, "the agent has the project")
             let before = state.committedSnapshot.clips, steps = state.history.undoCount
@@ -302,6 +315,7 @@ extension InterfacePicture {
         }
         let at = CGPoint(x: state.keys.x(key.tick), y: state.keys.rowTop(1) + 12)
         try await tryBothWays("a key") { try click(canvas, across(at)) }
+        agent.handBack()
         agent.pause()
         state.statusBannerMessage = nil
         deleteAll(canvas)
@@ -345,7 +359,7 @@ extension InterfacePicture {
                     try await pause(400)
                     guard let lane = find(MarkerLaneNSView.self, in: controller.window?.contentView), let id = state.activeClip?.action?.markers[1].id,
                           let r = lane.rect(of: id) else { throw CheckFailure(description: "No marker lane") }
-                    InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
+                    InterfaceSnapshots.usesStandInScreen = true
                     try click(lane, [CGPoint(x: r.minX + 5, y: r.midY)], count: 2)
                 }]
         }
