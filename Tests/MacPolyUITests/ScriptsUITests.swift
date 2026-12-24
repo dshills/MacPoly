@@ -3,9 +3,10 @@ import XCTest
 /// The answers and buttons of the Scripts window, with a real script.
 final class ScriptsUITests: XCTestCase {
     @MainActor
-    private func open() -> (XCUIApplication, XCUIElement) {
+    private func open(safeMode: Bool = false) -> (XCUIApplication, XCUIElement) {
         continueAfterFailure = false
         let app = isolatedMacPolyApp()
+        if safeMode { app.launchEnvironment["MACPOLY_SAFE_MODE"] = "1" }
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
         app.menuBars.menuBarItems["Edit"].click()
@@ -40,7 +41,7 @@ final class ScriptsUITests: XCTestCase {
         write("import macpoly, time\nwith macpoly.script('Ball', needs=['document.edit']) as scene:\n    scene.add('Ball', 'sphere')\n", app, window)
         run.click()
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
-        XCTAssertFalse(run.isEnabled && run.exists)
+        XCTAssertFalse(run.exists, "Stop takes the place of Run.")
         window.buttons["Don’t Allow"].click()
         result(window, "not allowed")
         XCTAssertFalse(app.staticTexts["Ball"].exists)
@@ -82,20 +83,11 @@ final class ScriptsUITests: XCTestCase {
 
     @MainActor
     func testSafeModeStopsScripts() throws {
-        let (app, window) = open()
+        // The switch itself is saved for every MacPoly on this Mac, so a test must not touch it.
+        let (app, window) = open(safeMode: true)
         defer { app.terminate() }
-        func setSafeMode() {
-            app.menuBars.menuBarItems["Edit"].click()
-            app.menuBars.menuItems["Extensions…"].click()
-            let toggle = app.switches["Safe mode"].firstMatch
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-            toggle.click()
-            app.buttons["Done"].firstMatch.click()
-        }
-        // The setting belongs to the project's window, so that one comes forward first.
-        setSafeMode()
-        defer { setSafeMode() }
         window.buttons["scripts.run"].click()
         result(window, "Safe mode is on")
+        XCTAssertFalse(window.buttons["scripts.allow"].exists)
     }
 }
