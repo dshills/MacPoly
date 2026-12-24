@@ -24,9 +24,13 @@ final class TraceRecoveryTests: XCTestCase {
         private(set) var hits = 0
         init(_ plan: [String: [Int: NSError]] = [:]) { self.plan = plan }
 
-        func judge(_ label: String) -> NSError? {
-            let kind = String(label.split(separator: ".").prefix(3).last ?? "")
+        /// Called for every finished buffer, before it is judged.
+        var watch: (String, any MTLCommandBuffer) -> Void = { _, _ in }
+
+        func judge(_ buffer: any MTLCommandBuffer) -> NSError? {
+            let kind = String((buffer.label ?? "").split(separator: ".").prefix(3).last ?? "")
             seen[kind, default: 0] += 1
+            watch(kind, buffer)
             let error = always[kind] ?? plan[kind]?[seen[kind]!]
             hits += error == nil ? 0 : 1
             return error
@@ -72,6 +76,7 @@ final class TraceRecoveryTests: XCTestCase {
             for (name, plan) in [
                 ("first batch", ["Batch": [1: Self.hang]]),
                 ("middle of a sample", ["Batch": [64: Self.hang]]),
+                ("two in a row", ["Batch": [64: Self.hang, 65: Self.hang]]),
                 ("last batch", ["Batch": [144: Self.victim]]),
                 ("again while repeating", ["Batch": [100: Self.hang, 101: Self.victim, 103: Self.ignored]]),
                 ("structure builds", ["BuildBLAS": [1: Self.hang], "BuildTLAS": [1: Self.victim, 2: Self.hang]]),
@@ -142,6 +147,55 @@ final class TraceRecoveryTests: XCTestCase {
             XCTAssertEqual(slices.withLock { $0 }, 1, "The pause ends at the cancel.")
             // Two batches may have been on their way when the first was lost.
             XCTAssertLessThanOrEqual(faults.seen[kind]!, kind == "Batch" ? 2 : 1)
+        }
+    }
+
+    func testACancelEndsARealPauseWithinHalfASecond() throws {
+        let faults = Faults(), stopped = OSAllocatedUnfairLock<Date?>(initialState: nil)
+        faults.always["Batch"] = Self.hang
+        let tracer = try tracer(faults)
+        tracer.recoveryWait = { Thread.sleep(forTimeInterval: $0) }
+        // The pauses of 0.25 and 0.5 s are over by then. The third one takes 1 s.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.1) { stopped.withLock { $0 = Date() } }
+        XCTAssertThrowsError(try render(tracer, cancelled: { stopped.withLock { $0 != nil } })) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        let late = Date().timeIntervalSince(try XCTUnwrap(stopped.withLock { $0 }))
+        print("CANCEL returned after \(Int(late * 1000)) ms")
+        XCTAssertLessThan(late, 0.5)
+    }
+
+    func testWithoutRoomForTheCopyThePictureIsStillRendered() throws {
+        let expected = try render(tracer(Faults())), faults = Faults(["Batch": [100: Self.hang]])
+        let tracer = try tracer(faults), asked = OSAllocatedUnfairLock(initialState: 0)
+        tracer.checkpointInterval = 0
+        tracer.hasRoom = { bytes in asked.withLock { $0 = max($0, bytes) }; return false }
+        try assertSame(render(tracer), expected, "no room")
+        XCTAssertGreaterThanOrEqual(asked.withLock { $0 }, 97 * 73 * 36)
+        XCTAssertNil(faults.seen["Checkpoint"])
+        XCTAssertGreaterThan(faults.seen["Batch"]!, 24 * 6 + 90, "Without a copy everything is traced again.")
+    }
+
+    /// Prints the cost of the copies at full size. Four samples only, so it takes a few seconds.
+    func testCostOfTheCopies() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_COPY_COST"] == "1" else { throw XCTSkip("Set MACPOLY_COPY_COST=1 to measure.") }
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 3, enableDenoiser: true, enableAOVExport: false)
+        for (width, height) in [(2560, 1600), (3840, 2160)] {
+            var pictures = [[UInt8]]()
+            for interval in [TimeInterval.infinity, 0] {
+                let faults = Faults(), tracer = try tracer(faults)
+                tracer.checkpointInterval = interval
+                var peak: [String: Int] = [:], copies = [Double]()
+                faults.watch = { kind, buffer in
+                    peak[kind] = max(peak[kind] ?? 0, buffer.device.currentAllocatedSize)
+                    if kind == "Checkpoint" { copies.append((buffer.gpuEndTime - buffer.gpuStartTime) * 1000) }
+                }
+                let start = Date()
+                pictures.append(try tracer.renderFrame(packet: packet(), width: width, height: height, settings: settings).rgba8SRGBBytes)
+                let memory = peak.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value >> 20) MB" }.joined(separator: ", ")
+                print("COST \(width)x\(height), copies \(copies.map { String(format: "%.2f ms", $0) }), allocated at most: \(memory), "
+                      + "\(String(format: "%.2f", Date().timeIntervalSince(start))) s")
+                XCTAssertEqual(copies.count, interval == 0 ? 3 : 0)
+            }
+            XCTAssertTrue(pictures[0] == pictures[1], "\(width)x\(height)")
         }
     }
 

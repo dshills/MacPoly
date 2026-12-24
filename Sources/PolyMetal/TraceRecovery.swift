@@ -71,12 +71,18 @@ final class TraceCheckpoint {
     init(of live: [any MTLTexture]) { self.live = live }
 
     /// Makes room for the copy when it is first needed. Without enough memory the picture goes on without copies, and a reset costs more.
-    func prepare(device: any MTLDevice) -> Bool {
+    /// The filter needs about as much memory after the copy is gone, so a picture with the filter needs hardly more at its peak.
+    func prepare(device: any MTLDevice, hasRoom: (Int) -> Bool) -> Bool {
         guard saved.isEmpty else { return true }
-        let copies = live.compactMap { texture -> (any MTLTexture)? in
+        let shapes = live.map { texture in
             let shape = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: texture.pixelFormat, width: texture.width,
                                                                  height: texture.height, mipmapped: false)
             shape.storageMode = .private
+            return shape
+        }
+        // Metal hands out more memory than there is, so ask before.
+        guard hasRoom(shapes.reduce(0) { $0 + device.heapTextureSizeAndAlign(descriptor: $1).size }) else { return false }
+        let copies = shapes.compactMap { shape -> (any MTLTexture)? in
             let copy = device.makeTexture(descriptor: shape)
             copy?.label = "MacPoly.PT.Checkpoint"
             return copy

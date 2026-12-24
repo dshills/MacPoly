@@ -271,7 +271,11 @@ public final class MetalPathTracer: @unchecked Sendable {
     var checkpointInterval: TimeInterval = 2
     /// Tests turn the result of a finished command buffer into a failure here. The buffer has done its work by then, so the test
     /// also shows that nothing of a failed buffer stays in the picture.
-    var simulatedFailure: ((String) -> NSError?)?
+    var simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
+    /// Whether this many more bytes fit into the memory that the graphics processor can use without slowing down.
+    lazy var hasRoom: (Int) -> Bool = { [device] bytes in
+        UInt64(device.currentAllocatedSize + bytes) <= device.recommendedMaxWorkingSetSize
+    }
     var recoveryWait: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     public let resourceCache: GPUResourceCache
 
@@ -403,7 +407,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     /// Waits for the work. Reports and throws when it was lost.
     private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
         buffer.waitUntilCompleted()
-        let simulated = simulatedFailure?(buffer.label ?? "")
+        let simulated = simulatedFailure?(buffer)
         guard buffer.status != .completed || simulated != nil else { return }
         let error = buffer.error as NSError? ?? simulated
         let failure = TraceBatchFailure(cause: error, message: message(error?.localizedDescription ?? "The command did not complete"))
@@ -860,7 +864,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
             if due, sampleIdx < spp, let checkpoint {
                 saved = ProcessInfo.processInfo.systemUptime
-                guard checkpoint.prepare(device: device) else { continue }
+                guard checkpoint.prepare(device: device, hasRoom: hasRoom) else { continue }
                 try recovery.run(cancelled: isCancelled) { try checkpoint.save(samples: sampleIdx, submit: copy) }
                 recovery.progress()
             }
@@ -1125,7 +1129,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
         buffer.commit()
         buffer.waitUntilCompleted()
-        let simulated = simulatedFailure?(buffer.label ?? "")
+        let simulated = simulatedFailure?(buffer)
         try TraceBatchFailure.checkBuild(completed: buffer.status == .completed && simulated == nil,
                                          error: buffer.error ?? simulated, stage: stage)
     }
