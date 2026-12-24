@@ -24,7 +24,7 @@ extension InterfacePicture {
         ], label: "Set Up Picture"))
         let made = try GameAssetRealization.hollowCollision(of: object.id, in: state.snapshot)
         try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
-        UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.Game Asset")
+        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.macpoly.inspector.gameAsset")
         return object.id
     }
 
