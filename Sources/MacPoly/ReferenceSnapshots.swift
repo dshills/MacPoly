@@ -7,15 +7,16 @@ import simd
 
 /// Files dragged over the canvas, on a pasteboard of their own.
 @MainActor
-private final class SnapshotDrag: NSObject, NSDraggingInfo {
+final class SnapshotDrag: NSObject, NSDraggingInfo {
     let draggingPasteboard = NSPasteboard.withUniqueName()
     let draggingLocation: NSPoint
     let draggingDestinationWindow: NSWindow?
-    init(_ files: [URL], at place: NSPoint, in window: NSWindow) {
+    convenience init(_ files: [URL], at place: NSPoint, in window: NSWindow) { self.init(items: files as [NSURL], at: place, in: window) }
+    init(items: [any NSPasteboardWriting], at place: NSPoint, in window: NSWindow) {
         draggingLocation = place
         draggingDestinationWindow = window
         super.init()
-        draggingPasteboard.writeObjects(files as [NSURL])
+        draggingPasteboard.writeObjects(items)
     }
     let draggingSourceOperationMask = NSDragOperation.copy
     var draggedImageLocation: NSPoint { draggingLocation }

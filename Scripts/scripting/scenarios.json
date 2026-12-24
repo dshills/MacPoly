@@ -1,0 +1,96 @@
+{
+  "build": {
+    "about": "Uses every kind of thing and most of their methods.",
+    "needs": "all",
+    "steps": [
+      {"on": "scene", "call": "add", "with": {"name": "Base", "shape": "cube"}, "as": "base"},
+      {"on": "scene", "call": "add", "with": {"name": "Top", "shape": "cylinder"}, "as": "top"},
+      {"on": "base", "call": "place", "with": {"place": {"position": [0.1, 1e-7, -3.5], "scale": [0.3, 0.3, 0.3]}}},
+      {"on": "top", "call": "place", "with": {"place": {"rotation": [0, 0.6, 0, 0.8]}}},
+      {"on": "top", "call": "setParent", "with": {"parent": "base"}},
+      {"on": "top", "call": "read"},
+      {"on": "top", "call": "clearParent"},
+      {"on": "top", "call": "show", "with": {"visible": false}},
+      {"on": "top", "call": "rename", "with": {"name": "Lid"}},
+      {"on": "top", "call": "read"},
+      {"on": "scene", "call": "addMaterial", "with": {"name": "Paint", "settings": {"baseColor": [1, 0.5, 0, 1], "roughness": 0.2, "doubleSided": true}}, "as": "paint"},
+      {"on": "paint", "call": "change", "with": {"settings": {"metallic": 1, "surfacePattern": "marble"}}},
+      {"on": "paint", "call": "rename", "with": {"name": "Gold"}},
+      {"on": "base", "call": "setMaterial", "with": {"material": "paint"}},
+      {"on": "top", "call": "setMaterial", "with": {"material": "paint"}},
+      {"on": "top", "call": "clearMaterial"},
+      {"on": "base.mesh", "call": "inset", "parts": {"faces": [0]}, "settings": {"thickness": 0.2}},
+      {"on": "base.mesh", "call": "extrude", "parts": "result", "settings": {"distance": 0.5}},
+      {"on": "base.mesh", "call": "markSharp", "parts": {"edges": [0, 1]}},
+      {"on": "base.mesh", "call": "merge", "parts": {"vertices": [0, 1]}},
+      {"on": "base.mesh", "call": "triangulate", "parts": "all"},
+      {"on": "base.mesh", "call": "read"},
+      {"on": "base", "call": "addBevel", "settings": {"width": 0.02, "segments": 2, "filter": "angle"}, "as": "bevel"},
+      {"on": "base", "call": "addSubdivide", "settings": {}, "as": "round"},
+      {"on": "base", "call": "addBoolean", "settings": {"targetObject": "top", "booleanOp": "union"}, "as": "join"},
+      {"on": "bevel", "call": "rename", "with": {"name": "Soft edges"}},
+      {"on": "bevel", "call": "enable", "with": {"enabled": false}},
+      {"on": "round", "call": "move", "with": {"index": 0}},
+      {"on": "join", "call": "remove"},
+      {"on": "base", "call": "modifiers"},
+      {"on": "round", "call": "apply"},
+      {"on": "base", "call": "modifiers"},
+      {"on": "scene", "call": "select", "with": {"objects": ["base", "top"]}},
+      {"on": "scene", "call": "selection"},
+      {"on": "scene", "call": "findMaterial", "with": {"name": "Gold"}},
+      {"on": "scene", "call": "objects"}
+    ]
+  },
+  "names": {
+    "about": "Text arrives as it was written.",
+    "needs": "all",
+    "steps": [
+      {"on": "scene", "call": "add", "with": {"name": "a \"quoted\" \\ é 🪑 </script>", "shape": "plane"}, "as": "odd"},
+      {"on": "scene", "call": "find", "with": {"name": "a \"quoted\" \\ é 🪑 </script>"}},
+      {"on": "odd", "call": "read"},
+      {"on": "scene", "call": "add", "with": {"name": "Twin", "shape": "cube"}, "as": "one"},
+      {"on": "scene", "call": "add", "with": {"name": "Twin", "shape": "cube"}, "as": "two"},
+      {"on": "scene", "call": "find", "with": {"name": "Twin"}, "error": "script"},
+      {"on": "scene", "call": "find", "with": {"name": "Nobody"}, "error": "script"}
+    ]
+  },
+  "refusals": {
+    "about": "A refused command changes nothing, and the script can go on.",
+    "needs": "all",
+    "steps": [
+      {"on": "scene", "call": "add", "with": {"name": "Kept", "shape": "cube"}, "as": "kept"},
+      {"on": "kept", "call": "rename", "with": {"name": ""}, "error": "invalid_command"},
+      {"on": "kept", "call": "place", "with": {"place": {"position": ["endless", 0, 0]}}, "error": "invalid_command"},
+      {"on": "kept.mesh", "call": "extrude", "parts": {"faces": [99]}, "settings": {"distance": 1}, "error": "invalid_command"},
+      {"on": "scene", "call": "add", "with": {"name": "Odd", "shape": "blob"}, "error": "invalid_command"},
+      {"on": "kept", "call": "read"}
+    ]
+  },
+  "permission": {
+    "about": "A command without its permission is refused.",
+    "needs": ["document.edit"],
+    "steps": [
+      {"on": "scene", "call": "add", "with": {"name": "Alone", "shape": "cube"}, "as": "alone"},
+      {"on": "alone.mesh", "call": "read", "error": "not_permitted"},
+      {"on": "scene", "call": "addMaterial", "with": {"name": "No", "settings": {}}, "error": "not_permitted"}
+    ]
+  },
+  "geometry": {
+    "about": "Large geometry goes both ways without a difference.",
+    "needs": "all",
+    "steps": [
+      {"on": "scene", "call": "addMesh", "with": {"name": "Grid", "geometry": {"grid": 150}}, "as": "sheet"},
+      {"on": "sheet.mesh", "call": "read"},
+      {"on": "sheet.mesh", "call": "replace", "with": {"geometry": {"points": [[0, 0, 0], [1, 0, 0], [0.1, 0.2, 0.3], [0, 1, 0]], "faces": [[0, 1, 2], [0, 2, 3]]}}},
+      {"on": "sheet.mesh", "call": "read"}
+    ]
+  },
+  "stops": {
+    "about": "A script that ends with an error saves nothing.",
+    "needs": "all",
+    "fails": true,
+    "steps": [
+      {"on": "scene", "call": "add", "with": {"name": "Half", "shape": "cube"}, "as": "half"}
+    ]
+  }
+}
