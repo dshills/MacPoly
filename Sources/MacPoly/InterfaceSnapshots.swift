@@ -313,6 +313,72 @@ struct InterfacePicture {
         }
     }
 
+    /// The Shared Textures section beside ten props, each with a material of its own.
+    private static func textureSet(_ name: String, _ mode: TextureSetSection.Mode, light: Bool = false,
+                                   _ prepare: @escaping @MainActor (DocumentEditorState) async throws -> Void = { _ in }) -> InterfacePicture {
+        InterfacePicture("texture-set-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
+            let state = editor(controller)
+            try props(state)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.textureSet")
+            try await prepare(state)
+            if mode == .detail {
+                for (i, id) in state.snapshot.objectOrder.filter({ state.snapshot.objects[$0]?.kind.meshData != nil }).prefix(6).enumerated() {
+                    _ = state.commit(.renameObject(objectID: id, newName: ["Barrel", "Crate", "Lantern"][i / 2] + (i % 2 == 0 ? "_high" : "_low")))
+                }
+            }
+            let host = NSHostingController(rootView: ScrollView { TextureSetSection(editor: state, showMaterial: { _ in }, mode: mode).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 560)
+                .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 560), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    /// Ten small shapes with drawn textures, all selected.
+    private static func props(_ state: DocumentEditorState) throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        var ids = [ObjectID]()
+        let shapes: [MeshHandle] = [.cube(size: [1, 1, 1]), .cylinder(radius: 0.5, height: 1), .torus(majorRadius: 0.4, minorRadius: 0.17), .cone(radiusBottom: 0.55, height: 1.1)]
+        for i in 0..<10 {
+            var pixels = Data(capacity: 128 * 128 * 4)
+            let hue = Double(i) / 10 * 2 * .pi
+            let color = SIMD3(0.55 + 0.4 * cos(hue), 0.55 + 0.4 * cos(hue - 2.1), 0.55 + 0.4 * cos(hue + 2.1))
+            for y in 0..<128 { for x in 0..<128 {
+                let on = switch i % 4 {
+                case 0: (x / 16 + y / 16) % 2 == 0
+                case 1: (y + x) % 32 < 14
+                case 2: (x % 32 - 16) * (x % 32 - 16) + (y % 32 - 16) * (y % 32 - 16) < 90
+                default: y % 24 < 10
+                }
+                let c = on ? color : color * 0.25 + 0.6
+                for v in [c.x, c.y, c.z] { pixels.append(UInt8(max(0, min(1, v)) * 255)) }
+                pixels.append(255)
+            } }
+            let image = PolyCore.ImageResource(name: "Prop \(i + 1).png", format: .png, width: 128, height: 128,
+                                               encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: 128, height: 128).get())
+            var material = MaterialResource(name: "Prop \(i + 1)", metallicFactor: i % 5 == 0 ? 0.8 : 0, roughnessFactor: 0.25 + Double(i) * 0.07)
+            material.baseColorTexture = TextureBinding(imageID: image.id)
+            let mesh = try shapes[i % 4].uvSmartUnwrap().get().mesh
+            let own = try mesh.applyTransform(Transform(scale: SIMD3(repeating: 0.85 + Double(i % 3) * 0.1)).matrix).get().mesh
+            var object = SceneObject(name: "Prop \(i + 1)", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: own.meshID, materialSlots: [material.id])))
+            object.transform = Transform(translation: [Double(i % 5) * 1.5 - 3, 0.6, Double(i / 5) * 1.7 - 0.8], rotation: Quatd(axis: [0, 1, 0], angleRadians: Double(i) * 0.5))
+            commands += [.addImage(image: image), .createMaterial(material: material), .addObject(object: object, mesh: own)]
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameVisibleScene()
+    }
+
+    private static func combineProps(_ state: DocumentEditorState) async throws {
+        state.textureSets.run(.combine(state.selection.selectedObjectIDs, TextureSetSettings()), in: state)
+        while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
     private static func openWear(_ controller: StudioWindowController) async throws {
         let state = editor(controller), defaults = UserPreferences.shared.defaults
         defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.wear")
@@ -530,6 +596,11 @@ struct InterfacePicture {
         },
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
+        textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
+        textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
+        textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
+        InterfacePicture("texture-set-before", settle: 9000, stage: .uvMaterials) { try props(editor($0)) },
+        InterfacePicture("texture-set-after", settle: 9000, stage: .uvMaterials) { try props(editor($0)); try await combineProps(editor($0)) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),

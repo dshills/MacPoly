@@ -119,10 +119,15 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
-        if let mat { editor(for: mat) } else { wearSection }
+        if let mat { editor(for: mat) } else { shapeSections }
     }
 
-    private var wearSection: some View { WearSection(editor: editorState) { selectedMaterialID = $0 } }
+    /// What follows the selected shapes rather than one material.
+    @ViewBuilder
+    private var shapeSections: some View {
+        WearSection(editor: editorState) { selectedMaterialID = $0 }
+        TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
+    }
 
     private func picture(_ mat: MaterialResource) -> StudioThumbnails.Subject {
         let used = mat.referencedImageIDs
@@ -194,7 +199,7 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
-        wearSection
+        shapeSections
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
 

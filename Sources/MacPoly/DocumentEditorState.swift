@@ -286,6 +286,7 @@ public final class DocumentEditorState {
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
+    let textureSets = TextureSetSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
     let motionCache = MotionCacheController()
@@ -613,6 +614,7 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        textureSets.cancel()
         physics.close()
         materialNodes.close()
         rig.close()
@@ -3510,7 +3512,13 @@ public final class DocumentEditorState {
                 switch mapType {
                 case .tangentNormal: slot = .normal
                 case .ambientOcclusion: slot = .occlusion
-                case .curvature, .height: slot = .baseColor
+                case .curvature, .height:
+                    // Data for other tools. As a color it would replace the look of the material.
+                    let images = [batch.base] + (batch.additionalTiles ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+                    if self.commit(.batch(commands: images.map { .addImage(image: $0) }, label: "Bake \(mapType.displayName) Map")) {
+                        self.statusBannerMessage = "Added ‘\(batch.base.name)’ to the project's images. The material stays as it is."
+                    }
+                    return
                 }
                 if self.commit(.applyMaterialTexture(objectID: lowID, channel: slot, image: batch.base,
                                                      uvLayerID: lowMesh.activeUVLayerID, additionalTiles: batch.additionalTiles,
