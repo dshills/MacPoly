@@ -288,6 +288,44 @@ final class StageTests: XCTestCase {
         XCTAssertTrue(renderer.isSettled)
     }
 
+    /// After a loss the stage shows single pictures for a moment. Smoke would keep the graphics chip just as busy with an average of its own.
+    @MainActor
+    func testSmokeWaitsWhileTheStagePausesAfterALoss() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        _ = try SharedShaders.volumes(device: device)
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 96, height: 96), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        renderer.currentPacket = packet { scene in
+            var smoke = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, transform: .init(), kind: .empty)
+            // Fog is drawn as smoke is, and needs no bake.
+            smoke.volume = SceneVolume(kind: .fog, size: [3, 3, 3], look: VolumeLook(density: 0.6), fog: FogShape(edge: 0))
+            scene.objects[smoke.id] = smoke
+            scene.objectOrder.append(smoke.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(smoke.id)
+        }
+        func draw(_ frames: Int) throws {
+            for _ in 0..<frames { view.draw(); try wait(for: renderer) }
+        }
+        try draw(3)
+        XCTAssertNotNil(renderer.refinedPicture)
+        XCTAssertNil(renderer.volumeRest.average, "The stage averages whole pictures, smoke included.")
+        renderer.simulatedFrameFailure = { _ in true }
+        try draw(1)
+        renderer.simulatedFrameFailure = nil
+        try await Task.sleep(for: .milliseconds(20)) // Lets the main thread hear about it.
+        try draw(3)
+        XCTAssertEqual(renderer.volumeRest.count, 0)
+        XCTAssertNil(renderer.volumeRest.average, "Single pictures only, until the stage averages again.")
+
+        renderer.stage = nil
+        try draw(3)
+        XCTAssertGreaterThan(renderer.volumeRest.count, 0, "Without the stage this smoke is in sight and averaged.")
+    }
+
     private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
         zip(a, b).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(max(1, a.count))
     }

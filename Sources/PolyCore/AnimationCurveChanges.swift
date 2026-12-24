@@ -129,6 +129,10 @@ public extension DocumentSnapshot {
         case .property(let path):
             switch path.channel {
             case .geometryInput, .shaderInput, .custom: return path.key ?? path.channel.displayName
+            case .modifierNumber:
+                let label = objects[ObjectID(rawValue: path.owner)]?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?
+                    .numbers.first { $0.key == path.key }?.label
+                return "\(element ?? "Missing Modifier") · \(label ?? path.channel.displayName)"
             default: return [element, path.channel.displayName].compactMap { $0 }.joined(separator: " · ")
             }
         }
@@ -146,6 +150,7 @@ public extension DocumentSnapshot {
             switch path.channel {
             case .shapeWeight: return host?.kind.meshData?.shapeKeys.first { $0.id.rawValue == path.element }?.name
             case .constraintInfluence: return host?.constraints.first { $0.id == path.element }?.name
+            case .modifierNumber: return host?.kind.meshData?.modifiers.first { $0.id.rawValue == path.element }?.name
             default: return nil
             }
         }
@@ -232,6 +237,7 @@ public extension DocumentSnapshot {
             var element = path.element, owner = id.rawValue
             if path.channel == .shapeWeight { element = shape?.rawValue }
             if path.channel == .constraintInfluence { element = object.constraints.first { $0.name == channel.element }?.id }
+            if path.channel == .modifierNumber { element = object.kind.meshData?.modifiers.first { $0.name == channel.element }?.id.rawValue }
             if !path.channel.isObjectProperty {
                 guard let material = object.kind.meshData?.materialSlots.first ?? nil else { return .failure(missing) }
                 owner = material.rawValue
@@ -274,6 +280,18 @@ private struct CurveWorkspace {
     private var tracks = [TrackID: Int]()
     private var curves = [TrackID: Int]()
     private var channels = [TrackID: Int]()
+    private var seed: UUID?
+    private var made: UInt64 = 0
+
+    /// Counts up from the seed of the pasted keys, or gives any new ID without one.
+    private mutating func newID() -> UUID {
+        guard var bytes = seed?.uuid else { return UUID() }
+        made += 1
+        withUnsafeMutableBytes(of: &bytes) { raw in
+            for i in 0..<8 { raw[15 - i] ^= UInt8(truncatingIfNeeded: made >> (8 * UInt64(i))) }
+        }
+        return UUID(uuid: bytes)
+    }
 
     init(clip: AnimationClip, properties: PropertyAnimation?, scene: DocumentSnapshot) {
         self.clip = clip
@@ -449,6 +467,7 @@ private struct CurveWorkspace {
         guard object == nil || clipboard.owners.count == 1 else {
             throw fail("The copied keys belong to several objects. Paste them without choosing an object, or copy the keys of one object.")
         }
+        seed = clipboard.seed
         var pasted = false
         for channel in clipboard.channels where !channel.keys.isEmpty {
             guard case .success(let target) = scene.pasteTarget(channel, onto: object) else { continue }
@@ -461,7 +480,7 @@ private struct CurveWorkspace {
                       [key.inTangent, key.outTangent].allSatisfy({ $0?.allSatisfy(\.isFinite) != false && ($0?.count ?? target.componentCount) == target.componentCount }) else {
                     throw fail("The copied keys of ‘\(channel.name)’ are damaged. Copy them again.")
                 }
-                let copy = Keyframe(tick: tick.partialValue, value: key.value, interpolation: key.interpolation,
+                let copy = Keyframe(id: KeyID(rawValue: newID()), tick: tick.partialValue, value: key.value, interpolation: key.interpolation,
                                     inTangent: key.inTangent, outTangent: key.outTangent)
                 ids[key.id] = copy.id
                 keys.append(copy)
@@ -487,14 +506,14 @@ private struct CurveWorkspace {
         switch target {
         case .track(let track):
             if let found = clip.tracks.first(where: { $0.target == track }) { return .track(found.id) }
-            let made = AnimationTrack(target: track)
+            let made = AnimationTrack(id: TrackID(rawValue: newID()), target: track)
             tracks[made.id] = clip.tracks.count
             clip.tracks.append(made)
             return .track(made.id)
         case .property(let path):
             if let found = properties?.curves.first(where: { $0.clipID == clip.id && $0.target == path }) { return .property(found.id) }
             var all = properties ?? PropertyAnimation()
-            let made = PropertyCurve(clipID: clip.id, target: path, keys: [])
+            let made = PropertyCurve(id: TrackID(rawValue: newID()), clipID: clip.id, target: path, keys: [])
             curves[made.id] = all.curves.count
             all.curves.append(made)
             properties = all

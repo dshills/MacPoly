@@ -2,6 +2,40 @@ import XCTest
 @testable import PolyCore
 
 final class ScriptReportTests: XCTestCase {
+    func testErrorsAndOutputNeverPushEachOtherOutOfTheLog() {
+        let error = Data("File \"script.py\", line 2 é\n".utf8), line = Data("line\n".utf8)
+        for first in [true, false] {
+            var log = ScriptLog(limit: 1000)
+            if first { log.add(.error, error) }
+            for _ in 0..<5000 { log.add(.output, line) }
+            if !first { log.add(.error, error) }
+            XCTAssertTrue(log.isCut)
+            XCTAssertEqual(log.errors, String(decoding: error, as: UTF8.self))
+            XCTAssertEqual(log.text.utf8.count, 1000)
+            XCTAssertEqual(log.pieces.count, 2)
+            XCTAssertEqual(log.pieces.first?.stream, first ? .error : .output, "The order stays.")
+        }
+        // Errors without end leave room for the newest output, and keep their own end.
+        var log = ScriptLog(limit: 1000)
+        log.add(.output, Data(repeating: 111, count: 5000))
+        for i in 0..<5000 { log.add(.error, Data("error \(i)\n".utf8)) }
+        XCTAssertEqual(log.errors.utf8.count, 750)
+        XCTAssertTrue(log.errors.hasSuffix("error 4999\n"))
+        XCTAssertEqual(log.text.utf8.count, 1000)
+        // Both mixed, and one piece larger than everything.
+        for i in 0..<5000 { log.add(i % 2 == 0 ? .output : .error, line) }
+        XCTAssertEqual(log.text.utf8.count, 1000)
+        XCTAssertLessThan(log.pieces.count, 200)
+        log.add(.error, Data(repeating: 101, count: 9000))
+        XCTAssertEqual(log.errors, String(repeating: "e", count: 750))
+        // Short output is kept whole.
+        var short = ScriptLog(limit: 1000)
+        short.add(.output, line)
+        short.add(.error, error)
+        XCTAssertFalse(short.isCut)
+        XCTAssertEqual(short.pieces.map(\.stream), [.output, .error])
+    }
+
     private func run(_ commands: String, on snapshot: DocumentSnapshot) throws -> DocumentSnapshot {
         let request = Data(#"{"version":1,"commands":[\#(commands)]}"#.utf8)
         let plan = try AutomationRegistry.prepare(request, snapshot: snapshot, selection: .init())

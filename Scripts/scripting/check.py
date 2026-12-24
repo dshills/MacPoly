@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check.py <macpoly> <package.macpoly>  Runs the example in every language and compares the scenes.
 
-Also checks that the clients are current, that refused and failing scripts save
+Also checks that the clients and their descriptions match this macpoly, that refused and failing scripts save
 nothing, and that the project itself never changes. Uses no graphics.
 """
 import hashlib
@@ -70,6 +70,10 @@ def studio(package):
 
 
 def main():
+    # The clients are written from these files, so an old file would make old clients look current.
+    for file, options in {"scripting-v1.json": [], "tools-v1.json": ["--tools"]}.items():
+        built = subprocess.run([CLI, "script", "describe", *options], capture_output=True, check=True, timeout=60).stdout
+        assert built == (ROOT / "Schemas" / file).read_bytes(), f"Schemas/{file} is old. Write it with: macpoly script describe {' '.join(options)}"
     subprocess.run([sys.executable, ROOT / "Scripts/scripting/generate.py", "--check"], check=True)
     before = digest(PROJECT)
     with tempfile.TemporaryDirectory() as place, ThreadPoolExecutor(4) as pool:

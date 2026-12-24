@@ -343,6 +343,8 @@ public struct ViewportOverlayContext: Sendable {
     public var backdrop: ViewportBackdrop? = nil
     /// Pictures to model against. Only the interactive viewport draws them.
     public var references: [ReferenceOverlay] = []
+    /// Blurs what the camera has out of focus.
+    public var showsCameraBlur = false
     /// Collision shapes, joints and pins. Nil in a scene without them.
     public var physics: PhysicsOverlayState?
     public var options: OverlayOptions

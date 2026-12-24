@@ -112,10 +112,11 @@ public enum ConstrainedMotion {
                 return false
             }) {
                 reason = "time-dependent particles"
-            } else if mesh.modifiers.contains(where: {
-                guard $0.enabled, let target = $0.kind.targetObjectID else { return false }
-                return canMove(id) || canMove(target)
-            }) {
+            } else if let timed = mesh.modifiers.first(where: { $0.enabled && $0.kind.shaping?.isTimed == true }) {
+                reason = "\(timed.name), which changes the shape as time runs,"
+            } else if mesh.modifiers.contains(where: { modifier in
+                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && (canMove(id) || canMove($0)) }
+            }) || sources.followsBending(mesh) {
                 reason = "changing target-dependent geometry"
             } else if let graph = mesh.geometryGraph, graph.readsScene,
                       let change = sources.change(host: id, graph: graph) ?? (basePose ? sources.lostPose(host: id, graph: graph) : nil) {
@@ -448,11 +449,12 @@ private struct GraphSourceChanges {
             case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
             case .shapeWeight: shaped.insert(object); morphed.insert(object)
             case .geometryInput: shaped.insert(object)
-            case .bevelWidth, .thickness, .deformFactor:
+            case .bevelWidth, .thickness, .deformFactor, .modifierNumber:
                 let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []
                 if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
             // Influence is checked with its constraint. The rest does not reach geometry.
             case .constraintInfluence, .lightIntensity, .lightRed, .lightGreen, .lightBlue, .cameraFocalLength,
+                 .cameraSensorWidth, .cameraSensorHeight, .cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop,
                  .baseRed, .baseGreen, .baseBlue, .opacity, .roughness, .metallic, .emissionRed, .emissionGreen, .emissionBlue,
                  .shaderInput, .custom: break
             }
@@ -518,14 +520,23 @@ private struct GraphSourceChanges {
     /// Whether the finished mesh changes, apart from what its own graph reads.
     private func changesShape(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
         if shaped.contains(id) { return true }
-        if bends(id, mesh) { return true }
-        // Modifiers read the base mesh of their target, so only its place matters.
+        if bends(id, mesh) || followsBending(mesh) { return true }
+        // Other modifiers read the base mesh of their target, so only its place matters.
         return mesh.modifiers.contains { modifier in
             guard modifier.enabled else { return false }
             if case .particleEmitter = modifier.kind { return true }
-            guard let target = modifier.kind.targetObjectID, target != id else { return false }
-            return moves(id, against: target)
+            if modifier.kind.shaping?.isTimed == true { return true }
+            return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
         } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+    }
+
+    /// Whether something here follows a surface that bones, shape keys or a simulation change.
+    func followsBending(_ mesh: MeshObjectData) -> Bool {
+        mesh.modifiers.contains { modifier in
+            guard modifier.enabled, case .follow(let follow)? = modifier.kind.shaping, let target = follow.target,
+                  let body = snapshot.objects[target]?.kind.meshData else { return false }
+            return bends(target, body) || morphed.contains(target) || snapshot.meshMotions[target] != nil
+        }
     }
 
     private func name(_ id: ObjectID) -> String { snapshot.objects[id]?.name ?? id.uuidString }
