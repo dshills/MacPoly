@@ -187,6 +187,9 @@ func (s *Scene) Batch(steps ...Step) ([]json.RawMessage, error) {
 	commands := make([]map[string]json.RawMessage, len(steps))
 	for i, step := range steps {
 		data, err := json.Marshal(step.Fields)
+		if endless := new(json.UnsupportedValueError); errors.As(err, &endless) {
+			return nil, &Error{Code: "invalid_command", Message: "Numbers must be finite.", Command: i}
+		}
 		if err != nil {
 			return nil, err
 		}

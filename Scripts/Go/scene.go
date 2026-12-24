@@ -11,8 +11,8 @@ type Place struct {
 
 // Geometry is points and faces. Faces hold point numbers, from 0.
 type Geometry struct {
-	Points []Vector
-	Faces  [][]int
+	Points []Vector `json:"points"`
+	Faces  [][]int  `json:"faces"`
 }
 
 func (g Geometry) pack() (positions Float64s, counts, indices Uint32s) {

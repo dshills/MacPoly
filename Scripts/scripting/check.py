@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLI, PROJECT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 ALLOW = "document.edit,mesh.read,mesh.edit,material.edit,modifier.edit"
-LANGUAGES = {"py": "Python", "go": "Go", "rs": "Rust", "cpp": "C++", "c": "C"}
+LANGUAGES = {"py": "Python", "go": "Go", "ts": "TypeScript", "rs": "Rust", "cpp": "C++", "c": "C"}
 BUFFERS = ["positions", "counts", "indices", "uvs", "materials"]
 
 
@@ -37,8 +37,8 @@ def ask(package, *commands):
     return json.loads(done.stdout)["result"]["reply"]["results"]
 
 
-def shape(package):
-    """The new objects without their random IDs."""
+def shape(package, named=True):
+    """The new objects without their random IDs. Without names, a list in the order of the scene."""
     before = {o["id"] for o in ask(PROJECT, {"op": "objects.list", "count": 4096})[0]["objects"]}
     listed = [o for o in ask(package, {"op": "objects.list", "count": 4096})[0]["objects"] if o["id"] not in before]
     materials = {m["id"]: (m["name"], m["settings"]) for m in ask(package, {"op": "materials.list", "count": 4096})[0]["materials"]}
@@ -49,7 +49,7 @@ def shape(package):
         scene[item["name"]] = {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")],
                                "mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
                                "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]}
-    return scene
+    return scene if named else [(item["name"], scene[item["name"]]) for item in listed]
 
 
 def main():
@@ -77,4 +77,5 @@ def main():
     print(", ".join(LANGUAGES.values()) + " built the same stool. Refused and failing scripts saved nothing.")
 
 
-main()
+if __name__ == "__main__":
+    main()

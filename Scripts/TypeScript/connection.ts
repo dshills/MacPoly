@@ -141,7 +141,9 @@ export class Session {
 
   /** Runs one command by name. The methods for each command call it. */
   async command(op: string, fields: object = {}): Promise<Json> {
-    return (await this.batch([{ ...fields, op }]))[0]!;
+    // The reply repeats the name of the command, which is not part of its result.
+    const { op: _, ...result } = (await this.batch([{ ...fields, op }]))[0]!;
+    return result;
   }
 
   /** Runs up to 512 commands that succeed or fail together. */
