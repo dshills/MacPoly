@@ -19,7 +19,7 @@ The window opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. SVG drawings, 
 | Linked files | Pictures and layers in separate files. |
 | Alembic: one unit is | Alembic files do not say how large they are. Change this if the size looks wrong. |
 | OBJ: one unit is, up is, flip pictures | OBJ files do not say these things either. |
-| glTF: frames a second | glTF counts in seconds, so you choose the frames. |
+| glTF: frames a second | glTF counts in seconds. **As in the file** uses the rate that MacPoly noted in its own exports. In other files it finds the rate that fits the keys. If several fit, your open project's rate comes first, then 30, 24 and 60. |
 
 If a USD file has parts in several versions, such as a car in three colors, a menu for each appears below the first list.
 

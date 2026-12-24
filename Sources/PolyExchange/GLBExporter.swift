@@ -132,6 +132,7 @@ public enum GLBExporter {
     private struct BakedClipPlan {
         let name: String
         let tracks: [BakedTrackPlan]
+        let extras: [String: Any]
     }
 
     private struct PivotNode {
@@ -1094,7 +1095,7 @@ public enum GLBExporter {
 
                 if !bakedTracks.isEmpty {
                     let uniqueClipName = clipNameAllocator.allocate(clip.name, fallback: "Clip")
-                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks))
+                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks, extras: GLBFrameRate.extras(clip)))
                 }
             }
         }
@@ -2793,7 +2794,8 @@ public enum GLBExporter {
                 animationsJSON.append([
                     "name": clipPlan.name,
                     "channels": channelsJSON,
-                    "samplers": samplersAnimJSON
+                    "samplers": samplersAnimJSON,
+                    "extras": clipPlan.extras
                 ])
             }
         }
