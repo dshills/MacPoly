@@ -1,4 +1,5 @@
 import Foundation
+import PolyGeometry
 import simd
 
 // MARK: - Primitives & Commands
@@ -10,6 +11,10 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
     case cylinder(radius: Double = 1.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
     case cone(radiusBottom: Double = 1.0, radiusTop: Double = 0.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
     case torus(majorRadius: Double = 1.0, minorRadius: Double = 0.25, majorSegments: UInt32 = 32, minorSegments: UInt32 = 16)
+    /// A flat disc of one face, or of triangles around its center.
+    case circle(radius: Double = 1.0, segments: UInt32 = 32, fan: Bool = false)
+    /// A ball of nearly equal triangles.
+    case geoSphere(radius: Double = 1.0, divisions: UInt32 = 4)
 
     public var defaultName: String {
         switch self {
@@ -19,6 +24,8 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         case .cylinder: return "Cylinder"
         case .cone: return "Cone"
         case .torus: return "Torus"
+        case .circle: return "Circle"
+        case .geoSphere: return "Geo Sphere"
         }
     }
 
@@ -30,6 +37,8 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         case .uvSphere(_, let segments, let rings): 2 * Double(segments) * Double(rings)
         case .cylinder(_, _, let segments, _), .cone(_, _, _, let segments, _): 4 * Double(segments)
         case .torus(_, _, let major, let minor): 2 * Double(major) * Double(minor)
+        case .circle(_, let segments, _): Double(segments)
+        case .geoSphere(_, let divisions): 20 * Double(divisions) * Double(divisions)
         }
     }
 
@@ -64,10 +73,20 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
             }
             return MeshHandle.cone(id: id, radiusBottom: rb, radiusTop: rt, height: height, segments: segments, capEnds: capEnds)
         case .torus(let major, let minor, let majorSeg, let minorSeg):
-            guard major.isFinite, minor.isFinite, major > 1e-6, minor > 1e-6, majorSeg >= 3, minorSeg >= 3 else {
-                throw PolyCoreError.invalidOperation("Torus requires positive radii and segments >= 3.")
+            guard major.isFinite, minor.isFinite, minor > 1e-6, major > minor + 1e-6, majorSeg >= 3, minorSeg >= 3 else {
+                throw PolyCoreError.invalidOperation("Torus requires a radius larger than its thickness, and segments >= 3.")
             }
             return MeshHandle.torus(id: id, majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        case .circle(let radius, let segments, let fan):
+            guard radius.isFinite, radius > 1e-6, segments >= 3, segments <= 4096, let ref = id.withUUIDBytes({ pg_mesh_create_circle($0, radius, segments, fan) }) else {
+                throw PolyCoreError.invalidOperation("Circle requires a positive radius and 3 to 4096 segments.")
+            }
+            return MeshHandle(takingOwnership: ref)
+        case .geoSphere(let radius, let divisions):
+            guard radius.isFinite, radius > 1e-6, (1...256).contains(divisions), let ref = id.withUUIDBytes({ pg_mesh_create_geo_sphere($0, radius, divisions) }) else {
+                throw PolyCoreError.invalidOperation("Geo Sphere requires a positive radius and 1 to 256 divisions.")
+            }
+            return MeshHandle(takingOwnership: ref)
         }
     }
 }
@@ -80,7 +99,8 @@ public enum TextureMapSlot: String, CaseIterable, Codable, Sendable, Hashable {
     case emissive
 }
 
-public enum DocumentCommand: Sendable {
+/// Stored by reference. Some commands hold more than 1 KB, and debug builds keep every command that a function makes on its stack.
+public indirect enum DocumentCommand: Sendable {
     // Object / Scene
     case addGeometry(object: SceneObject, source: GeometrySource)
     case reviseGeometry(objectID: ObjectID, source: GeometrySource)
@@ -112,7 +132,7 @@ public enum DocumentCommand: Sendable {
     case setSceneLayout(SceneLayout?)
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
-    indirect case applyLibrary(LibraryTransition)
+    case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
     case setReferencePictures([ReferencePicture])
     case setAssets([AssetMark])
@@ -139,7 +159,7 @@ public enum DocumentCommand: Sendable {
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
     case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
-    indirect case setPaintLayers(PaintLayersChange)
+    case setPaintLayers(PaintLayersChange)
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
@@ -175,6 +195,9 @@ public enum DocumentCommand: Sendable {
     // Animation
     case createClip(clip: AnimationClip)
     case setAction(clipID: ClipID, settings: ActionSettings?)
+    /// Edit keys, curves or what surrounds them in one step.
+    case editCurves(clipID: ClipID, edit: KeyCurveEdit)
+    case setMarkers(clipID: ClipID, markers: [ActionMarker])
     case deleteClip(clipID: ClipID)
     case updateClipRange(
         clipID: ClipID,
@@ -208,6 +231,10 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Turn an empty object into smoke, fire or fog, or change it. Nil makes it an ordinary empty again and drops its bake.
+    case setVolume(objectID: ObjectID, SceneVolume?)
+    /// Store baked smoke or fire, or clear it with nil.
+    case setVolumeBake(objectID: ObjectID, VolumeBake?)
     /// Give meshes recorded points for every frame. Nil takes them away.
     case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
@@ -304,6 +331,8 @@ public enum DocumentCommand: Sendable {
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
+        case .editCurves(_, let edit): return edit.undoLabel
+        case .setMarkers: return "Edit Markers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"
@@ -321,6 +350,8 @@ public enum DocumentCommand: Sendable {
         case .setScenePhysics: return "Edit Physics Scene"
         case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
+        case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -345,9 +376,19 @@ public enum DocumentCommand: Sendable {
 
 // MARK: - Inverse Patch & Transaction Outcome
 
+/// A scene kept by reference. A scene takes more than 1.5 KB, and debug builds keep the result of every commit in a function on its stack.
+private indirect enum KeptScene: Sendable {
+    case scene(DocumentSnapshot)
+
+    var value: DocumentSnapshot {
+        switch self { case .scene(let scene): return scene }
+    }
+}
+
 public struct InversePatch: Sendable {
     public let label: String
-    public let previousSnapshot: DocumentSnapshot
+    public var previousSnapshot: DocumentSnapshot { previous.value }
+    private let previous: KeptScene
     public let previousSelection: SelectionState
     public let affectedObjectIDs: [ObjectID]
 
@@ -358,7 +399,7 @@ public struct InversePatch: Sendable {
         affectedObjectIDs: [ObjectID]
     ) {
         self.label = label
-        self.previousSnapshot = previousSnapshot
+        self.previous = .scene(previousSnapshot)
         self.previousSelection = previousSelection
         self.affectedObjectIDs = affectedObjectIDs
     }
@@ -366,7 +407,8 @@ public struct InversePatch: Sendable {
 
 public struct TransactionOutcome: Sendable {
     public let changes: DocumentChangeSet
-    public let snapshot: DocumentSnapshot
+    public var snapshot: DocumentSnapshot { kept.value }
+    private let kept: KeptScene
     public let selection: SelectionState
     public let inversePatch: InversePatch
     public let label: String
@@ -383,7 +425,7 @@ public struct TransactionOutcome: Sendable {
         diagnostics: [DiagnosticItem] = [],
         createdObjectIDs: [ObjectID] = []
     ) {
-        self.snapshot = snapshot
+        self.kept = .scene(snapshot)
         self.selection = selection
         self.changes = DocumentChangeSet(from: inversePatch.previousSnapshot, to: snapshot, bytes: estimatedDeltaBytes)
         self.inversePatch = inversePatch
@@ -542,6 +584,12 @@ public enum DocumentReducer {
                         newKind = .mesh(data)
                     }
 
+                    if case .camera(var camera) = newKind, let target = camera.optics.focus?.objectID,
+                       let copy = oldToNewObject[target] {
+                        camera.optics.focus?.objectID = copy
+                        newKind = .camera(camera)
+                    }
+
                     let mappedParent: ObjectID?
                     if let p = src.parentID, let mapped = oldToNewObject[p] {
                         mappedParent = mapped
@@ -583,14 +631,18 @@ public enum DocumentReducer {
                             var copy = physics
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
-                        }
+                        },
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
                     )
                     next.objects[newOID] = dupObj
+                    // A copy that no longer fits the project starts without its bake.
+                    if let bake = next.volumeBakes[src.id], next.volumeBytes + bake.byteCount <= VolumeBake.maximumBytes { next.volumeBakes[newOID] = bake }
                     next.objectOrder.append(newOID)
                     next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
                     createdObjectIDs.append(newOID)
                 }
 
+                next.retargetCurveLinks(oldToNewMesh)
                 // A joint is copied when everything it holds is copied.
                 for var joint in next.physics?.joints ?? [] {
                     guard let first = oldToNewObject[joint.first], joint.second.map({ oldToNewObject[$0] != nil }) ?? true else { continue }
@@ -656,7 +708,7 @@ public enum DocumentReducer {
                         }
                     }
                     let mesh = try source.generateMesh(id: id)
-                    guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
+                    guard mesh.validateForModifierApplication().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
                     next.meshes[id] = mesh
                     next.geometrySources[id] = source
                     nextSelection.clearComponentSelection()
@@ -797,6 +849,15 @@ public enum DocumentReducer {
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
                     }
+                    // Cameras that focused on a deleted object keep their focus distance
+                    for (id, object) in next.objects {
+                        guard case .camera(var camera) = object.kind, let target = camera.optics.focus?.objectID,
+                              toDelete.contains(target) else { continue }
+                        camera.optics.focus?.objectID = nil
+                        next.objects[id]?.kind = .camera(camera)
+                        dependents.append(id)
+                    }
+                    next.clearMarkerCameras(toDelete)
                     // Remove animation tracks targeting deleted objects
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
@@ -1087,7 +1148,8 @@ public enum DocumentReducer {
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
-                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation
+                    try next.refuseSolvedCurves(in: animation)
+                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation?.droppingSettings(ofKeysRemovedFrom: next.propertyAnimation)
                     affectedObjectIDs = next.objectOrder
 
                 case .setTracking(let project):
@@ -1367,7 +1429,7 @@ public enum DocumentReducer {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
+                    let usedImages = next.usedImageIDs
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1552,6 +1614,14 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a camera.")
                     }
                     try validateCamera(camera)
+                    if let target = camera.optics.focus?.objectID {
+                        guard target != objectID, next.objects[target] != nil else {
+                            throw PolyCoreError.invalidOperation("Choose another object in the scene to focus on.")
+                        }
+                    }
+                    for case let id? in camera.viewfinder.backdrops.map(\.imageID) where next.images[id] == nil {
+                        throw PolyCoreError.imageNotFound(id)
+                    }
                     obj.kind = .camera(camera)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -1604,6 +1674,13 @@ public enum DocumentReducer {
             @inline(never)
             func editAnimation() throws {
                 switch command {
+                case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _),
+                     .scaleKeyframes(let id, _, _, _, _), .updateKeyframeTangents(let id, _, _, _, _),
+                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _):
+                    if let reason = next.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
+                default: break
+                }
+                switch command {
                 // MARK: Animation
 
                 case .createClip(let clip):
@@ -1617,8 +1694,21 @@ public enum DocumentReducer {
                     }
 
                 case .setAction(let clipID, let settings):
-                    guard next.clips[clipID] != nil else { throw PolyCoreError.clipNotFound(clipID) }
-                    next.clips[clipID]?.action = settings
+                    next = try next.settingAction(settings, clipID: clipID)
+
+                case .editCurves(let clipID, let edit):
+                    next = try next.applying(edit, clipID: clipID)
+                    if case .paste(let clipboard, _, let object) = edit {
+                        let skipped = snapshot.channelsSkipped(pasting: clipboard, onto: object)
+                        if !skipped.isEmpty {
+                            diagnostics.append(.init(code: "ANIM_PASTE_SKIPPED", severity: .warning,
+                                message: "Left out \(skipped.count) of \(clipboard.channels.count) copied channels. \(skipped.prefix(8).joined(separator: ". ")).",
+                                targetEntity: clipID.uuidString))
+                        }
+                    }
+
+                case .setMarkers(let clipID, let markers):
+                    next = try next.settingMarkers(markers, clipID: clipID)
 
                 case .deleteClip(let clipID):
                     guard next.clips.removeValue(forKey: clipID) != nil else {
@@ -1800,6 +1890,9 @@ public enum DocumentReducer {
                     guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
                         throw PolyCoreError.invalidAnimationParameter("Animation track \(trackID.uuidString) not found.")
                     }
+                    guard extrapolation.worksOnRotation || clip.tracks[tIdx].target.expectedComponentCount != 4 else {
+                        throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
+                    }
                     clip.tracks[tIdx].extrapolation = extrapolation
                     next.clips[clipID] = clip
 
@@ -1868,6 +1961,7 @@ public enum DocumentReducer {
                         }
                     }
                     clip.tracks[tIdx] = track
+                    if let at = clip.action?.channels.firstIndex(where: { $0.trackID == trackID }) { clip.action?.channels[at].eases = nil }
                     next.clips[clipID] = clip
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editAnimation.")
@@ -1971,7 +2065,9 @@ public enum DocumentReducer {
                     guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                         throw PolyCoreError.objectNotFound(objectID)
                     }
-                    mData.shapeKeys.append(shapeKey)
+                    // A known ID takes the place of its key, so that an edit can update it.
+                    if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
+                    else { mData.shapeKeys.append(shapeKey) }
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2026,7 +2122,7 @@ public enum DocumentReducer {
                  .applyModifiersThrough, .setMultires, .replaceMesh, .updateCamera, .updateLight,
                  .updateEnvironment, .setSequenceTimeline, .updateRenderSettings, .setActiveCamera:
                 try editModifiersAndCamera()
-            case .createClip, .setAction, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
+            case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
@@ -2055,6 +2151,22 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setVolume(let objectID, let volume):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                // An object that was deleted may stay listed. A new reference to nothing is a mistake.
+                let known = Set(next.objects[objectID]?.volume?.sourceIDs ?? [])
+                if let missing = volume?.sourceIDs.first(where: { next.objects[$0] == nil && !known.contains($0) }) { throw PolyCoreError.objectNotFound(missing) }
+                next.objects[objectID]?.volume = volume
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
+            case .setVolumeBake(let objectID, let bake):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                next.volumeBakes[objectID] = bake
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
             case .setMeshCaches(let caches):
                 for id in caches.keys { try ensureUnlocked(id, in: next) }
                 try next.setMeshCaches(caches)
@@ -2117,6 +2229,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Expected an individual document command.")
             }
 
+            diagnostics += next.reconcileCurveLinks(from: snapshot)
+
             if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
                snapshot.unknownOptionalJSON["manifest:sourceInventory"] != data || snapshot.images != next.images {
                 struct Links: Decodable {
@@ -2162,7 +2276,7 @@ public enum DocumentReducer {
             }
             if next.clips.values.contains(where: { $0.action != nil }) {
                 switch command {
-                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes:
+                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents:
                     for id in next.clips.keys { next.clips[id]?.pruneDeletedHandles() }
                 default: break
                 }
@@ -2185,6 +2299,10 @@ public enum DocumentReducer {
                 next.prunePhysics()
                 try next.validatePhysics()
             }
+            if next.usesVolumes {
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+            }
             if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
@@ -2199,6 +2317,8 @@ public enum DocumentReducer {
                 deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
             } else if case .setPaintLayers(let change) = command {
                 deltaBytes = PaintLayersDelta(change: change, before: snapshot, after: next).estimatedBytes
+            } else if case .editCurves(let id, _) = command {
+                deltaBytes = next.curveEditBytes(from: snapshot, clipID: id)
             } else {
                 deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             }
@@ -2300,9 +2420,9 @@ public enum DocumentReducer {
             else {
                 throw PolyCoreError.invalidOperation("Array modifier transform values must be finite with non-zero scale.")
             }
-        case .bevel(let width, let segments, _, let angleDegrees):
-            guard width.isFinite, width > 0.0, (1...8).contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees) else {
-                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...8, and angle in 0...180°.")
+        case .bevel(let width, let segments, _, let angleDegrees, let shape):
+            guard width.isFinite, width > 0.0, BevelShape.segmentRange.contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees), shape.isValid else {
+                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...32, a profile in 0...1, and angle in 0...180°.")
             }
         case .solidify(let thickness, let offset, _):
             guard thickness.isFinite, offset.isFinite else {
@@ -2381,6 +2501,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Orthographic camera width must be positive.")
             }
         }
+        try camera.optics.validate()
+        try camera.viewfinder.validate()
     }
 
     private static func validateLight(_ light: LightData) throws {
@@ -2411,6 +2533,9 @@ public enum DocumentReducer {
         }
         if let terminal = clip.terminalKeyFrame, terminal < clip.endFrame {
             throw PolyCoreError.invalidAnimationParameter("Terminal key frame must be >= endFrame.")
+        }
+        for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
+            throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
         }
     }
 
@@ -2547,8 +2672,7 @@ public enum DocumentReducer {
         }
         for id in Set(before.geometrySources.keys).union(after.geometrySources.keys)
             where before.geometrySources[id] != after.geometrySources[id] {
-            bytes += (try? before.geometrySources[id]?.encoded().count) ?? 0
-            bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
+            bytes += (before.geometrySources[id]?.estimatedBytes ?? 0) + (after.geometrySources[id]?.estimatedBytes ?? 0)
         }
 
         if before.textBlocks != after.textBlocks {
@@ -2592,6 +2716,10 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.volumeBakes.keys).union(after.volumeBakes.keys) where before.volumeBakes[id] != after.volumeBakes[id] {
+            // Undo keeps one of the two. The document itself holds the other.
+            bytes += max(before.volumeBakes[id]?.byteCount ?? 0, after.volumeBakes[id]?.byteCount ?? 0)
         }
         for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
             bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)

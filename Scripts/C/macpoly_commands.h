@@ -27,6 +27,8 @@ enum {
 typedef struct {
     double width;
     mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
 } mp_bevel_settings;
 /* Rounds or cuts off edges. */
 void mp_bevel(mp_object object, mp_parts parts, mp_bevel_settings settings);
@@ -196,6 +198,98 @@ typedef struct {
 /* Merges points that are close together. */
 void mp_weld(mp_object object, mp_parts parts, mp_weld_settings settings);
 
+typedef struct {
+    mp_number width; /* optional */
+    mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, optional */
+} mp_bevel_vertices_settings;
+/* Cut the points off, or round them. */
+void mp_bevel_vertices(mp_object object, mp_parts parts, mp_bevel_vertices_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+    mp_integer direction; /* optional */
+    mp_flag fill; /* optional */
+} mp_rip_settings;
+/* Tear the surface open along the edges, or at the points. */
+void mp_rip(mp_object object, mp_parts parts, mp_rip_settings settings);
+
+/* Shrink each connected group of edges or faces to one point. */
+void mp_collapse(mp_object object, mp_parts parts);
+
+typedef struct {
+    mp_flag whole; /* optional */
+} mp_delete_loop_settings;
+/* Remove edge loops and join the faces on both sides. */
+void mp_delete_loop(mp_object object, mp_parts parts, mp_delete_loop_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    mp_flag keep_borders; /* optional */
+} mp_dissolve_flat_settings;
+/* Remove edges and points where the surface is nearly flat. */
+void mp_dissolve_flat(mp_object object, mp_parts parts, mp_dissolve_flat_settings settings);
+
+typedef struct {
+    mp_number face_angle; /* optional */
+    mp_number shape_angle; /* optional */
+    mp_flag compare_uvs; /* optional */
+    mp_flag compare_colors; /* optional */
+    mp_flag compare_seams; /* optional */
+    mp_flag compare_sharp; /* optional */
+    mp_flag compare_materials; /* optional */
+} mp_triangles_to_quads_settings;
+/* Pair adjoining triangles into quads. */
+void mp_triangles_to_quads(mp_object object, mp_parts parts, mp_triangles_to_quads_settings settings);
+
+typedef struct {
+    mp_integer levels; /* optional */
+} mp_reduce_subdivision_settings;
+/* Undo even subdivision to get a coarser mesh. */
+void mp_reduce_subdivision(mp_object object, mp_parts parts, mp_reduce_subdivision_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+} mp_push_pull_settings;
+/* Move the selection the same distance away from its center, or toward it. */
+void mp_push_pull(mp_object object, mp_parts parts, mp_push_pull_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    const char *axis; /* x, y, z, optional */
+    const char *across; /* x, y, z, optional */
+} mp_shear_settings;
+/* Slant the selection along one axis. */
+void mp_shear(mp_object object, mp_parts parts, mp_shear_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+} mp_offset_edge_loops_settings;
+/* Add an edge loop on both sides of the edges. */
+void mp_offset_edge_loops(mp_object object, mp_parts parts, mp_offset_edge_loops_settings settings);
+
+typedef struct {
+    mp_number thickness; /* optional */
+} mp_solidify_faces_settings;
+/* Turn the faces into a panel with thickness. */
+void mp_solidify_faces(mp_object object, mp_parts parts, mp_solidify_faces_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+    mp_number thickness; /* optional */
+} mp_wireframe_faces_settings;
+/* Turn the faces into bars along their edges. */
+void mp_wireframe_faces(mp_object object, mp_parts parts, mp_wireframe_faces_settings settings);
+
+typedef struct {
+    const char *keep; /* cut, combine, subtract, keep overlap, optional */
+    mp_flag within; /* optional */
+    mp_flag separate; /* optional */
+} mp_intersect_settings;
+/* Cut the faces where they cross the rest of the mesh, or join the two. */
+void mp_intersect(mp_object object, mp_parts parts, mp_intersect_settings settings);
+
 /* Modifiers. Settings that are left out use the values MacPoly starts with. */
 
 typedef struct {
@@ -210,10 +304,14 @@ mp_modifier mp_add_array(mp_object object, mp_array_modifier settings);
 typedef struct {
     mp_number width; /* optional */
     mp_integer segments; /* optional */
-    const char *filter; /* all, angle, sharp, optional */
+    const char *filter; /* all, angle, sharp, weight, optional */
     mp_number angle_degrees; /* optional */
+    mp_flag points; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
+    mp_flag earlier_corners; /* optional */
 } mp_bevel_modifier;
-/* Rounds edges. */
+/* Rounds edges or corners. */
 mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings);
 
 typedef struct {
@@ -436,7 +534,7 @@ typedef struct {
     const char *id;
     const char *mesh_id;
     const char *name;
-    const char *primitive; /* cube, plane, sphere, cylinder, cone, torus */
+    const char *primitive; /* cube, plane, sphere, cylinder, cone, torus, circle, geoSphere */
 } mp_object_add_fields;
 typedef struct {
     const char *id;
@@ -642,6 +740,353 @@ typedef struct {
 } mp_mesh_edit_result;
 /* Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
 mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_mesh_layers_fields;
+typedef struct {
+    const mp_json *uv;
+    const mp_json *color;
+} mp_mesh_layers_result;
+/* Lists the UV maps and color layers of a mesh. */
+mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    const char *name;
+} mp_mesh_add_layer_fields;
+typedef struct {
+    long layer_id;
+} mp_mesh_add_layer_result;
+/* Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one. */
+mp_mesh_add_layer_result mp_cmd_mesh_add_layer(mp_scene *scene, mp_mesh_add_layer_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    long layer_id;
+    const char *name; /* optional */
+    mp_integer index; /* optional */
+    mp_flag active; /* optional */
+    mp_flag render; /* optional */
+} mp_mesh_set_layer_fields;
+/* Renames or moves a UV map or color layer, or makes it the one to edit or to render. */
+void mp_cmd_mesh_set_layer(mp_scene *scene, mp_mesh_set_layer_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    long layer_id;
+} mp_mesh_remove_layer_fields;
+/* Removes a UV map or color layer. */
+void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_physics_refine_fields;
+typedef struct {
+    long faces;
+} mp_physics_refine_result;
+/* Splits the faces of cloth or a soft body that has too few to bend. */
+mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *kind; /* smoke, fire, fog */
+    mp_vector translation; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_add_fields;
+typedef struct {
+    const char *id;
+} mp_volume_add_result;
+/* Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
+mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *kind; /* smoke, fire, fog, optional */
+    mp_texts keep; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_set_fields;
+/* Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place. */
+void mp_cmd_volume_set(mp_scene *scene, mp_volume_set_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+    mp_flag enabled; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_emitter_fields;
+/* Lets a mesh give off smoke or fire, or changes how it does. */
+void mp_cmd_volume_emitter(mp_scene *scene, mp_volume_emitter_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+    mp_flag enabled; /* optional */
+} mp_volume_obstacle_fields;
+/* Lets smoke or fire flow around a mesh. */
+void mp_cmd_volume_obstacle(mp_scene *scene, mp_volume_obstacle_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+} mp_volume_remove_source_fields;
+/* Takes a mesh out of the emitters and obstacles of smoke or fire. */
+void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields);
+
+typedef struct {
+    const mp_json *rigs;
+} mp_rigs_list_result;
+/* Lists the armatures in the project. */
+mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene);
+
+typedef struct {
+    const char *skeleton_id;
+} mp_rig_get_fields;
+typedef struct {
+    const char *name;
+    const mp_json *bones;
+    const mp_json *poses;
+    const mp_json *ik;
+    const mp_json *shapes;
+} mp_rig_get_result;
+/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+} mp_rig_remove_fields;
+/* Deletes an armature. Meshes bound to it keep their shape. */
+void mp_cmd_rig_remove(mp_scene *scene, mp_rig_remove_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+    bool locked;
+} mp_rig_lock_bone_fields;
+/* Protects the weights of a bone from changes, or frees them. */
+void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+    const char *parent_bone_id; /* optional */
+} mp_rig_parent_bone_fields;
+/* Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
+void mp_cmd_rig_parent_bone(mp_scene *scene, mp_rig_parent_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+} mp_rig_mirror_bone_fields;
+typedef struct {
+    const mp_json *bones;
+} mp_rig_mirror_bone_result;
+/* Copies a bone and those below it to the other side. */
+mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *pose_id;
+} mp_rig_remove_pose_fields;
+/* Deletes a saved pose. */
+void mp_cmd_rig_remove_pose(mp_scene *scene, mp_rig_remove_pose_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *ik_id;
+    mp_number value; /* optional */
+} mp_rig_match_ik_fields;
+/* Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump. */
+void mp_cmd_rig_match_ik(mp_scene *scene, mp_rig_match_ik_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *ik_id;
+} mp_rig_remove_ik_fields;
+/* Removes an IK chain. */
+void mp_cmd_rig_remove_ik(mp_scene *scene, mp_rig_remove_ik_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *id;
+    const char *shape_key_id;
+    const char *bone_id; /* optional */
+    mp_quaternion rotation; /* optional */
+    mp_number falloff_degrees; /* optional */
+    mp_number value; /* optional */
+    mp_flag enabled; /* optional */
+} mp_rig_drive_shape_fields;
+/* Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
+void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *name;
+    const char *build; /* hero, tall, small, stocky, realistic, optional */
+    mp_number height; /* optional */
+    mp_number head; /* optional */
+    mp_number legs; /* optional */
+    mp_number width; /* optional */
+    mp_color skin; /* optional */
+    mp_color hair; /* optional */
+    mp_color top; /* optional */
+    mp_color bottom; /* optional */
+    mp_color shoes; /* optional */
+    mp_color eyes; /* optional */
+    mp_vector translation; /* optional */
+    mp_number turn_degrees; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+} mp_character_add_fields;
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_add_result;
+/* Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *name; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_moves_fields;
+typedef struct {
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_moves_result;
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *clip_id; /* optional */
+    mp_number speed; /* optional */
+} mp_motion_check_fields;
+typedef struct {
+    const mp_json *clips;
+} mp_motion_check_result;
+/* Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
+
+typedef struct {
+    mp_number frames; /* optional */
+    mp_number value; /* optional */
+    mp_integers axes; /* optional */
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_move_fields;
+/* Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
+void mp_cmd_key_move(mp_scene *scene, mp_key_move_fields fields);
+
+typedef struct {
+    double pivot_frame;
+    double factor;
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_scale_fields;
+/* Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed. */
+void mp_cmd_key_scale(mp_scene *scene, mp_key_scale_fields fields);
+
+typedef struct {
+    const char *side; /* incoming, outgoing */
+    double slope;
+    mp_integer axis; /* optional */
+    mp_number weight; /* optional */
+    mp_flag aligned; /* optional */
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_handle_fields;
+/* Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans. */
+void mp_cmd_key_handle(mp_scene *scene, mp_key_handle_fields fields);
+
+typedef struct {
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_remove_fields;
+/* Deletes keys. Choose them by owner, curve, ID or frames. */
+void mp_cmd_key_remove(mp_scene *scene, mp_key_remove_fields fields);
+
+typedef struct {
+    const char *operation;
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+    mp_number frame; /* optional */
+    mp_number value; /* optional */
+    mp_vector vector; /* optional */
+    const char *channel; /* optional */
+    const char *bone_id; /* optional */
+    const char *element_id; /* optional */
+    const char *key; /* optional */
+    const char *interpolation; /* step, linear, cubicHermite, optional */
+    const char *ease; /* none, sine, cubic, back, bounce, elastic, optional */
+    const char *direction; /* easeIn, easeOut, easeInOut, optional */
+    mp_number frames; /* optional */
+    mp_number to_time_frame; /* optional */
+    const char *to_clip_id; /* optional */
+    const char *to_object_id; /* optional */
+    const char *extrapolation; /* constant, cycle, pingPong, continueSlope, cycleOffset, optional */
+    const char *kind; /* affine, limit, wave, noise, stepped, optional */
+    const char *settings; /* JSON, optional */
+} mp_curve_edit_fields;
+typedef struct {
+    mp_texts skipped;
+} mp_curve_edit_result;
+/* Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity. */
+mp_curve_edit_result mp_cmd_curve_edit(mp_scene *scene, mp_curve_edit_fields fields);
+
+typedef struct {
+    const char *operation; /* add, update, remove */
+    const char *marker_id;
+    const char *clip_id; /* optional */
+    const char *name; /* optional */
+    mp_number frame; /* optional */
+    const char *camera_id; /* optional */
+    mp_flag clear_camera; /* optional */
+} mp_marker_edit_fields;
+/* Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera. */
+void mp_cmd_marker_edit(mp_scene *scene, mp_marker_edit_fields fields);
+
+typedef struct {
+    const char *clip_id; /* optional */
+    const char *name; /* optional */
+    mp_integer start_frame; /* optional */
+    mp_integer end_frame; /* optional */
+} mp_clip_set_fields;
+/* Renames a clip or changes its first and last frame. A loop key right after the end moves along. */
+void mp_cmd_clip_set(mp_scene *scene, mp_clip_set_fields fields);
 
 typedef struct {
     mp_integer offset; /* optional */

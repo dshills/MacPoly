@@ -390,6 +390,7 @@ targets:
       - path: Tests/PolyCoreTests
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
+      - path: Sources/MacPoly/ProfileSketch.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
@@ -419,6 +420,16 @@ targets:
       - path: Tests/PolyEvaluationTests
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/TimelineAxis.swift
+      - path: Sources/MacPoly/TimelineViewState.swift
+      - path: Sources/MacPoly/KeyEditSession.swift
+      - path: Sources/MacPoly/KeyPointer.swift
+      - path: Sources/MacPoly/DopeSheetPainter.swift
+      - path: Sources/MacPoly/CanvasRaster.swift
+      - path: Sources/MacPoly/CurveGraphPainter.swift
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
@@ -426,6 +437,7 @@ targets:
       - path: Sources/MacPoly/TextStudioBuffer.swift
     dependencies:
       - target: PolyEvaluation
+      - target: PolyStorage
       - target: PolyCore
       - target: PolyGeometry
     settings:
@@ -493,6 +505,10 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMCPTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeAgentBakes.swift
     dependencies:
       - target: PolyMCP
       - target: PolyJobs

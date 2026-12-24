@@ -64,9 +64,10 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
 
     public init(
         initialSnapshot: DocumentSnapshot = DocumentSnapshot.makeDefault(),
-        fileURL: URL? = nil
+        fileURL: URL? = nil,
+        undoBudgetBytes: Int = TransactionHistory.defaultBudgetBytes
     ) {
-        self.history = TransactionHistory(initialSnapshot: initialSnapshot)
+        self.history = TransactionHistory(initialSnapshot: initialSnapshot, budgetBytes: undoBudgetBytes)
         self.fileURL = fileURL
     }
 
@@ -128,7 +129,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     }
 
     public func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async {
-        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection)
+        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection, budgetBytes: history.budgetBytes)
         self.fileURL = fileURL
     }
 

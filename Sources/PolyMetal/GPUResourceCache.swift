@@ -129,6 +129,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     public let fallbackHDRITexture: any MTLTexture
     public let defaultLinearSampler: any MTLSamplerState
     public let hdriSampler: any MTLSamplerState
+    let volumeTextures = VolumeTextures()
 
     private struct TextureCacheKey: Hashable, Sendable {
         let sha256: String
@@ -560,6 +561,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     public func clearAll() {
+        volumeTextures.removeAll()
         lock.withLock { s in
             s.epoch &+= 1
             s.meshCache.removeAll()

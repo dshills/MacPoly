@@ -79,11 +79,11 @@ internal struct RenderOptions: Sendable, Equatable {
     let overwrite: Bool
     let prefix: String?
     let engine: RenderEngineKind
-    let pathTracerSPP: Int
-    let pathTracerBounces: Int
-    let pathTracerDenoise: Bool
-    let pathTracerApertureFStop: Double
-    let pathTracerFocusDistance: Double
+    let pathTracerSPP: Int?
+    let pathTracerBounces: Int?
+    let pathTracerDenoise: Bool?
+    let pathTracerApertureFStop: Double?
+    let pathTracerFocusDistance: Double?
     let aovDirectoryPath: String?
     let json: Bool
 }
@@ -567,11 +567,11 @@ internal enum CLIArgumentParser {
         var overwrite = false
         var prefix: String?
         var engine: RenderEngineKind = .raster
-        var pathTracerSPP: Int = 32
-        var pathTracerBounces: Int = 6
-        var pathTracerDenoise: Bool = true
-        var pathTracerApertureFStop: Double = 0.0
-        var pathTracerFocusDistance: Double = 6.0
+        var pathTracerSPP: Int?
+        var pathTracerBounces: Int?
+        var pathTracerDenoise: Bool?
+        var pathTracerApertureFStop: Double?
+        var pathTracerFocusDistance: Double?
         var aovDirectoryPath: String?
         var json = false
         var stopFlags = false
@@ -1150,11 +1150,11 @@ internal enum CLIArgumentParser {
               --width <W>               Output width in pixels (16...4096).
               --height <H>              Output height in pixels (16...4096).
               --samples <1|4>           Raster spatial sampling count (1 or 4).
-              --spp <N>                 Path tracer samples per pixel (1...4096, default: 32).
-              --bounces <N>             Path tracer maximum light bounces (1...16, default: 6).
+              --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
+              --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
               --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
-              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: 0).
-              --focus-distance <m>      Thin-lens focus distance in meters (default: 6.0).
+              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
+              --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
                                         normal.png, depth.png, beauty-linear.tiff) into <dir>.
               --transparent             Render with straight-alpha transparent background.

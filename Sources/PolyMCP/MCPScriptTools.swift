@@ -43,6 +43,10 @@ public final class MCPScriptTools: ScriptTools {
             throw ScriptError(.invalidRequest, "'settings' must be an object.")
         }
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
+        // The script's copy of the project is gone when it ends, and a bake in the background with it.
+        if tool == "volume_bake", given["wait"]?.boolValue == false {
+            throw ScriptError(.invalidCommand, "A script waits for its bake, so leave out 'wait'.")
+        }
         let known = schema.inputSchema["properties"]?.objectValue ?? [:]
         var folders = [URL]()
         for (name, value) in given.sorted(by: { $0.key < $1.key }) {

@@ -101,7 +101,27 @@ A project with physics settings, joints or a solved motion has the required feat
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
-### 2.6 Motion caches need reader 1.17.0
+### 2.6 Camera lenses and saved Realistic settings need reader 1.17.0
+
+A project has the required feature `camera-optics.v1` when one of its cameras has its own sensor, lens shift, focus, guides or backgrounds, when one of those is animated, or when its Realistic settings were changed. Earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Older projects look the same: their cameras keep a sensor 36 mm wide and no focus of their own.
+- A camera's own focus wins over the f-stop and focus distance of the Realistic settings. The command line and MCP can still override both for one picture.
+- Blur, guides and backgrounds in the camera view help you work. Blur also shows in Realistic pictures. Guides and backgrounds never show in renders.
+- A background movie stays in its own file. MacPoly looks where it was, then next to the project.
+- The number of aperture blades is stored, but does not change the picture yet.
+
+| Format | Lens data |
+| --- | --- |
+| GLB, glTF | The field of view, and everything else in `extras.macpolyLens` for MacPoly. Other apps see no shift or blur, and the export report says so |
+| USD | Sensor, shift, f-stop and focus distance as standard camera attributes |
+| Alembic | Field of view and shift, f-stop and focus distance. The export report names focus, because the file cannot say whether it is on |
+| FBX | Cameras are left out, and the export report says so |
+| Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
+
+### 2.7 Motion caches and moving aims need reader 1.17.0
+
+A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
@@ -110,7 +130,11 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 - Changing the points or faces of the mesh stops its cache, and MacPoly says so.
 - PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
 
-### 2.7 Real size and weathered surfaces need reader 1.17.0
+### 2.8 Modeling choices need reader 1.17.0
+
+A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
+
+### 2.9 Real size and weathered surfaces need reader 1.17.0
 
 A project with a [material that keeps its real size](REAL_MATERIALS.md) has the required feature `real-size.v1`, and one with dust, drips, fingerprints or wetness has `surface-aging.v1`. Earlier versions of MacPoly refuse to open them. Projects without these are written as before.
 

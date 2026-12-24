@@ -8,12 +8,21 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    /// Sets how much an IK chain counts and keeps the bones where they are.
+    public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
+    public var matchIK: IKMatch?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
-    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Looks at the clips of an armature the way a player would.
+    public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
+    public var checkMotion: MotionReport?
+
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
+        self.matchIK = matchIK
+        self.checkMotion = checkMotion
         self.images = images
     }
 }
@@ -358,7 +367,7 @@ extension AutomationAuthoring {
     static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "cut", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
         "flipNormals", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
         "shadeFlat", "shadeSmooth", "shrinkFatten", "smooth", "sphere", "spin", "split", "subdivide", "translate", "triangulate",
-        "uvProject", "uvUnwrap", "weld"]
+        "uvProject", "uvUnwrap", "weld"] + MeshTool.allCases.map(\.rawValue)
 
     private static func editMesh(_ a: Action, object: SceneObject, mesh: MeshHandle, scene: DocumentSnapshot, label: String,
                                  previous: Results.Components?) throws -> (MeshHandle, Results.Components?) {
@@ -393,8 +402,9 @@ extension AutomationAuthoring {
         case "shadeFlat": operation = .shading(.shadeFlat)
         case "bevel":
             domain = .only(.edge)
-            let segments = try s.integer("segments", 1, in: 1...8)
-            operation = .bevel(width: try s.number("width", in: 1e-9...1e6), segments: UInt32(segments))
+            let segments = try s.integer("segments", 1, in: 1...32)
+            operation = .bevel(width: try s.number("width", in: 1e-9...1e6), segments: UInt32(segments),
+                               profile: try s.number("profile", 0.5, in: 0...1), corner: try s.choice("corner", .smooth))
             growth = 4 * segments
         case "loopCut":
             domain = .only(.edge)
@@ -452,6 +462,26 @@ extension AutomationAuthoring {
         case "triangulate": domain = .any; operation = .triangulate; growth = 3
         case "recalculateNormals": domain = .any; operation = .recalculateNormals
         case "uvProject", "uvUnwrap": break
+        case let name where MeshTool(rawValue: name) != nil:
+            guard let tool = MeshTool(rawValue: name) else { break }
+            domain = tool.domains.count == 1 ? .only(tool.domains[0]) : .any
+            var values = MeshToolValues()
+            for parameter in tool.parameters {
+                switch parameter.kind {
+                case .length(let range), .degrees(let range): values[parameter] = try s.number(parameter.id, parameter.initial, in: range)
+                case .fraction: values[parameter] = try s.number(parameter.id, parameter.initial, in: 0...1)
+                case .count(let range): values[parameter] = Double(try s.integer(parameter.id, Int(parameter.initial), in: range))
+                case .flag: values[parameter] = try s.flag(parameter.id, parameter.initial != 0) ? 1 : 0
+                case .choice(let names):
+                    guard let text = try s.optionalText(parameter.id) else { continue }
+                    guard let index = names.firstIndex(where: { $0.lowercased() == text.lowercased() }) else {
+                        throw AutomationError("\(context): '\(parameter.id)' must be one of \(names.map { $0.lowercased() }.joined(separator: ", ")).")
+                    }
+                    values[parameter] = Double(index)
+                }
+            }
+            operation = .tool(tool, values)
+            growth = tool == .bevelVertices ? 4 * Int(values[tool.parameters[1]]) : 5
         default:
             throw AutomationError("mesh.edit: unknown operation '\(name.prefix(64))'. Supported: \(meshOperations.joined(separator: ", ")).")
         }
@@ -476,6 +506,9 @@ extension AutomationAuthoring {
         do { output = try operation.prepare(label: label, snapshot: scene, selection: selection) }
         catch { throw AutomationError("\(context): \(error.localizedDescription)") }
         // The registry keeps the user's object selection, so only the mesh is used.
+        if case .batch(let commands, _) = output.command, commands.count > 1 {
+            throw AutomationError("\(context): this mesh has skin weights or shape keys. Edit it in the app or with the MCP tools, which update them too.")
+        }
         guard case .batch(let commands, _) = output.command, commands.count == 1,
               case .replaceMesh(_, let edited, _, _) = commands[0] else {
             throw AutomationError("\(context): the operation did not produce one mesh.")

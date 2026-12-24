@@ -205,32 +205,69 @@ public enum ConstrainedMotion {
             where curve.clipID == clip.id && curve.target.channel == .constraintInfluence {
             try markKeys(curve.keys)
         }
+        /// The moments when Stepped Time lets a curve move on.
+        func steps(_ lengths: Set<Int64>, from first: Int64, to last: Int64) throws -> [Int64] {
+            var times = [Int64]()
+            for length in lengths where length > 1 {
+                guard (last - first) / length <= capacity - times.count else { throw exhausted }
+                let next = ActionModifier.stepped(ticks: length).inputTick(first)
+                times += stride(from: next, through: last, by: Int64.Stride(length)).filter { $0 > first }
+            }
+            return times
+        }
         // Keep adjacent strip starts, fades, repeated seams and source events
         // distinct. The nearest tick and both neighbours bracket any jump.
         var frequency = 0.0
+        var remaining = capacity * 4
+        func mark(_ t: Int64) throws {
+            remaining -= 1
+            guard remaining >= 0 else { throw exhausted }
+            for delta: Int64 in [-1, 0, 1] {
+                let (time, overflow) = t.addingReportingOverflow(delta)
+                guard !overflow, time >= clip.startTick, time <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
+                ticks.insert(time)
+                guard ticks.count <= capacity else { throw exhausted }
+            }
+        }
+        /// The moments outside the keys when a repeating curve jumps: where a run starts over at another value, and at each step.
+        func jumps(_ source: [Keyframe], _ mode: TrackExtrapolation, from first: Int64, to last: Int64) throws -> [Int64] {
+            let keys = source.sorted { $0.tick < $1.tick }
+            guard [.cycle, .pingPong, .cycleOffset].contains(mode), keys.count > 1, first <= last else { return [] }
+            let start = keys[0].tick, end = keys[keys.count - 1].tick
+            let (period, overflow) = end.subtractingReportingOverflow(start)
+            guard period > 0, !overflow, start.magnitude < 1 << 60 else { return [] }
+            var offsets = keys.indices.dropFirst().filter { keys[$0 - 1].interpolation == .step }.map { keys[$0].tick - start }
+            if mode == .cycle, keys[0].value != keys[keys.count - 1].value { offsets.append(0) }
+            guard !offsets.isEmpty else { return [] }
+            let runs = (Int128(first) - Int128(start)) / Int128(period) - 1...(Int128(last) - Int128(start)) / Int128(period) + 1
+            guard Int128(runs.count) * Int128(offsets.count) <= Int128(capacity) * 4 else { throw exhausted }
+            return runs.flatMap { run in
+                offsets.map { offset in
+                    let part = mode == .pingPong && run % 2 != 0 ? period - offset : offset
+                    return Int64(clamping: Int128(start) + run * Int128(period) + Int128(part))
+                }
+            }.filter { ($0 <= start || $0 >= end) && $0 >= first && $0 <= last }
+        }
+        let final = clip.terminalKeyTick ?? clip.endTick
+        for track in clip.tracks where track.target.isTransformChannel {
+            for time in try jumps(track.keyframes, track.extrapolation, from: clip.startTick, to: final) { try mark(time) }
+        }
         if let action = clip.action {
             try snapshot.validateActions()
-            var remaining = capacity * 4
-            func mark(_ t: Int64) throws {
-                remaining -= 1
-                guard remaining >= 0 else { throw exhausted }
-                for delta: Int64 in [-1, 0, 1] {
-                    let time = t + delta
-                    guard time >= clip.startTick, time <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
-                    ticks.insert(time)
-                    guard ticks.count <= capacity else { throw exhausted }
-                }
-            }
             func waves(_ source: AnimationClip, multiplier: Double) {
                 for channel in source.action?.channels ?? [] {
                     for modifier in channel.modifiers {
-                        if case .wave(_, let hertz) = modifier {
-                            frequency = max(frequency, abs(hertz) * multiplier)
+                        switch modifier {
+                        case .wave(_, let hertz), .noise(_, let hertz, _): frequency = max(frequency, abs(hertz) * multiplier)
+                        default: break
                         }
                     }
                 }
             }
-            if action.layers.isEmpty { waves(clip, multiplier: 1) }
+            if action.layers.isEmpty {
+                waves(clip, multiplier: 1)
+                for time in try steps(clip.steppedTimes, from: clip.startTick, to: final) { try mark(time) }
+            }
             for layer in action.layers {
                 for strip in layer.strips {
                     guard let source = snapshot.clips[strip.clipID] else { throw exhausted }
@@ -244,18 +281,32 @@ public enum ConstrainedMotion {
                         let offset = Int128(duration) * Int128(cycle) / Int128(strip.repeats)
                         try mark(strip.start + Int64(offset))
                         if cycle == strip.repeats || length == 0 { continue }
-                        for track in source.tracks where track.target.isTransformChannel {
-                            for key in track.keyframes {
-                                guard key.tick >= strip.sourceStart, key.tick <= strip.sourceEnd else { continue }
-                                let part = strip.reversed ? strip.sourceEnd - key.tick : key.tick - strip.sourceStart
-                                let phase = Int128(duration) * Int128(part) / Int128(length)
-                                let mapped = (Int128(cycle) * Int128(duration) + phase) / Int128(strip.repeats)
-                                try mark(strip.start + Int64(mapped))
-                            }
+                        func markSource(_ tick: Int64) throws {
+                            guard tick >= strip.sourceStart, tick <= strip.sourceEnd else { return }
+                            let part = strip.reversed ? strip.sourceEnd - tick : tick - strip.sourceStart
+                            let phase = Int128(duration) * Int128(part) / Int128(length)
+                            let mapped = (Int128(cycle) * Int128(duration) + phase) / Int128(strip.repeats)
+                            try mark(strip.start + Int64(mapped))
                         }
+                        for track in source.tracks where track.target.isTransformChannel {
+                            for key in track.keyframes { try markSource(key.tick) }
+                            for time in try jumps(track.keyframes, track.extrapolation, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
+                        }
+                        for time in try steps(source.steppedTimes, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
                     }
                 }
             }
+        }
+        for curve in snapshot.propertyAnimation?.curves ?? [] where curve.clipID == clip.id {
+            var lengths = Set<Int64>()
+            for modifier in curve.channel?.modifiers ?? [] {
+                switch modifier {
+                case .noise(_, let hertz, _): frequency = max(frequency, abs(hertz))
+                case .stepped(let length): lengths.insert(length)
+                default: break
+                }
+            }
+            for time in try steps(lengths, from: clip.startTick, to: final) + jumps(curve.keys, curve.extrapolation, from: clip.startTick, to: final) { try mark(time) }
         }
         // Avoid whole-turn aliasing even if the endpoints and all probe samples coincide.
         for obj in snapshot.objects.values {
@@ -402,6 +453,7 @@ private struct GraphSourceChanges {
                 if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
             // Influence is checked with its constraint. The rest does not reach geometry.
             case .constraintInfluence, .lightIntensity, .lightRed, .lightGreen, .lightBlue, .cameraFocalLength,
+                 .cameraSensorWidth, .cameraSensorHeight, .cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop,
                  .baseRed, .baseGreen, .baseBlue, .opacity, .roughness, .metallic, .emissionRed, .emissionGreen, .emissionBlue,
                  .shaderInput, .custom: break
             }
@@ -452,7 +504,7 @@ private struct GraphSourceChanges {
         // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
         if bent.contains(binding.skeletonID) || moves(id) { return true }
         guard let skeleton = snapshot.skeletons[binding.skeletonID] else { return false }
-        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.targetObjectID.map(moves) == true }
+        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
             || skeleton.relations.contains { $0.isActive && $0.kind.objectID.map(moves) == true }
     }
 

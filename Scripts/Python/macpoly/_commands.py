@@ -37,7 +37,7 @@ class Commands:
         """Reads one object's name, position, rotation, scale and parent."""
         return self.command('object.get', **{"id": id})
 
-    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus"]) -> dict:
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
         """Adds a basic shape."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
@@ -116,6 +116,126 @@ class Commands:
     def mesh_edit(self, *, id: str, operation: str, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
         return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
+
+    def mesh_layers(self, *, id: str) -> dict:
+        """Lists the UV maps and color layers of a mesh."""
+        return self.command('mesh.layers', **{"id": id})
+
+    def mesh_add_layer(self, *, id: str, layer: Literal["uv", "color"], name: str) -> dict:
+        """Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one."""
+        return self.command('mesh.addLayer', **{"id": id, "layer": layer, "name": name})
+
+    def mesh_set_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int, name: str | None = None, index: int | None = None, active: bool | None = None, render: bool | None = None) -> dict:
+        """Renames or moves a UV map or color layer, or makes it the one to edit or to render."""
+        return self.command('mesh.setLayer', **{"id": id, "layer": layer, "layerID": layer_id, "name": name, "index": index, "active": active, "render": render})
+
+    def mesh_remove_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int) -> dict:
+        """Removes a UV map or color layer."""
+        return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
+
+    def physics_refine(self, *, id: str) -> dict:
+        """Splits the faces of cloth or a soft body that has too few to bend."""
+        return self.command('physics.refine', **{"id": id})
+
+    def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
+        return self.command('volume.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "settings": settings})
+
+    def volume_set(self, *, id: str, kind: Literal["smoke", "fire", "fog"] | None = None, keep: Sequence[str] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place."""
+        return self.command('volume.set', **{"id": id, "kind": kind, "keep": keep, "settings": settings})
+
+    def volume_emitter(self, *, id: str, source_id: str, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off smoke or fire, or changes how it does."""
+        return self.command('volume.emitter', **{"id": id, "sourceID": source_id, "enabled": enabled, "settings": settings})
+
+    def volume_obstacle(self, *, id: str, source_id: str, enabled: bool | None = None) -> dict:
+        """Lets smoke or fire flow around a mesh."""
+        return self.command('volume.obstacle', **{"id": id, "sourceID": source_id, "enabled": enabled})
+
+    def volume_remove_source(self, *, id: str, source_id: str) -> dict:
+        """Takes a mesh out of the emitters and obstacles of smoke or fire."""
+        return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
+
+    def rigs_list(self) -> dict:
+        """Lists the armatures in the project."""
+        return self.command('rigs.list', **{})
+
+    def rig_get(self, *, skeleton_id: str) -> dict:
+        """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
+        return self.command('rig.get', **{"skeletonID": skeleton_id})
+
+    def rig_remove(self, *, skeleton_id: str) -> dict:
+        """Deletes an armature. Meshes bound to it keep their shape."""
+        return self.command('rig.remove', **{"skeletonID": skeleton_id})
+
+    def rig_lock_bone(self, *, skeleton_id: str, bone_id: str, locked: bool) -> dict:
+        """Protects the weights of a bone from changes, or frees them."""
+        return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
+
+    def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
+        """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
+        return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
+
+    def rig_mirror_bone(self, *, skeleton_id: str, bone_id: str) -> dict:
+        """Copies a bone and those below it to the other side."""
+        return self.command('rig.mirrorBone', **{"skeletonID": skeleton_id, "boneID": bone_id})
+
+    def rig_remove_pose(self, *, skeleton_id: str, pose_id: str) -> dict:
+        """Deletes a saved pose."""
+        return self.command('rig.removePose', **{"skeletonID": skeleton_id, "poseID": pose_id})
+
+    def rig_match_ik(self, *, skeleton_id: str, ik_id: str, value: float | None = None) -> dict:
+        """Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump."""
+        return self.command('rig.matchIK', **{"skeletonID": skeleton_id, "ikID": ik_id, "value": value})
+
+    def rig_remove_ik(self, *, skeleton_id: str, ik_id: str) -> dict:
+        """Removes an IK chain."""
+        return self.command('rig.removeIK', **{"skeletonID": skeleton_id, "ikID": ik_id})
+
+    def rig_drive_shape(self, *, skeleton_id: str, id: str, shape_key_id: str, bone_id: str | None = None, rotation: Quaternion | None = None, falloff_degrees: float | None = None, value: float | None = None, enabled: bool | None = None) -> dict:
+        """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
+        return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
+
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+
+    def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
+        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
+        return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
+
+    def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
+        """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
+        return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
+
+    def key_move(self, *, frames: float | None = None, value: float | None = None, axes: Sequence[int] | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip."""
+        return self.command('key.move', **{"frames": frames, "value": value, "axes": axes, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_scale(self, *, pivot_frame: float, factor: float, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed."""
+        return self.command('key.scale', **{"pivotFrame": pivot_frame, "factor": factor, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_handle(self, *, side: Literal["incoming", "outgoing"], slope: float, axis: int | None = None, weight: float | None = None, aligned: bool | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans."""
+        return self.command('key.handle', **{"side": side, "slope": slope, "axis": axis, "weight": weight, "aligned": aligned, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_remove(self, *, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Deletes keys. Choose them by owner, curve, ID or frames."""
+        return self.command('key.remove', **{"clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def curve_edit(self, *, operation: Literal["insert", "interpolation", "ease", "copy", "cut", "duplicate", "extrapolation", "addModifier", "clearModifiers"], clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None, frame: float | None = None, value: float | None = None, vector: Vector | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "jointAngle", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, bone_id: str | None = None, element_id: str | None = None, key: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, frames: float | None = None, to_time_frame: float | None = None, to_clip_id: str | None = None, to_object_id: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, kind: Literal["affine", "limit", "wave", "noise", "stepped"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity."""
+        return self.command('curve.edit', **{"operation": operation, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame, "frame": frame, "value": value, "vector": vector, "channel": channel, "boneID": bone_id, "elementID": element_id, "key": key, "interpolation": interpolation, "ease": ease, "direction": direction, "frames": frames, "toTimeFrame": to_time_frame, "toClipID": to_clip_id, "toObjectID": to_object_id, "extrapolation": extrapolation, "kind": kind, "settings": settings})
+
+    def marker_edit(self, *, operation: Literal["add", "update", "remove"], marker_id: str, clip_id: str | None = None, name: str | None = None, frame: float | None = None, camera_id: str | None = None, clear_camera: bool | None = None) -> dict:
+        """Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera."""
+        return self.command('marker.edit', **{"operation": operation, "markerID": marker_id, "clipID": clip_id, "name": name, "frame": frame, "cameraID": camera_id, "clearCamera": clear_camera})
+
+    def clip_set(self, *, clip_id: str | None = None, name: str | None = None, start_frame: int | None = None, end_frame: int | None = None) -> dict:
+        """Renames a clip or changes its first and last frame. A loop key right after the end moves along."""
+        return self.command('clip.set', **{"clipID": clip_id, "name": name, "startFrame": start_frame, "endFrame": end_frame})
 
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
@@ -210,9 +330,9 @@ class MeshOperations:
              vertices: Sequence[int] | None, target: str | None) -> dict:
         raise NotImplementedError
 
-    def bevel(self, width: float, *, segments: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Rounds or cuts off edges."""
-        return self.edit('bevel', {"width": width, "segments": segments}, None, edges, None, target)
+        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target)
 
     def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Joins two open borders with new faces."""
@@ -342,6 +462,58 @@ class MeshOperations:
         """Merges points that are close together."""
         return self.edit('weld', {"distance": distance}, None, None, vertices, target)
 
+    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Cut the points off, or round them."""
+        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target)
+
+    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Tear the surface open along the edges, or at the points."""
+        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target)
+
+    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Shrink each connected group of edges or faces to one point."""
+        return self.edit('collapse', {}, faces, edges, vertices, target)
+
+    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Remove edge loops and join the faces on both sides."""
+        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target)
+
+    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Remove edges and points where the surface is nearly flat."""
+        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target)
+
+    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Pair adjoining triangles into quads."""
+        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target)
+
+    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Undo even subdivision to get a coarser mesh."""
+        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target)
+
+    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Move the selection the same distance away from its center, or toward it."""
+        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target)
+
+    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Slant the selection along one axis."""
+        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target)
+
+    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Add an edge loop on both sides of the edges."""
+        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target)
+
+    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turn the faces into a panel with thickness."""
+        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target)
+
+    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turn the faces into bars along their edges."""
+        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target)
+
+    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Cut the faces where they cross the rest of the mesh, or join the two."""
+        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target)
+
 
 class ModifierKinds:
     """Adds modifiers. Settings that are left out use the values MacPoly starts with."""
@@ -353,9 +525,9 @@ class ModifierKinds:
         """Repeats the object."""
         return self.add('array', {"count": count, "offset": offset, "rotationDegrees": rotation_degrees, "scale": scale}, name)
 
-    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp"] | None = None, angle_degrees: float | None = None, name: str | None = None) -> Any:
-        """Rounds edges."""
-        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees}, name)
+    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, angle_degrees: float | None = None, points: bool | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, earlier_corners: bool | None = None, name: str | None = None) -> Any:
+        """Rounds edges or corners."""
+        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees, "points": points, "profile": profile, "corner": corner, "earlierCorners": earlier_corners}, name)
 
     def boolean(self, target_object: str, *, boolean_op: Literal["union", "difference", "intersection"] | None = None, name: str | None = None) -> Any:
         """Adds, cuts out or keeps the overlap with another object."""
