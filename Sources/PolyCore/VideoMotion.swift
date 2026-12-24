@@ -285,6 +285,10 @@ public enum VideoMotion {
 
         // Trunk: the spine tells up, hips and shoulders tell left.
         let spine = leaning(line(.hips, .neck), frames), nape = line(.neck, .head), hipLine = line(.rightHip, .leftHip), shoulderLine = line(.rightShoulder, .leftShoulder)
+        let unseen = smooth(frames.map { frame -> V in
+            let trust = [BodyPoint.leftAnkle, .rightAnkle].map { frame.picture[$0]?.trust ?? 0 }.min()!
+            return [trust < 0.25 ? 1 : 0, 0, 0]
+        }).map(\.x)
         let grip = together(frames, scale, lengths[0] + lengths[1], rate)
         let poses = frames.indices.map { f -> SkeletonMotion.Pose in
             var places = rest, turns = [Quatd](repeating: .identity, count: joints.count)
@@ -337,6 +341,18 @@ public enum VideoMotion {
                 }
                 lowest = min(lowest, places[index[side == 0 ? .leftFoot : .rightFoot]!].y)
             }
+            // Where the feet are not seen, one that hovers a little stands. Where they are seen, the picture knows better.
+            if unseen[f] > 0 { for (side, leg) in [BodyPart.leftLeg, BodyPart.rightLeg].enumerated() {
+                let bones = leg.map { index[$0]! }, l = 4 + side * 2, from = places[bones[0]], over = places[bones[2]].y - lowest
+                let down = (1 - MotionTransfer.ease((over - height * 0.06) / (height * 0.08))) * unseen[f]
+                guard over > 1e-6, down > 0 else { continue }
+                let new = reaching(places[bones[2]] - [0, over * down, 0] - from, lengths[l], lengths[l + 1], elbow: ways[l])
+                turns[bones[0]] = MotionTransfer.arc(ways[l], new.upper) * turns[bones[0]]
+                turns[bones[1]] = MotionTransfer.arc(ways[l + 1], new.lower) * turns[bones[1]]
+                turns[bones[2]] = turns[bones[1]]
+                places[bones[1]] = from + new.upper * lengths[l]
+                places[bones[2]] = places[bones[1]] + new.lower * lengths[l + 1]
+            } }
             // Both fists close around one thing, so they turn with it.
             if let grip, grip.firm[f] > 0 {
                 for (hand, lower) in [(BodyPart.leftHand, ways[1]), (.rightHand, ways[3])] {
