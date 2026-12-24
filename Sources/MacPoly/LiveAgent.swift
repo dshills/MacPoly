@@ -23,6 +23,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// Whether the view glides along with the work.
     var follows = true
     @ObservationIgnored private var glide: Task<Void, Never>?
+    var isGliding: Bool { glide != nil }
     @ObservationIgnored private var server: MacPolyMCPServer?
     @ObservationIgnored private var callsRunning = 0
 
@@ -294,15 +295,17 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || editor.preferences.effectiveReduceMotion
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
-            var last = Date.now, settled = 0
+            var last = Date.now, settled = 0, cost = Duration.zero
             var seen: UUID?, pieces = [BoundingBox3d]()
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
-                try? await Task.sleep(for: .milliseconds(16))
+                // A heavy scene gets fewer pictures on the way, so that the app stays free for the work itself.
+                try? await Task.sleep(for: max(.milliseconds(16), cost * 2))
                 guard !Task.isCancelled, let self, self.follows, self.isQuiet, let editor else { return }
                 let now = Date.now, part = still ? 1 : 1 - exp(-now.timeIntervalSince(last) * 2.6)
                 last = now
-                if let packet = editor.currentPacket, packet.packetIdentity != seen {
+                // Shapes shown coarser during the glide have other sizes, and would move the goal back and forth.
+                if let packet = editor.currentPacket, packet.quality != .interactive, packet.packetIdentity != seen {
                     seen = packet.packetIdentity
                     let all = packet.instances.filter(\.viewportVisible).map(\.worldBounds), subject = BoundingBox3d.subject(of: all)
                     pieces = all.filter { $0.isValid && all.count <= 2000 && subject.union($0) == subject }
@@ -319,7 +322,9 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 camera.distance += (goal.distance - camera.distance) * part
                 camera.orthoWidth += (goal.orthoWidth - camera.orthoWidth) * part
                 editor.editorCamera = camera
-                editor.onRequestViewportRedraw?()
+                // The picture keeps the camera it was made with, so moving needs a new one. Playback makes its own.
+                guard !editor.isPlaying else { continue }
+                cost = ContinuousClock().measure { editor.reevaluateNavigation(lastPresentation: nil) }
             }
         }
     }

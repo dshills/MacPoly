@@ -132,6 +132,45 @@ enum InterfaceSnapshots {
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "sky":
+                        // Looks far above everything, as a view left over from another project can.
+                        guard let editor else { break }
+                        editor.editorCamera.target.y += editor.editorCamera.distance * 6
+                        editor.reevaluateScene()
+                    case "view":
+                        // The camera of the picture beside the one it should have, and the window as it is.
+                        guard let agent, let editor, let packet = editor.currentPacket else { break }
+                        let drawn = packet.activeCamera.position, wanted = editor.editorCamera.eyePosition
+                        let shown = packet.instances.filter { instance in
+                            let middle = instance.worldBounds.center, p = packet.activeCamera.viewProjMatrix * SIMD4(middle, 1)
+                            return p.w > 0 && abs(p.x) < p.w && abs(p.y) < p.w
+                        }.count
+                        try? JSONSerialization.data(withJSONObject: ["drawn": [drawn.x, drawn.y, drawn.z], "wanted": [wanted.x, wanted.y, wanted.z],
+                            "shown": shown, "all": packet.instances.count, "moving": agent.isGliding] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                        if let window = agent.document?.windowControllers.first?.window, let image = capture(near: window, alone: true) {
+                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                        }
+                    case "glide":
+                        // How evenly the view follows: the pictures made, and the longest the app was busy.
+                        guard let agent, let editor else { break }
+                        agent.followWork()
+                        var pictures = 0, longest = 0.0, busy = 0.0, seen = editor.currentPacket?.packetIdentity
+                        let start = Date.now
+                        var last = start
+                        while agent.isGliding, start.timeIntervalSinceNow > -15 {
+                            try? await Task.sleep(for: .milliseconds(1))
+                            let gap = Date.now.timeIntervalSince(last) * 1000
+                            last = .now
+                            longest = max(longest, gap)
+                            if gap > 4 { busy += gap }
+                            if editor.currentPacket?.packetIdentity != seen { pictures += 1; seen = editor.currentPacket?.packetIdentity }
+                        }
+                        try? JSONSerialization.data(withJSONObject: ["pictures": pictures, "longestMs": longest, "busyMs": busy,
+                            "seconds": -start.timeIntervalSinceNow, "stopped": !agent.isGliding, "triangles": editor.lastEvaluationStats.visibleTriangleCount,
+                            "objects": editor.currentPacket?.instances.count ?? 0] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
                     case "new":
                         // Command-N, with a name to tell it by.
                         guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { break }

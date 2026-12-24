@@ -210,6 +210,27 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
+def view_follows_one_step(agent, folder):
+    """Work that arrives in a single call comes into view by itself, wherever the view was before."""
+    agent.call("scene_new", template="empty", name="In One Go")
+    folder.action("sky", "sky")
+    steps = []
+    for name, primitive, at, size in [("Floor", "cube", [0, -0.1, 0], [6, 0.1, 5]), ("Walls", "cube", [0, 1, 0], [2, 1, 1.5]), ("Chimney", "cylinder", [1, 3, 0], [0.2, 0.6, 0.2])]:
+        steps += [{"op": "object.add", "name": name, "primitive": primitive}, {"op": "object.transform", "id": name, "translation": at, "scale": size}]
+    agent.call("build_steps", label="Cabin", steps=steps)
+    limit, count = time.time() + 15, 0
+    while True:
+        time.sleep(0.5)
+        count += 1
+        folder.action(f"follow{count}", "view")
+        view = json.loads((folder / f"follow{count}.json").read_text())
+        if not view["moving"]:
+            break
+        assert time.time() < limit, f"the view never came to rest: {view}"
+    off = max(abs(a - b) for a, b in zip(view["drawn"], view["wanted"]))
+    assert off < 0.001 and view["shown"] == view["all"] == 3, f"the picture does not show the work: {view}"
+
+
 def closed_project_stays_closed(agent, folder):
     """An edit meant for a project that the person closed never lands in another open one."""
     kept = str(folder / "Kept.macpoly")
@@ -231,7 +252,7 @@ def closed_project_stays_closed(agent, folder):
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
+CHECKS = [view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
 
 
 class Folder(type(pathlib.Path())):
