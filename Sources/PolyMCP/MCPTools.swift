@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -1047,12 +1047,12 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "shape_key_set_weight",
-            description: "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.",
+            description: "Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "shapeKey": MCPSchemaBuilder.string("Shape key name or UUID."),
-                    "weight": MCPSchemaBuilder.number("Target blend weight in [0, 1].")
+                    "weight": MCPSchemaBuilder.number("Weight inside the range of the key.")
                 ],
                 required: ["object", "shapeKey", "weight"]
             )
@@ -4649,6 +4649,8 @@ internal struct MCPToolRegistry: Sendable {
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
+            case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
+            case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
@@ -5245,14 +5247,8 @@ internal struct MCPToolRegistry: Sendable {
                     ])
                 }
                 if !m.shapeKeys.isEmpty {
-                    dict["shapeKeys"] = .array(m.shapeKeys.map { sk in
-                        .object([
-                            "id": .string(sk.id.uuidString),
-                            "name": .string(sk.name),
-                            "weight": .double(sk.weight),
-                            "deltaCount": .int(Int64(sk.vertexDeltas.count))
-                        ])
-                    })
+                    dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
+                    if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -8348,7 +8344,7 @@ internal struct MCPToolRegistry: Sendable {
             )
         }
 
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = matched.limited(weight)
         _ = try await host.applyCommand(
             .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),
             label: "Adjust Shape Key \(matched.name)"

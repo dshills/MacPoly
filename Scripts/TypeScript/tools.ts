@@ -1190,7 +1190,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "faceControlX" | "faceControlY" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1582,6 +1582,62 @@ export interface CameraEditTool {
   readonly shiftUp?: number;
   /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
   readonly squeeze?: number;
+}
+
+export interface ShapeKeyEditTool {
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Shape key name or UUID. */
+  readonly shapeKey: string;
+  /** Share to blend. Default 1. */
+  readonly amount?: number;
+  /** For move_points without points: middle of the area, in the object's space. */
+  readonly center?: Vector;
+  /** Highest weight for range, up to 10. Default: as it is. */
+  readonly maximum?: number;
+  /** Lowest weight for range, from -10. Default: as it is. */
+  readonly minimum?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** How far the middle of the area moves. */
+  readonly offset?: Vector;
+  /** For mute and solo. Default true. */
+  readonly on?: boolean;
+  /** Other shape key for build_on and blend. Leave out for the base shape. */
+  readonly other?: string;
+  /** Position in the list for reorder, from 0. */
+  readonly place?: number;
+  /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+  readonly points?: Json;
+  /** Size of that area. The move fades out toward its edge. */
+  readonly radius?: number;
+  /** Objects that get the key with copy. They need the same points. */
+  readonly targets?: readonly string[];
+}
+
+export interface FaceSliderEditTool {
+  /** add makes sliders for keys that have none. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** With move: write a keyframe into this clip. */
+  readonly clip?: string;
+  /** Frame of the keyframe. Needs clip. */
+  readonly frame?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** New place in the object's space for place. */
+  readonly position?: Vector;
+  /** Shape keys for add. Default all. A left and a right key share one pad. */
+  readonly shapeKeys?: readonly string[];
+  /** Slider name or UUID. Needed for every action but add. */
+  readonly slider?: string;
+  /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+  readonly x?: number;
+  /** Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+  readonly y?: number;
 }
 
 export interface MeshPaintColorsTool {
@@ -3051,7 +3107,7 @@ export interface ShapeKeySetWeightTool {
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
-  /** Target blend weight in [0, 1]. */
+  /** Weight inside the range of the key. */
   readonly weight: number;
 }
 
@@ -7294,6 +7350,16 @@ export class Tools {
     return this.session.tool("camera_edit", settings);
   }
 
+  /** Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+  shapeKeyEdit(settings: ShapeKeyEditTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_edit", settings);
+  }
+
+  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
+    return this.session.tool("face_slider_edit", settings);
+  }
+
   /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
   meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
     return this.session.tool("mesh_paint_colors", settings);
@@ -7679,7 +7745,7 @@ export class Tools {
     return this.session.tool("shape_key_add", settings);
   }
 
-  /** Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+  /** Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
   shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
     return this.session.tool("shape_key_set_weight", settings);
   }

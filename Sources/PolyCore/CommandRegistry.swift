@@ -784,6 +784,18 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         for (id, title, tooltip) in [
+            ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
+            ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
+            ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
+            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select a mesh object.") : .enabled
+            }
+        }
+
+        for (id, title, tooltip) in [
             ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
             ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
             ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),

@@ -1496,7 +1496,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, faceControlX, faceControlY, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -1954,6 +1954,72 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "shiftUp", settings.shift_up);
     mp_set_number(&w, "squeeze", settings.squeeze);
     return mp_tool(scene, "camera_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *shape_key; /* Required. Shape key name or UUID. */
+    mp_number amount; /* Share to blend. Default 1. */
+    mp_vector center; /* For move_points without points: middle of the area, in the object's space. */
+    mp_number maximum; /* Highest weight for range, up to 10. Default: as it is. */
+    mp_number minimum; /* Lowest weight for range, from -10. Default: as it is. */
+    const char *name; /* New name for rename. */
+    mp_vector offset; /* How far the middle of the area moves. */
+    mp_flag on; /* For mute and solo. Default true. */
+    const char *other; /* Other shape key for build_on and blend. Leave out for the base shape. */
+    mp_integer place; /* Position in the list for reorder, from 0. */
+    const char *points; /* JSON. For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+    mp_number radius; /* Size of that area. The move fades out toward its edge. */
+    mp_texts targets; /* Objects that get the key with copy. They need the same points. */
+} mp_tool_shape_key_edit_settings;
+/* Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shape_key_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "shapeKey", settings.shape_key);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_number(&w, "maximum", settings.maximum);
+    mp_set_number(&w, "minimum", settings.minimum);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_text(&w, "other", settings.other);
+    mp_set_integer(&w, "place", settings.place);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_texts(&w, "targets", settings.targets);
+    return mp_tool(scene, "shape_key_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. add makes sliders for keys that have none. One of: add, move, rename, place, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *clip; /* With move: write a keyframe into this clip. */
+    mp_integer frame; /* Frame of the keyframe. Needs clip. */
+    const char *name; /* New name for rename. */
+    mp_vector position; /* New place in the object's space for place. */
+    mp_texts shape_keys; /* Shape keys for add. Default all. A left and a right key share one pad. */
+    const char *slider; /* Slider name or UUID. Needed for every action but add. */
+    mp_number x; /* Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+    mp_number y; /* Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+} mp_tool_face_slider_edit_settings;
+/* Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_face_slider_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_texts(&w, "shapeKeys", settings.shape_keys);
+    mp_set_text(&w, "slider", settings.slider);
+    mp_set_number(&w, "x", settings.x);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "face_slider_edit", mp_end(&w));
 }
 
 typedef struct {
@@ -3808,9 +3874,9 @@ static inline mp_tool_reply mp_tool_shape_key_add(mp_scene *scene, mp_tool_shape
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     const char *shape_key; /* Required. Shape key name or UUID. */
-    mp_number weight; /* Required. Target blend weight in [0, 1]. */
+    mp_number weight; /* Required. Weight inside the range of the key. */
 } mp_tool_shape_key_set_weight_settings;
-/* Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+/* Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
 static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

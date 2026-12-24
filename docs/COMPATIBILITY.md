@@ -152,7 +152,15 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
-### 2.11 Links to deleted objects
+### 2.11 Shape key settings need reader 1.17.0
+
+| Required feature | Holds |
+| --- | --- |
+| `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key, have a range other than 0 to 1 or move a mesh with sculpt levels, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+
+Projects with plain shape keys are written as before.
+
+### 2.12 Links to deleted objects
 
 Deleting an object also removes the constraints, modifiers and node settings that need it. This adds nothing to the file and does not raise the reader version.
 

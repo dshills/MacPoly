@@ -1207,7 +1207,8 @@ public final class SceneEvaluator: Sendable {
             } else {
                 deformation = .computed
                 let deformed = SkinningEvaluator.deformForEvaluation(
-                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
+                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
+                    shapeKeys: sculpt?.carrying(meshData.shapeKeys, cage: cage, onto: baseMesh) ?? meshData.shapeKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh

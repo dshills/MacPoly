@@ -4411,6 +4411,8 @@
               "jointY",
               "jointZ",
               "shapeWeight",
+              "faceControlX",
+              "faceControlY",
               "bevelWidth",
               "thickness",
               "deformFactor",
@@ -5765,6 +5767,178 @@
         "type" : "object"
       },
       "summary" : "Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes."
+    },
+    {
+      "changes" : true,
+      "name" : "shape_key_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.",
+            "enum" : [
+              "move_points",
+              "rename",
+              "reorder",
+              "duplicate",
+              "mute",
+              "solo",
+              "range",
+              "mirror",
+              "blend",
+              "build_on",
+              "copy",
+              "clear",
+              "remove"
+            ],
+            "type" : "string"
+          },
+          "amount" : {
+            "description" : "Share to blend. Default 1.",
+            "type" : "number"
+          },
+          "center" : {
+            "description" : "For move_points without points: middle of the area, in the object's space.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "maximum" : {
+            "description" : "Highest weight for range, up to 10. Default: as it is.",
+            "type" : "number"
+          },
+          "minimum" : {
+            "description" : "Lowest weight for range, from -10. Default: as it is.",
+            "type" : "number"
+          },
+          "name" : {
+            "description" : "New name for rename.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "How far the middle of the area moves.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "on" : {
+            "description" : "For mute and solo. Default true.",
+            "type" : "boolean"
+          },
+          "other" : {
+            "description" : "Other shape key for build_on and blend. Leave out for the base shape.",
+            "type" : "string"
+          },
+          "place" : {
+            "description" : "Position in the list for reorder, from 0.",
+            "type" : "integer"
+          },
+          "points" : {
+            "description" : "For move_points: offsets by vertex ID, as {\"12\": [0, 0.1, 0]}.",
+            "type" : "object"
+          },
+          "radius" : {
+            "description" : "Size of that area. The move fades out toward its edge.",
+            "type" : "number"
+          },
+          "shapeKey" : {
+            "description" : "Shape key name or UUID.",
+            "type" : "string"
+          },
+          "targets" : {
+            "description" : "Objects that get the key with copy. They need the same points.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object",
+          "shapeKey",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add."
+    },
+    {
+      "changes" : true,
+      "name" : "face_slider_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "add makes sliders for keys that have none.",
+            "enum" : [
+              "add",
+              "move",
+              "rename",
+              "place",
+              "remove"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "With move: write a keyframe into this clip.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame of the keyframe. Needs clip.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "New name for rename.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "position" : {
+            "description" : "New place in the object's space for place.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "shapeKeys" : {
+            "description" : "Shape keys for add. Default all. A left and a right key share one pad.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "slider" : {
+            "description" : "Slider name or UUID. Needed for every action but add.",
+            "type" : "string"
+          },
+          "x" : {
+            "description" : "Knob from -1 (left) to 1 (right) for move. Default: as it is.",
+            "type" : "number"
+          },
+          "y" : {
+            "description" : "Knob from -1 (down) to 1 (up) for move. Default: as it is.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions."
     },
     {
       "changes" : true,
@@ -10963,7 +11137,7 @@
             "type" : "string"
           },
           "weight" : {
-            "description" : "Target blend weight in [0, 1].",
+            "description" : "Weight inside the range of the key.",
             "type" : "number"
           }
         },
@@ -10974,7 +11148,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object."
+      "summary" : "Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it."
     },
     {
       "changes" : true,

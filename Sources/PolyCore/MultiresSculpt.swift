@@ -565,8 +565,8 @@ public extension DocumentSnapshot {
             }
             for owner in objectsUsingMesh(id) {
                 guard let data = objects[owner]?.kind.meshData, data.geometryGraph == nil,
-                      data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
-                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, shape keys or a procedural graph.")
+                      data.modifiers.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier or a procedural graph.")
                 }
             }
         }

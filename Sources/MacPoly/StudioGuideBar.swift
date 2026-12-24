@@ -40,6 +40,8 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        now.shapeKey = editor.shapes.shapedKey(editor)?.name
+        now.hasFaceSliders = !editor.shapes.shown(editor).isEmpty
         if editor.curve.draw.isActive {
             now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
         } else if editor.curve.isAdjusting {
