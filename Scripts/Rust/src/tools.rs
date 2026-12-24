@@ -12297,7 +12297,7 @@ impl Tools<'_> {
         self.0.tool("camera_edit", &settings)
     }
 
-    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
         self.0.tool("mesh_paint_colors", &settings)
     }

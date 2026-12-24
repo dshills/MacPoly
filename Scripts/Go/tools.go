@@ -2214,7 +2214,7 @@ type MeshPaintColorsTool struct {
 	WholeFaces *bool `json:"wholeFaces,omitempty"`
 }
 
-// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_paint_colors", settings)
 }
