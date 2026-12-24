@@ -20,7 +20,7 @@ final class CommandCoverageTests: XCTestCase {
     }
 
     enum Edit: String, CaseIterable {
-        case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform
+        case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform, setIsolation
         case transformObjects, reparentObject, setOrigin, applyObjectTransform, makeMeshUnique, setVisibility, setRenderIncluded, setLocked
         case createCollection, moveObjectToCollection, setSceneLayout, setTextBlocks, setReferencePictures, setDrawing, setShaderAOVs, setFilmColor
         case setCalibratedLighting, setCompositeGraph, setPropertyAnimation, setTracking, setGroom, reparentCollection, renameCollection
@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -41,6 +41,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setPaintLayers: .setPaintLayers
             case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
+            case .setVolume: .setVolume
+            case .setVolumeBake: .setVolumeBake
             case .editCurves: .editCurves
             case .setMarkers: .setMarkers
             case .addGeometry: .addGeometry
@@ -58,6 +60,7 @@ final class CommandCoverageTests: XCTestCase {
             case .applyObjectTransform: .applyObjectTransform
             case .makeMeshUnique: .makeMeshUnique
             case .setVisibility: .setVisibility
+            case .setIsolation: .setIsolation
             case .setRenderIncluded: .setRenderIncluded
             case .setLocked: .setLocked
             case .createCollection: .createCollection
@@ -157,6 +160,7 @@ final class CommandCoverageTests: XCTestCase {
             case .applyObjectTransform: .toolOnly("object_apply_transform")
             case .makeMeshUnique: .toolOnly("object_make_unique")
             case .setVisibility: .shared("object.visibility")
+            case .setIsolation: .toolOnly("visibility_change")
             case .setLocked: .shared("object.lock")
             case .createCollection: .shared("collection.add")
             case .moveObjectToCollection: .shared("object.collection")
@@ -174,6 +178,8 @@ final class CommandCoverageTests: XCTestCase {
             case .assignMaterial: .shared("material.assign")
             case .addImage: .toolOnly("image_add")
             case .setMeshCaches: .toolOnly("motion_cache")
+            case .setVolume: .shared("volume.set")
+            case .setVolumeBake: .toolOnly("volume_bake")
             case .paintTiles: .toolOnly("object_paint")
             case .applyMaterialTexture: .inside("material.texture binds an image through updateMaterial.")
             // Materials have a command. Images that nothing uses do not.
@@ -237,8 +243,10 @@ final class CommandCoverageTests: XCTestCase {
     private let mayBeMissing = 22
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
+    /// Isolating objects adds one to that, and `visibility_change` does it.
     /// Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 38
+    /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
+    private let mayNeedATool = 40
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

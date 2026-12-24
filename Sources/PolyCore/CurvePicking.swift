@@ -42,7 +42,12 @@ public struct CurvePicker: Sendable {
     }
 
     public func items(in box: CGRect) -> CurveSelection {
-        CurveSelection(items: Set(marks.filter { box.contains(CGPoint(x: $0.place.x, y: $0.place.y)) }.map(\.item)))
+        items { box.contains(CGPoint(x: $0.x, y: $0.y)) }
+    }
+
+    /// Every point and handle whose place on screen is wanted.
+    public func items(where isWanted: (SIMD2<Double>) -> Bool) -> CurveSelection {
+        CurveSelection(items: Set(marks.filter { isWanted($0.place) }.map(\.item)))
     }
 
     /// The segment under the pointer and the place along it, for inserting a point.

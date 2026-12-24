@@ -125,6 +125,7 @@ public indirect enum DocumentCommand: Sendable {
     case applyObjectTransform(objectID: ObjectID, rotation: Bool, scale: Bool, makeUniqueIfShared: Bool = true)
     case makeMeshUnique(objectID: ObjectID)
     case setVisibility(objectIDs: [ObjectID], viewportVisible: Bool)
+    case setIsolation(Set<ObjectID>?)
     case setRenderIncluded(objectIDs: [ObjectID], renderVisible: Bool)
     case setLocked(objectIDs: [ObjectID], locked: Bool)
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
@@ -231,6 +232,10 @@ public indirect enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Turn an empty object into smoke, fire or fog, or change it. Nil makes it an ordinary empty again and drops its bake.
+    case setVolume(objectID: ObjectID, SceneVolume?)
+    /// Store baked smoke or fire, or clear it with nil.
+    case setVolumeBake(objectID: ObjectID, VolumeBake?)
     /// Give meshes recorded points for every frame. Nil takes them away.
     case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
@@ -278,6 +283,7 @@ public indirect enum DocumentCommand: Sendable {
         case .applyObjectTransform: return "Apply Transform"
         case .makeMeshUnique: return "Make Mesh Unique"
         case .setVisibility(_, let v): return v ? "Show Objects" : "Hide Objects"
+        case .setIsolation(let ids): return ids == nil ? "Show All Objects" : "Isolate Objects"
         case .setRenderIncluded(_, let r): return r ? "Include in Render" : "Exclude from Render"
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
@@ -346,6 +352,8 @@ public indirect enum DocumentCommand: Sendable {
         case .setScenePhysics: return "Edit Physics Scene"
         case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
+        case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -625,9 +633,12 @@ public enum DocumentReducer {
                             var copy = physics
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
-                        }
+                        },
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
                     )
                     next.objects[newOID] = dupObj
+                    // A copy that no longer fits the project starts without its bake.
+                    if let bake = next.volumeBakes[src.id], next.volumeBytes + bake.byteCount <= VolumeBake.maximumBytes { next.volumeBakes[newOID] = bake }
                     next.objectOrder.append(newOID)
                     next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
                     createdObjectIDs.append(newOID)
@@ -1073,6 +1084,14 @@ public enum DocumentReducer {
                         next.objects[oid] = obj
                     }
                     affectedObjectIDs = objectIDs
+
+                case .setIsolation(let ids):
+                    for id in ids ?? [] where next.objects[id] == nil { throw PolyCoreError.objectNotFound(id) }
+                    guard ids?.isEmpty != true else { throw PolyCoreError.invalidOperation("Select objects to isolate.") }
+                    next.isolatedObjectIDs = ids
+                    if ids != nil, nextSelection.mode == .object {
+                        nextSelection.prune(validObjectIDs: Set(nextSelection.selectedObjectIDs.filter { next.effectiveViewportVisible(objectID: $0) }))
+                    }
 
                 case .setRenderIncluded(let objectIDs, let renderVisible):
                     for oid in objectIDs {
@@ -2101,7 +2120,7 @@ public enum DocumentReducer {
             case .addGeometry, .reviseGeometry, .convertGeometry, .addObject, .addPrimitive, .renameObject,
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
-            case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
+            case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
                  .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
@@ -2144,6 +2163,22 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setVolume(let objectID, let volume):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                // An object that was deleted may stay listed. A new reference to nothing is a mistake.
+                let known = Set(next.objects[objectID]?.volume?.sourceIDs ?? [])
+                if let missing = volume?.sourceIDs.first(where: { next.objects[$0] == nil && !known.contains($0) }) { throw PolyCoreError.objectNotFound(missing) }
+                next.objects[objectID]?.volume = volume
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
+            case .setVolumeBake(let objectID, let bake):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                next.volumeBakes[objectID] = bake
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
             case .setMeshCaches(let caches):
                 for id in caches.keys { try ensureUnlocked(id, in: next) }
                 try next.setMeshCaches(caches)
@@ -2276,6 +2311,10 @@ public enum DocumentReducer {
                 next.prunePhysics()
                 try next.validatePhysics()
             }
+            if next.usesVolumes {
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+            }
             if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
@@ -2284,6 +2323,8 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            next.keepIsolation(from: snapshot)
+            nextSelection.dropHiddenComponents(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2617,7 +2658,7 @@ public enum DocumentReducer {
         return result
     }
 
-    private static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
+    static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
         let existing = Set(snapshot.objects.values.map(\.name))
         if !existing.contains(base) { return base }
         var index = 1
@@ -2689,6 +2730,10 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.volumeBakes.keys).union(after.volumeBakes.keys) where before.volumeBakes[id] != after.volumeBakes[id] {
+            // Undo keeps one of the two. The document itself holds the other.
+            bytes += max(before.volumeBakes[id]?.byteCount ?? 0, after.volumeBakes[id]?.byteCount ?? 0)
         }
         for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
             bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)

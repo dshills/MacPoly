@@ -418,6 +418,48 @@ class Tools:
         """
         return self._run('mesh_cut', {"object": object, "points": points, "closed": closed, "direction": direction, "eye": eye, "through": through})
 
+    def visibility_change(self, *, action: Literal["hide", "hideOthers", "reveal", "isolate", "endIsolation"], domain: Literal["vertex", "edge", "face"] | None = None, ids: Sequence[int] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+
+        action: What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.
+        domain: Act on mesh parts of this kind. Needs exactly one mesh object.
+        ids: Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+        objects: Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+        """
+        return self._run('visibility_change', {"action": action, "domain": domain, "ids": ids, "objects": objects})
+
+    def clipboard_use(self, *, action: Literal["copy", "cut", "paste"], objects: Sequence[str] | None = None, offset: Sequence[float] | None = None) -> Any:
+        """Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+
+        action: What to do.
+        objects: Copy and cut: the objects. Default: the current selection.
+        offset: Paste: how far to move the copy, as x, y and z. Default: none.
+        """
+        return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
+
+    def selection_transform(self, *, action: Literal["move", "turn", "resize"], amount: Sequence[float], anchor: Sequence[float] | None = None, around: Literal["middle", "box", "each", "last", "anchor"] | None = None, directions: Literal["world", "object", "parent", "surface", "anchor"] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+
+        action: What to do.
+        amount: Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+        anchor: Puts the anchor at this x, y and z first. Default: where it is.
+        around: The point that turn and resize work around. Default: middle.
+        directions: Which directions X, Y and Z follow. Default: world.
+        objects: Whole objects to change. Default: the selection.
+        """
+        return self._run('selection_transform', {"action": action, "amount": amount, "anchor": anchor, "around": around, "directions": directions, "objects": objects})
+
+    def selection_region(self, *, outline: Sequence[Sequence[float]], combine: Literal["replace", "add", "subtract"] | None = None, covered: bool | None = None, domain: Literal["vertex", "edge", "face"] | None = None, object: str | None = None) -> Any:
+        """Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+
+        outline: At least three points.
+        combine: What happens to the selection. Default: replace.
+        covered: Also select what other surfaces cover. Default: false.
+        domain: Which parts. Default: face.
+        object: Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+        """
+        return self._run('selection_region', {"outline": outline, "combine": combine, "covered": covered, "domain": domain, "object": object})
+
     def uv_edit(self, *, action: Literal["inspect", "transform", "set", "split", "rip", "stitch", "weld", "relax", "relaxBrush", "pin", "unpin", "movePins", "straighten", "align", "distribute", "turnToEdge", "turnUpright", "pack", "stack", "copy"], object: str, allow_shared: bool | None = None, axis: Literal["u", "v"] | None = None, box_max: Sequence[float] | None = None, box_min: Sequence[float] | None = None, corners: Sequence[int] | None = None, degrees: float | None = None, edges: Sequence[int] | None = None, equalize_scale: bool | None = None, faces: Sequence[int] | None = None, follow: bool | None = None, keep_borders: bool | None = None, keep_scale: bool | None = None, keep_stacks: bool | None = None, move: Sequence[float] | None = None, padding: int | None = None, path: Sequence[Sequence[float]] | None = None, pivot: Sequence[float] | None = None, positions: Sequence[Sequence[float]] | None = None, radius: float | None = None, rotation: Literal["none", "quarter", "any"] | None = None, scale: Sequence[float] | None = None, side: Literal["left", "right", "top", "bottom", "centerU", "centerV"] | None = None, source: str | None = None, strength: float | None = None, texture_size: int | None = None, tile: int | None = None) -> Any:
         """Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
 
@@ -840,6 +882,56 @@ class Tools:
         source_clip: run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip.
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
+
+    def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
+        """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+
+        action: Operation
+        anisotropy: Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+        buoyancy: How fast the hottest gas speeds up, meters per second squared.
+        burn: Fuel burnt per second.
+        cells: Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+        color: Linear red, green and blue from 0 to 1. The share of light that scatters on.
+        cooling: Share of heat lost per second.
+        density: Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+        detail: Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold.
+        drift: Fog: how the noise moves, meters per second.
+        edge: Fog: share of the box over which it fades in from its sides, 0 to 1.
+        emitters: Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+        end_frame: Last baked frame. Default 119. At most 2000 frames.
+        fade: Share of smoke that disappears per second.
+        falloff: Fog: the same everywhere, or thinner higher up.
+        fit: add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+        flame_detail: Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+        glow: Brightness of flames. 0 is dark.
+        height: Fog with height falloff: meters over which it thins to about a third.
+        keep: update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+        kind: Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.
+        name: add: name of the new object. By default the kind, numbered when taken.
+        noise: Fog: how much noise thins it, 0 to 1.
+        noise_size: Fog: size of its patches in meters.
+        object: Volume object name or UUID. Required for update and remove.
+        obstacles: Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+        open_sides: Sides of the box that gas leaves through.
+        position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+        seed: Another number gives other whirls or patches.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        start_frame: First baked frame. Default 0.
+        swirl: Keeps small whirls alive, 0 to 10.
+        temperature: Color of the hottest flames in kelvin, 500 to 20000.
+        turbulence: Strength of random pushes, meters per second squared.
+        weight: How fast smoke of density 1 pulls itself down, meters per second squared.
+        """
+        return self._run('scene_volume', {"action": action, "anisotropy": anisotropy, "buoyancy": buoyancy, "burn": burn, "cells": cells, "color": color, "cooling": cooling, "density": density, "detail": detail, "drift": drift, "edge": edge, "emitters": emitters, "endFrame": end_frame, "fade": fade, "falloff": falloff, "fit": fit, "flameDetail": flame_detail, "glow": glow, "height": height, "keep": keep, "kind": kind, "name": name, "noise": noise, "noiseSize": noise_size, "object": object, "obstacles": obstacles, "openSides": open_sides, "position": position, "seed": seed, "size": size, "startFrame": start_frame, "swirl": swirl, "temperature": temperature, "turbulence": turbulence, "weight": weight})
+
+    def volume_bake(self, *, action: Literal["run", "cancel", "clear", "status"], object: str, wait: bool | None = None) -> Any:
+        """Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+
+        action: Operation
+        object: Smoke or fire object, by name or UUID.
+        wait: run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
+        """
+        return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
 
     def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None) -> Any:
         """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
