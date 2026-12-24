@@ -93,6 +93,7 @@ enum MCPToolGuide {
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
         "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "video", "movie", "mp4", "film", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
@@ -197,6 +198,7 @@ enum MCPToolGuide {
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
         case "move_transfer": return "Teaching \(settings["to"]?.stringValue ?? "a character") a move"
         case "motion_check": return "Watching how the characters move"

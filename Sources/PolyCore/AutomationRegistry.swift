@@ -107,6 +107,9 @@ public enum AutomationRegistry {
         let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
         let detail: String?
         let moves: [String]?
+        let finish: String?
+        let length, volume, parting, curl, mess, density: Double?
+        let seed: Int?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?

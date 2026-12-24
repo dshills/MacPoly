@@ -47,12 +47,13 @@ struct FigureCopies {
 }
 
 extension DocumentSnapshot {
-    /// The armatures whose own figure is among the chosen objects, and the goals below those figures.
+    /// The armatures whose own figure is among the chosen objects, and the goals and the hair below those figures.
     func figures(among chosen: Set<ObjectID>) -> (rigs: [SkeletonID: ObjectID], goals: [ObjectID]) {
         var rigs = [SkeletonID: ObjectID](), goals = Set<ObjectID>()
         for (id, rig) in skeletons {
             guard let figure = rig.carrier?.objectID, chosen.contains(figure), objects[figure]?.kind.meshData?.skinBinding?.skeletonID == id else { continue }
             rigs[id] = figure
+            goals.formUnion(hair(on: figure).filter { objects[$0]?.parentID == figure })
             goals.formUnion((rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)).filter { objects[$0]?.parentID == figure })
         }
         return (rigs, objectOrder.filter(goals.contains))

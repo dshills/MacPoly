@@ -180,6 +180,10 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
 
+### Give a character hair
+
+Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
+
 ### Make and animate faces
 
 Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).
