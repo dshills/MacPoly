@@ -234,6 +234,26 @@ final class CharacterMotionTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 55)
     }
 
+    /// The check asks a body only for its legs, floor, forward direction and weight, so it takes any number of legs.
+    func testTheCheckTakesAnyNumberOfLegs() throws {
+        let (scene, rig, moves) = try made(moves: .init(moves: [.walk])), clip = try XCTUnwrap(scene.clips[moves[0].clipID]), pace = moves[0].motion.speed
+        let armature = try XCTUnwrap(scene.skeletons[rig]), bones = try HumanBones(armature), person = try XCTUnwrap(StandingBody(armature, in: scene))
+        XCTAssertEqual(person.legs.map(\.name), ["left foot", "right foot"])
+        func body(_ legs: [StandingBody.Leg]) -> StandingBody {
+            StandingBody(legs: legs, hips: person.hips, forward: person.forward, floor: person.floor, legLength: person.legLength, balance: person.balance)
+        }
+        // Two feet that are listed twice, as the four hooves of a pantomime horse.
+        let hooves = zip(["front left hoof", "front right hoof", "hind left hoof", "hind right hoof"], person.legs + person.legs).map { StandingBody.Leg(name: $0, bones: $1.bones) }
+        let four = try MotionCheck.Figure(rig, in: scene, body: body(hooves)), good = try MotionCheck(clip, of: four, in: scene, speed: pace), slow = try MotionCheck(clip, of: four, in: scene, speed: pace * 0.6)
+        XCTAssertEqual(good.findings.map(\.message), [])
+        XCTAssertEqual(slow.findings.map(\.problem), [.slidingFoot])
+        XCTAssertTrue(try XCTUnwrap(slow.findings.first).message.contains(" hoof slides"), slow.findings[0].message)
+        XCTAssertEqual(slow.slide, try MotionCheck(clip, of: rig, in: scene, speed: pace * 0.6).slide)
+        // One foot alone is enough to find the pace.
+        let one = try MotionCheck(clip, of: MotionCheck.Figure(rig, in: scene, body: body([.init(name: "wheel", bones: [bones.left.foot])])), in: scene)
+        XCTAssertEqual(try XCTUnwrap(one.speed), pace, accuracy: pace * 0.05)
+    }
+
     func testTheCheckFindsAGapBetweenPartsAndAFootInTheFloor() throws {
         // A head of its own that stays behind when the chest leans, and shoes through the floor.
         let (scene, rig, moves) = try made(moves: .init(moves: [.attack]))
