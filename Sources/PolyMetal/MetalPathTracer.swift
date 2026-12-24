@@ -43,40 +43,6 @@ struct TraceBatchFailure: LocalizedError {
         report(failure)
         throw failure
     }
-
-    // The full frame is unpublished. Failed commands have drained before
-    // unwinding here. Invalidate dependent uploads even on the last attempt.
-    static func replayFrame<T>(budget: Int, cancelled: () -> Bool, invalidate: () -> Void,
-                               trace: (Int) throws -> T) throws -> T {
-        try replay(budget: budget, cancelled: cancelled, retry: {
-            Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced frame once")
-        }) { limit in
-            guard !cancelled() else { throw CancellationError() }
-            do {
-                let output = try autoreleasepool { try trace(limit) }
-                guard !cancelled() else { throw CancellationError() }
-                return output
-            } catch let failure as TraceBatchFailure where failure.isTransient {
-                invalidate()
-                throw failure
-            }
-        }
-    }
-
-    static func replay<T>(budget: Int, cancelled: () -> Bool, retry: () -> Void,
-                          trace: (Int) throws -> T) throws -> T {
-        do { return try trace(budget) }
-        catch is PrimaryVisibilityMismatch {
-            guard !cancelled() else { throw CancellationError() }
-            retry()
-            return try trace(min(budget, 64 * 64))
-        }
-        catch let failure as TraceBatchFailure where failure.isTransient {
-            guard !cancelled() else { throw CancellationError() }
-            retry()
-            return try trace(min(budget, 64 * 64))
-        }
-    }
 }
 
 /// Committed work of one trace. At most two batches are in flight, or one when they must run one after the other.
@@ -565,14 +531,13 @@ public final class MetalPathTracer: @unchecked Sendable {
             let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
-            let output = try TraceBatchFailure.replay(budget: budget, cancelled: isCancelled, retry: {
+            let resets = recovery.total
+            let output = try PrimaryVisibilityMismatch.checkAgain(budget: budget, cancelled: isCancelled, retry: {
                 retries += 1
-                Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced tile once")
+                Logger(subsystem: "com.macpoly", category: "Render").warning("Tracing a tile again after its visibility check failed")
             }) { limit in
                 // A tile is small. After a reset it starts again with new textures and a new visibility status.
-                let resets = recovery.total
-                defer { retries += recovery.total > resets ? 1 : 0 }
-                return try recovery.run(cancelled: isCancelled) {
+                try recovery.run(cancelled: isCancelled) {
                     try autoreleasepool {
                         try traceRegion(packet: packet, width: width, height: height,
                             settings: settings, transparentBackground: plan.transparentBackground, forRender: true,
@@ -581,6 +546,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     }
                 }
             }
+            if recovery.total > resets { retries += 1 }
             recovery.progress()
             guard case .tile(let value, let post) = output else {
                 throw PolyMetalError.commandExecutionFailed("Missing tile output.")
@@ -651,24 +617,22 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
         }
 
-        let recovery = TraceRecovery(wait: recoveryWait)
-        func forgetScene() {
+        let output: RegionOutput
+        do {
+            output = try autoreleasepool {
+                try traceRegion(packet: packet, width: width, height: height, settings: settings,
+                    transparentBackground: transparentBackground, forRender: forRender,
+                    nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: pixelBudget,
+                    tile: nil, recovery: TraceRecovery(wait: recoveryWait), isCancelled: isCancelled)
+            }
+        } catch let failure as TraceBatchFailure {
+            // Repeating did not help. The next picture starts with newly built structures and uploads.
             blasLock.withLock { $0.entries.removeAll() }
             packedGeometry.withLock { $0 = nil }
             resourceCache.clearAll()
+            throw failure
         }
-        let output = try TraceBatchFailure.replayFrame(budget: pixelBudget, cancelled: isCancelled, invalidate: forgetScene) { budget in
-            do {
-                return try traceRegion(packet: packet, width: width, height: height, settings: settings,
-                    transparentBackground: transparentBackground, forRender: forRender,
-                    nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: budget,
-                    tile: nil, recovery: recovery, isCancelled: isCancelled)
-            } catch let failure as TraceBatchFailure where !failure.isTransient {
-                // Repeating did not help. The next picture starts with newly built structures and uploads.
-                forgetScene()
-                throw failure
-            }
-        }
+        guard !isCancelled() else { throw CancellationError() }
         guard case .frame(let frame) = output else {
             throw PolyMetalError.commandExecutionFailed("Missing frame output.")
         }

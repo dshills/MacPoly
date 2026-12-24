@@ -23,7 +23,11 @@ final class TraceRecovery {
     func run<T>(cancelled: () -> Bool, _ step: () throws -> T) throws -> T {
         while true {
             guard !cancelled() else { throw CancellationError() }
-            do { return try step() } catch let failure as TraceBatchFailure { try pause(after: failure, cancelled: cancelled) }
+            do {
+                let result = try step()
+                guard !cancelled() else { throw CancellationError() }
+                return result
+            } catch let failure as TraceBatchFailure { try pause(after: failure, cancelled: cancelled) }
         }
     }
 
@@ -58,6 +62,17 @@ extension TraceBatchFailure {
         if isTransient { return true }
         guard let cause, cause.domain == MTLCommandBufferErrorDomain, cause.code == MTLCommandBufferError.accessRevoked.rawValue else { return false }
         return cause.localizedDescription.contains("SubmissionsIgnored")
+    }
+}
+
+extension PrimaryVisibilityMismatch {
+    /// A buffer can also succeed and still have lost hits. Such a tile is traced once more in smaller steps.
+    static func checkAgain<T>(budget: Int, cancelled: () -> Bool, retry: () -> Void, trace: (Int) throws -> T) throws -> T {
+        do { return try trace(budget) } catch is PrimaryVisibilityMismatch {
+            guard !cancelled() else { throw CancellationError() }
+            retry()
+            return try trace(min(budget, 64 * 64))
+        }
     }
 }
 
