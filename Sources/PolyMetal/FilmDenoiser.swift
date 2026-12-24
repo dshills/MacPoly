@@ -49,15 +49,15 @@ public struct FilmDenoiserError: Error, LocalizedError, Sendable {
 
 public struct FilmDenoiserSettings: Sendable, Equatable {
     /// Pixels to each side that may contribute.
-    public var windowRadius = 5
+    public var windowRadius = 4
     /// Pixels to each side compared when judging whether two places look alike.
-    public var patchRadius = 1
+    public var patchRadius = 2
     /// How much difference in color, measured in noise, still counts as alike.
     public var colorStrength: Float = 0.6
     /// How strongly a change of surface separates two places.
     public var featureStrength: Float = 4
     /// Keeps the fit steady where the surface layers say nothing.
-    public var ridge: Float = 0.001
+    public var ridge: Float = 0.0003
     public init() {}
 }
 
