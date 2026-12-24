@@ -71,6 +71,9 @@ final class MotionTransferTests: XCTestCase {
     func testSwordMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.swordReady, .swordSlash]) }
     func testTwoHandedMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.twoHandReady, .twoHandChop]) }
 
+    func testBowMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.bowReady, .bowShot]) }
+    func testStaffMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.staffReady, .staffStrike]) }
+
     private func playEverywhere(from: CharacterBody.Build, _ list: [HumanMove] = HumanMove.basic, on builds: [CharacterBody.Build] = CharacterBody.Build.allCases) throws {
         do {
             let (scene, source, moves) = try add(CharacterBody(from), "Source", moves: .init(moves: list))

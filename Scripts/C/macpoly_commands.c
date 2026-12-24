@@ -466,12 +466,17 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
     if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
     if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    mp_put_text(&w, "detail", fields.detail, false);
     if (fields.skin.set) mp_put_numbers(&w, "skin", (double[]){fields.skin.red, fields.skin.green, fields.skin.blue, fields.skin.opacity}, 4);
     if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
     if (fields.top.set) mp_put_numbers(&w, "top", (double[]){fields.top.red, fields.top.green, fields.top.blue, fields.top.opacity}, 4);
     if (fields.bottom.set) mp_put_numbers(&w, "bottom", (double[]){fields.bottom.red, fields.bottom.green, fields.bottom.blue, fields.bottom.opacity}, 4);
     if (fields.shoes.set) mp_put_numbers(&w, "shoes", (double[]){fields.shoes.red, fields.shoes.green, fields.shoes.blue, fields.shoes.opacity}, 4);
     if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.lips.set) mp_put_numbers(&w, "lips", (double[]){fields.lips.red, fields.lips.green, fields.lips.blue, fields.lips.opacity}, 4);
+    if (fields.belt.set) mp_put_numbers(&w, "belt", (double[]){fields.belt.red, fields.belt.green, fields.belt.blue, fields.belt.opacity}, 4);
+    if (fields.eye_whites.set) mp_put_numbers(&w, "eyeWhites", (double[]){fields.eye_whites.red, fields.eye_whites.green, fields.eye_whites.blue, fields.eye_whites.opacity}, 4);
+    if (fields.pupils.set) mp_put_numbers(&w, "pupils", (double[]){fields.pupils.red, fields.pupils.green, fields.pupils.blue, fields.pupils.opacity}, 4);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
     mp_put_texts(&w, "moves", fields.moves, false);

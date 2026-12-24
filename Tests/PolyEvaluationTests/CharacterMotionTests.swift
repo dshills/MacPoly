@@ -53,6 +53,36 @@ final class CharacterMotionTests: XCTestCase {
         }
     }
 
+    /// A face, clothes and separate fingers, on the same bones and with the same moves.
+    func testDetailedBodiesAreClosedAndMoveWell() throws {
+        for build in CharacterBody.Build.allCases {
+            let plain = try CharacterBody(build).make(name: "Rig"), body = try CharacterBody(build, detail: .medium).make(name: "Rig"), mesh = body.mesh, height = CharacterBody(build).height
+            XCTAssertEqual(body.skeleton.joints.map(\.name), plain.skeleton.joints.map(\.name) + ["Thumb.L", "Thumb Tip.L", "Thumb.R", "Thumb Tip.R"])
+            struct Edge: Hashable { let a, b: UInt64 }
+            var uses = [Edge: Int]()
+            for face in mesh.faces { let ring = (0..<Int(face.cornerCount)).map { mesh.corners[Int(face.cornerStart) + $0].vertexID }
+                for k in ring.indices { uses[Edge(a: ring[k], b: ring[(k + 1) % ring.count]), default: 0] += 1 } }
+            XCTAssertTrue(uses.allSatisfy { $0.value == 1 && uses[Edge(a: $0.key.b, b: $0.key.a)] == 1 }, "\(build) has a hole or a face turned inside out")
+            for vertex in mesh.vertices { XCTAssertEqual(try XCTUnwrap(body.binding.vertexWeights[vertex.id]).weights.sum(), 1, accuracy: 1e-5) }
+            XCTAssertEqual(mesh.cornerCount - 2 * mesh.faceCount, CharacterBody.Detail.medium.triangles, accuracy: 2_500)
+            XCTAssertEqual(mesh.vertices.map(\.position.y).min()!, 0, accuracy: height * 1e-4)
+            // Hair stands off the crown a little.
+            XCTAssertEqual(mesh.vertices.map(\.position.y).max()!, height, accuracy: height * 0.04)
+            let used = Set(mesh.faces.map { body.slots[Int($0.materialSlot)] })
+            XCTAssertEqual(used, Set(CharacterBody.Part.allCases))
+
+            let (scene, rig, moves) = try made(CharacterBody(build, detail: .medium), moves: .init(moves: build == .hero ? [.walk, .run, .frontFlip, .swordSlash] : [.walk, .twoHandChop]), at: [1, 0, 2], turn: 30)
+            for move in moves { XCTAssertEqual(try check(move.clipID, rig, scene).findings.map(\.message), [], "\(build) \(move.name)") }
+        }
+    }
+
+    func testOddDetailedBodiesCanBeMade() throws {
+        for body in [CharacterBody(.hero, height: 0.3, detail: .medium), CharacterBody(.small, head: 0.42, legs: 0.25, detail: .medium), CharacterBody(.stocky, width: 1.8, detail: .medium),
+                     CharacterBody(.realistic, legs: 0.6, width: 0.6, detail: .medium), CharacterBody(.realistic, height: 20, head: 0.10, detail: .medium), CharacterBody(.hero, detail: .high)] {
+            XCTAssertNoThrow(try body.make(name: "Rig"), "\(body.height) \(body.head) \(body.legs) \(body.width)")
+        }
+    }
+
     func testFlipsAndWeaponMovesWorkOnEveryBody() throws {
         let extra = HumanMove.allCases.filter { !HumanMove.basic.contains($0) }
         for (build, style) in CharacterBody.Build.allCases.map({ ($0, HumanMove.Style.natural) }) + [(.hero, .bouncy), (.hero, .heavy)] {
@@ -81,7 +111,7 @@ final class CharacterMotionTests: XCTestCase {
     /// Both hands stay on one handle, and what follows the right hand from the grip stays in the fist.
     func testBothHandsStayOnTheHandle() throws {
         for build in CharacterBody.Build.allCases {
-            let (scene, id, moves) = try made(CharacterBody(build), moves: .init(moves: [.twoHandReady, .twoHandChop]))
+            let (scene, id, moves) = try made(CharacterBody(build), moves: .init(moves: [.twoHandReady, .twoHandChop, .staffReady, .staffStrike]))
             let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
             let right = try body.handle(size), left = try body.handle(size, isLeft: true), grip = try XCTUnwrap(scene.weaponGrip(skeletonID: id))
             XCTAssertEqual(grip.bone, "Hand.R")
@@ -94,6 +124,25 @@ final class CharacterMotionTests: XCTestCase {
                 let other = try now(body.left.hand).transformPoint(left.place) - middle
                 XCTAssertLessThan(simd_length(other - blade * simd_dot(other, blade)), size.arm * 0.035, "\(build) \(move.name) frame \(frame)")
             } }
+        }
+    }
+
+    /// A drawn string hand ends beside the chin, in line with the bow, and the arrow leaves straight ahead.
+    func testABowIsDrawnToTheChin() throws {
+        for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.realistic, .medium)] {
+            let (scene, id, moves) = try made(CharacterBody(build, detail: detail), moves: .init(moves: [.bowShot])), shot = try XCTUnwrap(moves.first)
+            let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
+            let grip = try XCTUnwrap(scene.weaponGrip(skeletonID: id, isBow: true))
+            XCTAssertEqual(grip.bone, "Hand.L")
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: shot.clipID, frame: try XCTUnwrap(shot.motion.hitFrame)).pose
+            let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+            func place(_ bone: JointID) throws -> SIMD3<Double> { try XCTUnwrap(worlds[bone]).transformPoint(.zero) }
+            let bow = try place(body.left.hand), string = try place(body.right.hand), head = try place(body.head), flight = simd_normalize(bow - string)
+            XCTAssertLessThan(simd_distance(string, head), size.arm * 0.45, "\(build): the hand is not at the chin")
+            XCTAssertGreaterThan(simd_dot(flight, body.forward), 0.93, "\(build): the arrow misses the target")
+            let hold = try XCTUnwrap(worlds[body.left.hand]) * (try XCTUnwrap(rest[body.left.hand])).inverse
+            XCTAssertGreaterThan(simd_dot(simd_normalize(hold.transformDirection(grip.fingers)), flight), 0.85, "\(build): the bow is turned away")
+            XCTAssertGreaterThan(simd_dot(simd_normalize(hold.transformDirection(grip.direction)), body.up), 0.85, "\(build): the bow does not stand up")
         }
     }
 

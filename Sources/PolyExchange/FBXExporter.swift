@@ -38,7 +38,7 @@ struct FBXExporter {
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
-        let original = source, source = source.withoutVisualNodes(averaging: true)
+        let original = source, source = source.withoutVisualNodes(averaging: true).bakingRiggedSculpts()
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
         do { try build(source) } catch {

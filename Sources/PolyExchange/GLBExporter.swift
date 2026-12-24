@@ -184,7 +184,7 @@ public enum GLBExporter {
 
         // 0. Replace detail levels and collision with ordinary objects on a copy.
         let source = snapshot
-        var snapshot = snapshot.withoutVisualNodes(), options = options
+        var snapshot = snapshot.withoutVisualNodes().bakingRiggedSculpts(), options = options
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)

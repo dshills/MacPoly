@@ -2381,8 +2381,16 @@
           },
           "colors" : {
             "properties" : {
+              "belt" : {
+                "description" : "Color of the belt, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "bottom" : {
                 "description" : "Color of the bottom, such as #c98a5e.",
+                "type" : "string"
+              },
+              "eyeWhites" : {
+                "description" : "Color of the eye whites, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "eyes" : {
@@ -2391,6 +2399,14 @@
               },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "lips" : {
+                "description" : "Color of the lips, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "pupils" : {
+                "description" : "Color of the pupils, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "shoes" : {
@@ -2407,6 +2423,16 @@
               }
             },
             "type" : "object"
+          },
+          "detail" : {
+            "description" : "lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
+            "enum" : [
+              "lowPoly",
+              "medium",
+              "high",
+              "highest"
+            ],
+            "type" : "string"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -2425,7 +2451,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -2440,7 +2466,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
@@ -2486,7 +2516,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
+      "summary" : "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
     },
     {
       "changes" : true,
@@ -2498,7 +2528,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -2513,7 +2543,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
