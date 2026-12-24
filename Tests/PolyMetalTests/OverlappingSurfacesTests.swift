@@ -73,4 +73,53 @@ final class OverlappingSurfacesTests: XCTestCase {
             }
         }
     }
+
+    /// A decal or a piece of glass lying exactly on a floor must not open the floor. Whatever is under the floor, a bright
+    /// panel and a lamp, may never change the picture, neither directly nor through the light that reaches the cube above.
+    func testNothingUnderAFloorShowsThroughWhatLiesOnIt() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let cutOut = MaterialResource(name: "Cut-out", baseColorFactor: [0.9, 0.1, 0.1, 0.2], alphaMode: .mask(cutoff: 0.5))
+        let faint = MaterialResource(name: "Faint", baseColorFactor: [0.9, 0.1, 0.1, 0.5], alphaMode: .blend)
+        let glass = MaterialResource(name: "Glass", baseColorFactor: [0.9, 0.95, 1, 1], roughnessFactor: 0.05, transmissionFactor: 1)
+        let sheet = MeshHandle.plane(width: 7, depth: 7, segX: 3, segZ: 3), block = MeshHandle.cube(size: [7, 0.4, 7])
+        let cases: [(String, MaterialResource, MeshHandle, Double)] = [
+            ("cut-out", cutOut, sheet, 0), ("faint", faint, sheet, 0), ("glass sheet", glass, sheet, 0), ("glass block", glass, block, 0.2)]
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: false, enableAOVExport: true)
+
+        func picture(_ material: MaterialResource, _ mesh: MeshHandle, lift: Double, floorFirst: Bool, lit: Bool) throws -> [SIMD4<Float>] {
+            var doc = DocumentSnapshot.makeDefault()
+            func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
+                let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
+                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+                doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: object, mesh: mesh)], label: material.name),
+                                                to: doc, selection: SelectionState()).get().snapshot
+            }
+            let floor = MeshHandle.plane(width: 80, depth: 80), level = -1.6
+            let floorMaterial = MaterialResource(name: "Floor", baseColorFactor: [0.4, 0.4, 0.4, 1])
+            if floorFirst { try add(floor, floorMaterial, y: level) }
+            try add(mesh, material, y: level + lift)
+            if !floorFirst { try add(floor, floorMaterial, y: level) }
+            try add(.plane(width: 40, depth: 40), MaterialResource(name: "Panel", baseColorFactor: [0, 0, 0, 1], emissiveFactor: lit ? [0, 1, 0] : .zero), y: level - 2)
+            let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, level - 1, 0]),
+                                   kind: .light(LightData(kind: .point, color: [0, 1, 0], intensity: lit ? 400 : 0)))
+            doc = try DocumentReducer.apply(command: .addObject(object: lamp, mesh: nil), to: doc, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            var pixels: [SIMD4<Float>] = []
+            _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { pixels += $0.beauty }
+            return pixels
+        }
+
+        for (name, material, mesh, lift) in cases {
+            for floorFirst in [false, true] {
+                let dark = try picture(material, mesh, lift: lift, floorFirst: floorFirst, lit: false)
+                let lit = try picture(material, mesh, lift: lift, floorFirst: floorFirst, lit: true)
+                XCTAssertEqual(dark.count, 96 * 96)
+                XCTAssertGreaterThan(dark.map(\.x).max() ?? 0, 0.05)
+                let changed = zip(dark, lit).filter { simd_reduce_max(abs($0 - $1)) > 0.004 }.count
+                // A ray that leaves glass within 1.5 mm of a floor can start below it. That happens in a stray pixel or two, also
+                // where nothing overlaps.
+                XCTAssertLessThanOrEqual(changed, mesh.meshID == block.meshID ? 3 : 0, "\(name), floor \(floorFirst ? "first" : "last"): \(changed) of \(dark.count) pixels show what is under the floor")
+            }
+        }
+    }
 }
