@@ -480,6 +480,27 @@ struct InterfacePicture {
         }
     }
 
+    /// The Real Size section for a material that came with MacPoly, first over the whole shape and then with every setting showing.
+    private static func realSize(_ name: String, light: Bool = false, bends: Bool = false) -> InterfacePicture {
+        InterfacePicture("real-size-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 3000) { controller in
+            let state = editor(controller)
+            guard let wood = RealMaterial.all.first(where: { $0.family == "Wood" }) else { return }
+            var material = try wood.make(pixels: 256).material
+            if bends { material.realSize?.unwrapped = 1 }
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.Real Size")
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { RealSizeSection(material: material) { _ in }.font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 340)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 340), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
     private static func addWear(_ state: DocumentEditorState) async throws {
         guard let id = state.selection.activeObjectID else { return }
         state.wear.bake([id], recipe: SurfaceWearPreset.paintedMetal.recipe(size: 2, resolution: 512), unwrap: true, in: state)
@@ -897,6 +918,7 @@ struct InterfacePicture {
             state.addGuideCurve(for: host, modifier: bend)
             state.frameVisibleScene()
         },
+        realSize("whole"), realSize("bends", bends: true), realSize("bends-light", light: true, bends: true),
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
