@@ -203,12 +203,13 @@ private struct AssetTile: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Group {
-                    if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit) } else {
+                    if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: entry.target.kind == .world ? .fill : .fit) } else {
                         Image(systemName: entry.target.kind.symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.tertiary)
                     }
                 }
                 .frame(maxWidth: .infinity).frame(height: 124)
-                .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                .background { if image != nil { AssetDusk() } else { Color.primary.opacity(0.055) } }
+                .overlay { Color.white.opacity(hovering ? 0.08 : 0) }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(hovering ? 0.22 : 0.07)) }
                 Text(entry.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
@@ -326,7 +327,8 @@ struct AssetSheet: View {
                         if isDrawing { ProgressView().controlSize(.small) }
                     }
                     .frame(width: 132, height: 132)
-                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background { if picture != nil { AssetDusk() } else { Color.primary.opacity(0.055) } }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel(picture == nil ? "No picture" : "Picture of the asset")
                     Menu("Picture") {
                         Button("Draw Again") { draw() }
@@ -410,15 +412,5 @@ struct AssetSheet: View {
             AssetShelf.shared.author = mark.author
             dismiss()
         } catch { failure = error.localizedDescription }
-    }
-}
-
-extension PolyCore.ImageResource {
-    static func assetPicture(_ image: CGImage) throws -> Self {
-        let data = NSMutableData()
-        guard let output = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { throw LibraryError("The picture could not be stored.") }
-        CGImageDestinationAddImage(output, image, nil)
-        guard CGImageDestinationFinalize(output) else { throw LibraryError("The picture could not be stored.") }
-        return Self(name: "Asset Picture.png", format: .png, width: image.width, height: image.height, encodedBytes: data as Data)
     }
 }
