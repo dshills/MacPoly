@@ -985,7 +985,7 @@ def main():
             file.write_text(text)
     if stale and "--check" in sys.argv:
         sys.exit("Not current: " + ", ".join(stale) + ". Run Scripts/scripting/generate.py.")
-    print("wrote " + ", ".join(stale) if stale else "all current")
+    print("wrote " + ", ".join(stale) if stale else "all current with the files in Schemas. check.py compares those files with MacPoly.")
 
 
 if __name__ == "__main__":
