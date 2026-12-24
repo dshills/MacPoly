@@ -310,6 +310,36 @@ final class TextureSetTests: XCTestCase {
         XCTAssertNoThrow(try TextureSetMaker.combine([ids[1], crate] + TextureSetSettings.missingCopies([ids[1], crate], in: scene.doc), settings: settings(), in: scene.doc))
     }
 
+    func testEverythingThatDoesNotFitIsNamedAtOnce() throws {
+        var scene = Scene()
+        let paint = MaterialResource(name: "Paint"), lacquer = MaterialResource(name: "Lacquer", clearcoatFactor: 1), bronze = MaterialResource(name: "Bronze", clearcoatFactor: 0.4)
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [1, 1, 1, 0.3])
+        glass.alphaMode = .blend
+        glass.transmissionFactor = 0.9
+        let shared = try cube()
+        let crate = scene.add("Crate", try fresh(shared), [paint]), box = scene.add("Box", try fresh(shared), [nil])
+        let vase = scene.add("Vase", shared, [lacquer]), twin = scene.add("Twin", shared, [paint]), bowl = scene.add("Bowl", try fresh(shared), [bronze])
+        let bottle = scene.add("Bottle", try fresh(shared), [glass]), stand = scene.add("Stand", try fresh(shared), [paint])
+        scene.doc.objects[stand]?.locked = true
+        let ids = [vase, crate, box, twin, bowl, bottle, stand], misfits = TextureSetMaker.misfits(ids, in: scene.doc)
+        XCTAssertEqual(misfits.map(\.id), [vase, bowl, bottle, stand, twin], "Objects with one mesh leave together.")
+        let reasons = Dictionary(uniqueKeysWithValues: misfits.map { ($0.id, $0.reason) })
+        XCTAssertEqual(reasons[vase], "another clear coat")
+        XCTAssertEqual(reasons[twin], "the same mesh as ‘Vase’")
+        XCTAssertEqual(reasons[bowl], "another clear coat")
+        XCTAssertEqual(reasons[bottle], "another transmission and transparency")
+        XCTAssertEqual(reasons[stand], "locked")
+        XCTAssertThrowsError(try TextureSetMaker.combine(ids, settings: settings(256), in: scene.doc)) { error in
+            for misfit in misfits { XCTAssertTrue("\(error)".contains("‘\(misfit.name)’"), "\(error)") }
+        }
+        // What the button leaves has to go through.
+        let rest = ids.filter { reasons[$0] == nil }
+        XCTAssertTrue(TextureSetMaker.misfits(rest, in: scene.doc).isEmpty)
+        XCTAssertNoThrow(try TextureSetMaker.combine(rest, settings: settings(256), in: scene.doc))
+        // The larger group stays, whichever comes first.
+        XCTAssertEqual(TextureSetMaker.misfits([bowl, crate, box], in: scene.doc).map(\.id), [bowl])
+    }
+
     // MARK: - Surface patterns
 
     private func patterned(_ pattern: ProceduralSurfacePattern, scale: Double = 0.6, color: SIMD4<Double> = [0.6, 0.45, 0.3, 1]) -> MaterialResource {
@@ -456,7 +486,7 @@ final class TextureSetTests: XCTestCase {
         fails(scene, [], "Choose 1")
         fails(scene, [a], "same mesh")
         fails(scene, [a, b, c], "clear coat")
-        fails(scene, [a, b, d], "See-through")
+        fails(scene, [a, b, d], "transparency")
         XCTAssertNoThrow(try TextureSetMaker.combine([a, b], settings: settings(256), in: scene.doc))
         scene.doc.objects[a]?.locked = true
         fails(scene, [a, b], "ocked")

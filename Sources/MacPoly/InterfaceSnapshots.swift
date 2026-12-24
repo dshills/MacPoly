@@ -457,6 +457,19 @@ struct InterfacePicture {
         state.updateSelection { $0 = chosen }
     }
 
+    /// Clear coat, glass and a lock among the props.
+    private static func mixCoats(_ state: DocumentEditorState) async throws {
+        let ids = state.selection.selectedObjectIDs
+        for (i, name) in [(1, "Bronze Bowl"), (4, "Lacquered Vase"), (6, "Glass Bottle"), (8, "Locked Stand")] {
+            guard let slot = state.snapshot.objects[ids[i]]?.kind.meshData?.materialSlots.first ?? nil, var material = state.snapshot.materials[slot] else { return }
+            if i == 6 { material.alphaMode = .blend; material.transmissionFactor = 0.9 } else if i != 8 { material.clearcoatFactor = i == 1 ? 0.4 : 1 }
+            _ = state.commit(.updateMaterial(material: material))
+            _ = state.commit(.renameObject(objectID: ids[i], newName: name))
+            if i == 8 { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
+        }
+        state.updateSelection { $0.selectedObjectIDs = ids; $0.activeObjectID = ids.last }
+    }
+
     /// The props lie side by side, and only two of them belong together.
     private static func moveDetailAside(_ state: DocumentEditorState) async throws {
         state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
@@ -731,6 +744,7 @@ struct InterfacePicture {
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
+        textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },

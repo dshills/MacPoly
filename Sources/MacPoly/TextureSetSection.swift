@@ -92,6 +92,7 @@ struct TextureSetSection: View {
     @State private var set = TextureSetSettings()
     @State private var bake = DetailBakeSettings()
     @State private var packs: Bool?
+    @State private var misfits = [TextureSetMisfit]()
 
     enum Mode: String, CaseIterable { case combine, detail }
     private static let sizes = [512, 1024, 2048, 4096]
@@ -106,6 +107,24 @@ struct TextureSetSection: View {
         let ids = chosen, named = DetailPair.matching(ids.isEmpty ? nil : ids, in: editor.snapshot)
         guard named.isEmpty, ids.count > 1, let low = editor.selection.activeObjectID, ids.contains(low) else { return named }
         return [DetailPair(low: low, high: ids.filter { $0 != low })]
+    }
+
+    /// What the search for misfits depends on.
+    private struct Search: Equatable { let ids: [ObjectID], revision: UInt64 }
+
+    private func findMisfits(_ ids: [ObjectID]) async {
+        let snapshot = editor.snapshot
+        // Large meshes take a moment, so the panel does not wait for them.
+        let found = await Task.detached(priority: .userInitiated) { TextureSetMaker.misfits(ids, in: snapshot) }.value
+        if !Task.isCancelled { misfits = found }
+    }
+
+    private func leaveOut(_ misfits: [TextureSetMisfit]) {
+        let out = Set(misfits.map(\.id))
+        editor.updateSelection { selection in
+            selection.selectedObjectIDs.removeAll { out.contains($0) }
+            if let active = selection.activeObjectID, out.contains(active) { selection.activeObjectID = selection.selectedObjectIDs.last }
+        }
     }
 
     private func materials(_ ids: [ObjectID]) -> [MaterialResource] {
@@ -132,6 +151,7 @@ struct TextureSetSection: View {
                 }
             }
             .disabled(session.isRunning)
+            .task(id: Search(ids: mode == .combine ? chosen : [], revision: editor.snapshot.revision)) { await findMisfits(mode == .combine ? chosen : []) }
             running
             if !session.isRunning, let result = session.result, editor.snapshot.materials[result.materialID] != nil { made(result) }
         }
@@ -142,6 +162,8 @@ struct TextureSetSection: View {
     @ViewBuilder
     private var combine: some View {
         let ids = chosen, looks = materials(ids)
+        // The last search may be about objects that are not selected any more.
+        let misfits = misfits.filter { ids.contains($0.id) }
         if ids.isEmpty {
             StudioHint("Select the objects that should share one material. They keep their look, and a game draws them faster.")
         } else {
@@ -156,7 +178,7 @@ struct TextureSetSection: View {
                 .help("Copies with the same material use the same part of the image, which leaves more room for everything. Turn it off for baked light.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.share")
             let missing = TextureSetSettings.missingCopies(ids, in: editor.snapshot)
-            if !missing.isEmpty {
+            if !misfits.isEmpty { misfitList(misfits, of: ids.count) } else if !missing.isEmpty {
                 advice(missing.count == 1 ? "‘\(name(missing[0]))’ uses the same mesh as a selected object, so both have to join."
                                           : "\(missing.count) more objects use the same meshes as the selected ones, so all of them have to join.",
                        action: missing.count == 1 ? "Add It" : "Add \(missing.count) Copies", symbol: "plus.square.on.square",
@@ -171,8 +193,8 @@ struct TextureSetSection: View {
                     session.run(.combine(ids, settings), in: editor)
                 }
                 .buttonStyle(.studioPrimary)
-                .disabled(!missing.isEmpty)
-                .help(!missing.isEmpty ? "Add the missing copies first" : "Draws the shared images and a new UV map. The old materials stay in the project, and one Undo takes everything back.")
+                .disabled(!missing.isEmpty || !misfits.isEmpty)
+                .help(!misfits.isEmpty ? "Leave out what does not fit first" : !missing.isEmpty ? "Add the missing copies first" : "Draws the shared images and a new UV map. The old materials stay in the project, and one Undo takes everything back.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.make")
             }
         }
@@ -315,6 +337,36 @@ struct TextureSetSection: View {
     }
 
     // MARK: - Shared parts
+
+    /// Every object that does not fit, and why, with a button that takes them out of the selection.
+    private func misfitList(_ misfits: [TextureSetMisfit], of count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(misfits.count == count ? "None of these can join a set:" : misfits.count == 1 ? "1 object does not fit with the others:"
+                                                                          : "\(misfits.count) objects do not fit with the others:")
+                .font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(misfits.prefix(6), id: \.id) { misfit in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(misfit.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(misfit.reason).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
+                    }
+                    .font(.system(size: 11))
+                    .help("\(misfit.name): \(misfit.reason)")
+                }
+                if misfits.count > 6 { StudioHint("and \(misfits.count - 6) more") }
+            }
+            if misfits.count < count {
+                Button(misfits.count == 1 ? "Leave It Out" : "Leave Out \(misfits.count)", systemImage: "minus.square") { leaveOut(misfits) }
+                    .controlSize(.small)
+                    .help("Takes them out of the selection. The objects themselves stay as they are.")
+                    .accessibilityIdentifier("macpoly.materials.textureSet.leaveOut")
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
 
     /// Something to put right first, with the button that does it.
     private func advice(_ text: String, action: String, symbol: String, help: String, identifier: String, perform: @escaping () -> Void) -> some View {

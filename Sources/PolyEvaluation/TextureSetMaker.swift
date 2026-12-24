@@ -12,8 +12,11 @@ public enum TextureSetMaker {
                                progress: (Double) -> Void = { _ in }) throws -> TextureSetResult {
         try settings.validate()
         var notes = [String]()
+        // One obstacle is explained in full below. Several are named together, so nobody meets them one after the other.
+        let misfits = misfits(ids, in: snapshot)
+        if misfits.count > 1 { throw refusal(misfits) }
         let found = try TextureSetLayout.parts(ids, in: snapshot, moves: true)
-        try check(found, images: snapshot.images)
+        try check(found, moves: true, in: snapshot)
         let parts = try TextureSetLayout.arrange(found, settings: settings, shares: settings.sharesPlaces, in: snapshot, notes: &notes)
         progress(0.2)
         let library = SurfaceImages(snapshot.images)
@@ -50,7 +53,7 @@ public enum TextureSetMaker {
         set.sharesPlaces = false
         var parts = try TextureSetLayout.parts(pairs.map(\.low), in: snapshot, moves: settings.packs)
         let own = !settings.maps.isSuperset(of: [.color, .roughness, .metal, .glow, .normal, .occlusion])
-        if own { try check(parts, images: snapshot.images) }
+        if own { try check(parts, moves: settings.packs, in: snapshot) }
         var working = snapshot
         if settings.packs {
             parts = try TextureSetLayout.arrange(parts, settings: set, shares: false, in: snapshot, notes: &notes)
@@ -114,23 +117,16 @@ public enum TextureSetMaker {
     // MARK: - Checks
 
     /// Refuses materials that would look different afterwards, before any long work.
-    private static func check(_ parts: [TextureSetPart], images: [ImageID: ImageResource]) throws {
-        var first: (name: String, traits: [(name: String, value: [Double])])?, blends = Set<Bool>()
-        for part in parts {
-            for slot in part.slots {
-                var material = try SurfaceSource.check(part.materials[slot], images: images, purpose: "add it to the texture set", patterns: true)
-                if material.shaderGraph?.program != nil { material = try MaterialIR.compile(material: material).resolvedMaterial(from: material) }
-                if case .blend = material.alphaMode { blends.insert(true) } else { blends.insert(false) }
-                let traits = SurfaceLook.traits(material)
-                if let first, let differs = zip(first.traits, traits).first(where: { $0.value != $1.value }) {
-                    throw PolyCoreError.invalidOperation("‘\(first.name)’ and ‘\(material.name)’ have a different \(differs.0.name), which images cannot hold. Make it equal, or leave ‘\(part.name)’ out.")
-                }
-                if first == nil { first = (material.name, traits) }
+    private static func check(_ parts: [TextureSetPart], moves: Bool, in snapshot: DocumentSnapshot) throws {
+        let misfits = misfits(parts.flatMap(\.ids), moves: moves, in: snapshot)
+        guard !misfits.isEmpty else { return }
+        // A single broken material has advice of its own.
+        if misfits.count == 1 {
+            for part in parts {
+                for slot in part.slots { _ = try SurfaceSource.check(part.materials[slot], images: snapshot.images, purpose: "add it to the texture set", patterns: true) }
             }
         }
-        guard blends.count < 2 else {
-            throw PolyCoreError.invalidOperation("See-through and solid materials cannot share one material. Put the see-through objects in a set of their own.")
-        }
+        throw refusal(misfits)
     }
 
     // MARK: - Result

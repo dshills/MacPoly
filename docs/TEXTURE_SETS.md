@@ -26,7 +26,7 @@ Choose what to take from the detailed models: color, roughness, metal, glow, nor
 
 ## What cannot be combined
 
-MacPoly refuses these before it draws anything, and names the object or material:
+The panel lists every object that does not fit, with the reason, and **Leave Out** takes them out of the selection. The largest group that fits together stays. Tools and scripts get the same list as an error before anything is drawn. These do not fit:
 
 * Materials with a different clear coat, sheen, transmission, index of refraction, iridescence, subsurface, anisotropy or volume density. One material has one value for each.
 * See-through materials together with solid ones. Cut-out materials are fine, and different cutoffs are matched.
