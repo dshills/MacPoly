@@ -260,10 +260,11 @@ extension BlendRecord {
         try BlendLimits.check((0...12_000_000).contains(edges),"Unsupported edge count.")
         var flat: [UInt8]?, edgeByCorner: BlendBlock?
         var edgeFlags = [UInt32:[UInt8]]()
-        var creaseWeights = [Float]()
+        var edgeWeights = [String:[Float]]()
+        let bevelMark = UInt32(8) // not a mesh flag
         var pins = [String:[UInt8]]()
         let flags = ["sharp_edge": UInt32(PG_EDGE_SHARP.rawValue), "uv_seam": UInt32(PG_EDGE_SEAM.rawValue),
-                     "crease_edge": UInt32(PG_EDGE_CREASE.rawValue)]
+                     "crease_edge": UInt32(PG_EDGE_CREASE.rawValue), "bevel_weight_edge": bevelMark]
         for index in 0..<attributes.count {
             let item = try a.record(attributes,index)
             let nameBlock = try item.target("name"), label = try a.string(nameBlock.start,nameBlock.length)
@@ -276,24 +277,24 @@ extension BlendRecord {
             let array = try a.record(item.target("data"))
             if pin || label == "sharp_face" || flags[label] != nil {
                 let isFace = label == "sharp_face"
-                let crease = label == "crease_edge"
+                let weighted = label == "crease_edge" || label == "bevel_weight_edge"
                 let n = pin ? loops : (isFace ? faces : edges)
                 let single = array.layout.name == "AttributeSingle"
-                try BlendLimits.check(kind == (crease ? 5 : 0) && domain == (pin ? 3 : (isFace ? 2 : 1)) &&
+                try BlendLimits.check(kind == (weighted ? 5 : 0) && domain == (pin ? 3 : (isFace ? 2 : 1)) &&
                     (single || array.layout.name == "AttributeArray") && (!pin || pins.count < 8),
                     "Unexpected Blender mesh attribute \(label).")
                 let data = try array.target("data")
                 let count = single ? 1 : n
                 // Raw Blender blocks can include padding to a four-byte boundary.
-                let bytes = crease ? 4*count : count
+                let bytes = weighted ? 4*count : count
                 try BlendLimits.check(data.length >= bytes && data.length <= (bytes+3)/4*4)
                 var bits = [UInt8]()
                 bits.reserveCapacity(n)
                 for i in 0..<count {
-                    if crease {
+                    if weighted {
                         let value = try a.float(data.start+4*i)
-                        try BlendLimits.check((0...1).contains(value), "Expected an edge crease weight from 0 to 1.")
-                        creaseWeights.append(Float(value))
+                        try BlendLimits.check((0...1).contains(value), "Expected an edge \(label == "crease_edge" ? "crease" : "bevel") weight from 0 to 1.")
+                        edgeWeights[label, default: []].append(Float(value))
                         bits.append(value > 0 ? 1 : 0)
                     } else {
                         let value = try a.value(data.start+i,UInt8.self)
@@ -390,10 +391,10 @@ extension BlendRecord {
                                           "An edge mark did not resolve uniquely to the polygon cage.")
                 }
                 if !marked.isEmpty {
-                    if flag == UInt32(PG_EDGE_CREASE.rawValue) {
-                        let selected = bits.indices.filter { bits[$0] != 0 }
-                        mesh = try mesh.settingCreases(edgeIDs:selected.map { ids[$0] },
-                            weights:selected.map { creaseWeights.count == 1 ? creaseWeights[0] : creaseWeights[$0] })
+                    if flag == UInt32(PG_EDGE_CREASE.rawValue) || flag == bevelMark {
+                        let selected = bits.indices.filter { bits[$0] != 0 }, stored = edgeWeights[flag == bevelMark ? "bevel_weight_edge" : "crease_edge"] ?? []
+                        let weights = selected.map { stored.count == 1 ? stored[0] : stored[$0] }, edges = selected.map { ids[$0] }
+                        mesh = try flag == bevelMark ? mesh.settingBevelWeights(edgeIDs:edges,weights:weights) : mesh.settingCreases(edgeIDs:edges,weights:weights)
                     } else {
                         mesh = try mesh.setEdgeFlags(edgeIDs:marked.sorted(),setFlags:flag).get().mesh
                     }

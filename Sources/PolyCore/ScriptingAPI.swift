@@ -183,6 +183,14 @@ public enum ScriptingAPI {
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
         .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
               "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
+        .init("character.add", .edit, "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number skin:color hair:color top:color bottom:color shoes:color eyes:color "
+                  + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
+              returns: "id:id! skeletonID:id! clips:records! grip:record"),
+        .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.",
+              "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
+        .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
+              "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -216,7 +224,7 @@ public enum ScriptingAPI {
     private static let axis = "axis:" + choice(Axis3D.self)
 
     static let meshOperations: [Variant] = [
-        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer"),
+        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer profile:number corner:" + choice(MeshBevelCorner.self)),
         .init("bridge", on: "edge", "Joins two open borders with new faces.", "twist:integer cuts:integer"),
         .init("clearSeam", on: "edge", "Removes seam marks."),
         .init("clearSharp", on: "edge", "Removes sharp marks."),
@@ -249,11 +257,12 @@ public enum ScriptingAPI {
         .init("uvProject", on: "face", "Projects texture coordinates onto faces.", "method:planar|box|cylindrical scale:number " + axis),
         .init("uvUnwrap", on: "all", "Unwraps texture coordinates.", "angleDegrees:number textureSize:integer paddingPixels:integer"),
         .init("weld", on: "vertex", "Merges points that are close together.", "distance:number")
-    ]
+    ] + MeshTool.allCases.map(Variant.init)
 
     static let modifiers: [Variant] = [
         .init("array", "Repeats the object.", "count:integer offset:vector3 rotationDegrees:vector3 scale:vector3"),
-        .init("bevel", "Rounds edges.", "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number"),
+        .init("bevel", "Rounds edges or corners.",
+              "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number points:flag profile:number corner:\(choice(MeshBevelCorner.self)) earlierCorners:flag"),
         .init("boolean", "Adds, cuts out or keeps the overlap with another object.", "targetObject:id! booleanOp:union|difference|intersection"),
         .init("curve", "Bends the object along a curve.", "targetObject:id! \(axis) curveOffset:number rollDegrees:number stretch:flag"),
         .init("curveArray", "Repeats the object along a curve.",

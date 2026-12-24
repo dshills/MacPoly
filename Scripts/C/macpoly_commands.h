@@ -27,6 +27,8 @@ enum {
 typedef struct {
     double width;
     mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
 } mp_bevel_settings;
 /* Rounds or cuts off edges. */
 void mp_bevel(mp_object object, mp_parts parts, mp_bevel_settings settings);
@@ -196,6 +198,98 @@ typedef struct {
 /* Merges points that are close together. */
 void mp_weld(mp_object object, mp_parts parts, mp_weld_settings settings);
 
+typedef struct {
+    mp_number width; /* optional */
+    mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, optional */
+} mp_bevel_vertices_settings;
+/* Cut the points off, or round them. */
+void mp_bevel_vertices(mp_object object, mp_parts parts, mp_bevel_vertices_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+    mp_integer direction; /* optional */
+    mp_flag fill; /* optional */
+} mp_rip_settings;
+/* Tear the surface open along the edges, or at the points. */
+void mp_rip(mp_object object, mp_parts parts, mp_rip_settings settings);
+
+/* Shrink each connected group of edges or faces to one point. */
+void mp_collapse(mp_object object, mp_parts parts);
+
+typedef struct {
+    mp_flag whole; /* optional */
+} mp_delete_loop_settings;
+/* Remove edge loops and join the faces on both sides. */
+void mp_delete_loop(mp_object object, mp_parts parts, mp_delete_loop_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    mp_flag keep_borders; /* optional */
+} mp_dissolve_flat_settings;
+/* Remove edges and points where the surface is nearly flat. */
+void mp_dissolve_flat(mp_object object, mp_parts parts, mp_dissolve_flat_settings settings);
+
+typedef struct {
+    mp_number face_angle; /* optional */
+    mp_number shape_angle; /* optional */
+    mp_flag compare_uvs; /* optional */
+    mp_flag compare_colors; /* optional */
+    mp_flag compare_seams; /* optional */
+    mp_flag compare_sharp; /* optional */
+    mp_flag compare_materials; /* optional */
+} mp_triangles_to_quads_settings;
+/* Pair adjoining triangles into quads. */
+void mp_triangles_to_quads(mp_object object, mp_parts parts, mp_triangles_to_quads_settings settings);
+
+typedef struct {
+    mp_integer levels; /* optional */
+} mp_reduce_subdivision_settings;
+/* Undo even subdivision to get a coarser mesh. */
+void mp_reduce_subdivision(mp_object object, mp_parts parts, mp_reduce_subdivision_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+} mp_push_pull_settings;
+/* Move the selection the same distance away from its center, or toward it. */
+void mp_push_pull(mp_object object, mp_parts parts, mp_push_pull_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    const char *axis; /* x, y, z, optional */
+    const char *across; /* x, y, z, optional */
+} mp_shear_settings;
+/* Slant the selection along one axis. */
+void mp_shear(mp_object object, mp_parts parts, mp_shear_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+} mp_offset_edge_loops_settings;
+/* Add an edge loop on both sides of the edges. */
+void mp_offset_edge_loops(mp_object object, mp_parts parts, mp_offset_edge_loops_settings settings);
+
+typedef struct {
+    mp_number thickness; /* optional */
+} mp_solidify_faces_settings;
+/* Turn the faces into a panel with thickness. */
+void mp_solidify_faces(mp_object object, mp_parts parts, mp_solidify_faces_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+    mp_number thickness; /* optional */
+} mp_wireframe_faces_settings;
+/* Turn the faces into bars along their edges. */
+void mp_wireframe_faces(mp_object object, mp_parts parts, mp_wireframe_faces_settings settings);
+
+typedef struct {
+    const char *keep; /* cut, combine, subtract, keep overlap, optional */
+    mp_flag within; /* optional */
+    mp_flag separate; /* optional */
+} mp_intersect_settings;
+/* Cut the faces where they cross the rest of the mesh, or join the two. */
+void mp_intersect(mp_object object, mp_parts parts, mp_intersect_settings settings);
+
 /* Modifiers. Settings that are left out use the values MacPoly starts with. */
 
 typedef struct {
@@ -210,10 +304,14 @@ mp_modifier mp_add_array(mp_object object, mp_array_modifier settings);
 typedef struct {
     mp_number width; /* optional */
     mp_integer segments; /* optional */
-    const char *filter; /* all, angle, sharp, optional */
+    const char *filter; /* all, angle, sharp, weight, optional */
     mp_number angle_degrees; /* optional */
+    mp_flag points; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
+    mp_flag earlier_corners; /* optional */
 } mp_bevel_modifier;
-/* Rounds edges. */
+/* Rounds edges or corners. */
 mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings);
 
 typedef struct {
@@ -778,6 +876,64 @@ typedef struct {
 } mp_rig_drive_shape_fields;
 /* Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
 void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *name;
+    const char *build; /* hero, tall, small, stocky, realistic, optional */
+    mp_number height; /* optional */
+    mp_number head; /* optional */
+    mp_number legs; /* optional */
+    mp_number width; /* optional */
+    mp_color skin; /* optional */
+    mp_color hair; /* optional */
+    mp_color top; /* optional */
+    mp_color bottom; /* optional */
+    mp_color shoes; /* optional */
+    mp_color eyes; /* optional */
+    mp_vector translation; /* optional */
+    mp_number turn_degrees; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+} mp_character_add_fields;
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_add_result;
+/* Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *name; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_moves_fields;
+typedef struct {
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_moves_result;
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *clip_id; /* optional */
+    mp_number speed; /* optional */
+} mp_motion_check_fields;
+typedef struct {
+    const mp_json *clips;
+} mp_motion_check_result;
+/* Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
 
 typedef struct {
     mp_integer offset; /* optional */

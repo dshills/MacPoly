@@ -516,7 +516,7 @@ public final class SceneEvaluator: Sendable {
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
             diagnostics.append(diagnostic)
-            let camera = Self.resolveActiveCamera(snapshot: snapshot, pose: pose, worldMatrices: [:],
+            let camera = Self.resolveActiveCamera(snapshot: snapshot, clipID: clipID, tick: tick, pose: pose, worldMatrices: [:],
                 cameraOverride: cameraOverride, cameraObjectID: nil, aspectRatio: effectiveAspect)
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
@@ -530,9 +530,11 @@ public final class SceneEvaluator: Sendable {
 
         var hasBlockingErrors = animResult.hasErrors
 
-        // 2. Resolve active camera (editor override, explicit cameraObjectID, renderSettings active camera, or fallback)
+        // 2. Resolve active camera (editor override, explicit cameraObjectID, marker camera, renderSettings active camera, or fallback)
         let activeCamera = Self.resolveActiveCamera(
             snapshot: snapshot,
+            clipID: clipID,
+            tick: tick,
             pose: pose,
             worldMatrices: worldMatrices,
             cameraOverride: cameraOverride,
@@ -1709,6 +1711,8 @@ public final class SceneEvaluator: Sendable {
 
     private static func resolveActiveCamera(
         snapshot: DocumentSnapshot,
+        clipID: ClipID?,
+        tick: Int64,
         pose: EvaluatedPose,
         worldMatrices: [ObjectID: simd_double4x4],
         cameraOverride: CameraOverride?,
@@ -1725,7 +1729,7 @@ public final class SceneEvaluator: Sendable {
                snapshot.objects[explicit]?.kind.cameraData != nil {
                 return explicit
             }
-            if let active = snapshot.renderSettings.activeCameraID, snapshot.belongsToSelectedScene(active),
+            if let active = snapshot.shotCamera(clipID: clipID, tick: tick), snapshot.belongsToSelectedScene(active),
                snapshot.objects[active]?.kind.cameraData != nil {
                 return active
             }

@@ -632,6 +632,88 @@ func (s *Scene) RigDriveShape(fields RigDriveShapeFields) error {
 	return s.Command("rig.driveShape", fields, nil)
 }
 
+// CharacterAddFields are the fields of character.add.
+type CharacterAddFields struct {
+	ID          string   `json:"id"`
+	SkeletonID  string   `json:"skeletonID"`
+	Name        string   `json:"name"`
+	Build       *string  `json:"build,omitempty"` // hero, tall, small, stocky, realistic
+	Height      *float64 `json:"height,omitempty"`
+	Head        *float64 `json:"head,omitempty"`
+	Legs        *float64 `json:"legs,omitempty"`
+	Width       *float64 `json:"width,omitempty"`
+	Skin        *Color   `json:"skin,omitempty"`
+	Hair        *Color   `json:"hair,omitempty"`
+	Top         *Color   `json:"top,omitempty"`
+	Bottom      *Color   `json:"bottom,omitempty"`
+	Shoes       *Color   `json:"shoes,omitempty"`
+	Eyes        *Color   `json:"eyes,omitempty"`
+	Translation *Vector  `json:"translation,omitempty"`
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	Moves       []string `json:"moves,omitempty"`
+	Style       *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed       *float64 `json:"speed,omitempty"`
+	Fps         *int     `json:"fps,omitempty"`
+}
+
+// CharacterAddResult is what character.add returns.
+type CharacterAddResult struct {
+	ID         string           `json:"id"`
+	SkeletonID string           `json:"skeletonID"`
+	Clips      []map[string]any `json:"clips"`
+	Grip       map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterAdd: Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
+	var result CharacterAddResult
+	err := s.Command("character.add", fields, &result)
+	return result, err
+}
+
+// CharacterMovesFields are the fields of character.moves.
+type CharacterMovesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Name       *string  `json:"name,omitempty"`
+	Moves      []string `json:"moves,omitempty"`
+	Style      *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterMovesResult is what character.moves returns.
+type CharacterMovesResult struct {
+	Clips []map[string]any `json:"clips"`
+	Grip  map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
+	var result CharacterMovesResult
+	err := s.Command("character.moves", fields, &result)
+	return result, err
+}
+
+// MotionCheckFields are the fields of motion.check.
+type MotionCheckFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	Speed      *float64 `json:"speed,omitempty"`
+}
+
+// MotionCheckResult is what motion.check returns.
+type MotionCheckResult struct {
+	Clips []map[string]any `json:"clips"`
+}
+
+// MotionCheck: Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error) {
+	var result MotionCheckResult
+	err := s.Command("motion.check", fields, &result)
+	return result, err
+}
+
 // MaterialsListFields are the fields of materials.list.
 type MaterialsListFields struct {
 	Offset *int `json:"offset,omitempty"`
@@ -1332,8 +1414,10 @@ type NamedModifier struct {
 
 // BevelSettings are for Mesh.Bevel.
 type BevelSettings struct {
-	Width    float64 `json:"width"`
-	Segments *int    `json:"segments,omitempty"`
+	Width    float64  `json:"width"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat, point
 }
 
 // Bevel: Rounds or cuts off edges.
@@ -1604,6 +1688,148 @@ func (m Mesh) Weld(parts Parts, settings WeldSettings) error {
 	return m.edit(parts, "weld", settings)
 }
 
+// BevelVerticesSettings are for Mesh.BevelVertices.
+type BevelVerticesSettings struct {
+	Width    *float64 `json:"width,omitempty"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat
+}
+
+// BevelVertices: Cut the points off, or round them.
+func (m Mesh) BevelVertices(parts Parts, settings BevelVerticesSettings) error {
+	return m.edit(parts, "bevelVertices", settings)
+}
+
+// RipSettings are for Mesh.Rip.
+type RipSettings struct {
+	Distance  *float64 `json:"distance,omitempty"`
+	Direction *int     `json:"direction,omitempty"`
+	Fill      *bool    `json:"fill,omitempty"`
+}
+
+// Rip: Tear the surface open along the edges, or at the points.
+func (m Mesh) Rip(parts Parts, settings RipSettings) error {
+	return m.edit(parts, "rip", settings)
+}
+
+// Collapse: Shrink each connected group of edges or faces to one point.
+func (m Mesh) Collapse(parts Parts) error {
+	return m.edit(parts, "collapse", nil)
+}
+
+// DeleteLoopSettings are for Mesh.DeleteLoop.
+type DeleteLoopSettings struct {
+	Whole *bool `json:"whole,omitempty"`
+}
+
+// DeleteLoop: Remove edge loops and join the faces on both sides.
+func (m Mesh) DeleteLoop(parts Parts, settings DeleteLoopSettings) error {
+	return m.edit(parts, "deleteLoop", settings)
+}
+
+// DissolveFlatSettings are for Mesh.DissolveFlat.
+type DissolveFlatSettings struct {
+	Angle       *float64 `json:"angle,omitempty"`
+	KeepBorders *bool    `json:"keepBorders,omitempty"`
+}
+
+// DissolveFlat: Remove edges and points where the surface is nearly flat.
+func (m Mesh) DissolveFlat(parts Parts, settings DissolveFlatSettings) error {
+	return m.edit(parts, "dissolveFlat", settings)
+}
+
+// TrianglesToQuadsSettings are for Mesh.TrianglesToQuads.
+type TrianglesToQuadsSettings struct {
+	FaceAngle        *float64 `json:"faceAngle,omitempty"`
+	ShapeAngle       *float64 `json:"shapeAngle,omitempty"`
+	CompareUVs       *bool    `json:"compareUVs,omitempty"`
+	CompareColors    *bool    `json:"compareColors,omitempty"`
+	CompareSeams     *bool    `json:"compareSeams,omitempty"`
+	CompareSharp     *bool    `json:"compareSharp,omitempty"`
+	CompareMaterials *bool    `json:"compareMaterials,omitempty"`
+}
+
+// TrianglesToQuads: Pair adjoining triangles into quads.
+func (m Mesh) TrianglesToQuads(parts Parts, settings TrianglesToQuadsSettings) error {
+	return m.edit(parts, "trianglesToQuads", settings)
+}
+
+// ReduceSubdivisionSettings are for Mesh.ReduceSubdivision.
+type ReduceSubdivisionSettings struct {
+	Levels *int `json:"levels,omitempty"`
+}
+
+// ReduceSubdivision: Undo even subdivision to get a coarser mesh.
+func (m Mesh) ReduceSubdivision(parts Parts, settings ReduceSubdivisionSettings) error {
+	return m.edit(parts, "reduceSubdivision", settings)
+}
+
+// PushPullSettings are for Mesh.PushPull.
+type PushPullSettings struct {
+	Distance *float64 `json:"distance,omitempty"`
+}
+
+// PushPull: Move the selection the same distance away from its center, or toward it.
+func (m Mesh) PushPull(parts Parts, settings PushPullSettings) error {
+	return m.edit(parts, "pushPull", settings)
+}
+
+// ShearSettings are for Mesh.Shear.
+type ShearSettings struct {
+	Angle  *float64 `json:"angle,omitempty"`
+	Axis   *string  `json:"axis,omitempty"`   // x, y, z
+	Across *string  `json:"across,omitempty"` // x, y, z
+}
+
+// Shear: Slant the selection along one axis.
+func (m Mesh) Shear(parts Parts, settings ShearSettings) error {
+	return m.edit(parts, "shear", settings)
+}
+
+// OffsetEdgeLoopsSettings are for Mesh.OffsetEdgeLoops.
+type OffsetEdgeLoopsSettings struct {
+	Width *float64 `json:"width,omitempty"`
+}
+
+// OffsetEdgeLoops: Add an edge loop on both sides of the edges.
+func (m Mesh) OffsetEdgeLoops(parts Parts, settings OffsetEdgeLoopsSettings) error {
+	return m.edit(parts, "offsetEdgeLoops", settings)
+}
+
+// SolidifyFacesSettings are for Mesh.SolidifyFaces.
+type SolidifyFacesSettings struct {
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+// SolidifyFaces: Turn the faces into a panel with thickness.
+func (m Mesh) SolidifyFaces(parts Parts, settings SolidifyFacesSettings) error {
+	return m.edit(parts, "solidifyFaces", settings)
+}
+
+// WireframeFacesSettings are for Mesh.WireframeFaces.
+type WireframeFacesSettings struct {
+	Width     *float64 `json:"width,omitempty"`
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+// WireframeFaces: Turn the faces into bars along their edges.
+func (m Mesh) WireframeFaces(parts Parts, settings WireframeFacesSettings) error {
+	return m.edit(parts, "wireframeFaces", settings)
+}
+
+// IntersectSettings are for Mesh.Intersect.
+type IntersectSettings struct {
+	Keep     *string `json:"keep,omitempty"` // cut, combine, subtract, keep overlap
+	Within   *bool   `json:"within,omitempty"`
+	Separate *bool   `json:"separate,omitempty"`
+}
+
+// Intersect: Cut the faces where they cross the rest of the mesh, or join the two.
+func (m Mesh) Intersect(parts Parts, settings IntersectSettings) error {
+	return m.edit(parts, "intersect", settings)
+}
+
 // ArrayModifier is for Object.AddArray. Settings that are left out use the values MacPoly starts with.
 type ArrayModifier struct {
 	Count           *int    `json:"count,omitempty"`
@@ -1619,13 +1845,17 @@ func (o Object) AddArray(settings ArrayModifier) (Modifier, error) {
 
 // BevelModifier is for Object.AddBevel. Settings that are left out use the values MacPoly starts with.
 type BevelModifier struct {
-	Width        *float64 `json:"width,omitempty"`
-	Segments     *int     `json:"segments,omitempty"`
-	Filter       *string  `json:"filter,omitempty"` // all, angle, sharp
-	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
+	Width          *float64 `json:"width,omitempty"`
+	Segments       *int     `json:"segments,omitempty"`
+	Filter         *string  `json:"filter,omitempty"` // all, angle, sharp, weight
+	AngleDegrees   *float64 `json:"angleDegrees,omitempty"`
+	Points         *bool    `json:"points,omitempty"`
+	Profile        *float64 `json:"profile,omitempty"`
+	Corner         *string  `json:"corner,omitempty"` // smooth, flat, point
+	EarlierCorners *bool    `json:"earlierCorners,omitempty"`
 }
 
-// AddBevel adds a modifier after the others. Rounds edges.
+// AddBevel adds a modifier after the others. Rounds edges or corners.
 func (o Object) AddBevel(settings BevelModifier) (Modifier, error) {
 	return o.addModifier("bevel", settings)
 }

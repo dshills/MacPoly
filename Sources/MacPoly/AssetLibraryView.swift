@@ -52,8 +52,7 @@ struct AssetLibraryView: View {
     private func close() { chrome.panel = nil }
 
     private func matches(_ text: String...) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        return query.isEmpty || text.contains { $0.localizedCaseInsensitiveContains(query) }
+        text.joined(separator: " ").hasWords(of: search)
     }
 
     var body: some View {

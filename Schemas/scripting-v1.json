@@ -2113,6 +2113,420 @@
       "summary" : "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "build",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "hero",
+            "tall",
+            "small",
+            "stocky",
+            "realistic"
+          ]
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "head",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "legs",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "skin",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "hair",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "top",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "bottom",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "shoes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "eyes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "turnDegrees",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bottom" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "build" : {
+            "enum" : [
+              "hero",
+              "tall",
+              "small",
+              "stocky",
+              "realistic"
+            ],
+            "type" : "string"
+          },
+          "eyes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "fps" : {
+            "type" : "integer"
+          },
+          "hair" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "head" : {
+            "type" : "number"
+          },
+          "height" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "legs" : {
+            "type" : "number"
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "shoes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skin" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          },
+          "top" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "turnDegrees" : {
+            "type" : "number"
+          },
+          "width" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fps" : {
+            "type" : "integer"
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.moves",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "motion.check",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -3291,6 +3705,21 @@
           "name" : "segments",
           "required" : false,
           "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
         }
       ],
       "summary" : "Rounds or cuts off edges."
@@ -3723,6 +4152,263 @@
         }
       ],
       "summary" : "Merges points that are close together."
+    },
+    {
+      "name" : "bevelVertices",
+      "on" : "vertex",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "segments",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat"
+          ]
+        }
+      ],
+      "summary" : "Cut the points off, or round them."
+    },
+    {
+      "name" : "rip",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "fill",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Tear the surface open along the edges, or at the points."
+    },
+    {
+      "name" : "collapse",
+      "on" : "any",
+      "settings" : [
+
+      ],
+      "summary" : "Shrink each connected group of edges or faces to one point."
+    },
+    {
+      "name" : "deleteLoop",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "whole",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edge loops and join the faces on both sides."
+    },
+    {
+      "name" : "dissolveFlat",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "keepBorders",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edges and points where the surface is nearly flat."
+    },
+    {
+      "name" : "trianglesToQuads",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "faceAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shapeAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "compareUVs",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareColors",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSeams",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSharp",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareMaterials",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Pair adjoining triangles into quads."
+    },
+    {
+      "name" : "reduceSubdivision",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "levels",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Undo even subdivision to get a coarser mesh."
+    },
+    {
+      "name" : "pushPull",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Move the selection the same distance away from its center, or toward it."
+    },
+    {
+      "name" : "shear",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "across",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      ],
+      "summary" : "Slant the selection along one axis."
+    },
+    {
+      "name" : "offsetEdgeLoops",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Add an edge loop on both sides of the edges."
+    },
+    {
+      "name" : "solidifyFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into a panel with thickness."
+    },
+    {
+      "name" : "wireframeFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into bars along their edges."
+    },
+    {
+      "name" : "intersect",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "keep",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "cut",
+            "combine",
+            "subtract",
+            "keep overlap"
+          ]
+        },
+        {
+          "name" : "within",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "separate",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Cut the faces where they cross the rest of the mesh, or join the two."
     }
   ],
   "model" : {
@@ -4477,6 +5163,8 @@
     ],
     "plain" : [
       "capabilities",
+      "character.add",
+      "character.moves",
       "graph.clear",
       "graph.get",
       "graph.mute",
@@ -4487,6 +5175,7 @@
       "mesh.positions",
       "mesh.removeLayer",
       "mesh.setLayer",
+      "motion.check",
       "physics.refine",
       "property.get",
       "property.set",
@@ -4560,16 +5249,42 @@
           "values" : [
             "all",
             "angle",
-            "sharp"
+            "sharp",
+            "weight"
           ]
         },
         {
           "name" : "angleDegrees",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "points",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
+        },
+        {
+          "name" : "earlierCorners",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Rounds edges."
+      "summary" : "Rounds edges or corners."
     },
     {
       "name" : "boolean",

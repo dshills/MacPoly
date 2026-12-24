@@ -177,6 +177,18 @@ class Commands:
         """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
         return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
 
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+
+    def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
+        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
+        return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
+
+    def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
+        """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
+        return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})
@@ -270,9 +282,9 @@ class MeshOperations:
              vertices: Sequence[int] | None, target: str | None) -> dict:
         raise NotImplementedError
 
-    def bevel(self, width: float, *, segments: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Rounds or cuts off edges."""
-        return self.edit('bevel', {"width": width, "segments": segments}, None, edges, None, target)
+        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target)
 
     def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Joins two open borders with new faces."""
@@ -402,6 +414,58 @@ class MeshOperations:
         """Merges points that are close together."""
         return self.edit('weld', {"distance": distance}, None, None, vertices, target)
 
+    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Cut the points off, or round them."""
+        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target)
+
+    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Tear the surface open along the edges, or at the points."""
+        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target)
+
+    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Shrink each connected group of edges or faces to one point."""
+        return self.edit('collapse', {}, faces, edges, vertices, target)
+
+    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Remove edge loops and join the faces on both sides."""
+        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target)
+
+    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Remove edges and points where the surface is nearly flat."""
+        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target)
+
+    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Pair adjoining triangles into quads."""
+        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target)
+
+    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Undo even subdivision to get a coarser mesh."""
+        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target)
+
+    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Move the selection the same distance away from its center, or toward it."""
+        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target)
+
+    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Slant the selection along one axis."""
+        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target)
+
+    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Add an edge loop on both sides of the edges."""
+        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target)
+
+    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turn the faces into a panel with thickness."""
+        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target)
+
+    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turn the faces into bars along their edges."""
+        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target)
+
+    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Cut the faces where they cross the rest of the mesh, or join the two."""
+        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target)
+
 
 class ModifierKinds:
     """Adds modifiers. Settings that are left out use the values MacPoly starts with."""
@@ -413,9 +477,9 @@ class ModifierKinds:
         """Repeats the object."""
         return self.add('array', {"count": count, "offset": offset, "rotationDegrees": rotation_degrees, "scale": scale}, name)
 
-    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp"] | None = None, angle_degrees: float | None = None, name: str | None = None) -> Any:
-        """Rounds edges."""
-        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees}, name)
+    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, angle_degrees: float | None = None, points: bool | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, earlier_corners: bool | None = None, name: str | None = None) -> Any:
+        """Rounds edges or corners."""
+        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees, "points": points, "profile": profile, "corner": corner, "earlierCorners": earlier_corners}, name)
 
     def boolean(self, target_object: str, *, boolean_op: Literal["union", "difference", "intersection"] | None = None, name: str | None = None) -> Any:
         """Adds, cuts out or keeps the overlap with another object."""
