@@ -6,7 +6,7 @@
 //			if err != nil {
 //				return err
 //			}
-//			return post.Edit(macpoly.All, macpoly.Bevel{Width: 0.02})
+//			return post.Mesh().Bevel(macpoly.All, macpoly.BevelSettings{Width: 0.02})
 //		}, macpoly.EditDocument, macpoly.EditMesh)
 //	}
 //
