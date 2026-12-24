@@ -262,7 +262,7 @@ final class PolyMCPTests: XCTestCase {
 
     func testMCPProtocolHandshakeResourcesPromptsAndErrors() async throws {
         let host = InMemoryMCPDocumentHost()
-        let server = MacPolyMCPServer(host: host)
+        let server = MacPolyMCPServer(host: host, listsAllTools: true)
 
         // initialize
         let initRespRaw = try await sendRPC(server: server, id: 1, method: "initialize", params: .object([

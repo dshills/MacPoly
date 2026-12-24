@@ -42,6 +42,8 @@ extension MCPToolRegistry {
     )
 
     func handleSurface(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        // Some clients send null for a setting they leave out.
+        let args = args.filter { !$0.value.isNull }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         guard let action = args["action"]?.stringValue.flatMap(SurfaceAction.init(rawValue:)) else {
             throw invalid("'action' must be one of \(SurfaceAction.allCases.map(\.rawValue).joined(separator: ", ")).")

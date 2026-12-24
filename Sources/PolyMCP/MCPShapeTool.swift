@@ -21,6 +21,8 @@ extension MCPToolRegistry {
     }()
 
     func handleShape(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        // Some clients send null for a setting they leave out.
+        let args = args.filter { !$0.value.isNull }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let snapshot = await host.readSnapshot(), current = await host.readSelection()
         guard let name = args["object"]?.stringValue else { throw invalid("Give 'object', the name or UUID of a mesh object.") }

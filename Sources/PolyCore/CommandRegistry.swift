@@ -369,6 +369,29 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.register(CommandDescriptor(
+            id: "asset.add",
+            title: "Add to Library",
+            category: "Library",
+            tooltip: "Keep the selected object with its picture, so you can use it in all your projects.",
+            scope: .global,
+            menuPath: "Edit > Add to Library"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            return ctx.selection.activeObjectID == nil && ctx.selection.selectedObjectIDs.isEmpty
+                ? .disabled(reason: "Select the object you want to keep.") : .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "asset.browse",
+            title: "Browse My Assets",
+            category: "Library",
+            tooltip: "Open the Library with your own models, materials and worlds from all your projects.",
+            scope: .global,
+            menuPath: "Edit > Browse My Assets"
+        )) { $0.workspace == .render ? .disabled(reason: "Leave the Render stage first.") : .enabled }
+
+        reg.register(CommandDescriptor(
             id: "edit.moveToCollection",
             title: "Move to Collection",
             category: "Edit",
