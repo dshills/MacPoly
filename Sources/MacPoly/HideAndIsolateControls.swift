@@ -1,5 +1,6 @@
 import AppKit
 import PolyCore
+import PolyEvaluation
 import simd
 import SwiftUI
 
