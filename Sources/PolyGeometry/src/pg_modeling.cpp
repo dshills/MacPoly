@@ -4734,8 +4734,14 @@ PGStatus pg_mesh_split_edges(
             newFaces.push_back(std::move(fs));
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true));
+        if (mesh->layers) {
+            // Faces and corners keep their order. Only points and edges are doubled.
+            std::vector<uint32_t> source;
+            for (const auto& f : mesh->faces) for (uint32_t k = 0; k < f.cornerCount; ++k) source.push_back(f.cornerStart + k);
+            transferMapLayers(*mesh, *candidate, source);
+        }
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

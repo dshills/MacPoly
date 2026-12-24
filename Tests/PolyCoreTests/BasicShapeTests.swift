@@ -58,6 +58,22 @@ final class BasicShapeTests: XCTestCase {
         XCTAssertEqual(plain.faces.filter { $0.flags & 1 == 0 }.count, 2)
     }
 
+    func testSplittingAndTriangulatingKeepEveryLayerAndEdgeMark() throws {
+        let plain = try PrimitiveKind.plane(segX: 3, segZ: 3).makeMesh(id: MeshID()), inner = plain.edges.filter { edge in
+            [edge.v0, edge.v1].allSatisfy { let p = plain.findVertex(id: $0)!.position; return abs(p.x) < 0.9 && abs(p.z) < 0.9 }
+        }.map(\.id)
+        let uv = (0..<plain.cornerCount).map { SIMD2(Float($0), 1) }, colors = (0..<plain.cornerCount).map { SIMD4(Float($0) / 100, 0, 0, 1) }
+        let mesh = try plain.settingCreases(edgeIDs: inner, weights: Array(repeating: 0.4, count: inner.count))
+            .addingUVLayer(name: "Second", coordinates: uv).addingColorLayer(name: "Paint", colors: colors)
+        for made in [try mesh.splitEdges(edgeIDs: inner).get().mesh, try mesh.commitTriangulate().get().mesh] {
+            XCTAssertTrue(made.validate().isValid)
+            XCTAssertEqual(made.uvLayers.count, 2)
+            XCTAssertEqual(made.colorLayers.count, 1)
+            XCTAssertGreaterThanOrEqual(made.edges.filter { made.edgeSummary([$0.id], world: matrix_identity_double4x4)!.creases.upperBound > 0.39 }.count, inner.count)
+        }
+        XCTAssertGreaterThan(try mesh.splitEdges(edgeIDs: inner).get().mesh.vertexCount, mesh.vertexCount)
+    }
+
     func testWrongSettingsAreRefusedWithAReason() {
         let wrong: [(PrimitiveKind, [String: Double])] = [
             (.cube(), ["radius": 1]), (.circle(), ["segments": 2]), (.circle(), ["segments": 4.5]), (.geoSphere(), ["divisions": 0]), (.cube(), ["width": -1]), (.cube(), ["width": .nan])

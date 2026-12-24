@@ -52,6 +52,25 @@ New edges should run exactly where the two cubes cross. No face should be missin
 
 **Bevel edges** (Command-B, or **Bevel** in the rail): select one edge of the plain cube and drag. In the inspector, move **Profile** from 0 to 1. The edge should go from hollow, through straight (0.25) and round (0.5), to square. Then select all edges and try **Corner**: Smooth, Flat and Point. The corners should stay closed each time.
 
+**Delete Loop**, **Wireframe Faces** and the choices of Intersect:
+
+| Tool | On | Select | Do | Should happen |
+| --- | --- | --- | --- | --- |
+| Delete Loop | divided | one edge of the line across the top | Return | The whole line around the cube is gone and the surface stays closed |
+| Wireframe Faces | divided | everything | drag right | The faces become bars, and the bars get wider |
+| Intersect | two joined cubes, see above | the six faces of one cube | set **Keep** to Combine, then Subtract, then Keep Overlap | One closed shape each time: both, the first without the second, only the shared part |
+
+## Shapes and exact edges
+
+| Do | Should happen |
+| --- | --- |
+| Open **Add** and click **Geo Sphere** | A ball in a calm color stands on the ground and is selected |
+| In the inspector, open **Shape** and set Detail to `1` | The ball has 20 flat triangles. Command-Z once brings the round one back |
+| Add a **Tube**, look inside, then tick **Closed Ends** | The inside is visible, then both ends are closed |
+| Press Tab, move one point, press Tab again | **Shape** is gone from the inspector. Undo brings it back |
+| On the plain cube, select two edges on opposite sides and type Length `1` under **Selected Edges** | Both edges are 1 m long and stay centered |
+| Add a **Bevel** modifier, set More > Where to **Weighted Edges**, then type Bevel Weight `100` for one edge and `30` for another | The first gets a wide bevel, the second a narrow one, the others none |
+
 ## As a first-time user
 
 | Do | Should happen |

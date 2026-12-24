@@ -293,7 +293,7 @@ extension BlendRecord {
                 for i in 0..<count {
                     if weighted {
                         let value = try a.float(data.start+4*i)
-                        try BlendLimits.check((0...1).contains(value), "Expected an edge weight from 0 to 1.")
+                        try BlendLimits.check((0...1).contains(value), "Expected an edge \(label == "crease_edge" ? "crease" : "bevel") weight from 0 to 1.")
                         edgeWeights[label, default: []].append(Float(value))
                         bits.append(value > 0 ? 1 : 0)
                     } else {
