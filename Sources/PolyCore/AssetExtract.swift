@@ -78,6 +78,14 @@ public struct AssetExtract: Sendable {
     }
 }
 
+extension DocumentSnapshot {
+    /// Constraints, keys or drivers decide where this object is.
+    func movesByItself(_ id: ObjectID) -> Bool {
+        objects[id]?.constraints.isEmpty == false || hasTransformAnimationTracks(for: id)
+            || propertyAnimation.map { $0.curves.contains { $0.target.owner == id.rawValue } || $0.drivers.contains { $0.target.owner == id.rawValue } } == true
+    }
+}
+
 private extension DocumentSnapshot {
     func family(of ids: Set<ObjectID>) -> Set<ObjectID> {
         let children = Dictionary(grouping: objects.values.filter { $0.parentID != nil }, by: { $0.parentID! })
@@ -93,7 +101,7 @@ private extension DocumentSnapshot {
     /// Returns the single object at the top. An empty holds the rest when there would be several.
     mutating func take(objects wanted: Set<ObjectID>, tops: Set<ObjectID>, name: String, wrapper: ObjectID, from source: DocumentSnapshot,
                        collection: (SceneObject) -> CollectionID) throws -> ObjectID {
-        var waiting = wanted.sorted(), wantedMaterials = Set<MaterialID>()
+        var waiting = wanted.sorted(), wantedMaterials = Set<MaterialID>(), read = Set<CollectionID>()
         while let id = waiting.popLast() {
             guard objects[id] == nil else { continue }
             guard var object = source.objects[id] else { throw LibraryError("“\(name)” depends on an object that is missing.") }
@@ -119,6 +127,21 @@ private extension DocumentSnapshot {
             for reference in references {
                 waiting += reference.all(ObjectID.self).filter { $0 != id && source.objects[$0] != nil }
                 wantedMaterials.formUnion(reference.all(MaterialID.self))
+                // Node graphs can read all members of a collection.
+                for id in reference.all(CollectionID.self) where collections[id] == nil {
+                    guard source.collections[id] != nil else { continue }
+                    let family = Set(source.collections.keys.filter { source.isCollection($0, inside: id) })
+                    read.formUnion(family)
+                    for member in family where collections[member] == nil {
+                        guard var node = source.collections[member] else { continue }
+                        if node.parentID.map({ !family.contains($0) && collections[$0] == nil }) ?? true { node.parentID = rootCollectionID }
+                        node.objectIDs = []
+                        node.childCollectionIDs = node.childCollectionIDs.filter(family.contains)
+                        collections[member] = node
+                        if let parent = node.parentID, collections[parent]?.childCollectionIDs.contains(member) == false { collections[parent]?.childCollectionIDs.append(member) }
+                    }
+                    waiting += source.objects.values.filter { family.contains($0.collectionID) }.map(\.id)
+                }
                 for mesh in reference.all(MeshID.self) where meshes[mesh] == nil {
                     meshes[mesh] = source.meshes[mesh]
                     meshNames[mesh] = source.meshNames[mesh]
@@ -127,6 +150,9 @@ private extension DocumentSnapshot {
                 }
                 try take(images: Set(reference.all(ImageID.self)), from: source)
             }
+        }
+        for id in objects.keys {
+            if let home = source.objects[id]?.collectionID, read.contains(home) { objects[id]?.collectionID = home }
         }
         try take(materials: wantedMaterials, from: source)
         objectOrder = source.objectOrder.filter { objects[$0] != nil }
@@ -138,10 +164,7 @@ private extension DocumentSnapshot {
             else { objects[id]?.transform.translation = SIMD3(world.columns.3.x, world.columns.3.y, world.columns.3.z) }
         }
         // Its own keys, drivers or constraints would undo the place an animated model gets.
-        let moving = roots.contains { id in
-            objects[id]?.constraints.isEmpty == false || source.hasTransformAnimationTracks(for: id)
-                || source.propertyAnimation.map { $0.curves.contains { $0.target.owner == id.rawValue } || $0.drivers.contains { $0.target.owner == id.rawValue } } == true
-        }
+        let moving = roots.contains(where: source.movesByItself)
         let top: ObjectID
         if roots.count == 1, tops == [roots[0]], !moving {
             top = roots[0]
