@@ -29,16 +29,17 @@ public struct MadeMove: Sendable {
 
 public extension DocumentSnapshot {
     /// Adds a figure with bones, weights, colors and ready moves in one undo step. It stands on the floor at `place` and faces +Z, turned by `turn` degrees.
-    func characterCommand(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0,
+    func characterCommand(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), skeletonID: SkeletonID = SkeletonID(), at place: SIMD3<Double> = .zero, turn: Double = 0,
                           moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw PolyCoreError.invalidOperation("Give the character a name.") }
         guard !objects.values.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
             throw PolyCoreError.invalidOperation("An object is already named “\(name)”. Choose another name.")
         }
+        guard objects[objectID] == nil, skeletons[skeletonID] == nil else { throw PolyCoreError.invalidOperation("This ID is already in use.") }
         guard place.isFinite, turn.isFinite else { throw PolyCoreError.invalidOperation("Give finite numbers for the place and the turn.") }
         let spot = Transform(translation: place, rotation: Quatd(axis: [0, 1, 0], angleDegrees: turn))
-        let made = try body.make(name: "\(name) Rig"), rig = made.skeleton.placed(by: spot)
+        let made = try body.make(name: "\(name) Rig"), rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
         for part in made.slots {
@@ -48,7 +49,7 @@ public extension DocumentSnapshot {
             slots.append(material.id)
         }
         let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
-        commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: made.binding)]
+        commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {
             let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
@@ -120,6 +121,10 @@ public extension CharacterBody.Part {
 }
 
 extension SkeletonResource {
+    func copy(id: SkeletonID) -> SkeletonResource {
+        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring)
+    }
+
     /// The same armature standing somewhere else.
     func placed(by spot: Transform) -> SkeletonResource {
         var result = self

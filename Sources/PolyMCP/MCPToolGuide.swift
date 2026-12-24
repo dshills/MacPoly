@@ -84,6 +84,9 @@ enum MCPToolGuide {
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
+        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_moves": ["idle", "walk", "run", "jump", "attack", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
+        "motion_check": ["sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
@@ -174,6 +177,9 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
         case "game_asset_palette": return "Sharing one color palette"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"

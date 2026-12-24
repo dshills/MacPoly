@@ -10,6 +10,20 @@ public extension AutomationServices {
         }, matchIK: { rig, ik, weight, scene in
             try SkinningEvaluator.matchIK(rig, constraintID: ik, weight: weight,
                 objectWorldMatrices: scene.objects.keys.reduce(into: [:]) { $0[$1] = scene.worldMatrix(objectID: $1) }, curves: scene.rigCurves)
+        }, checkMotion: { rig, only, speed, scene in
+            guard let armature = scene.skeletons[rig] else { return [] }
+            return try MotionCheck.clips(of: armature, in: scene).filter { only == nil || $0.id == only }.map { clip in
+                let check = try MotionCheck(clip, of: rig, in: scene, speed: speed, cancelled: { Task.isCancelled })
+                var item: [String: Any] = ["clipID": clip.id.uuidString, "name": clip.name, "ok": check.findings.isEmpty, "loops": check.loops, "seconds": check.seconds, "travel": check.travel]
+                item["speed"] = check.speed
+                item["slide"] = check.slide
+                item["findings"] = check.findings.map { finding in
+                    var entry: [String: Any] = ["problem": finding.problem.rawValue, "message": finding.message, "fix": finding.fix]
+                    entry["frame"] = finding.frame
+                    return entry
+                }
+                return item
+            }
         }, images: images)
     }
 }
