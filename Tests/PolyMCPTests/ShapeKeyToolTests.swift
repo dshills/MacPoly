@@ -3,7 +3,10 @@ import XCTest
 @testable import PolyMCP
 
 final class ShapeKeyToolTests: XCTestCase {
-    func testAnAgentMakesMirrorsAndAnimatesASmile() async throws {
+    func testAnAgentMakesMirrorsAndAnimatesASmile() async throws { try await makeASmile(sendsNulls: false) }
+    func testAnAgentMaySendNullForWhatItLeavesOut() async throws { try await makeASmile(sendsNulls: true) }
+
+    private func makeASmile(sendsNulls: Bool) async throws {
         var doc = DocumentSnapshot.makeEmpty()
         let mesh = MeshHandle.cube(size: [2, 2, 2])
         doc.meshes[mesh.meshID] = mesh
@@ -15,7 +18,11 @@ final class ShapeKeyToolTests: XCTestCase {
         doc.clips[clip.id] = clip
         let host = InMemoryMCPDocumentHost(initialSnapshot: doc), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         func call(_ name: String, _ args: [String: JSONValue], fails: Bool = false, line: UInt = #line) async -> JSONValue {
-            let response = await registry.callTool(name: name, arguments: args.merging(["object": .string("Head")]) { a, _ in a })
+            var args = args.merging(["object": .string("Head")]) { a, _ in a }
+            if sendsNulls, let settings = MCPToolRegistry.shapeKeySchemas.first(where: { $0.name == name })?.inputSchema["properties"]?.objectValue {
+                for setting in settings.keys where args[setting] == nil { args[setting] = .null }
+            }
+            let response = await registry.callTool(name: name, arguments: args)
             XCTAssertEqual(response.isError, fails, "\(response.content)", line: line)
             guard case .text(let text) = response.content.first else { return .null }
             return (try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))) ?? .null
@@ -34,12 +41,16 @@ final class ShapeKeyToolTests: XCTestCase {
         let added = await call("face_slider_edit", ["action": .string("add")])
         let slider = try XCTUnwrap(added["sliders"]?.arrayValue?.first?["name"])
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(1), "clip": .string("Main"), "frame": .int(12)])
+        _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(0.5)])
+        _ = await call("face_slider_edit", ["action": .string("rename"), "slider": slider, "name": .string("Grin")])
+        let grin = await call("shape_key_edit", ["shapeKey": left, "action": .string("range"), "minimum": .double(-1)])
+        XCTAssertEqual(grin["shapeKeys"]?.arrayValue?.first?["maximum"]?.doubleValue, 2, "What is left out stays as it is.")
         // Mistakes change nothing and say what to do.
         let before = await host.readSnapshot().revision
         _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("mirror"), "amount": .double(1)], fails: true)
         _ = await call("shape_key_edit", ["shapeKey": .string("Frown"), "action": .string("mirror")], fails: true)
         _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("explode")], fails: true)
-        _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(-1)], fails: true)
+        _ = await call("face_slider_edit", ["action": .string("move"), "slider": .string("Grin"), "y": .double(-1)], fails: true)
         let after = await host.readSnapshot()
         XCTAssertEqual(after.revision, before)
         XCTAssertEqual(after.meshes[mesh.meshID]?.vertices.map(\.position.y), mesh.vertices.map(\.position.y))
