@@ -29,6 +29,11 @@ struct BevelModifierControls: View {
             number("Profile", shape.profile, in: 0...1, id: "profile", shown: { $0 }) { value in set { $0.profile = value } }
                 .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
                 .disabled(segments < 2)
+            if shape.earlierCorners {
+                Button("Use Rounder Corners") { change(.bevel(width: width, segments: segments, filter: filter, angleDegrees: angle, shape: .init())) }
+                    .help("This bevel comes from an earlier project and keeps the corners it had there.")
+                    .accessibilityIdentifier("macpoly.modifier.bevel.rounder")
+            }
             DisclosureGroup(isExpanded: $showsMore) {
                 VStack(alignment: .leading, spacing: 6) {
                     Picker("Where", selection: Binding(get: { filter }, set: { set(filter: $0) })) {

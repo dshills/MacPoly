@@ -52,7 +52,7 @@ final class BevelModifierShapeTests: XCTestCase {
     func testPlainBevelKeepsItsOldResult() throws {
         let cube = MeshHandle.cube()
         let old = try cube.applyBevel(width: 0.1, segments: 3, filter: .all, angleDegrees: 30).get().mesh
-        XCTAssertEqual(try bevel(cube, .bevel(width: 0.1, segments: 3, filter: .all, angleDegrees: 30)).contentHashData, old.contentHashData)
+        XCTAssertEqual(try bevel(cube, .bevel(width: 0.1, segments: 3, filter: .all, angleDegrees: 30, shape: .earlier)).contentHashData, old.contentHashData)
     }
 
     func testStackEvaluatesShapesAndRefusesBadOnes() throws {

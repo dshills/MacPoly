@@ -262,7 +262,7 @@ public struct ModifierStackEvaluator: Sendable {
                 feedInt64(Int64(segments))
                 feedTag(filter.rawValue)
                 feedDouble(angleDegrees)
-                if shape != BevelShape() {
+                if shape != .earlier {
                     feedTag("shape")
                     feedBool(shape.points)
                     feedDouble(shape.profile)
