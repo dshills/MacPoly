@@ -17,9 +17,11 @@ enum ShatterWeight {
 
     static func mass(volume: Double) -> Double { simd_clamp(volume * density, range.lowerBound, range.upperBound) }
 
-    /// See `ShatterGroup.sizeFactor`. A blow grows with the height of what lands and with its density.
+    /// See `ShatterGroup.sizeFactor`. What a bond feels when something lands grows with the size and the density. Balls,
+    /// cups, blocks and statues from 0.1 to 3 m were dropped from their own height, or a metre, and set down at 0.1 m/s.
+    /// With this number the usual strength lies between the two for all of them.
     static func sizeFactor(mass: Double, volume: Double) -> Double {
-        simd_clamp(mass / (volume * density) * cbrt(volume), ShatterGroup.sizeFactorRange.lowerBound, ShatterGroup.sizeFactorRange.upperBound)
+        simd_clamp(mass / (volume * density) * cbrt(volume) * 6, ShatterGroup.sizeFactorRange.lowerBound, ShatterGroup.sizeFactorRange.upperBound)
     }
 }
 

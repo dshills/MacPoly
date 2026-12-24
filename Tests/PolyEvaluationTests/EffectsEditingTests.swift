@@ -397,9 +397,12 @@ final class EffectsEditingTests: XCTestCase {
     }
 
     /// One setting has to feel the same on a cup and on a statue. Both are dropped from their own height or a metre.
-    func testACupAndAStatueBreakWhenDroppedAndHoldWhenSetDown() async throws {
-        for (name, size) in [("cup", 0.1), ("statue", 3.0)] {
-            let mesh = MeshHandle.cylinder(radius: size * (name == "cup" ? 0.4 : 0.18), height: size)
+    func testSmallAndLargeThingsBreakWhenDroppedAndHoldWhenSetDown() async throws {
+        let shapes: [(String, (Double) -> MeshHandle)] = [
+            ("cup", { .cylinder(radius: $0 * 0.4, height: $0) }), ("statue", { .cylinder(radius: $0 * 0.18, height: $0) }),
+            ("ball", { .uvSphere(radius: $0 / 2, segments: 32, rings: 16) }), ("block", { .cube(size: [$0, $0, $0]) })]
+        for (shape, make) in shapes { for size in [0.1, 3.0] {
+            let mesh = make(size), name = "\(shape) of \(size) m"
             var physics = ObjectPhysics()
             let (dropped, broken) = try await shattered(mesh, physics, at: [0, size / 2 + max(size, 1), 0])
             XCTAssertEqual(broken.strength, ShatterGroup.defaultStrength)
@@ -407,7 +410,7 @@ final class EffectsEditingTests: XCTestCase {
             physics.velocity = [0, -0.1, 0]
             let (set, whole) = try await shattered(mesh, physics, at: [0, size / 2 + 0.002, 0])
             XCTAssertEqual(try Motion(bake: PhysicsRun.bake(set), group: whole).lumps(48, within: 0.02 * size), 1, "\(name) set down")
-        }
+        } }
     }
 
     func testTheMassComesFromTheSizeUnlessTheObjectHasOne() async throws {

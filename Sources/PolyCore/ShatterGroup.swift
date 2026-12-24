@@ -35,10 +35,10 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     /// The object that was shattered. It is hidden, and may have been deleted since.
     public var original: ObjectID
     public var bonds: [Bond]
-    /// The pull that a bond withstands, in N/m². A bond breaks at `strength × area`.
+    /// The pull that a bond withstands, in N/m². A bond breaks at `strength × sizeFactor × area`.
     public var strength: Double
     /// How much more the bonds withstand because the object is large, or heavy for its size. It keeps one strength true for a
-    /// cup and for a statue. Nil counts as 1, a block of stone one metre high.
+    /// cup and for a statue. About 1 for a brick. Nil counts as 1.
     public var sizeFactor: Double?
     /// The original as it was, to put it back together. `DocumentCommand.shatter` fills it in. Nil when nobody noted it.
     public var before: Before?
@@ -62,7 +62,7 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     /// For all groups of a document together.
     public static let maximumBonds = 100_000
     public static let strengthRange = 0.0...1e12
-    /// Carries an object of a few metres. A block one metre high already presses on its foot with about 10,000 N/m².
+    /// With its size factor an object stays whole when it is set down, and breaks when it drops from its own height.
     public static let defaultStrength = 100_000.0
 
     static func validate(_ groups: [Self], in snapshot: DocumentSnapshot) throws {

@@ -16,7 +16,7 @@ public struct ShatterSettings: Hashable, Sendable {
     public var insideMaterial: MaterialID?
     /// Holds the pieces together until something hits them.
     public var holds: Bool
-    /// N/m². See `ShatterGroup.strength`. A block a metre high presses on its foot with about 10,000.
+    /// N/m². See `ShatterGroup.strength`.
     public var strength: Double
     /// Kilograms of all pieces together. Nil keeps a mass that someone gave the object, or else weighs it by its size.
     public var mass: Double?
