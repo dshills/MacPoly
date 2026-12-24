@@ -99,6 +99,7 @@ public final class ViewportMTKView: MTKView {
                 self.scheduleViewportDiagnostics()
             }
         }
+        renderer.onTraceStarted = { [weak self] in self?.scheduleViewportDiagnostics() }
         editorState.onRetryTracing = { [weak self] in self?.renderer.retryTracing() }
         editorState.onRequestViewportRedraw = { [weak self] in
             self?.syncRendererFromState()
