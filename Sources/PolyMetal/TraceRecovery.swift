@@ -1,0 +1,100 @@
+import Foundation
+import Metal
+import os
+
+/// Lets one picture survive resets of the graphics processor. Each failed step is done again from data that is known to be good.
+/// The number of attempts is limited, so a scene that always fails ends with a clear message.
+final class TraceRecovery {
+    /// Attempts in a row without any progress.
+    static let limitInARow = 5
+    /// Attempts for one picture. A long picture may meet several resets, but each one also stops every other app for a moment.
+    static let limitPerPicture = 20
+
+    private(set) var total = 0
+    private var inARow = 0
+    private let wait: (TimeInterval) -> Void
+
+    init(wait: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) { self.wait = wait }
+
+    /// Verified work was finished, so the next failure starts a new row.
+    func progress() { inARow = 0 }
+
+    /// Runs one step until it succeeds. The step must write only to data it starts afresh.
+    func run<T>(cancelled: () -> Bool, _ step: () throws -> T) throws -> T {
+        while true {
+            guard !cancelled() else { throw CancellationError() }
+            do { return try step() } catch let failure as TraceBatchFailure { try pause(after: failure, cancelled: cancelled) }
+        }
+    }
+
+    /// Returns when the work may be done again. Throws the failure itself when repeating cannot help.
+    func pause(after failure: TraceBatchFailure, cancelled: () -> Bool) throws {
+        guard !cancelled() else { throw CancellationError() }
+        guard failure.isReset else { throw failure }
+        guard inARow < Self.limitInARow, total < Self.limitPerPicture else {
+            throw TraceBatchFailure(cause: nil, message: """
+                The graphics processor was reset again and again, so this picture could not be finished (\(total + 1) resets). \
+                Try again later. If it keeps happening, restart this Mac. Details: \(failure.message)
+                """)
+        }
+        inARow += 1
+        total += 1
+        let seconds = 0.25 * pow(2, Double(inARow - 1))
+        Logger(subsystem: "com.macpoly", category: "Render")
+            .warning("Graphics reset \(self.total) in this picture. Repeating the lost work in \(seconds) s")
+        // Short slices, so that a cancel does not wait for the end of the pause.
+        for _ in 0..<Int((seconds / 0.05).rounded()) {
+            guard !cancelled() else { throw CancellationError() }
+            wait(0.05)
+        }
+        guard !cancelled() else { throw CancellationError() }
+    }
+}
+
+extension TraceBatchFailure {
+    /// The work was lost in a reset: it hung, it was a victim of other work, or it was refused because of an earlier reset.
+    /// Metal reports a refusal with the code for revoked access. Only its text tells the two apart.
+    var isReset: Bool {
+        if isTransient { return true }
+        guard let cause, cause.domain == MTLCommandBufferErrorDomain, cause.code == MTLCommandBufferError.accessRevoked.rawValue else { return false }
+        return cause.localizedDescription.contains("SubmissionsIgnored")
+    }
+}
+
+/// The last verified state of a picture that is still being traced.
+final class TraceCheckpoint {
+    private let live: [any MTLTexture]
+    private var saved: [any MTLTexture] = []
+    /// Samples in the saved state. Zero means that nothing was saved, and sample 0 overwrites whatever is there.
+    private(set) var samples = 0
+
+    init(of live: [any MTLTexture]) { self.live = live }
+
+    /// Makes room for the copy when it is first needed. Without enough memory the picture goes on without copies, and a reset costs more.
+    func prepare(device: any MTLDevice) -> Bool {
+        guard saved.isEmpty else { return true }
+        let copies = live.compactMap { texture -> (any MTLTexture)? in
+            let shape = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: texture.pixelFormat, width: texture.width,
+                                                                 height: texture.height, mipmapped: false)
+            shape.storageMode = .private
+            let copy = device.makeTexture(descriptor: shape)
+            copy?.label = "MacPoly.PT.Checkpoint"
+            return copy
+        }
+        guard copies.count == live.count else { return false }
+        saved = copies
+        return true
+    }
+
+    /// Call only after all work on the live textures has completed. `submit` waits for the copy and throws if it failed.
+    /// A failed save leaves the live state good and the saved one broken, so repeat the save and do not restore.
+    func save(samples count: Int, submit: ((any MTLBlitCommandEncoder) -> Void) throws -> Void) throws {
+        try submit { blit in for (from, to) in zip(self.live, self.saved) { blit.copy(from: from, to: to) } }
+        samples = count
+    }
+
+    func restore(submit: ((any MTLBlitCommandEncoder) -> Void) throws -> Void) throws {
+        guard samples > 0 else { return }
+        try submit { blit in for (from, to) in zip(self.saved, self.live) { blit.copy(from: from, to: to) } }
+    }
+}

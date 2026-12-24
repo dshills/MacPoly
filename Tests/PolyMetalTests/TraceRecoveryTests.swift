@@ -1,0 +1,176 @@
+import Foundation
+import Metal
+import os
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+/// Resets are only simulated: a buffer does its work and is then reported as lost.
+final class TraceRecoveryTests: XCTestCase {
+    private static func error(_ code: MTLCommandBufferError.Code, _ text: String = "Caused GPU Hang Error") -> NSError {
+        NSError(domain: MTLCommandBufferErrorDomain, code: Int(code.rawValue), userInfo: [NSLocalizedDescriptionKey: text])
+    }
+    private static let hang = error(.timeout)
+    private static let victim = error(.internal, "Discarded (victim of GPU error/recovery) (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)")
+    private static let ignored = error(.accessRevoked,
+        "Ignored (for causing prior/excessive GPU errors) (00000004:kIOGPUCommandBufferCallbackErrorSubmissionsIgnored)")
+
+    /// Fails the given finished buffers, counted per kind of label from 1.
+    private final class Faults {
+        var plan: [String: [Int: NSError]]
+        var always: [String: NSError] = [:]
+        private(set) var seen: [String: Int] = [:]
+        private(set) var hits = 0
+        init(_ plan: [String: [Int: NSError]] = [:]) { self.plan = plan }
+
+        func judge(_ label: String) -> NSError? {
+            let kind = String(label.split(separator: ".").prefix(3).last ?? "")
+            seen[kind, default: 0] += 1
+            let error = always[kind] ?? plan[kind]?[seen[kind]!]
+            hits += error == nil ? 0 : 1
+            return error
+        }
+    }
+
+    private func tracer(_ faults: Faults, waits: OSAllocatedUnfairLock<Double> = .init(initialState: 0)) throws -> MetalPathTracer {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        tracer.simulatedFailure = faults.judge
+        tracer.recoveryWait = { seconds in waits.withLock { $0 += seconds } }
+        return tracer
+    }
+
+    private func packet() -> RenderPacket {
+        SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 97.0 / 73)
+    }
+    /// More samples than the adaptive limit of 16, so that a wrong running mean would also change which pixels stop.
+    private let settings = PathTracerSettings(samplesPerPixel: 24, maxBounces: 3, enableDenoiser: true, enableAOVExport: true)
+
+    private func render(_ tracer: MetalPathTracer, budget: Int = 97 * 13, cancelled: @escaping @Sendable () -> Bool = { false }) throws -> PathTraceOutput {
+        try tracer.renderRows(packet: packet(), width: 97, height: 73, settings: settings, pixelBudget: budget, isCancelled: cancelled)
+    }
+
+    private func assertSame(_ a: PathTraceOutput, _ b: PathTraceOutput, _ name: String, line: UInt = #line) throws {
+        XCTAssertTrue(a.rgba8SRGBBytes == b.rgba8SRGBBytes, name, line: line)
+        let x = try XCTUnwrap(a.aovs), y = try XCTUnwrap(b.aovs)
+        XCTAssertTrue(x.linearHDRTIFF == y.linearHDRTIFF && x.albedoPNG == y.albedoPNG && x.normalPNG == y.normalPNG && x.depthPNG == y.depthPNG,
+                      name, line: line)
+    }
+
+    func testAPictureIsTheSameAfterResetsInEveryStep() throws {
+        let clean = Faults(), quiet = try tracer(clean)
+        quiet.checkpointInterval = .infinity
+        let expected = try render(quiet)
+        XCTAssertEqual(clean.seen["Batch"], 24 * 6)
+        XCTAssertNil(clean.seen["Checkpoint"])
+
+        // The interval decides how much is traced again: everything, or only the samples since the last copy.
+        for interval in [TimeInterval.infinity, 0] {
+            for (name, plan) in [
+                ("first batch", ["Batch": [1: Self.hang]]),
+                ("middle of a sample", ["Batch": [64: Self.hang]]),
+                ("last batch", ["Batch": [144: Self.victim]]),
+                ("again while repeating", ["Batch": [100: Self.hang, 101: Self.victim, 103: Self.ignored]]),
+                ("structure builds", ["BuildBLAS": [1: Self.hang], "BuildTLAS": [1: Self.victim, 2: Self.hang]]),
+                ("filter", ["DenoiseAndResolve": [1: Self.hang, 2: Self.victim]]),
+            ] {
+                let faults = Faults(plan), waits = OSAllocatedUnfairLock(initialState: 0.0)
+                let tracer = try tracer(faults, waits: waits)
+                tracer.checkpointInterval = interval
+                try assertSame(render(tracer), expected, "\(name), \(interval)")
+                XCTAssertEqual(faults.hits, plan.values.map(\.count).reduce(0, +), "Every planned reset happened: \(name)")
+                XCTAssertGreaterThanOrEqual(waits.withLock { $0 }, 0.249)
+                if interval == 0, name == "middle of a sample" {
+                    XCTAssertLessThan(faults.seen["Batch"]!, 24 * 6 + 12, "Only the last sample is traced again.")
+                }
+            }
+        }
+        // Reset 1 hits the copy itself. Then a batch is lost, and the way back is lost too.
+        let faults = Faults(["Checkpoint": [2: Self.hang, 7: Self.victim], "Batch": [33: Self.hang]])
+        let copying = try tracer(faults)
+        copying.checkpointInterval = 0
+        try assertSame(render(copying), expected, "copies")
+        XCTAssertEqual(faults.hits, 3)
+    }
+
+    func testAPictureThatAlwaysFailsEndsWithAClearMessage() throws {
+        for kind in ["Batch", "BuildBLAS", "BuildTLAS", "DenoiseAndResolve"] {
+            let faults = Faults(), waits = OSAllocatedUnfairLock(initialState: 0.0)
+            faults.always[kind] = Self.hang
+            let tracer = try tracer(faults, waits: waits)
+            XCTAssertThrowsError(try render(tracer, budget: 97 * 73)) {
+                XCTAssertTrue($0.localizedDescription.contains("reset again and again"), "\($0)")
+                XCTAssertTrue($0.localizedDescription.contains("Caused GPU Hang"), "\($0)")
+            }
+            XCTAssertEqual(waits.withLock { $0 }, 7.75, accuracy: 0.01, kind)
+            if kind != "Batch" { XCTAssertEqual(faults.seen[kind], TraceRecovery.limitInARow + 1) }
+        }
+        // Not a reset, so nothing is repeated.
+        for code in [MTLCommandBufferError.Code.pageFault, .outOfMemory, .invalidResource, .accessRevoked, .notPermitted] {
+            let faults = Faults(["BuildTLAS": [1: Self.error(code, "Denied")]]), waits = OSAllocatedUnfairLock(initialState: 0.0)
+            XCTAssertThrowsError(try render(tracer(faults, waits: waits)))
+            XCTAssertEqual(faults.seen["BuildTLAS"], 1)
+            XCTAssertEqual(waits.withLock { $0 }, 0)
+        }
+    }
+
+    func testProgressStartsANewRowButNotANewPicture() throws {
+        let recovery = TraceRecovery(wait: { _ in }), lost = TraceBatchFailure(cause: Self.hang, message: "hang")
+        for _ in 0..<TraceRecovery.limitPerPicture {
+            try recovery.pause(after: lost, cancelled: { false })
+            recovery.progress()
+        }
+        XCTAssertThrowsError(try recovery.pause(after: lost, cancelled: { false })) { XCTAssertTrue($0.localizedDescription.contains("21 resets")) }
+        let stuck = TraceRecovery(wait: { _ in })
+        for _ in 0..<TraceRecovery.limitInARow { try stuck.pause(after: lost, cancelled: { false }) }
+        XCTAssertThrowsError(try stuck.pause(after: lost, cancelled: { false }))
+    }
+
+    func testCancelDuringThePauseStartsNothingNew() throws {
+        for kind in ["Batch", "BuildBLAS", "BuildTLAS", "DenoiseAndResolve"] {
+            let stopped = OSAllocatedUnfairLock(initialState: false), slices = OSAllocatedUnfairLock(initialState: 0)
+            let faults = Faults([kind: [1: Self.hang]])
+            let tracer = try tracer(faults)
+            tracer.recoveryWait = { _ in
+                slices.withLock { $0 += 1 }
+                stopped.withLock { $0 = true }
+            }
+            XCTAssertThrowsError(try render(tracer, cancelled: { stopped.withLock { $0 } })) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+            XCTAssertEqual(slices.withLock { $0 }, 1, "The pause ends at the cancel.")
+            // Two batches may have been on their way when the first was lost.
+            XCTAssertLessThanOrEqual(faults.seen[kind]!, kind == "Batch" ? 2 : 1)
+        }
+    }
+
+    func testTilesWithPassesAreTheSameAfterResets() throws {
+        let plan = PathTraceTilePlan(width: 61, height: 33, tileSize: 40, overscan: 3)
+        func tiles(_ faults: Faults) throws -> ([PathTraceTile], Int) {
+            var tiles = [PathTraceTile]()
+            let metrics = try tracer(faults).renderTiles(packet: packet(), settings: settings, plan: plan) { tiles.append($0) }
+            return (tiles, metrics.retriedTiles)
+        }
+        let clean = Faults(), (expected, none) = try tiles(clean)
+        XCTAssertEqual(none, 0)
+        XCTAssertGreaterThan(expected.count, 1)
+        let checks = try XCTUnwrap(clean.seen["PrimaryVisibility"], "The visibility check must run.")
+        for (name, faults, retried) in [
+            // The status word of the check counts its buffers, so one that ran twice would show as a mismatch.
+            ("batch and check", Faults(["Batch": [3: Self.hang], "PrimaryVisibility": [1: Self.victim, checks + 1: Self.hang]]), 2),
+            ("filter", Faults(["DenoiseAndResolve": [2: Self.ignored]]), 0),
+            ("structures", Faults(["BuildBLAS": [1: Self.hang], "BuildTLAS": [1: Self.hang]]), 0),
+        ] {
+            let planned = faults.plan.values.map(\.count).reduce(0, +)
+            let (actual, count) = try tiles(faults)
+            XCTAssertEqual(faults.hits, planned, name)
+            XCTAssertEqual(actual.count, expected.count, name)
+            if retried > 0 { XCTAssertGreaterThan(count, 0, name) }
+            for (a, b) in zip(actual, expected) {
+                XCTAssertTrue(a.x == b.x && a.y == b.y && a.beauty == b.beauty && a.albedo == b.albedo && a.normal == b.normal
+                              && a.depth == b.depth && a.rgba8 == b.rgba8 && a.passes == b.passes, "\(name) at \(a.x), \(a.y)")
+            }
+        }
+    }
+}
