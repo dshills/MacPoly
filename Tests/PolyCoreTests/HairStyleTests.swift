@@ -43,6 +43,28 @@ final class HairStyleTests: XCTestCase {
         }
     }
 
+    func testCardsLeaveHardlyAnyPaintedScalpBare() throws {
+        for (build, detail, most) in [(CharacterBody.Build.hero, CharacterBody.Detail.lowPoly, 0.03), (.realistic, .medium, 0.01)] {
+            let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+            let scene = try run(empty.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: hero, moves: .init(moves: [.idle])).command, empty), head = try scene.hairHead(of: hero)
+            let data = try XCTUnwrap(scene.objects[hero]?.kind.meshData), body = try mesh(hero, scene), skin = try body.makeSurfaceIndex().get()
+            let slot = try XCTUnwrap(data.materialSlots.firstIndex { $0.flatMap { scene.materials[$0]?.name } == "Hero Hair" }), painted = Set(body.faces.filter { $0.materialSlot == UInt32(slot) }.map(\.id))
+            // Looks at the painted scalp from all around.
+            let looks = (0..<48).flatMap { i in (0..<28).map { j in HairHead.way(Double(i) / 48 * 2 * .pi, (Double(j) * 5 - 60) * .pi / 180) } }.compactMap { way -> (from: SIMD3<Double>, to: SIMD3<Double>, far: Double)? in
+                let from = head.place.transformPoint(way * 3), to = -simd_normalize(head.place.transformDirection(way))
+                guard let hit = skin.raycast(origin: from, direction: to), painted.contains(hit.faceID) else { return nil }
+                return (from, to, simd_distance(from, hit.point))
+            }
+            XCTAssertGreaterThan(looks.count, 500)
+            for cut in HairStyle.Cut.allCases {
+                let hair = try HairStyle(cut, finish: .cards).make(on: head).mesh.makeSurfaceIndex().get()
+                let bare = looks.count { look in hair.raycast(origin: look.from, direction: look.to).map { simd_distance(look.from, $0.point) > look.far } ?? true }
+                // Before the shell under the cards followed the head, this was 3 to 9 percent on the simple head.
+                XCTAssertLessThanOrEqual(Double(bare) / Double(looks.count), most, "\(cut) on \(build)")
+            }
+        }
+    }
+
     func testRaisedBrowsStayFreeUnderAFringe() throws {
         for (build, detail) in [(CharacterBody.Build.hero, CharacterBody.Detail.lowPoly), (.realistic, .medium)] {
             let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()

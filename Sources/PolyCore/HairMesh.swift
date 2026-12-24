@@ -84,17 +84,45 @@ struct HairMesh {
     }
 
     /// A shell from the crown to the hairline. It slopes into the skin along an uneven edge, which the roots of the hair cover.
-    mutating func addCap(on head: HairHead, above line: (Double) -> Double, gap: Double, turns: Int = 14, rings: Int = 4, uneven: Double = 3.5, slot: UInt32 = 0) {
-        let crown = add([0, head.radius([0, 1, 0]) + gap, 0], out: [0, 1, 0])
-        var before: [Int] = []
-        for ring in 1...(rings + 1) {
-            let row = (0..<turns).map { k -> Int in
+    /// `showsStrands` repeats the painted strands around the head, for cards that let the shell show between them.
+    mutating func addCap(on head: HairHead, above line: (Double) -> Double, gap: Double, turns: Int = 14, rings: Int = 4, uneven: Double = 3.5, slot: UInt32 = 0, showsStrands: Bool = false) {
+        /// Every other piece is mirrored, so that no seam shows.
+        func marks(_ k: Int) -> (Float, Float) {
+            guard showsStrands else { return (Float(k) / Float(turns), Float(k + 1) / Float(turns)) }
+            let left: Float = 0.008, right = Self.solidPart - 0.008
+            return k % 2 == 0 ? (left, right) : (right, left)
+        }
+        /// Ring 0 is the crown, and the last ring lies inside the skin.
+        var shell = (0...(rings + 1)).map { ring in
+            (0..<turns).map { k -> SIMD3<Double> in
                 let turn = Double(k) / Double(turns) * 2 * .pi, low = line(turn) + (k % 2 == 0 ? 0 : uneven)
                 let tilt = ring > rings ? low - 1 : 90 + (low + 8 - 90) * Double(ring) / Double(rings), way = HairHead.way(turn, tilt * .pi / 180)
-                return add(way * (head.radius(way) + (ring > rings ? -0.025 : ring == rings ? gap * 0.7 : gap)), out: way)
+                return way * (head.radius(way) + (ring > rings ? -0.025 : ring == rings ? gap * 0.7 : gap))
             }
+        }
+        // Flat pieces cut through a round head, and through the edges of a simple one. Those that do are moved out.
+        var grown = shell.map { $0.map { _ in 1.0 } }
+        for ring in 0..<rings {
             for k in 0..<turns {
-                let n = (k + 1) % turns, a = Float(k) / Float(turns), b = Float(k + 1) / Float(turns), v = Float(ring) / Float(rings + 1), u = Float(ring - 1) / Float(rings + 1)
+                let n = (k + 1) % turns, corners = [(ring, k), (ring, n), (ring + 1, k), (ring + 1, n)]
+                var most = 1.0
+                for a in [0.0, 0.25, 0.5, 0.75, 1] {
+                    for b in [0.0, 0.25, 0.5, 0.75, 1] {
+                        let top = shell[ring][k] * (1 - a) + shell[ring][n] * a, bottom = shell[ring + 1][k] * (1 - a) + shell[ring + 1][n] * a
+                        let at = top * (1 - b) + bottom * b, far = simd_length(at)
+                        most = max(most, min(1.12, (head.radius(at / far) + 0.012) / far))
+                    }
+                }
+                for (r, c) in corners { grown[r][c] = max(grown[r][c], most) }
+            }
+        }
+        for ring in 0...rings { for k in 0..<turns { shell[ring][k] *= ring == 0 ? grown[0].max()! : grown[ring][k] } }
+        let crown = add(shell[0][0], out: [0, 1, 0])
+        var before: [Int] = []
+        for ring in 1...(rings + 1) {
+            let row = shell[ring].map { add($0, out: simd_normalize($0)) }
+            for k in 0..<turns {
+                let n = (k + 1) % turns, around = marks(k), a = around.0, b = around.1, v = Float(ring) / Float(rings + 1), u = Float(ring - 1) / Float(rings + 1)
                 if ring == 1 { face([crown, row[k], row[n]], [[a, 0], [a, v], [b, v]], slot: slot) } else { face([before[k], row[k], row[n], before[n]], [[a, u], [a, v], [b, v], [b, u]], slot: slot) }
             }
             before = row
@@ -124,7 +152,12 @@ public extension HairStyle {
         let isFine = finish == .strands
         let line = growth.low
         // Under fine hair the cap ends inside the hairline, and it is fine enough to follow the ridges of a simple head.
-        mesh.addCap(on: head, above: { line($0) + (isFine ? 4 : 0) }, gap: isFine ? 0.022 : 0.03, turns: isFine ? 48 : 14, rings: isFine ? 9 : 4, uneven: isFine ? 1.5 : 3.5, slot: isFine ? 2 : 0)
+        switch finish {
+        case .strands: mesh.addCap(on: head, above: { line($0) + 4 }, gap: 0.022, turns: 48, rings: 9, uneven: 1.5, slot: 2)
+        // Cards let the cap show between them, so it lies close and covers all of the paint.
+        case .cards: mesh.addCap(on: head, above: { min(line($0), head.paint($0)) }, gap: 0.014, turns: 22, rings: 5, uneven: 2, showsStrands: true)
+        case .locks: mesh.addCap(on: head, above: line, gap: 0.03)
+        }
         let locks = growth.locks() + (isFine ? growth.under() : [])
         for (i, lock) in locks.enumerated() {
             let first = mesh.uvs.count, isWoven = lock.part == .band || lock.part == .tail && cut != .ponytail
@@ -136,7 +169,6 @@ public extension HairStyle {
                 mesh.useSolidPart(from: first)
             case .strands: if lock.part == .band { mesh.add(lock) }
             }
-            if i == 0, finish == .cards { mesh.useSolidPart(upTo: first) }
         }
         let built = try MeshHandle.buildFromRaw(id: meshID, positions: mesh.points.map(head.place.transformPoint), faceCornerCounts: mesh.faces.map { UInt32($0.count) },
                                                 faceVertexIndices: mesh.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: mesh.uvs,
@@ -166,11 +198,6 @@ public extension HairStyle {
         }
         return lines
     }
-}
-
-extension HairMesh {
-    /// The cap comes first, and it is solid.
-    mutating func useSolidPart(upTo end: Int) { for i in 0..<end { uvs[i].x = 0.008 + (uvs[i].x - uvs[i].x.rounded(.down)) * (Self.solidPart - 0.016) } }
 }
 
 extension GroomResource {
