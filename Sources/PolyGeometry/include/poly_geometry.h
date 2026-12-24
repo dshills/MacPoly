@@ -1345,6 +1345,20 @@ bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, s
 // a terminator. Returns the length, or zero when the text does not fit.
 size_t pg_format_general(double value, int precision, char* output, size_t capacity);
 
+// Surfaces drawn from arithmetic alone, seamless over their own square. Equal input gives equal output.
+typedef struct PGSynthInfo {
+    const char* name;    // Stable name such as "oak-natural". Static storage.
+    double size;         // Meters across the square on the real surface.
+    uint32_t placement;  // How it goes on without a visible repeat: 0 tile, 1 blend, 2 lanes, 3 courses.
+    uint32_t count;      // Boards across, or courses up.
+    uint32_t along;      // Pieces in one course.
+} PGSynthInfo;
+
+uint32_t pg_synth_count(void);
+PGStatus pg_synth_info(uint32_t index, PGSynthInfo* out);
+// Three square RGBA8 images: sRGB color; openness, roughness and metal; and a normal map with green down.
+PGStatus pg_synth_make(uint32_t index, uint32_t size, uint8_t* color, uint8_t* packed, uint8_t* normal);
+
 #ifdef __cplusplus
 }
 #endif
