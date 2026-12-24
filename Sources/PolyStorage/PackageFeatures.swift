@@ -85,7 +85,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
-        case .modelingTools: return "Keep the profile, corner shape and rounded corners of bevel modifiers."
+        case .modelingTools: return "Keep bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -131,11 +131,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         -> (minimumReader: String, features: [String]) {
         let links = try PackageLinks.inventory(in: snapshot, limits: limits)
         var hasCrease = false
-        let weighted = snapshot.meshes.values.contains { mesh in
-            mesh.edges.contains { edge in
-                let code = edge.flags >> 2
-                if code != 0 { hasCrease = true }
-                return code > 1
+        var weighted = false, bevelWeights = false
+        for mesh in snapshot.meshes.values where !(weighted && hasCrease && bevelWeights) {
+            for edge in mesh.edges where edge.flags >> 2 != 0 {
+                let crease = pg_edge_crease_weight(edge.flags)
+                if crease > 0 { hasCrease = true }
+                if crease > 0, crease < 1 { weighted = true }
+                if pg_edge_bevel_weight(edge.flags) > 0 { bevelWeights = true }
             }
         }
         let extended = hasCrease || snapshot.objects.values.contains { object in
@@ -288,7 +290,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isCurveModifier } == true }) {
             features.append(.curveModifiers)
         }
-        if snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isShapedBevel } == true }) {
+        if bevelWeights || snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isShapedBevel } == true }) {
             features.append(.modelingTools)
         }
         if !snapshot.geometrySources.isEmpty {

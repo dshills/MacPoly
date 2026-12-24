@@ -82,10 +82,11 @@ extension MCPToolRegistry {
                 required: ["object", "width"]
             )
         )
-    ] + MeshToolFamily.allCases.map(\.schema)
+    ] + MeshToolFamily.allCases.map(\.schema) + [edgeValuesSchema]
 
     func callMeshTool(_ name: String, _ arguments: [String: JSONValue]) async throws -> MCPToolCallResult? {
         if name == "mesh_bevel" { return try await handleMeshBevel(arguments) }
+        if name == Self.edgeValuesSchema.name { return try await handleEdgeValues(arguments) }
         guard let family = MeshToolFamily(rawValue: name) else { return nil }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let choices = family.tools.map(\.snakeName).joined(separator: ", ")
@@ -197,24 +198,7 @@ extension MCPToolRegistry {
         }
         selection.setComponents(chosen, for: object.id)
 
-        let output = try MeshEditOperation.tool(tool, values).prepare(label: tool.title, snapshot: snapshot, selection: selection)
-        // The person keeps the selection they had, as far as it still exists.
-        guard case .batch(let commands, let label) = output.command else { throw invalid("The tool made no change.") }
-        var edited = mesh
-        let quiet = commands.map { command -> DocumentCommand in
-            guard case .replaceMesh(let id, let new, let label, _) = command else { return command }
-            edited = new
-            var kept = current
-            for user in kept.selectedObjectIDs where snapshot.objects[user]?.kind.meshData?.meshID == id {
-                var components = kept.components(for: user)
-                for domain in ComponentDomain.allCases { components[domain] = components[domain].filter { new.containsComponent($0, in: domain) } }
-                components.active = components.active.flatMap { components[kept.domain].contains($0) ? $0 : nil }
-                kept.setComponents(components, for: user)
-            }
-            return .replaceMesh(meshID: id, newMesh: new, label: label, newSelection: kept)
-        }
-        _ = try await host.applyCommand(.batch(commands: quiet, label: label), label: label)
-
+        let (output, edited) = try await applyKeepingSelection(.tool(tool, values), label: tool.title, snapshot: snapshot, selection: selection, current: current, mesh: mesh)
         let domain = output.selection.domain
         let result = output.selection.components(for: object.id)[domain].sorted()
         return .json(.object([
@@ -240,5 +224,74 @@ extension MCPToolRegistry {
 
     func bevelShape(_ args: [String: JSONValue]) throws -> BevelShape {
         BevelShape(points: args["points"]?.boolValue ?? false, profile: args["profile"]?.doubleValue ?? 0.5, corner: try bevelCorner(args))
+    }
+}
+
+extension MCPToolRegistry {
+    static let edgeValuesSchema = MCPToolSchema(
+        name: "edge_set_values",
+        description: "Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.",
+        inputSchema: MCPSchemaBuilder.object(properties: [
+            "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+            "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Edges to change. Without IDs the current edge selection is used."),
+            "length": MCPSchemaBuilder.number("Length of every edge in meters. Connected edges stay centered."),
+            "crease": MCPSchemaBuilder.number("From 0 to 1. How sharp the edges stay under Subdivide."),
+            "bevelWeight": MCPSchemaBuilder.number("From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.")
+        ], required: ["object"])
+    )
+
+    private func handleEdgeValues(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
+        let settings = ["length", "crease", "bevelWeight"]
+        if let extra = args.keys.filter({ !(["object", "edgeIDs"] + settings).contains($0) }).min() {
+            throw invalid("edge_set_values has no setting '\(extra)'. It takes edgeIDs, \(settings.joined(separator: ", ")).")
+        }
+        func number(_ key: String) throws -> Double? {
+            guard let given = args[key] else { return nil }
+            guard let value = given.doubleValue else { throw invalid("'\(key)' must be a number.") }
+            return value
+        }
+        let values = MeshEdgeValues(crease: try number("crease"), bevelWeight: try number("bevelWeight"), length: try number("length"))
+        guard values != MeshEdgeValues() else { throw invalid("Give at least one of \(settings.joined(separator: ", ")).") }
+        let snapshot = await host.readSnapshot(), current = await host.readSelection()
+        let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        var ids = current.mode == .edit && current.selectedObjectIDs.contains(object.id) ? current.components(for: object.id).edges : []
+        if let given = args["edgeIDs"] {
+            guard let list = given.arrayValue, case let read = list.compactMap(\.uint64Value), read.count == list.count else { throw invalid("'edgeIDs' must be a list of whole numbers.") }
+            ids = Set(read)
+        }
+        guard !ids.isEmpty else { throw invalid("Give 'edgeIDs', or select edges in Edit mode first.") }
+        var selection = SelectionState(mode: .edit, domain: .edge, selectedObjectIDs: [object.id], activeObjectID: object.id), chosen = MeshComponentSelection()
+        chosen.edges = ids
+        selection.setComponents(chosen, for: object.id)
+        let (_, edited) = try await applyKeepingSelection(.edgeValues(values), label: "Set Edge Values", snapshot: snapshot, selection: selection, current: current, mesh: mesh)
+        guard let now = edited.edgeSummary(ids, world: snapshot.worldMatrix(objectID: object.id)) else { throw invalid("The edges no longer exist.") }
+        func range(_ value: ClosedRange<Double>) -> JSONValue { .array([.double(value.lowerBound), .double(value.upperBound)]) }
+        return .json(.object(["objectID": .string(object.id.uuidString), "objectName": .string(object.name), "edgeCount": .int(Int64(now.count)),
+                              "edgeIDs": .array(ids.sorted().prefix(1000).map { .int(Int64($0)) }),
+                              "lengthRange": range(now.lengths), "creaseRange": range(now.creases), "bevelWeightRange": range(now.bevelWeights)]))
+    }
+
+    /// Commits an edit as one undo step and leaves the selection of the person alone.
+    private func applyKeepingSelection(_ operation: MeshEditOperation, label: String, snapshot: DocumentSnapshot, selection: SelectionState,
+                                       current: SelectionState, mesh: MeshHandle) async throws -> (output: MeshEditOperation.Output, mesh: MeshHandle) {
+        let output = try operation.prepare(label: label, snapshot: snapshot, selection: selection)
+        // The person keeps the selection they had, as far as it still exists.
+        guard case .batch(let commands, let title) = output.command else { throw MCPToolError(code: "INVALID_ARGUMENT", message: "The tool made no change.") }
+        var edited = mesh
+        let quiet = commands.map { command -> DocumentCommand in
+            guard case .replaceMesh(let id, let new, let label, _) = command else { return command }
+            edited = new
+            var kept = current
+            for user in kept.selectedObjectIDs where snapshot.objects[user]?.kind.meshData?.meshID == id {
+                var components = kept.components(for: user)
+                for domain in ComponentDomain.allCases { components[domain] = components[domain].filter { new.containsComponent($0, in: domain) } }
+                components.active = components.active.flatMap { components[kept.domain].contains($0) ? $0 : nil }
+                kept.setComponents(components, for: user)
+            }
+            return .replaceMesh(meshID: id, newMesh: new, label: label, newSelection: kept)
+        }
+        _ = try await host.applyCommand(.batch(commands: quiet, label: title), label: title)
+        return (output, edited)
     }
 }

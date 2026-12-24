@@ -40,12 +40,15 @@ public enum BevelFilter: String, CaseIterable, Codable, Sendable, Hashable {
     case all
     case angle
     case sharp
+    /// Edges with a bevel weight, each at its share of the width.
+    case weight
 
     public var pgFilter: PGBevelFilter {
         switch self {
         case .all: return PG_BEVEL_FILTER_ALL
         case .angle: return PG_BEVEL_FILTER_ANGLE
         case .sharp: return PG_BEVEL_FILTER_SHARP
+        case .weight: return PG_BEVEL_FILTER_WEIGHT
         }
     }
 }

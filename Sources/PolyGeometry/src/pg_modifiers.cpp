@@ -567,6 +567,8 @@ std::vector<uint64_t> filterBevelEdges(const PGMeshOpaque& mesh, PGBevelFilter f
             out.push_back(e.id);
         } else if (filter == PG_BEVEL_FILTER_SHARP) {
             if (e.flags & PG_EDGE_SHARP) out.push_back(e.id);
+        } else if (filter == PG_BEVEL_FILTER_WEIGHT) {
+            if (bevelWeight(e.flags) > 0) out.push_back(e.id);
         } else if (filter == PG_BEVEL_FILTER_ANGLE) {
             uint32_t f0 = mesh.cornerFace[ec[0]];
             uint32_t f1 = mesh.cornerFace[ec[1]];
@@ -866,6 +868,7 @@ PGStatus pg_modifier_bevel_shaped(PGMeshRef mesh, PGDomain domain, PGBevelOption
         shape.corner = options.corner;
         shape.vertices = points;
         shape.carry = true;
+        shape.weighted = filter == PG_BEVEL_FILTER_WEIGHT && !points;
         return bevelMeshEdges(mesh, ids.data(), ids.size(), options.width, options.segments, true, outMesh, nullptr, outDiagnostics, shape);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);

@@ -140,10 +140,6 @@ inline void carryMixes(const PGMeshOpaque& src, PGMeshOpaque& dst, const std::ve
     dst.layers = std::move(layers);
 }
 
-inline uint32_t joinEdgeFlags(uint32_t a, uint32_t b) {
-    return ((a | b) & kEdgeMarks) | creaseBits(std::max(creaseWeight(a & ~kEdgeMarks), creaseWeight(b & ~kEdgeMarks)));
-}
-
 inline PGVertexSourceList makeSources(const std::vector<PGVertexSource>& sources) {
     PGVertexSourceList out{nullptr, 0};
     if (sources.empty()) return out;

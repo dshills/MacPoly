@@ -35,9 +35,14 @@ struct BevelModifierControls: View {
                         Text("Everywhere").tag(BevelFilter.all)
                         Text("Above an Angle").tag(BevelFilter.angle)
                         Text("Sharp Edges").tag(BevelFilter.sharp)
+                        Text("Weighted Edges").tag(BevelFilter.weight)
                     }
                     .help("Which edges take part.")
                     .accessibilityIdentifier("macpoly.modifier.bevel.filter")
+                    if filter == .weight {
+                        Text("Select edges in Edit mode and give them a Bevel Weight. Each edge then takes that share of the width.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if filter == .angle {
                         number("Angle (°)", angle, in: 0...180, id: "angle", shown: { $0 }) { set(angle: $0) }
                             .help("Edges that bend at least this much take part.")

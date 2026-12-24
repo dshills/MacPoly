@@ -37,4 +37,26 @@ final class BevelShapeStorageTests: XCTestCase {
         XCTAssertTrue(text.contains("angleDegrees"))
         for word in ["\"shape\"", "\"profile\"", "\"corner\""] { XCTAssertFalse(text.contains(word), word) }
     }
+
+    func testBevelWeightsSurviveAndPlainCreasesAreWrittenAsBefore() throws {
+        let start = DocumentSnapshot.makeDefault()
+        let host = try XCTUnwrap(start.objectOrder.first { start.objects[$0]?.kind.meshData != nil }), key = try XCTUnwrap(start.objects[host]?.kind.meshData?.meshID)
+        func saved(_ mesh: MeshHandle) throws -> (PackageManifest, MeshHandle) {
+            var scene = start
+            scene.meshes[key] = mesh
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+            return (manifest, try XCTUnwrap(try PackageReader().read(at: url).snapshot.meshes[key]))
+        }
+        let cube = try XCTUnwrap(start.meshes[key]), ids = cube.edges.map(\.id)
+        let (plain, _) = try saved(cube.settingCreases(edgeIDs: [ids[0]], weights: [0.3]))
+        XCTAssertTrue(plain.requiredFeatures.contains("weighted-creases.v1"))
+        XCTAssertFalse(plain.requiredFeatures.contains("modeling-tools.v1"))
+        let both = try cube.settingCreases(edgeIDs: [ids[0]], weights: [0.3]).settingBevelWeights(edgeIDs: [ids[0], ids[1]], weights: [0.6, 1])
+        let (manifest, opened) = try saved(both)
+        XCTAssertTrue(manifest.requiredFeatures.contains("modeling-tools.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        XCTAssertEqual(opened.edges.map(\.flags), both.edges.map(\.flags))
+    }
 }

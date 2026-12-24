@@ -147,7 +147,8 @@ typedef enum PGSculptBrush {
 typedef enum PGBevelFilter {
     PG_BEVEL_FILTER_ALL = 0,
     PG_BEVEL_FILTER_ANGLE = 1,
-    PG_BEVEL_FILTER_SHARP = 2
+    PG_BEVEL_FILTER_SHARP = 2,
+    PG_BEVEL_FILTER_WEIGHT = 3 // edges with a bevel weight, each at its share of the width
 } PGBevelFilter;
 
 typedef enum PGFalloffMode {
@@ -896,8 +897,12 @@ PGStatus pg_mesh_recalculate_normals(
 );
 
 // Bits 0 and 1 remain independent sharp and seam bits. The upper 30 bits
-// carry a normalized crease. Set/clear PG_EDGE_CREASE resets the whole field.
+// carry a normalized crease and bevel weight. Set/clear PG_EDGE_CREASE replaces
+// the whole crease and keeps the bevel weight.
 float pg_edge_crease_weight(uint32_t flags);
+float pg_edge_bevel_weight(uint32_t flags);
+PGStatus pg_mesh_set_edge_bevel_weights(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                        const float* weights, size_t count, PGMeshRef* outMesh);
 PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
                                   const float* weights, size_t count, PGMeshRef* outMesh);
 

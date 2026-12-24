@@ -2425,7 +2425,7 @@ PGStatus bevelAttempt(
         // Corners of four or more beveled edges and corners on an open border
         // use a stricter width limit than the original one to three edge corners.
         const bool custom = shape.custom(segments), square = shape.profile > 0.9999 && segments > 1;
-        bool extended = custom;
+        bool extended = custom || shape.weighted;
         std::unordered_set<uint32_t> borderVerts;
         for (const auto& [vi, bList] : vertBevelEdges) {
             if (bList.size() > 3) extended = true;
@@ -2534,6 +2534,10 @@ PGStatus bevelAttempt(
 
         // A planar sector may span several triangles after a Boolean. Its two boundary
         // edges determine the miter, regardless of the intervening triangulation.
+        // The width at the edge that leaves a corner.
+        auto widthAt = [&](uint32_t corner) {
+            return shape.weighted ? width * double(bevelWeight(mesh->edges[mesh->edgeIndex.at(mesh->corners[corner].edgeID)].flags)) : width;
+        };
         auto computeCornerOffset = [&](uint32_t fi, uint32_t ci, bool prevBeveled, bool outBeveled,
                                        uint32_t lastCorner = kInvalidIdx) -> PGVec3d {
             uint32_t vi = mesh->cornerVert[ci];
@@ -2550,15 +2554,23 @@ PGStatus bevelAttempt(
                 // Project the displacement onto each inward normal to get exactly width.
                 // At a straight split (opposite edge directions) both normals coincide.
                 const double denominator = 1.0 + dot(nPrev, nOut);
+                if (shape.weighted) {
+                    // Keep each edge at its own distance, or use the middle one
+                    // where two edges run nearly straight on.
+                    const double turn = dot(nPrev, nOut), wPrev = widthAt(prevC), wOut = widthAt(lastCorner == kInvalidIdx ? ci : lastCorner), rest = 1 - turn * turn;
+                    if (rest > 0.03) return add(p, add(mul(nPrev, (wPrev - turn * wOut) / rest), mul(nOut, (wOut - turn * wPrev) / rest)));
+                    const double middle = 0.5 * (wPrev + wOut);
+                    return denominator > 1e-8 ? add(p, mul(add(nPrev, nOut), middle / denominator)) : add(p, mul(normalize(add(dOut, dPrev)), middle));
+                }
                 if (denominator > 1e-8)
                     return add(p, mul(add(nPrev, nOut), width / denominator));
                 return add(p, mul(normalize(add(dOut, dPrev)), width));
             } else if (outBeveled) {
                 // Slide along prev edge by width
-                return add(p, mul(dPrev, width));
+                return add(p, mul(dPrev, widthAt(lastCorner == kInvalidIdx ? ci : lastCorner)));
             } else if (prevBeveled) {
                 // Slide along out edge by width
-                return add(p, mul(dOut, width));
+                return add(p, mul(dOut, widthAt(prevC)));
             }
             return p;
         };
@@ -2742,7 +2754,7 @@ PGStatus bevelAttempt(
                 });
                 if (planar) return computeCornerOffset(face, first, true, true, last);
                 // The two planes meet along the intervening unselected edge.
-                if (secCorners.size() == 2) return computeCornerOffset(face, first, true, false);
+                if (secCorners.size() == 2 && !shape.weighted) return computeCornerOffset(face, first, true, false);
                 return lerp(computeCornerOffset(face, first, true, false),
                             computeCornerOffset(mesh->cornerFace[last], last, false, true), 0.5);
             };
@@ -2750,9 +2762,10 @@ PGStatus bevelAttempt(
             if (borderVerts.count(vi)) {
                 // The end sectors slide along the border, far enough to keep the
                 // strip `width` away from the beveled edge.
+                auto widthOf = [&](uint32_t end) { return widthAt(mesh->cornerPrev[end]); };
                 auto alongBorder = [&](uint32_t end, uint32_t beveled) {
                     const auto border = toward(end), edge = toward(beveled);
-                    return add(pOrig, mul(border, width / std::max(0.25, length(cross(border, edge)))));
+                    return add(pOrig, mul(border, widthOf(beveled) / std::max(0.25, length(cross(border, edge)))));
                 };
                 const size_t count = bevPos.size();
                 std::vector<uint64_t> ids;
@@ -4252,8 +4265,7 @@ PGStatus applyVertexMergeMap(
             preservedEdges.emplace(ek, std::make_pair(e.id, e.flags));
         } else {
             auto& prior = it->second.second;
-            prior = ((prior | e.flags) & kEdgeMarks) |
-                    creaseBits(std::max(creaseWeight(prior), creaseWeight(e.flags)));
+            prior = joinEdgeFlags(prior, e.flags);
             remap.edgeRemaps.push_back({e.id, it->second.first});
         }
     }
@@ -5419,6 +5431,32 @@ float pg_edge_crease_weight(uint32_t flags) {
     return creaseWeight(flags);
 }
 
+float pg_edge_bevel_weight(uint32_t flags) {
+    return bevelWeight(flags);
+}
+
+PGStatus pg_mesh_set_edge_bevel_weights(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                        const float* weights, size_t count, PGMeshRef* outMesh) {
+    if (!outMesh) return PG_ERR_INVALID_ARGUMENT;
+    *outMesh = nullptr;
+    if (!mesh || (count && (!edgeIDs || !weights))) return PG_ERR_INVALID_ARGUMENT;
+    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
+    try {
+        std::unique_ptr<PGMeshOpaque> copy(pg_mesh_clone(mesh));
+        if (!copy) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) {
+            auto it = copy->edgeIndex.find(edgeIDs[i]);
+            if (it == copy->edgeIndex.end() || !(weights[i] >= 0 && weights[i] <= 1)) return PG_ERR_INVALID_ARGUMENT;
+            auto& flags = copy->edges[it->second].flags;
+            flags = (flags & kEdgeMarks) | edgeWeightBits(creaseWeight(flags), weights[i]);
+        }
+        *outMesh = copy.release();
+        return PG_OK;
+    } catch (...) {
+        return PG_ERR_OUT_OF_MEMORY;
+    }
+}
+
 PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
                                   const float* weights, size_t count, PGMeshRef* outMesh) {
     if (!outMesh) return PG_ERR_INVALID_ARGUMENT;
@@ -5433,7 +5471,7 @@ PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
             if (it == copy->edgeIndex.end() || !(weights[i] >= 0 && weights[i] <= 1))
                 return PG_ERR_INVALID_ARGUMENT;
             auto& flags = copy->edges[it->second].flags;
-            flags = (flags & kEdgeMarks) | creaseBits(weights[i]);
+            flags = (flags & kEdgeMarks) | edgeWeightBits(weights[i], bevelWeight(flags));
         }
         *outMesh = copy.release();
         return PG_OK;
@@ -5456,12 +5494,16 @@ PGStatus pg_mesh_set_edge_flags(
     try {
         PGMeshRef copy = pg_mesh_clone(mesh);
         if (!copy) return PG_ERR_OUT_OF_MEMORY;
-        if ((setFlags | clearFlags) & PG_EDGE_CREASE) clearFlags |= ~kEdgeMarks;
+        const bool crease = (setFlags | clearFlags) & PG_EDGE_CREASE;
+        const float weight = setFlags & PG_EDGE_CREASE ? 1.0f : 0.0f;
+        if (crease) { clearFlags &= kEdgeMarks; setFlags &= kEdgeMarks; }
         if (edgeIDs) {
             for (size_t i = 0; i < edgeCount; ++i) {
                 auto it = copy->edgeIndex.find(edgeIDs[i]);
                 if (it != copy->edgeIndex.end()) {
-                    copy->edges[it->second].flags = (copy->edges[it->second].flags & ~clearFlags) | setFlags;
+                    auto& flags = copy->edges[it->second].flags;
+                    flags = (flags & ~clearFlags) | setFlags;
+                    if (crease) flags = (flags & kEdgeMarks) | edgeWeightBits(weight, bevelWeight(flags));
                 }
             }
         }

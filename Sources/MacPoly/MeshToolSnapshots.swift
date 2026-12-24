@@ -12,7 +12,8 @@ extension InterfacePicture {
                 InterfacePicture("tool-rip" + suffix, size: size, appearance: look) { try tool($0, .rip, .edge, drag: 90) },
                 InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
-                InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) }
+                InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
+                InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) }
             ]
         }
     }()
@@ -22,6 +23,22 @@ extension InterfacePicture {
         guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }
         state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
         _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.3, segments: 8, filter: .angle, angleDegrees: 30, shape: .init(profile: 0.6)))))
+    }
+
+    /// Edges of one cube with different weights, and the modifier that uses them.
+    private static func edgeValues(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let mesh = state.snapshot.meshes[cube.kind.meshData!.meshID] else { return }
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.35, segments: 6, filter: .weight, angleDegrees: 30))))
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.edge)
+        func pick(_ ids: [UInt64]) { state.updateSelection { var parts = MeshComponentSelection(); parts.edges = Set(ids); $0.setComponents(parts, for: cube.id) } }
+        let ids = mesh.edges.map(\.id)
+        for (index, weight) in [1.0, 0.25, 0.6].enumerated() {
+            pick(Array(ids[(index * 4)..<(index * 4 + 4)]))
+            state.applyMeshOperation(.edgeValues(.init(bevelWeight: weight)), label: "Set Bevel Weight")
+        }
     }
 
     private static func tool(_ controller: StudioWindowController, _ tool: MeshTool, _ domain: ComponentDomain, drag: Double,

@@ -387,7 +387,7 @@ internal struct MCPToolRegistry: Sendable {
                     "scale": MCPSchemaBuilder.vec3("Array: per-copy scale [sx,sy,sz]."),
                     "width": MCPSchemaBuilder.number("Bevel: width in meters (default 0.05)."),
                     "segments": MCPSchemaBuilder.integer("Bevel: segment count (default 2)."),
-                    "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: ["all", "angle", "sharp"]),
+                    "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: BevelFilter.allCases.map(\.rawValue)),
                     "angleDegrees": MCPSchemaBuilder.number("Bevel: angle threshold in degrees (default 30)."),
                     "thickness": MCPSchemaBuilder.number("Solidify: shell thickness in meters (default 0.05)."),
                     "solidifyOffset": MCPSchemaBuilder.number("Solidify: offset in [-1, 1] (default 0)."),

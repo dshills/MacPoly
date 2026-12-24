@@ -71,6 +71,24 @@ final class MeshToolsToolTests: XCTestCase {
         XCTAssertEqual(MeshToolFamily.allCases.flatMap(\.tools).count, MeshTool.allCases.count)
     }
 
+    func testEdgeValuesAreSetReportedAndUndoneInOneStep() async throws {
+        let mesh = MeshHandle.cube(), before = scene(mesh), ids = Array(mesh.edges.map(\.id).prefix(1))
+        let host = InMemoryMCPDocumentHost(initialSnapshot: before), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let made = await registry.callTool(name: "edge_set_values", arguments: ["object": .string("Part"), "edgeIDs": numbers(ids), "length": .double(1.5), "crease": .double(0.4), "bevelWeight": .double(0.75)])
+        XCTAssertFalse(made.isError, "\(made)")
+        let after = await host.readSnapshot()
+        let summary = try XCTUnwrap(after.meshes.values.first?.edgeSummary(Set(ids), world: matrix_identity_double4x4))
+        XCTAssertEqual(summary.lengths.lowerBound, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(summary.creases.lowerBound, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(summary.bevelWeights.lowerBound, 0.75, accuracy: 1e-6)
+        let undone = try await host.undo()
+        XCTAssertEqual(undone.snapshot.semanticHash(), before.semanticHash())
+        for bad: [String: JSONValue] in [["length": .double(-1)], ["crease": .double(2)], [:], ["weight": .double(1)]] {
+            let refused = await registry.callTool(name: "edge_set_values", arguments: bad.merging(["object": .string("Part"), "edgeIDs": numbers(ids)]) { a, _ in a })
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+    }
+
     func testBevelModifierTakesTheSameChoices() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene(.cube())), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let settings: [String: JSONValue] = ["object": .string("Part"), "kind": .string("bevel"), "width": .double(0.2), "segments": .int(12), "filter": .string("all"),
