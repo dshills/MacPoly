@@ -998,6 +998,7 @@
 		DBADACB0E3F0C7DCC0E3286B /* DeliveryCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F175E86EC6C5A2309E20F9A6 /* DeliveryCommand.swift */; };
 		DBB9DDF3EA01BEE78C1C3EE6 /* ShaderNodeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00920CB313AACA4194A4FFFD /* ShaderNodeCatalog.swift */; };
 		DBF56B81C7D247C056148D03 /* TracerPipelines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EFAE096399F83591AB7B8D1 /* TracerPipelines.swift */; };
+		DBF9E63F9F3A63526C51CD13 /* AgentCabin.json in Resources */ = {isa = PBXBuildFile; fileRef = 35213E9AE5B058A4BD2721F1 /* AgentCabin.json */; };
 		DC2017BA217BA3BA52200524 /* TrackingStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE38D6BDA2EC3011300B4B17 /* TrackingStorageTests.swift */; };
 		DC23B70909D009168344BD90 /* RenderJobRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE417533A65D48E6581BB157 /* RenderJobRunner.swift */; };
 		DCAA71005EDBAC3133707D62 /* SplatImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3129FB644648DC82635AFB41 /* SplatImport.swift */; };
@@ -1083,6 +1084,7 @@
 		EE60EE871B93A5684F80FED3 /* GeometryNodeInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36371BEB06B0FED9B2723BD6 /* GeometryNodeInputs.swift */; };
 		EE8065D61636640401B6F0E2 /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F9905081B8104998414DDBA /* CoreVideo.framework */; };
 		EE809C4F594E503DB84C67B2 /* MaterialNodeMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6D585135497EE950F9BE02 /* MaterialNodeMenu.swift */; };
+		EEE28F2EBF60892FA9E3431B /* AgentJobTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3BC3DFC63482E055F94309D /* AgentJobTests.swift */; };
 		EEEDAB39EEAE185C379ACC30 /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087C4E18B193CCFD81956FDC /* MCPProtocol.swift */; };
 		EF02D3B8490E5E2DB8C639CB /* PhysicsCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E355B73D4F47677C63F69B /* PhysicsCommands.swift */; };
 		EF8A4FB1022CD0F53BF1A570 /* pg_grid_fill.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6736E85348D19CD65FE699D0 /* pg_grid_fill.cpp */; };
@@ -2012,6 +2014,7 @@
 		3404C40BC72C2C054445CFDF /* ShaderGraphCompiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderGraphCompiler.swift; sourceTree = "<group>"; };
 		349F2F2D05FD6B48F69F4DFD /* BoundaryExtrudeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoundaryExtrudeTests.swift; sourceTree = "<group>"; };
 		350F261DF05BD0CC7E9B32F0 /* SceneLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneLayoutTests.swift; sourceTree = "<group>"; };
+		35213E9AE5B058A4BD2721F1 /* AgentCabin.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = AgentCabin.json; sourceTree = "<group>"; };
 		3531415D503FE9A23D5FD4F7 /* godot_import.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = godot_import.py; sourceTree = "<group>"; };
 		359249D03DD944E1545AF30A /* pg_face_merge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_face_merge.cpp; sourceTree = "<group>"; };
 		36371BEB06B0FED9B2723BD6 /* GeometryNodeInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryNodeInputs.swift; sourceTree = "<group>"; };
@@ -2495,6 +2498,7 @@
 		A34B2CB0DE527FDA3FC8B904 /* VolumeAndArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeAndArchive.swift; sourceTree = "<group>"; };
 		A3B5F96D12226CDC172DFE78 /* WorkspaceSplitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSplitTests.swift; sourceTree = "<group>"; };
 		A3B8C1F48ED5D4AC38A12A30 /* godot_import.gd */ = {isa = PBXFileReference; path = godot_import.gd; sourceTree = "<group>"; };
+		A3BC3DFC63482E055F94309D /* AgentJobTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentJobTests.swift; sourceTree = "<group>"; };
 		A47FE92AF45C4BD12D58A86A /* LibraryDependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDependencies.swift; sourceTree = "<group>"; };
 		A4C26CC9AF8D138B70D57AB0 /* CompositeMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeMovie.swift; sourceTree = "<group>"; };
 		A593F581E16366D5BD810D7B /* SimulationCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationCache.swift; sourceTree = "<group>"; };
@@ -3441,6 +3445,14 @@
 			path = zstd;
 			sourceTree = "<group>";
 		};
+		551714F888B9FC5806DE66A5 /* Fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				35213E9AE5B058A4BD2721F1 /* AgentCabin.json */,
+			);
+			path = Fixtures;
+			sourceTree = "<group>";
+		};
 		5B44D36E6AA6D78214939BEC /* PolyExchange */ = {
 			isa = PBXGroup;
 			children = (
@@ -4310,6 +4322,7 @@
 		C85374EC8EB60438A71F1258 /* PolyMCPTests */ = {
 			isa = PBXGroup;
 			children = (
+				A3BC3DFC63482E055F94309D /* AgentJobTests.swift */,
 				4C1DA92C79E543406FC7FFA6 /* AgentSessionTests.swift */,
 				0030C03083383273284B93B8 /* AgentSetupTests.swift */,
 				F9744D73B09997A6A20A7709 /* AutomationMCPTests.swift */,
@@ -4341,6 +4354,7 @@
 				FD8A274B8FFFA2A939ADBCC5 /* SurfaceWearToolTests.swift */,
 				ED459EC0880AD3033128495A /* ToolGuideTests.swift */,
 				413D6FD474F1BCEE4D3A97DD /* UVEditingToolTests.swift */,
+				551714F888B9FC5806DE66A5 /* Fixtures */,
 			);
 			path = PolyMCPTests;
 			sourceTree = "<group>";
@@ -4886,6 +4900,7 @@
 			buildConfigurationList = 5E897345E56FDAE64B099DF9 /* Build configuration list for PBXNativeTarget "PolyMCPTests" */;
 			buildPhases = (
 				24311AAF15B1F2AF51B6B614 /* Sources */,
+				3928384B6B1CFFB8D7328D77 /* Resources */,
 				FED6C6AA248218472E8BC91F /* Frameworks */,
 			);
 			buildRules = (
@@ -5022,6 +5037,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3928384B6B1CFFB8D7328D77 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DBF9E63F9F3A63526C51CD13 /* AgentCabin.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AB8652A2FFAE0AC075CEDC5B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -5282,6 +5305,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				EEE28F2EBF60892FA9E3431B /* AgentJobTests.swift in Sources */,
 				4BED30E8C8DF407D3FC14B16 /* AgentSessionTests.swift in Sources */,
 				C8805E6158987E0C979AE9EA /* AgentSetupTests.swift in Sources */,
 				5C9FD91174583D5EDF7EC9A0 /* AutomationMCPTests.swift in Sources */,
