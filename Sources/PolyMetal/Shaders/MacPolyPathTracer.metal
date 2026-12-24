@@ -731,6 +731,22 @@ inline float ptVisibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
+// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
+// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+inline float ptSheenReach(float nv, float roughness) {
+    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
+    float3 p = float3(1.0f, i, i * i);
+    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
+        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+}
+
+// x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,
+// y = what the fibers leave for the surface below, z = the share of an even sky they return.
+inline float3 ptSheenBalance(float nv, float roughness, float strength) {
+    float reach = ptSheenReach(nv, roughness), share = min(reach, 1.0f);
+    return float3(share / reach, saturate(1.0f - strength * share), share);
+}
+
 // Heitz 2018 GGX Visible Normal Distribution Function (VNDF) importance sampling in tangent space (Z = normal)
 inline float3 sampleGGXVNDF(float3 Ve, float alpha, float u1, float u2) {
     float3 Vh = ptSafeNormalize(float3(alpha * Ve.x, alpha * Ve.y, max(Ve.z, 1e-5f)), float3(0.0f, 0.0f, 1.0f));
@@ -835,6 +851,11 @@ inline float3 evaluateDirectBRDF(
         float Vsh = ptVisibilityAshikhmin(NdotV, NdotL);
         float3 sheenLobe = sheenColor * (Dsh * Vsh);
         float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+        if (calibrated) {
+            float3 fibers = ptSheenBalance(NdotV, sheenRoughness, sheenMax);
+            sheenLobe *= fibers.x;
+            sheenScale = fibers.y;
+        }
         brdf = brdf * sheenScale + sheenLobe;
         diffuse *= sheenScale;
     }
@@ -3708,7 +3729,7 @@ kernel void pathtrace_rows_kernel(
         float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
         float ior = max(mat.coatTransParams.w, 1.01f);
         float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
-        float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
+        float sheenRoughness = clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f);
         float iridFactor = saturate(mat.iridescenceFactor);
         float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
         float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission);
@@ -4245,7 +4266,11 @@ kernel void pathtrace_rows_kernel(
                 float3 diffuseView = calibrated && iridFactor == 0.0f ? float3(energy.w) : Fview;
                 float specW = max(ptLuminance(Fview), 1e-4f);
                 float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - diffuseView)), 1e-4f);
-                float pSpec = (metallic > 0.99f) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
+                float fiberPeak = calibrated ? max(sheenColor.r, max(sheenColor.g, sheenColor.b)) : 0.0f;
+                bool fibrous = fiberPeak > 1e-5f;
+                float3 fibers = fibrous ? ptSheenBalance(NdotV, sheenRoughness, fiberPeak) : float3(1.0f, 1.0f, 0.0f);
+                if (fibrous) diffW += ptLuminance(sheenColor) * fibers.z;
+                float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
 
                 if (uOpaque < pSpec) {
                     if (bounce == 0u) layers.lobe = 1u;
@@ -4263,6 +4288,7 @@ kernel void pathtrace_rows_kernel(
                         ? ptSurfaceFresnel(VdotH, baseColor, metallic, ior) : ptFresnelSchlick(VdotH, F0);
                     float gRatio = ptGGXG2OverG1(NdotV, NdotL, alpha);
                     throughput *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
+                    if (fibrous) throughput *= fibers.y;
                 } else {
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
@@ -4296,7 +4322,12 @@ kernel void pathtrace_rows_kernel(
                         float3 diffColor = kD * baseColor;
 
                         float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
-                        if (sheenMax > 1e-5f) {
+                        if (fibrous) {
+                            // The same lobe as for lamps, over the density of the direction drawn, dot(N, L) / pi.
+                            float lobe = ptDistributionCharlie(max(dot(N, H), 0.0f), sheenRoughness)
+                                * ptVisibilityAshikhmin(NdotV, max(dot(N, nextDir), 0.0f)) * kPTPi;
+                            diffColor = diffColor * fibers.y + sheenColor * (lobe * fibers.x);
+                        } else if (sheenMax > 1e-5f) {
                             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
                             diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
                         }

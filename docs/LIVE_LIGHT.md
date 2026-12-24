@@ -23,14 +23,15 @@ The ray tracer column is an integral over its surface model. Over all angles and
 - **Rough dark surfaces:** darker and richer in color.
 - **Bright metals:** brighter, most of all at medium roughness. Dark rough metals get darker.
 - **Clear coat:** a rough coat adds less gray. A smooth one looks almost the same.
-- **Cloth with sheen:** the edge glow follows the soft light of the sky, as in the ray traced picture, and no longer mirrors bright spots.
+- **Cloth with sheen:** deep in the middle, with a soft bright rim. Before, the sky added a quarter of the sheen color even seen straight on, so dark velvet looked like pale paint. Fibers now also shade what lies below them, by as much as they send back.
 - **Smooth plastic:** a little darker at the middle, because the old extra part began at low roughness.
-- **Ray traced pictures:** unchanged.
+- **Ray traced pictures with real-world light units:** only cloth with sheen changes. The sky now lights the same fiber model as lamps do.
+- **Ray traced pictures with simple light:** unchanged, bit for bit. This path has no compensation for light that bounces several times inside a rough surface, so rough metal comes out darker there than in the live view (at roughness 1 and a metal of 0.6, 18 % instead of 35 %). Its cloth keeps the old pale sheen.
 
 A scene that is too dark now was lit by the haze. Give it more light, or raise its sky or exposure. Do not put the haze back.
 
 ## Where it is
 
-`facetFit` and `skyShare` in `Sources/PolyMetal/Shaders/MacPolyShaders.metal`, and the same text in `ShaderSources.swift`. They use the fit of `ptSurfaceEnergy` in the ray tracer, so change both together. `RoughReflectionTests` compares the live view with the ray traced picture for plain, metal, coated and cloth balls at five roughness steps and three angles. When it fails, the live view is wrong, not the number in the test, unless the ray tracer changed too.
+`facetFit` and `skyShare` in `Sources/PolyMetal/Shaders/MacPolyShaders.metal`, and the same text in `ShaderSources.swift`. They use the fit of `ptSurfaceEnergy` in the ray tracer, and `sheenReach` and `sheenBalance` have twins there too, so change both together. `RoughReflectionTests` compares the live view with the ray traced picture, with real-world light units, for plain, metal, coated and cloth balls at five roughness steps and three angles. When it fails, the live view is wrong, not the number in the test, unless the ray tracer changed too.
 
 Light from the sun and from lamps uses a slightly different shadowing term between facets than the ray tracer. That adds no haze and is a change of its own.

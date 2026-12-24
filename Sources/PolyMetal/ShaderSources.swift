@@ -554,6 +554,22 @@ inline float visibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
+// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
+// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+inline float sheenReach(float nv, float roughness) {
+    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
+    float3 p = float3(1.0f, i, i * i);
+    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
+        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+}
+
+// x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,
+// y = what the fibers leave for the surface below, z = the share of an even sky they return.
+inline float3 sheenBalance(float nv, float roughness, float strength) {
+    float reach = sheenReach(nv, roughness), share = min(reach, 1.0f);
+    return float3(share / reach, saturate(1.0f - strength * share), share);
+}
+
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
     float x = saturate(1.0f - cosTheta);
     float x2 = x * x;
@@ -3278,8 +3294,9 @@ fragment float4 pbr_fragment_instanced(
     if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
-    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
+    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.2f, 1.0f);
     float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    const float3 fibers = sheenMax > 1e-5f ? sheenBalance(NdotV, sheenRoughness, sheenMax) : float3(1.0f, 1.0f, 0.0f);
     float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
@@ -3428,9 +3445,7 @@ fragment float4 pbr_fragment_instanced(
                 if (sheenMax > 1e-5f) {
                     float Dsh = distributionCharlie(NdotH, sheenRoughness);
                     float Vsh = visibilityAshikhmin(NdotV, NdotL);
-                    float3 sheenLobe = sheenColor * (Dsh * Vsh);
-                    float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-                    brdf = brdf * sheenScale + sheenLobe;
+                    brdf = brdf * fibers.y + sheenColor * (Dsh * Vsh * fibers.x);
                 }
 
                 directContrib = brdf * NdotL;
@@ -3477,10 +3492,10 @@ fragment float4 pbr_fragment_instanced(
         float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
 
         float3 soft = kDenv * baseColor.rgb;
-        // Cloth fibers catch the soft light, most of all at the edge, as in the ray tracer.
+        // Cloth fibers catch the soft light, most of all at the edge, and shade what lies below them.
         if (sheenMax > 1e-5f) {
-            float edge = pow(1.0f - NdotV, 2.0f);
-            soft = soft * saturate(1.0f - sheenMax * (0.15f + 0.35f * edge)) + sheenColor * ((0.25f + 0.5f * edge) * (1.0f - transmissionFactor));
+            soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
+            share.rgb *= fibers.y;
         }
         float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
