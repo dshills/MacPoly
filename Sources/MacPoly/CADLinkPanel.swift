@@ -195,7 +195,7 @@ final class CADLinkDesk {
             let update = try command()
             if !previewing { try editor.history.beginPreview(label: previewLabel).get() }
             _ = try editor.history.updatePreview(command: update).get()
-            editor.reevaluateScene()
+            editor.previewCADChange()
             report("")
         } catch {
             cancelPreview()
