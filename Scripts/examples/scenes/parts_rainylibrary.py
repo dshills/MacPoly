@@ -1111,14 +1111,14 @@ def rain_picture(path, W=1120, H=824, seed=12):
                 rim = smoothstep(.50, .92, d)
                 low, high = smoothstep(-.1, .9, v), smoothstep(.1, .9, -v)
                 lay_on(x, y, (.04, .08, .18), inside * rim * high * .32)
-                lay_on(x, y, tint, inside * (.07 + .62 * rim * low + .10 * low))
+                lay_on(x, y, tint, inside * (.08 + .74 * rim * low + .10 * low))
                 lay_on(x, y, (1, 1, 1), inside * .85 * smoothstep(.34, .12, hypot(u + .32, (v + .38) * 1.2)))
     cool, warm = (.62, .78, 1.0), (1.0, .78, .48)
     for y in range(H):                                       # breath on the glass, in the lower corners
         for x in range(W):
             lay_on(x, y, (.45, .60, .85), .10 * smoothstep(.72, 1.05, y / H + .30 * abs(x / W - .5) ** 1.5 + .06 * noise(x * .012, y * .012, 0, 3)))
     for _ in range(17):                                      # running drops
-        x0, y0, l, r = rng.uniform(20, W - 20), rng.uniform(H * .35, H * .97), rng.uniform(90, 330), rng.uniform(4.2, 6.6)
+        x0, y0, l, r = rng.uniform(20, W - 20), rng.uniform(H * .35, H * .97), rng.uniform(90, 330), rng.uniform(5.4, 8.4)
         k = rng.random() * 99
         for i in range(int(l)):
             t = i / l
@@ -1129,7 +1129,7 @@ def rain_picture(path, W=1120, H=824, seed=12):
         drop(x0, y0, r, warm if rng.random() < .4 else cool)
     spots = []
     for _ in range(2600):
-        r = lerp(1.5, 6.0, rng.random() ** 3.2)
+        r = lerp(1.9, 8.8, rng.random() ** 2.9)
         x, y = rng.uniform(4, W - 4), rng.uniform(4, H - 4)
         if len(spots) > 300 or any(hypot(x - a, y - b) < (r + c) * 1.8 + 5 for a, b, c in spots): continue
         spots.append((x, y, r))

@@ -21,7 +21,8 @@ CAMERA, AIM, LENS = (9.6, .95, 20.5), (4.35, 4.15, 0), 33.5
 VIEW = atan2(AIM[2] - CAMERA[2], AIM[0] - CAMERA[0]) * 180 / pi      # the way the camera looks
 SUN = VIEW - 13                                                       # the glow stands left of the middle
 parts.MIDDLE = VIEW
-FLAME = 4.2                                                           # brightness of the flames
+LAMPS = (("Fire Light", 340), ("Flame Glow", 1100), ("Far Flame", 900))
+FLAME = 3.4                                                           # brightness of the flames
 move = to_world(HEAD_AT, HEAD_X)
 turn_only = to_world((0, 0, 0), HEAD_X)
 HEAD_Z = unit(cross(HEAD_X, (0, 1, 0)))
@@ -39,7 +40,7 @@ def make_tiles(): return scale_pictures()
 def make_head():
     f = head_field()
     fine, _ = polygonize(f, (-.80, -.95, -.05), (1.16, .52, .42), .0225)
-    points, faces = polygonize(f, (-.80, -.95, -.040 * 2.5), (1.16, .52, .44), .040)
+    points, faces = polygonize(f, (-.80, -.95, -.045 * 2.5), (1.16, .52, .44), .045)
     return points, faces, head_scales(fine, None, f)
 
 
@@ -292,6 +293,17 @@ def lights(s):
     s.tool("add_area_light", name="Sky Fill", position=[-2, 13, 17], target=[0, 3, 0], width=14, height=9, color=[.30, .62, .78], intensity=1.1, range=60, castsShadows=False)
 
 
+def flicker(s):
+    """The jet surges and the light on the dragon follows. One second that repeats."""
+    s.tool("clip_create", name="Dragon Breath", startFrame=0, endFrame=23, fps=24, terminalKeyFrame=24)
+    for f in range(0, 25, 3):
+        a = tau * f / 24
+        for k, name in enumerate(("Fire Back", "Fire Middle", "Fire Core", "Fire Front")):
+            surge = [1 + .022 * sin(a * 2 + k * 1.7), 1 + .045 * sin(a * 3 + k * 2.1), 1 + .045 * cos(a * 2 + k)]
+            s.tool("keyframe_insert", object=name, channel="scale", frame=f, value=[round(v, 4) for v in surge], clip="Dragon Breath")
+        for name, power in LAMPS: s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=round(power * (1 + .09 * sin(a * 3) + .06 * sin(a * 5 + 1)), 1), clip="Dragon Breath")
+
+
 def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
     made, sky, flames = slow()
@@ -308,4 +320,5 @@ def build(s):
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.2, vignetteIntensity=.18, ssaoEnabled=True, ssaoRadius=.35, ssaoIntensity=.9, filmGrain=0)
     s.tool("object_add_camera", name="Hero Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True, farClip=6000, nearClip=.1)
     s.camera = "Hero Camera"
+    flicker(s)
     s.spp, s.denoise = 260, False

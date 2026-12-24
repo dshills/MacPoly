@@ -12,12 +12,12 @@ RED_TONES = dict(robe="Crimson Robe", hakama="Charcoal Hakama and Sandals", coat
     cloth=["Crimson Cloth", "Old Gold Brocade", "Bone Silk", "Black Sash"], trousers=["Charcoal Weave", "Charcoal Weave", "Charcoal Weave", "Bone Silk", "Straw"], coats=["Amber Lining", "Crimson Coat Cloth", "Old Gold Brocade"], ribbons=["Red Silk", "Black Sash"],
     trail=1.0, sleeve=.150, wide=.050, stream=.20,
     tails=[(pi * .40, pi * .80, 1.35, .10, .30, .4), (pi * .80, pi * 1.20, 1.62, .34, .16, 1.9), (pi * 1.20, pi * 1.60, 1.42, .16, .26, 3.3)],
-    seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=27, tail=1.12, phase=2.9, rise=.02, blow=1.0)
+    seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=23, tail=1.12, phase=2.9, rise=.13, blow=1.0)
 BLUE_TONES = dict(robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Windblown Tail", tie="Silver Cord",
     cloth=["Indigo Cloth", "Silver Brocade", "Bone Silk", "Teal Sash"], trousers=["Slate Weave", "Slate Weave", "Slate Weave", "Bone Silk", "Straw"], coats=["Teal Lining", "Indigo Coat Cloth", "Silver Brocade"], ribbons=["Pale Silk", "Teal Sash"],
     trail=.9, sleeve=.165, wide=.062, stream=.24,
     tails=[(pi * .40, pi * .98, 1.22, .10, .26, 2.1), (pi * 1.02, pi * 1.60, 1.30, .28, .24, .7)],
-    seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=27, tail=1.12, phase=.2, rise=-.06, blow=1.0)
+    seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=23, tail=1.12, phase=.2, rise=-.06, blow=1.0)
 
 
 def cloth(s, name, color, rough=.8, sheen=None, **more):
@@ -145,7 +145,7 @@ def figures(temp):
 
 def build(s):
     s.usdz_animation = False
-    s.camera, s.frame, s.fstop, s.focus = "Duel Camera", 0, 0, 8.7
+    s.camera, s.frame, s.fstop, s.focus, s.spp = "Duel Camera", 0, 0, 8.7, 300
     s.tool("scene_open", path=str(figures(s._temp)))
     heavens(s, EYE)
 

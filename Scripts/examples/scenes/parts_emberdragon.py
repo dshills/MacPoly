@@ -1109,7 +1109,7 @@ def spread(k):
 def valley():
     """A wedge of land in front of the camera. Slot 0 land, 1 water."""
     m = Skin()
-    na, nr = 56, 24
+    na, nr = 50, 22
     rows = []
     for j in range(nr + 1):
         r = 5 + 895 * (j / nr) ** 2.1
@@ -1300,14 +1300,14 @@ def fire_layers(seed=3):
     m = layer("Fire Halo")
     for k in range(2): tongue(m, rng, 5, .0, 1.0, .0, 0, 0, fat=1.75 - .4 * k)
     m = layer("Fire Smoke")
-    for k in range(7): tongue(m, rng, 4, u(.55, .74), u(.36, .5), u(.5, 1.0), u(.3, 2.6), u(-.6, .6), u(.4, 1.5), u(.45, .75), 8, .85)
+    for k in range(9): tongue(m, rng, 4, u(.46, .68), u(.36, .5), u(1.0, 1.45), u(.7, 2.3), u(-.5, .5), u(.7, 2.1), u(.45, .75), 8, .95)
     m = layer("Fire Back")
     for k in range(12): tongue(m, rng, 3, u(.05, .55), u(.34, .55), u(.65, 1.0), tau * k / 12 + u(-.2, .2), u(-1.3, 1.3), u(-.1, .6), u(.55, .85))
     for k in range(5): tongue(m, rng, 2, u(.10, .5), u(.35, .5), u(.5, .8), u(0, tau), u(-1, 1), u(0, .5), u(.55, .8))
     m = layer("Fire Middle")
-    for k in range(13): tongue(m, rng, 1 + k % 2, .012 + .052 * k + u(0, .02), u(.34, .52), u(.25, .62), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.50, .78))
+    for k in range(13): tongue(m, rng, 1 + k % 2 if k < 6 else 2 + k % 2, .012 + .052 * k + u(0, .02), u(.34, .52), u(.25, .62), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.50, .78))
     m = layer("Fire Core")
-    for k in range(9): tongue(m, rng, 0, .045 * k, u(.30, .42), u(.05, .26), 2.4 * k, u(-1.2, 1.2), 0, u(.42, .62) + (.35 if k == 0 else 0))
+    for k in range(8): tongue(m, rng, 0, .036 * k, u(.30, .42), u(.05, .26), 2.4 * k, u(-1.2, 1.2), 0, u(.42, .62) + (.35 if k == 0 else 0))
     m = layer("Fire Front")
     for k in range(9):                              # along the rims, so that the core stays in sight
         up = k % 3 != 2
@@ -1325,7 +1325,7 @@ def sparks(seed=6, count=300):
         c, r = jet_axis(t), jet_wide(t) * q
         p = add(c, (0, r * sin(a) + .9 * rng.random() ** 2 * t, r * cos(a) + .3))
         d = unit((1, .55 * sin(a) + rng.uniform(-.2, .7), 0))
-        long, wide = rng.uniform(.02, .085) * (1.6 if rng.random() < .15 else 1), rng.uniform(.006, .013)
+        long, wide = rng.uniform(.03, .11) * (1.6 if rng.random() < .15 else 1), rng.uniform(.009, .018)
         n = mul((-d[1], d[0], 0), wide)
         m.face([m.point(x) for x in (sub(p, mul(d, long)), sub(p, n), add(p, mul(d, long * .5)), add(p, n))], 0)
     return m
@@ -1382,7 +1382,7 @@ def tan_(degrees): return sin(degrees * pi / 180) / cos(degrees * pi / 180)
 
 def sky_dome(radius, middle):
     m = Skin()
-    nu, nv = 48, 16
+    nu, nv = 36, 12
     rows = []
     for j in range(nv + 1):
         row = []

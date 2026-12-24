@@ -211,7 +211,6 @@ def build(s):
     eye = add(BIRD, turned(skin(EYE[0], EYE[1])[0]))
     at = (.36, .22, 11.0)
     s.tool("object_add_camera", name="Long Lens", position=list(at), target=[.36, -.02, 0], focalLengthMM=100, setActive=True)
-    far = sqrt(sum((a - b) ** 2 for a, b in zip(at, eye)))
     s.tool("camera_edit", action="set", camera="Long Lens", blur=True, fStop=.5, focusDistance=round(at[2] - eye[2], 3))
     s.camera, s.fstop, s.focus = "Long Lens", .5, round(at[2] - eye[2], 3)
     s.frame, s.spp, s.bounces, s.denoise = 0, 300, 10, False

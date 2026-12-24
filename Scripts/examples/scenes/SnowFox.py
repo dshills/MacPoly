@@ -387,19 +387,19 @@ def fox(s, temp):
     turn = (0, HEADING, 0)
     def place(p): return add(FOX, rotate(p, turn))
     f = body_field()
-    points, faces = polygonize(f, (-.40, -.012, -.13), (.37, .50, .13), .0118)
-    furred(s, "Fox Body", [(points, faces, f, body_look, 1, True)], 4400, 1, FOX, turn, (2.5, 3.0))
+    points, faces = polygonize(f, (-.40, -.012, -.13), (.37, .50, .13), .0125)
+    furred(s, "Fox Body", [(points, faces, f, body_look, 1, True)], 3750, 1, FOX, turn, (2.5, 3.0))
     f = tail_field()
     points, faces = polygonize(f, (-.46, -.24, -.06), (.06, .05, .09), .0145)
     furred(s, "Fox Tail", [(points, faces, f, tail_look, 1, True)], 1700, 2, place(TAIL), turn, (2.3, 2))
     f = head_field()
-    points, faces = polygonize(f, (-.13, -.12, -.075), (.150, .065, .075), .0076)
+    points, faces = polygonize(f, (-.13, -.12, -.075), (.150, .065, .075), .0080)
     parts = [(points, faces, f, head_look, .72, True)]
     for side in (1, -1):
         (a, b), (c, d) = ear(side)
         parts += [(a, b, None, ear_look(side, True), .11, True), (c, d, None, ear_look(side, False), .09, True)]
     at, rot = place(NECK), (0, HEADING + HEAD_TURN, 0)
-    furred(s, "Fox Head", parts, 3900, 3, at, rot, (2.45, 2.6), HEAD, long_nose)
+    furred(s, "Fox Head", parts, 3350, 3, at, rot, (2.45, 2.6), HEAD, long_nose)
     face = face_parts()
     face.points = [long_nose(q) for q in face.points]
     s.mesh("Fox Eyes and Nose", face, ["Eye Lid", "Eye White", "Iris Rim", "Iris", "Pupil", "Nose", "Whiskers"], at, rot, HEAD)
@@ -407,7 +407,7 @@ def fox(s, temp):
 
 # ---- Snow, trees and air ----------------------------------------------------
 SUN = -.24                       # angle of the sun left of the middle, seen from the camera
-CAMERA, AIM = (.58, .300, 4.85), (-.035, .275, 0)
+CAMERA, AIM = (.56, .300, 4.95), (-.062, .285, 0)
 
 
 def on_ground(p): return add(FOX, rotate(p, (0, HEADING, 0)))
