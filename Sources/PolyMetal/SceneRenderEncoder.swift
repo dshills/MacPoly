@@ -845,7 +845,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             return metrics
         }
 
-        let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
+        let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
         let surface = stage == nil
             ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
@@ -869,7 +869,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
         binder.finish = stage.map { ($0.finish, packet.instances.count) }
-        if !xRay && !studio { binder.pipelines = (surface.opaque, surface.cutout) }
+        // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
+        let painted = maps.pointColors.isEmpty ? nil
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
+        if !xRay && !studio {
+            binder.pipelines = (surface.opaque, surface.cutout)
+            binder.painted = painted.map { ($0.opaque, $0.cutout) }
+        } else if let painted {
+            binder.pipelines = (surface.blended, surface.blended)
+            binder.painted = (painted.blended, painted.blended)
+        }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
@@ -926,7 +935,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasBlend {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
-            binder.pipelines = nil
+            binder.pipelines = painted == nil ? nil : (surface.blended, surface.blended)
+            binder.painted = painted.map { ($0.blended, $0.blended) }
             encoder.setRenderPipelineState(surface.blended)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
