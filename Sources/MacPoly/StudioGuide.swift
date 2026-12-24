@@ -20,7 +20,7 @@ struct StudioGuide: Equatable {
 
     enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, force(turns: Bool), other }
 
-    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
+    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), area(gradient: Bool), human }
 
     enum Curve: Equatable { case drawing(points: Int, freehand: Bool), adjusting, editing(CurveSituation) }
 
@@ -170,6 +170,8 @@ struct StudioGuide: Equatable {
             return [Step(verb), command("Add Key", "animate.insertKey"), Step("Done", key: "⎋")]
         case .weights(let gradient):
             return [Step(gradient ? "Drag from full weight to no weight" : "Drag on the skin to paint. Hold Command and click to choose a bone"), Step("Done", key: "⎋")]
+        case .area(let gradient):
+            return [Step(gradient ? "Drag from inside the area to outside it" : "Drag on the mesh to paint the area"), Step("Done", key: "⎋")]
         case .human: return [Step("Drag each dot into the middle of its joint, then choose Add Rig"), Step("Cancel", key: "⎋")]
         }
     }

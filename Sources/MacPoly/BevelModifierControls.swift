@@ -22,15 +22,19 @@ struct BevelModifierControls: View {
             .pickerStyle(.segmented)
             .help("Round the edges, or cut only the corners where they meet.")
             .accessibilityIdentifier("macpoly.modifier.bevel.round")
+            .shared("bevel.shape.points")
             number("Width (\(unit.symbol))", unit.fromMeters(width), in: 0.005...max(0.4, width), id: "width",
                    shown: { unit.fromMeters($0) }) { set(width: unit.toMeters($0)) }
                 .help("Distance from the old edge or corner.")
+                .shared("bevel.width")
             Stepper("Segments: \(segments)", value: Binding(get: { segments }, set: { set(segments: $0) }), in: BevelShape.segmentRange)
                 .help("Faces across the curve.")
                 .accessibilityIdentifier("macpoly.modifier.bevel.segments")
+                .shared("bevel.segments")
             number("Profile", shape.profile, in: 0...1, id: "profile", shown: { $0 }) { value in set { $0.profile = value } }
                 .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
                 .disabled(segments < 2)
+                .shared("bevel.shape.profile")
             if let note {
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("macpoly.modifier.bevel.note")
@@ -50,6 +54,7 @@ struct BevelModifierControls: View {
                     }
                     .help("Which edges take part.")
                     .accessibilityIdentifier("macpoly.modifier.bevel.filter")
+                    .shared("bevel.filter")
                     if filter == .weight {
                         Text("Select edges in Edit mode and give them a Bevel Weight. Each edge then takes that share of the width.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -57,12 +62,14 @@ struct BevelModifierControls: View {
                     if filter == .angle {
                         number("Angle (°)", angle, in: 0...180, id: "angle", shown: { $0 }) { set(angle: $0) }
                             .help("Edges that bend at least this much take part.")
+                            .shared("bevel.angleDegrees")
                     }
                     Picker("Corner", selection: Binding(get: { shape.corner }, set: { corner in set { $0.corner = corner } })) {
                         ForEach(MeshBevelCorner.allCases.filter { !shape.points || $0 != .point }, id: \.self) { Text($0.title).tag($0) }
                     }
                     .help("How strips meet where three or more edges come together.")
                     .accessibilityIdentifier("macpoly.modifier.bevel.corner")
+                    .shared("bevel.shape.corner")
                 }
                 .padding(.top, 4)
             } label: {

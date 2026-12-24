@@ -817,6 +817,135 @@ func (t Tools) SelectionRegion(settings SelectionRegionTool) (*ToolReply, error)
 	return t.scene.Tool("selection_region", settings)
 }
 
+// ObjectsEditCamera is one part of ObjectsEditCamera.
+type ObjectsEditCamera struct {
+	Blur         *bool    `json:"blur,omitempty"`
+	FStop        *float64 `json:"fStop,omitempty"`
+	FocalLength  *float64 `json:"focalLength,omitempty"`
+	SensorHeight *float64 `json:"sensorHeight,omitempty"`
+	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
+	ShiftRight   *float64 `json:"shiftRight,omitempty"`
+	ShiftUp      *float64 `json:"shiftUp,omitempty"`
+}
+
+// ObjectsEditLight is one part of ObjectsEditLight.
+type ObjectsEditLight struct {
+	CastsShadows *bool     `json:"castsShadows,omitempty"`
+	Color        []float64 `json:"color,omitempty"`
+	Height       *float64  `json:"height,omitempty"`
+	InnerCone    *float64  `json:"innerCone,omitempty"`
+	Intensity    *float64  `json:"intensity,omitempty"`
+	OuterCone    *float64  `json:"outerCone,omitempty"`
+	Range        *float64  `json:"range,omitempty"`
+	Width        *float64  `json:"width,omitempty"`
+}
+
+// ObjectsEditMaterialSettings is one part of ObjectsEditMaterialSettings.
+type ObjectsEditMaterialSettings struct {
+	AlphaCutoff *float64 `json:"alphaCutoff,omitempty"`
+	// One of: opaque, mask, blend.
+	AlphaMode              *string   `json:"alphaMode,omitempty"`
+	BaseColor              []float64 `json:"baseColor,omitempty"`
+	Clearcoat              *float64  `json:"clearcoat,omitempty"`
+	ClearcoatRoughness     *float64  `json:"clearcoatRoughness,omitempty"`
+	Dispersion             *float64  `json:"dispersion,omitempty"`
+	DoubleSided            *bool     `json:"doubleSided,omitempty"`
+	Emissive               []float64 `json:"emissive,omitempty"`
+	Ior                    *float64  `json:"ior,omitempty"`
+	Iridescence            *float64  `json:"iridescence,omitempty"`
+	IridescenceThicknessNm *float64  `json:"iridescenceThicknessNM,omitempty"`
+	Metallic               *float64  `json:"metallic,omitempty"`
+	NormalScale            *float64  `json:"normalScale,omitempty"`
+	OcclusionStrength      *float64  `json:"occlusionStrength,omitempty"`
+	PatternScale           *float64  `json:"patternScale,omitempty"`
+	Roughness              *float64  `json:"roughness,omitempty"`
+	SheenColor             []float64 `json:"sheenColor,omitempty"`
+	SheenRoughness         *float64  `json:"sheenRoughness,omitempty"`
+	Subsurface             *float64  `json:"subsurface,omitempty"`
+	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
+	// One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield, patinaCopper, japaneseSeigaiha, sandstoneCarving, crystalWaterCaustics, neonRainStreaks, brushedTitaniumHex, muranoSwirlGlass, renaissanceFresco, gildedArtNouveau, auroraPlasmaCore, incaPolygonalStone, wovenAndeanTextile, egyptianHieroglyphs, desertSandRipples, cherryBlossomPetals, shojiPaperLattice, frostedSnowSparkle, stainedTudorTimber, damaskRoyalSilk, galaxyNebulaCrystal, basaltHexColumns, solarGoldLeaf, bioluminescentMycelium, persianCarpetWeave, glacierBlueIce, tibetanMandalaGold, bioluminescentJellyfish, wroughtIronScrollwork.
+	SurfacePattern *string  `json:"surfacePattern,omitempty"`
+	Transmission   *float64 `json:"transmission,omitempty"`
+}
+
+// ObjectsEditMaterial is one part of ObjectsEditMaterial.
+type ObjectsEditMaterial struct {
+	// New values for the materials they have.
+	Settings *ObjectsEditMaterialSettings `json:"settings,omitempty"`
+	// Slot, from 0. Default: 0.
+	Slot *int `json:"slot,omitempty"`
+	// Material name or UUID to put on them.
+	Use *string `json:"use,omitempty"`
+}
+
+// ObjectsEditModifier is one part of ObjectsEditModifier.
+type ObjectsEditModifier struct {
+	// Such as bevel.
+	Kind string `json:"kind"`
+	// Turn it on or off.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Which one of that kind, from 0. Default: 0.
+	Index *int `json:"index,omitempty"`
+	// New values by name. Look them up with build_commands.
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// ObjectsEditPlace is one part of ObjectsEditPlace.
+type ObjectsEditPlace struct {
+	PositionX *float64 `json:"positionX,omitempty"`
+	PositionY *float64 `json:"positionY,omitempty"`
+	PositionZ *float64 `json:"positionZ,omitempty"`
+	RotationX *float64 `json:"rotationX,omitempty"`
+	RotationY *float64 `json:"rotationY,omitempty"`
+	RotationZ *float64 `json:"rotationZ,omitempty"`
+	ScaleX    *float64 `json:"scaleX,omitempty"`
+	ScaleY    *float64 `json:"scaleY,omitempty"`
+	ScaleZ    *float64 `json:"scaleZ,omitempty"`
+	World     *bool    `json:"world,omitempty"`
+}
+
+// ObjectsEditTool holds the settings of Tools.ObjectsEdit.
+type ObjectsEditTool struct {
+	// For cameras. Lens and sensor in millimeters.
+	Camera *ObjectsEditCamera `json:"camera,omitempty"`
+	// For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+	Light *ObjectsEditLight `json:"light,omitempty"`
+	// Lock them against changes.
+	Locked *bool `json:"locked,omitempty"`
+	// Material of one slot. A material changes on every object that uses it.
+	Material *ObjectsEditMaterial `json:"material,omitempty"`
+	// One modifier that they already have.
+	Modifier *ObjectsEditModifier `json:"modifier,omitempty"`
+	// Objects to change. Default: the selection.
+	Objects []string `json:"objects,omitempty"`
+	// Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+	Place *ObjectsEditPlace `json:"place,omitempty"`
+	// Include them in renders.
+	RenderVisible *bool `json:"renderVisible,omitempty"`
+	// Show them in the view.
+	Visible *bool `json:"visible,omitempty"`
+}
+
+// ObjectsEdit: Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+func (t Tools) ObjectsEdit(settings ObjectsEditTool) (*ToolReply, error) {
+	return t.scene.Tool("objects_edit", settings)
+}
+
+// SceneArrangeTool holds the settings of Tools.SceneArrange.
+type SceneArrangeTool struct {
+	// What to move, in the order wanted. Children come along.
+	Items []string `json:"items"`
+	// Where it goes, seen from 'target'. One of: before, after, inside.
+	Place string `json:"place"`
+	// Object or collection, by name or UUID.
+	Target string `json:"target"`
+}
+
+// SceneArrange: Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+func (t Tools) SceneArrange(settings SceneArrangeTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_arrange", settings)
+}
+
 // UVEditTool holds the settings of Tools.UVEdit.
 type UVEditTool struct {
 	// inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy.
@@ -901,6 +1030,66 @@ type UVLayoutImageTool struct {
 // UVLayoutImage: Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
 func (t Tools) UVLayoutImage(settings UVLayoutImageTool) (*ToolReply, error) {
 	return t.scene.Tool("uv_layout_image", settings)
+}
+
+// TextureSetTool holds the settings of Tools.TextureSet.
+type TextureSetTool struct {
+	// 1 to 256 objects. Include every object that uses the same mesh.
+	Objects []string `json:"objects"`
+	// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
+	Detail *string `json:"detail,omitempty"`
+	// Keep the earlier UV maps beside the new one (default true).
+	KeepMaps *bool `json:"keepMaps,omitempty"`
+	// Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+	Name *string `json:"name,omitempty"`
+	// Pixels kept free around each piece, 1 to 64 (default 8).
+	Padding *int `json:"padding,omitempty"`
+	// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+	Rotation *string `json:"rotation,omitempty"`
+	// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+	SharePlaces *bool `json:"sharePlaces,omitempty"`
+	// Width and height of every shared image, 64 to 4096 (default 2048).
+	Size *int `json:"size,omitempty"`
+}
+
+// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+func (t Tools) TextureSet(settings TextureSetTool) (*ToolReply, error) {
+	return t.scene.Tool("texture_set", settings)
+}
+
+// DetailBakePairs is one part of DetailBakePairs.
+type DetailBakePairs struct {
+	// Detailed objects in the same place.
+	High []string `json:"high"`
+	// Low-poly object name or UUID.
+	Low string `json:"low"`
+}
+
+// DetailBakeTool holds the settings of Tools.DetailBake.
+type DetailBakeTool struct {
+	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+	Distance *float64 `json:"distance,omitempty"`
+	// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+	Maps []string `json:"maps,omitempty"`
+	// Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+	MatchNames []string `json:"matchNames,omitempty"`
+	// Name of the material (default Baked Textures).
+	Name *string `json:"name,omitempty"`
+	// Rays for each occlusion pixel, 4 to 256 (default 32).
+	OcclusionSamples *int `json:"occlusionSamples,omitempty"`
+	// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+	Pack *bool `json:"pack,omitempty"`
+	// Pixels kept free around each piece, 1 to 64 (default 8).
+	Padding *int `json:"padding,omitempty"`
+	// Which detailed models belong to which low-poly object.
+	Pairs []DetailBakePairs `json:"pairs,omitempty"`
+	// Width and height of every shared image, 64 to 4096 (default 2048).
+	Size *int `json:"size,omitempty"`
+}
+
+// DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("detail_bake", settings)
 }
 
 // SceneReferencePictureTool holds the settings of Tools.SceneReferencePicture.
@@ -1348,7 +1537,7 @@ type AnimationEditTool struct {
 	Axis *int `json:"axis,omitempty"`
 	// insert with channel: bone name or UUID. object then names the skeleton.
 	Bone *string `json:"bone,omitempty"`
-	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
+	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
 	Channel *string `json:"channel,omitempty"`
 	// Clip name or UUID, defaults to active.
 	Clip *string `json:"clip,omitempty"`
@@ -1957,6 +2146,37 @@ func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_edit", settings)
 }
 
+// MeshPaintColorsTool holds the settings of Tools.MeshPaintColors.
+type MeshPaintColorsTool struct {
+	// fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect.
+	Action string `json:"action"`
+	// The meshes to color, in one undo step.
+	Objects []string `json:"objects"`
+	// sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
+	Color *Vector `json:"color,omitempty"`
+	// Color only these faces. Works with one object.
+	FaceIDs []int `json:"faceIDs,omitempty"`
+	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+	Hardness *float64 `json:"hardness,omitempty"`
+	// For stroke: paint the other side too, across the object's X axis (default false).
+	Mirror *bool `json:"mirror,omitempty"`
+	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
+	Mode *string `json:"mode,omitempty"`
+	// For stroke: 1 to 4096 points in meters, in order.
+	Points []Vector `json:"points,omitempty"`
+	// For stroke: brush radius in meters.
+	Radius *float64 `json:"radius,omitempty"`
+	// For stroke: 0 to 1 (default 1).
+	Strength *float64 `json:"strength,omitempty"`
+	// For stroke: give each face one flat color, the usual low-poly look (default false).
+	WholeFaces *bool `json:"wholeFaces,omitempty"`
+}
+
+// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_paint_colors", settings)
+}
+
 // ImportSceneTool holds the settings of Tools.ImportScene.
 type ImportSceneTool struct {
 	// Files to read, at most 64.
@@ -2409,6 +2629,118 @@ type SurfaceEditTool struct {
 // SurfaceEdit: Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
 func (t Tools) SurfaceEdit(settings SurfaceEditTool) (*ToolReply, error) {
 	return t.scene.Tool("surface_edit", settings)
+}
+
+// ModifierShapeTool holds the settings of Tools.ModifierShape.
+type ModifierShapeTool struct {
+	// What to add. With 'modifier', the kind it already has. One of: body, build, follow, hide, project, relief, span, triangulate, waves.
+	Kind string `json:"kind"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Name or UUID of an existing modifier to change instead of adding one.
+	Modifier *string `json:"modifier,omitempty"`
+	// Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID.
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// ModifierShape: Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there.
+func (t Tools) ModifierShape(settings ModifierShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("modifier_shape", settings)
+}
+
+// ModifierLimitTool holds the settings of Tools.ModifierLimit.
+type ModifierLimitTool struct {
+	// Name or UUID of the modifier.
+	Modifier string `json:"modifier"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Where it works. Omit to leave that as it is. One of: whole, group, bone, mask, height, near, picture.
+	Area *string `json:"area,omitempty"`
+	// height: the object axis that points up (default y). One of: x, y, z.
+	Axis *string `json:"axis,omitempty"`
+	// bone: name or UUID of a bone that moves this mesh.
+	Bone *string `json:"bone,omitempty"`
+	// near: the area ends at this distance in meters (default 1).
+	End *float64 `json:"end,omitempty"`
+	// height: meters in object space where the area begins.
+	From *float64 `json:"from,omitempty"`
+	// near: the area is full within this distance in meters (default 0.2).
+	Full *float64 `json:"full,omitempty"`
+	// group: name or UUID of the vertex group.
+	Group *string `json:"group,omitempty"`
+	// Places that leave the modifier out. An empty list shows it everywhere.
+	HiddenIn []string `json:"hiddenIn,omitempty"`
+	// picture: name or UUID of a picture in the project. Bright parts are inside.
+	Image *string `json:"image,omitempty"`
+	// Work everywhere outside the area instead (default false).
+	Inverted *bool `json:"inverted,omitempty"`
+	// near: name or UUID of the object to measure the distance from.
+	Near *string `json:"near,omitempty"`
+	// height: meters where the area is full.
+	To *float64 `json:"to,omitempty"`
+	// picture: UV map ID. Omit for the main map.
+	UVLayer *int `json:"uvLayer,omitempty"`
+}
+
+// ModifierLimit: Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+func (t Tools) ModifierLimit(settings ModifierLimitTool) (*ToolReply, error) {
+	return t.scene.Tool("modifier_limit", settings)
+}
+
+// ModifierCopyTool holds the settings of Tools.ModifierCopy.
+type ModifierCopyTool struct {
+	// Object that has the modifiers.
+	From string `json:"from"`
+	// Objects that receive them, by name or UUID.
+	To []string `json:"to"`
+	// Names or UUIDs of the modifiers to copy. Omit for all of them.
+	Modifiers []string `json:"modifiers,omitempty"`
+	// Remove the modifiers that the other objects have (default false).
+	Replace *bool `json:"replace,omitempty"`
+}
+
+// ModifierCopy: Copy modifiers from one mesh object to others in one undo step. Reports what could not come along.
+func (t Tools) ModifierCopy(settings ModifierCopyTool) (*ToolReply, error) {
+	return t.scene.Tool("modifier_copy", settings)
+}
+
+// GroupEditTool holds the settings of Tools.GroupEdit.
+type GroupEditTool struct {
+	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// fill: what to measure. One of: height, near, picture.
+	Area *string `json:"area,omitempty"`
+	// height: the object axis that points up (default y). One of: x, y, z.
+	Axis *string `json:"axis,omitempty"`
+	// near: the area ends at this distance in meters (default 1).
+	End *float64 `json:"end,omitempty"`
+	// height: meters in object space where the area begins.
+	From *float64 `json:"from,omitempty"`
+	// near: the area is full within this distance in meters (default 0.2).
+	Full *float64 `json:"full,omitempty"`
+	// Name or UUID of the group.
+	Group *string `json:"group,omitempty"`
+	// picture: name or UUID of a picture in the project. Bright parts are inside.
+	Image *string `json:"image,omitempty"`
+	// rename: the new name.
+	Name *string `json:"name,omitempty"`
+	// near: name or UUID of the object to measure the distance from.
+	Near *string `json:"near,omitempty"`
+	// height: meters where the area is full.
+	To *float64 `json:"to,omitempty"`
+	// picture: UV map ID. Omit for the main map.
+	UVLayer *int `json:"uvLayer,omitempty"`
+	// assign: the vertices. Without IDs the current selection is used.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+	// assign: from 0 to 1 (default 1). 0 takes vertices out.
+	Weight *float64 `json:"weight,omitempty"`
+}
+
+// GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
+	return t.scene.Tool("group_edit", settings)
 }
 
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
@@ -3754,7 +4086,7 @@ type BakeMapsTool struct {
 	MapType string `json:"mapType"`
 	// Cosine-hemisphere ray count for ambientOcclusion (default 32).
 	AoSamples *int `json:"aoSamples,omitempty"`
-	// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+	// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
 	AssignToMaterial *bool `json:"assignToMaterial,omitempty"`
 	// Ray projection cage offset distance in meters (default 0.15).
 	CageDistance *float64 `json:"cageDistance,omitempty"`
@@ -3770,7 +4102,7 @@ type BakeMapsTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// BakeMaps: Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+// BakeMaps: Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
 func (t Tools) BakeMaps(settings BakeMapsTool) (*ToolReply, error) {
 	return t.scene.Tool("bake_maps", settings)
 }

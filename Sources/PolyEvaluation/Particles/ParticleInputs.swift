@@ -60,8 +60,8 @@ struct ParticleInputs: Sendable {
 
     private func holders(_ id: ObjectID) -> [ObjectID] {
         let data = snapshot.objects[id]?.kind.meshData, rig = data?.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return obstacles.holders(of: id) + (data?.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } ?? [])
-            + (rig?.ikConstraints.compactMap(\.targetObjectID) ?? [])
+        return obstacles.holders(of: id) + (data?.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) ?? [])
+            + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
     }
     /// The emitter, the forces and whatever places or shapes them.
     private var reading: Set<ObjectID> { obstacles.closure([id] + forces, following: holders) }
@@ -83,6 +83,7 @@ struct ParticleInputs: Sendable {
             if var data = object.kind.meshData {
                 feed(snapshot.meshes[data.meshID]?.contentHashHex ?? "")
                 if let sculpt = snapshot.sculpts[data.meshID] { try feed(sculpt.record) }
+                for image in data.modifiers.flatMap(\.imageIDs) { feed(snapshot.images[image]?.sha256 ?? "") }
                 if let rig = data.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) { try feed(rig) }
                 // Solved points, or recorded ones. The name of a recording changes nothing.
                 let motion = snapshot.pointMotion(for: id, clipID: clip?.id)
@@ -106,6 +107,7 @@ struct ParticleInputs: Sendable {
             && a.skeletons == b.skeletons && a.propertyAnimation == b.propertyAnimation && a.collections == b.collections
             && a.sceneLayout == b.sceneLayout && a.geometrySources == b.geometrySources
             && a.sculpts.count == b.sculpts.count && a.sculpts.allSatisfy { b.sculpts[$0.key]?.record == $0.value.record }
+            && a.images.count == b.images.count && a.images.allSatisfy { b.images[$0.key]?.sha256 == $0.value.sha256 }
     }
 
     // MARK: Parts of the solver

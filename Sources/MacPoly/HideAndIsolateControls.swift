@@ -29,8 +29,40 @@ extension DocumentEditorState {
         let isolated = snapshot.isolatedObjectIDs != nil
         do {
             guard commit(try snapshot.visibilityCommand(action, selection: selection)) else { return }
-            if action == .isolate, !isolated { frameSelection() }
+            let isIsolated = snapshot.isolatedObjectIDs != nil
+            if action == .isolate, !isolated {
+                let before = editorCamera
+                frameSelection()
+                isolatedView = (before, editorCamera)
+            } else if isolated, !isIsolated {
+                // Someone who moved the view since then keeps it.
+                if let view = isolatedView, editorCamera == view.chosen {
+                    editorCamera = view.before
+                    persistEditorCamera()
+                    reevaluateScene()
+                }
+                isolatedView = nil
+            }
         } catch { reportTransientError(error.localizedDescription) }
+    }
+
+    /// Moves the view to objects that are not fully in it, and never closer than it was. A look through a scene camera stays.
+    func bringIntoView(_ ids: [ObjectID]) {
+        let shown = ids.filter { snapshot.effectiveViewportVisible(objectID: $0) }, bounds = evaluatedBounds(shown)
+        guard !shown.isEmpty, bounds.isValid, workspace != .render, editorCamera.activeSceneCameraID == nil else { return }
+        guard let matrix = currentPacket?.activeCamera.viewProjMatrix else { return }
+        let size = SIMD2(Double(viewportSizePoints.width), Double(viewportSizePoints.height))
+        let isInside = VolumeBox(world: Transform(translation: bounds.center).matrix, size: bounds.max - bounds.min).corners.allSatisfy { corner in
+            guard let point = CameraMath.project(worldPoint: corner, viewProjection: matrix, viewportSize: size) else { return false }
+            return point.x >= 0 && point.y >= 0 && point.x <= size.x && point.y <= size.y
+        }
+        guard !isInside else { return }
+        let before = editorCamera
+        editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)
+        editorCamera.distance = max(editorCamera.distance, before.distance)
+        editorCamera.orthoWidth = max(editorCamera.orthoWidth, before.orthoWidth)
+        persistEditorCamera()
+        reevaluateScene()
     }
 
     /// A click or a box works on the visible part, where a point can have a copy. The document knows the real one.
@@ -43,8 +75,17 @@ extension DocumentEditorState {
     var hiddenCountText: String? {
         switch selection.mode {
         case .object:
-            let count = snapshot.objects.values.count { !$0.viewportVisible }
-            return count == 0 ? nil : count == 1 ? "1 object hidden" : "\(count) objects hidden"
+            // Lights and cameras are named apart, because nobody misses them in the picture.
+            var objects = 0, lights = 0, cameras = 0
+            for object in snapshot.objects.values where !object.viewportVisible {
+                switch object.kind {
+                case .light: lights += 1
+                case .camera: cameras += 1
+                default: objects += 1
+                }
+            }
+            let parts = [(objects, "object"), (lights, "light"), (cameras, "camera")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
+            return parts.isEmpty ? nil : "\(parts.formatted(.list(type: .and, width: .standard).locale(Locale(identifier: "en_US")))) hidden"
         case .edit:
             let ids = Set(selection.selectedObjectIDs.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID })
             let count = ids.reduce(0) { sum, id in

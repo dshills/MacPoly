@@ -1413,7 +1413,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "particles", "forceField"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1535,6 +1535,7 @@ public enum PackageCodec {
                 if !m.shapeKeys.isEmpty {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
                 }
+                if !m.vertexGroups.isEmpty { oObj["vertexGroups"] = .array(m.vertexGroups.map(encodeVertexGroup)) }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
                 }
@@ -2063,7 +2064,8 @@ public enum PackageCodec {
                     modifiers: modifiers,
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
-                    geometryGraph: geometryGraph
+                    geometryGraph: geometryGraph,
+                    vertexGroups: try decodeVertexGroups(oObj["vertexGroups"], member: member)
                 ))
             case "camera":
                 guard let camObj = oObj["camera"]?.objectValue else {
@@ -2624,6 +2626,7 @@ public enum PackageCodec {
             "name": .string(mod.name.isEmpty ? mod.kind.defaultName : mod.name),
             "enabled": .bool(mod.enabled)
         ]
+        encodeReach(of: mod, into: &obj)
         switch mod.kind {
         case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
             obj["type"] = .string("mirror")
@@ -2904,7 +2907,8 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }
 
-        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind)
+        let (reach, hiddenIn) = try decodeReach(obj, member: member)
+        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind, reach: reach, hiddenIn: hiddenIn)
     }
 
     // MARK: - Hierarchy & Limit Validation (DOC-02)

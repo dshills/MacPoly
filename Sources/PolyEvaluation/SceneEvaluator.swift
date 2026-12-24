@@ -494,7 +494,11 @@ public final class SceneEvaluator: Sendable {
         let pose = animResult.pose
         let document = snapshot
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
-        let snapshot = moved.snapshot
+        // Meshes that a simulation moves, as they were modelled.
+        let authored = Dictionary(uniqueKeysWithValues: snapshot.meshMotions.keys.compactMap { id in
+            snapshot.objects[id]?.kind.meshData.flatMap { snapshot.meshes[$0.meshID] }.map { (id, $0) }
+        })
+        let snapshot = moved.snapshot.showingModifiers(quality: quality, selection: selection)
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
@@ -621,7 +625,7 @@ public final class SceneEvaluator: Sendable {
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
                           worldMatrices: worldMatrices, evaluatedSkeletonsByID: skeletons,
                           timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: moved.keys,
-                          maxTriangles: maxTriangles, epoch: epoch, reference: reference)
+                          maxTriangles: maxTriangles, epoch: epoch, reference: reference, authored: authored)
         }
         let branches: [ObjectID: Branch]
         let wait: Double
@@ -1214,6 +1218,16 @@ public final class SceneEvaluator: Sendable {
     // mesh whose canonical digest is already needed for deformation reuse. Hash
     // only the ordered ID/position records in fixed-size, padding-free chunks.
     // This key has a disjoint namespace from canonical hexadecimal mesh digests.
+    /// The base mesh of an object after shape keys and bones, before its modifiers.
+    static func posedMesh(_ id: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
+                                  matrices: [ObjectID: simd_double4x4], skeletons: [SkeletonID: EvaluatedSkeleton]) -> MeshHandle? {
+        guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID], let world = matrices[id] else { return nil }
+        return SkinningEvaluator.deformForEvaluation(
+            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+            evaluatedSkeleton: data.skinBinding.flatMap { skeletons[$0.skeletonID] }, pose: pose,
+            skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }).mesh
+    }
+
     private static func positionKey(source: String, mesh: MeshHandle) -> String {
         var hash = SHA256()
         hash.update(data: Data(source.utf8))
@@ -1237,6 +1251,7 @@ public final class SceneEvaluator: Sendable {
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
         timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: UInt64, reference: Bool,
+        authored: [ObjectID: MeshHandle] = [:],
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
@@ -1321,7 +1336,7 @@ public final class SceneEvaluator: Sendable {
                     sources.branch(source) {
                         prepareBranch(oid: source, snapshot: snapshot, pose: pose, quality: quality, worldMatrices: worldMatrices,
                                       evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: motionKeys,
-                                      maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
+                                      maxTriangles: maxTriangles, epoch: epoch, reference: reference, authored: authored, sources: sources)
                     }
                 }
                 nodeScene = resolved
@@ -1336,7 +1351,10 @@ public final class SceneEvaluator: Sendable {
         }
         // V9.0/V9.3 Build live ModifierSceneContext if any enabled Boolean or ParticleEmitter modifier needs live targets/time
         let modSceneCtx = ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: oid, data: meshData,
-            world: worldMatrix, matrices: worldMatrices, seconds: timeSeconds)
+            world: worldMatrix, matrices: worldMatrices, seconds: timeSeconds,
+            poses: PosedMeshes(rest: { authored[$0] }, posed: { [quality] target in
+                Self.posedMesh(target, snapshot: snapshot, pose: pose, quality: quality, matrices: worldMatrices, skeletons: evaluatedSkeletonsByID)
+            }))
 
         let contentKey = ModifierStackEvaluator.contentKey(
             baseMeshHash: stackKeyBaseHash,

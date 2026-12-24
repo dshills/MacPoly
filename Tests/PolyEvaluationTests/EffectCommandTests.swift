@@ -160,6 +160,33 @@ final class ParticleNeighborTests: XCTestCase {
         XCTAssertEqual(try digest(renamed), try digest(doc))
     }
 
+    /// A modifier can read several objects and a picture. All of them shape the surface that particles leave.
+    func testParticlesNoticeWhatTheModifiersOfTheirEmitterRead() throws {
+        var scene = ParticleScene()
+        let start = try scene.add("Start", at: [-3, 0, 0]), end = try scene.add("End", at: [3, 0, 0]), near = try scene.add("Near", at: [0, 0, 3])
+        let hose = try scene.add("Hose", MeshHandle.plane(), particles: emitter())
+        let picture = ImageResource(name: "Bumps", format: .png, width: 1, height: 1, encodedBytes: Data([1]))
+        scene.doc.images[picture.id] = picture
+        guard case .mesh(var data) = scene.doc.objects[hose]?.kind else { return XCTFail("No mesh") }
+        data.modifiers = [ModifierSpec(kind: .shape(.span(.init(from: start, to: end)))),
+                          ModifierSpec(kind: .shape(.relief(.init(image: picture.id))), reach: .init(.near(.init(object: near))))]
+        scene.doc.objects[hose]?.kind = .mesh(data)
+        let doc = scene.doc
+        func digest(_ doc: DocumentSnapshot) throws -> String { try ParticleInputs(doc, clipID: nil, emitter: hose).digest() }
+        let before = try digest(doc)
+        XCTAssertEqual(try digest(doc), before)
+        XCTAssertTrue(ParticleInputs.isSame(doc, doc))
+        for id in [start, end, near] {
+            var moved = doc
+            moved.objects[id]?.transform.translation.y += 1
+            XCTAssertNotEqual(try digest(moved), before, doc.objects[id]?.name ?? "")
+        }
+        var painted = doc
+        painted.images[picture.id] = ImageResource(id: picture.id, name: "Bumps", format: .png, width: 1, height: 1, encodedBytes: Data([2]))
+        XCTAssertNotEqual(try digest(painted), before)
+        XCTAssertFalse(ParticleInputs.isSame(painted, doc))
+    }
+
     func testAnObstacleWithAnotherRecordingIsAnotherObstacle() throws {
         var scene = ParticleScene()
         let mesh = MeshHandle.plane()

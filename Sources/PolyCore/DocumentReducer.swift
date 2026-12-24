@@ -123,13 +123,16 @@ public indirect enum DocumentCommand: Sendable {
     case reparentObject(objectID: ObjectID, newParentID: ObjectID?, preserveWorld: Bool = true)
     case setOrigin(objectID: ObjectID, newWorldOrigin: SIMD3<Double>, makeUniqueIfShared: Bool = true)
     case applyObjectTransform(objectID: ObjectID, rotation: Bool, scale: Bool, makeUniqueIfShared: Bool = true)
-    case makeMeshUnique(objectID: ObjectID)
+    /// `sharedWith` names other objects on the same mesh that move to the new one together with the first.
+    case makeMeshUnique(objectID: ObjectID, newMeshID: MeshID = MeshID(), sharedWith: [ObjectID] = [])
     case setVisibility(objectIDs: [ObjectID], viewportVisible: Bool)
     case setIsolation(Set<ObjectID>?)
     case setRenderIncluded(objectIDs: [ObjectID], renderVisible: Bool)
     case setLocked(objectIDs: [ObjectID], locked: Bool)
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
+    /// Orders, groups and parents rows of the scene list. Everything stays where it is in the scene.
+    case arrangeScene(items: [SceneListItem], place: SceneListPlace)
     case setSceneLayout(SceneLayout?)
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
@@ -256,6 +259,7 @@ public indirect enum DocumentCommand: Sendable {
     case updateSkeleton(skeleton: SkeletonResource)
     case deleteSkeleton(skeletonID: SkeletonID)
     case bindMeshToSkeleton(objectID: ObjectID, binding: MeshSkinBinding?)
+    case setVertexGroups(objectID: ObjectID, groups: [VertexGroup], label: String = "Edit Vertex Groups")
     case poseJoint(skeletonID: SkeletonID, jointID: JointID, transform: Transform)
     case setIKConstraint(skeletonID: SkeletonID, constraint: IKConstraint)
     case removeIKConstraint(skeletonID: SkeletonID, constraintID: UUID)
@@ -298,6 +302,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
         case .moveObjectToCollection: return "Move to Collection"
+        case .arrangeScene: return "Arrange Scene List"
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary(let transition): return transition.label
         case .setSceneLayout: return "Update Scenes and View Layers"
@@ -375,6 +380,7 @@ public indirect enum DocumentCommand: Sendable {
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
         case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .setVertexGroups(_, _, let label): return label
         case .poseJoint: return "Pose Joint"
         case .setIKConstraint: return "Set IK Constraint"
         case .removeIKConstraint: return "Remove IK Constraint"
@@ -596,7 +602,7 @@ public enum DocumentReducer {
                     }
 
                     if case .mesh(var data) = newKind {
-                        for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
+                        for i in data.modifiers.indices { data.modifiers[i] = data.modifiers[i].retargeting(oldToNewObject) }
                         data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
                         newKind = .mesh(data)
                     }
@@ -685,7 +691,7 @@ public enum DocumentReducer {
                 affectedObjectIDs = createdObjectIDs
             }
 
-            func makeMeshUnique(_ objectID: ObjectID) throws {
+            func makeMeshUnique(_ objectID: ObjectID, _ newMeshID: MeshID = MeshID(), _ sharedWith: [ObjectID] = []) throws {
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
                 guard case .mesh(var mData) = obj.kind else {
@@ -694,7 +700,8 @@ public enum DocumentReducer {
                 guard let existingMesh = next.meshes[mData.meshID] else {
                     throw PolyCoreError.meshNotFound(mData.meshID)
                 }
-                let newMeshID = MeshID()
+                guard next.meshes[newMeshID] == nil else { throw PolyCoreError.duplicateIdentifier("Mesh \(newMeshID.uuidString)") }
+                let oldMeshID = mData.meshID
                 let cloned = existingMesh.clone(withNewID: newMeshID)
                 next.meshes[newMeshID] = cloned
                 next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
@@ -703,7 +710,15 @@ public enum DocumentReducer {
                 mData.meshID = newMeshID
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
-                affectedObjectIDs = [objectID]
+                for id in sharedWith {
+                    try ensureUnlocked(id, in: next)
+                    guard var data = next.objects[id]?.kind.meshData, data.meshID == oldMeshID else {
+                        throw PolyCoreError.invalidOperation("Only objects on the same mesh can move to the new one together.")
+                    }
+                    data.meshID = newMeshID
+                    next.objects[id]?.kind = .mesh(data)
+                }
+                affectedObjectIDs = [objectID] + sharedWith
             }
 
             // Each family has a separate stack frame. In Debug, a single exhaustive
@@ -1099,8 +1114,8 @@ public enum DocumentReducer {
                     }
                     affectedObjectIDs.append(objectID)
 
-                case .makeMeshUnique(let objectID):
-                    try makeMeshUnique(objectID)
+                case .makeMeshUnique(let objectID, let newMeshID, let sharedWith):
+                    try makeMeshUnique(objectID, newMeshID, sharedWith)
 
                 case .setVisibility(let objectIDs, let viewportVisible):
                     for oid in objectIDs {
@@ -1243,6 +1258,9 @@ public enum DocumentReducer {
                         return next.isCollection(obj.collectionID, inside: id)
                     }
 
+                case .arrangeScene(let items, let place):
+                    next = try next.arranging(items, at: place)
+                    affectedObjectIDs = next.objectOrder.filter { next.objects[$0] != snapshot.objects[$0] }
                 case .moveObjectToCollection(let objectIDs, let targetCollectionID):
                     guard next.collections[targetCollectionID] != nil else {
                         throw PolyCoreError.collectionNotFound(targetCollectionID)
@@ -1487,6 +1505,8 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Modifiers can only be added to mesh objects.")
                     }
                     try validateModifier(modifier)
+                    try mData.validateReach(of: modifier, skeletons: next.skeletons)
+                    try next.validateSources(of: modifier, on: objectID)
                     if mData.modifiers.contains(where: { $0.id == modifier.id }) {
                         throw PolyCoreError.duplicateIdentifier("Modifier \(modifier.id.uuidString)")
                     }
@@ -1506,6 +1526,8 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object is not a mesh.")
                     }
                     try validateModifier(modifier)
+                    try mData.validateReach(of: modifier, skeletons: next.skeletons)
+                    try next.validateSources(of: modifier, on: objectID)
                     guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifier.id }) else {
                         throw PolyCoreError.modifierNotFound(modifier.id)
                     }
@@ -1540,7 +1562,8 @@ public enum DocumentReducer {
                         throw PolyCoreError.modifierNotFound(modifierID)
                     }
                     let src = mData.modifiers[idx]
-                    let copy = ModifierSpec(id: newID, name: "\(src.name) Copy", enabled: src.enabled, kind: src.kind)
+                    let copy = ModifierSpec(id: newID, name: "\(src.name) Copy", enabled: src.enabled, kind: src.kind,
+                                            reach: src.reach, hiddenIn: src.hiddenIn)
                     mData.modifiers.insert(copy, at: idx + 1)
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
@@ -1595,6 +1618,7 @@ public enum DocumentReducer {
                     let bakedMesh = evaluatedMesh.clone(withNewID: newMeshID)
                     next.meshes[newMeshID] = bakedMesh
                     next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Applied"
+                    if let source = next.meshes[mData.meshID] { try mData.carryVertexGroups(from: source, to: bakedMesh) }
                     mData.meshID = newMeshID
                     mData.modifiers = Array(mData.modifiers[(idx + 1)...])
                     obj.kind = .mesh(mData)
@@ -1636,6 +1660,7 @@ public enum DocumentReducer {
                             diagnostics: validation.diagnostics
                         )
                     }
+                    if let source = next.meshes[meshID] { try next.carryVertexGroups(of: users, from: source, to: newMesh) }
                     next.meshes[meshID] = newMesh
                     if let updatedSelection {
                         nextSelection = updatedSelection
@@ -2059,6 +2084,19 @@ public enum DocumentReducer {
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
 
+                case .setVertexGroups(let objectID, let groups, _):
+                    try ensureUnlocked(objectID, in: next)
+                    guard var data = next.objects[objectID]?.kind.meshData else { throw PolyCoreError.objectNotFound(objectID) }
+                    try VertexGroup.validate(groups)
+                    let left = Set(groups.map(\.id))
+                    for modifier in data.modifiers {
+                        guard case .group(let id)? = modifier.reach?.source, !left.contains(id) else { continue }
+                        throw PolyCoreError.invalidOperation("\(modifier.name) works on this vertex group. Choose another area for it first.")
+                    }
+                    data.vertexGroups = groups
+                    next.objects[objectID]?.kind = .mesh(data)
+                    affectedObjectIDs = [objectID]
+
                 case .poseJoint(let skeletonID, let jointID, let transform):
                     guard var skel = next.skeletons[skeletonID] else {
                         throw PolyCoreError.invalidOperation("Skeleton not found: \(skeletonID.uuidString)")
@@ -2148,7 +2186,7 @@ public enum DocumentReducer {
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
                  .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
-                 .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
+                 .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection, .arrangeScene,
                  .setCollectionFlags, .setDisplayUnit:
                 try editScene()
             case .createMaterial, .updateMaterial, .renameMaterial, .duplicateMaterial, .deleteMaterial,
@@ -2163,7 +2201,7 @@ public enum DocumentReducer {
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
-            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .poseJoint,
+            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey:
                 try editRig()
             case .setGameAsset(let objectID, let spec):
@@ -2337,12 +2375,12 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
-            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
+            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .arrangeScene, .duplicateObjects:
                 try next.validateChildOf()
             default: break
             }
             switch command {
-            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .reparentCollection, .reparentObject, .deleteObjects:
+            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .arrangeScene, .reparentCollection, .reparentObject, .deleteObjects:
                 try next.sceneLayout?.validate(collections: next.collections, objects: next.objects)
             default: break
             }

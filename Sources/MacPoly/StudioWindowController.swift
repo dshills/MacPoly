@@ -55,6 +55,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     public func rebindEditorState() {
         connectImports()
         previewPanel?.close()
+        scriptWindow?.close()
+        scriptWindow = nil
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
