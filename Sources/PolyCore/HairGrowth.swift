@@ -60,20 +60,35 @@ struct HairGrowth {
         return free == 0 ? -90 : -90 + free * (90 + asin(min(0.9, max(-0.9, (head.brow + 0.10) / head.radius(HairHead.way(turn, 0.3))))) * 180 / .pi)
     }
 
-    /// Ends a lock where it would come down over the brows. Its width counts too where it lies across the forehead.
-    private func overBrows(_ points: inout [SIMD3<Double>], width: Double) {
+    /// Keeps a lock off the brows. One that lies across the forehead moves up by half its width, and one that comes down ends above them.
+    /// False when there is no room for more than a sliver.
+    private func overBrows(_ points: inout [SIMD3<Double>], width: Double) -> Bool {
+        // Long hair beside the face has its own rule, see `beside`.
+        guard points.allSatisfy({ $0.y > -0.35 }) else { return true }
         let last = points.count - 1
-        func isLow(_ i: Int) -> Bool {
-            let p = points[i], way = simd_normalize(points[min(i + 1, last)] - points[max(i - 1, 0)]), share = Double(i) / Double(last)
-            return p.z > 0 && abs(p.x) < 0.27 && p.y > -0.35 && p.y - width * 0.8 * (1 - share) * hypot(way.x, way.z) < head.brow
+        /// How far the lock reaches below the brows here.
+        func depth(_ i: Int) -> (over: Double, across: Double) {
+            let p = points[i], way = simd_normalize(points[min(i + 1, last)] - points[max(i - 1, 0)]), share = Double(i) / Double(last), across = hypot(way.x, way.z)
+            guard p.z > 0, abs(p.x) < 0.27, p.y > -0.35 else { return (0, across) }
+            return (max(0, head.brow - p.y + width * 0.8 * (1 - share) * across), across)
         }
-        guard let stop = (1...last).first(where: isLow) else { return }
+        let deep = (0...last).map(depth), most = deep.map(\.over).max() ?? 0
+        if most > 0, most < 0.16, deep.allSatisfy({ $0.over == 0 || $0.across > 0.6 }) {
+            for i in 0...last {
+                let from = points[i], gap = max(0, simd_length(from) - head.radius(simd_normalize(from)))
+                points[i] = head.clear(from + [0, most, 0], by: gap)
+            }
+            return true
+        }
+        func isLow(_ i: Int) -> Bool { depth(i).over > 0 }
+        guard let stop = (1...last).first(where: isLow) else { return true }
         // The same number of points over the part that stays.
         let plain = points, end = max(Double(stop) - 0.5, 0.6)
         for i in 0...last {
             let at = Double(i) / Double(last) * end, k = min(Int(at), last - 1)
             points[i] = plain[k] + (plain[k + 1] - plain[k]) * (at - Double(k))
         }
+        return simd_distance(points[0], points[last]) > width * 0.75
     }
 
     /// What a cut asks of each lock.
@@ -152,7 +167,7 @@ struct HairGrowth {
 
     private mutating func grown() -> [HairLock] {
         let habit = habit, isHanging = style.cut == .bob || style.cut == .long
-        return roots(rows: isFine ? habit.rows * 2 : habit.rows, across: habit.across * (isFine ? 1.7 : 1)).map { root in
+        return roots(rows: isFine ? habit.rows * 2 : habit.rows, across: habit.across * (isFine ? 1.7 : 1)).compactMap { root -> HairLock? in
             let way = HairHead.way(root.turn, root.tilt * .pi / 180)
             // Bobbed and long hair has a fringe over the forehead, and the rest falls beside the face.
             let isFringe = isHanging && root.height < 0.45 && cos(root.turn) > 0.74
@@ -195,7 +210,7 @@ struct HairGrowth {
             // The ends of a bob turn in.
             if style.cut == .bob, !isFringe, let last = points.last { points[points.count - 1] = head.clear(last * SIMD3(0.93, 1, 0.93), by: gap * 0.5) }
             let wide = (isFine ? 0.6 : 1) * habit.width * (1 + next() * 0.15 * style.mess) / style.density.squareRoot().squareRoot()
-            overBrows(&points, width: wide)
+            guard overBrows(&points, width: wide) else { return nil }
             return HairLock(points: points, outs: outs, width: wide, thickness: habit.thickness * style.volume.squareRoot() * (0.45 + 0.55 * free), blunt: habit.blunt)
         }
     }
