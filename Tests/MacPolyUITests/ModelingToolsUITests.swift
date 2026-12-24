@@ -159,7 +159,7 @@ final class ModelingToolsUITests: XCTestCase {
         pick("1", 91)
         choose("rip")
         let before = abs(value("distance"))
-        dragAcrossCanvas(50, 13)
+        dragAcrossCanvas(50, 14) // Short: a gap wider than the faces beside it is refused.
         XCTAssertNotEqual(abs(value("distance")), before, accuracy: 1e-4, "The gap must follow the drag.")
         apply()
         waitForParts("1", 27, "The torn point must become two.")
