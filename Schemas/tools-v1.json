@@ -5162,7 +5162,7 @@
       "settings" : {
         "properties" : {
           "alongside" : {
-            "description" : "Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other.",
+            "description" : "List what belongs to it, such as a held sword or a horse, so the copies stay together.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -5196,7 +5196,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands."
+      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands."
     },
     {
       "changes" : true,
