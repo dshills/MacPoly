@@ -787,6 +787,7 @@ public final class CommandRegistry: @unchecked Sendable {
             ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
             ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
             ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
+            ("shapes.limit", "Limit Shape Key to an Area", "Let the chosen shape key work only on the selected points, or paint where it works."),
             ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face."),
             ("shapes.blink", "Blink by Itself", "Let the face blink about every four seconds, or stop it.")
         ] {

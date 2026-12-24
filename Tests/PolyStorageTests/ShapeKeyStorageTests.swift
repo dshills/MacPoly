@@ -27,7 +27,7 @@ final class ShapeKeyStorageTests: XCTestCase {
         XCTAssertFalse(written.manifest.requiredFeatures.contains("shape-key-tools.v1"))
         // Nothing new is written, so the project keeps the bytes it always had.
         let text = try String(contentsOf: url.appendingPathComponent("scene.json"), encoding: .utf8)
-        for word in ["\"minimum\"", "\"maximum\"", "\"muted\"", "\"solo\"", "\"basis\"", "\"faceControls\"", "\"blinking\""] { XCTAssertFalse(text.contains(word), word) }
+        for word in ["\"minimum\"", "\"maximum\"", "\"muted\"", "\"solo\"", "\"basis\"", "\"area\"", "\"faceControls\"", "\"blinking\""] { XCTAssertFalse(text.contains(word), word) }
     }
 
     func testToolsPersistAndAskForTheNewReader() throws {
@@ -64,6 +64,21 @@ final class ShapeKeyStorageTests: XCTestCase {
         broken.blinking = Blinking(keys: [ShapeKeyID()])
         doc.objects[id]?.kind = .mesh(broken)
         XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: url))
+    }
+
+    func testTheAreaOfAKeyPersists() throws {
+        let url = file()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let group = VertexGroup(name: "Mouth", weights: VertexWeights([1: 1, 2: 0.25]))
+        var doc = scene([ShapeKey(name: "Smile", vertexDeltas: [1: [0, 1, 0]], area: .init(group.id, inverted: true))])
+        let id = doc.objectOrder[0]
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: url), "the group is missing")
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        data.vertexGroups = [group]
+        doc.objects[id]?.kind = .mesh(data)
+        let written = try PackageWriter().write(snapshot: doc, to: url)
+        XCTAssertTrue(written.manifest.requiredFeatures.contains("shape-key-tools.v1"))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.objects, doc.objects)
     }
 
     func testBrokenKeysAreNotSaved() throws {

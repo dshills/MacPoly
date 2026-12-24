@@ -1095,6 +1095,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     if shape.usesShapeTools {
                         feedTag("morphTools"); feedDouble(shape.range.lowerBound); feedDouble(shape.range.upperBound)
                         feedBool(shape.isMuted); feedBool(shape.isSolo); feedString(shape.basis?.uuidString ?? "")
+                        if let area = shape.area { feedTag("morphArea"); feedString(area.group.uuidString); feedBool(area.inverted) }
                     }
                 }
                 for control in m.faceControls {

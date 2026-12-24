@@ -24,7 +24,7 @@ public final class ShapeKeyStage {
     public func staging(_ scene: DocumentSnapshot) -> DocumentSnapshot? {
         guard var object = scene.objects[objectID], var data = object.kind.meshData, let base = scene.meshes[data.meshID],
               scene.geometrySources[data.meshID] == nil,
-              data.shapeKeys.key(keyID) != nil, let mesh = mesh(base, data.shapeKeys) else { return nil }
+              data.shapeKeys.key(keyID) != nil, let mesh = mesh(base, data.shownShapeKeys(whole: keyID)) else { return nil }
         var result = scene
         result.meshes[meshID] = mesh
         result.meshNames[meshID] = scene.meshNames[data.meshID]
@@ -79,7 +79,7 @@ public final class ShapeKeyStage {
             return .batch(commands: try commands.map { try redirecting($0, in: scene, isMove: isMove) }, label: label)
         case .replaceMesh(let id, let edited, let label, let selection) where id == meshID:
             guard let data = scene.objects[objectID]?.kind.meshData, let base = scene.meshes[data.meshID],
-                  let old = mesh(base, data.shapeKeys), var key = data.shapeKeys.key(keyID) else {
+                  let old = mesh(base, data.shownShapeKeys(whole: keyID)), var key = data.shapeKeys.key(keyID) else {
                 throw PolyCoreError.invalidOperation("This shape key no longer exists.")
             }
             let points = old.vertices, moved = edited.vertices

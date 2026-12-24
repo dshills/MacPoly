@@ -258,6 +258,20 @@ extension InterfacePicture {
                         state.shapes.shape(key.id, of: id, editor: state)
                         state.updateSelection { $0.domain = .vertex; $0.selectedVertexIDs = Set(key.vertexDeltas.keys) }
                     },
+                    InterfacePicture("shapes-area" + name, size: size, appearance: look, settle: 5000) { controller in
+                        let (state, id) = try expressions(controller), key = try key("Smile Left", state, id)
+                        guard let mesh = state.committedSnapshot.objects[id]?.kind.meshData.flatMap({ state.committedSnapshot.meshes[$0.meshID] }) else { throw CheckFailure(description: "No head") }
+                        let points = key.vertexDeltas.keys.sorted().filter { (mesh.findVertex(id: $0)?.position.y ?? 0) > 0 || key.vertexDeltas[$0]!.y > 0 }
+                        state.shapes.chosen = key.id
+                        state.shapes.perform(.limit(key.id, to: .points(Dictionary(uniqueKeysWithValues: points.map { ($0, 1) }))), on: id, editor: state)
+                        try expect(try Self.key("Smile Left", state, id).area != nil, "the shape is limited")
+                        state.shapes.paintArea(of: key.id, on: id, editor: state)
+                    },
+                    InterfacePicture("shapes-limited" + name, size: size, appearance: look, settle: 5000) { controller in
+                        let (state, id) = try expressions(controller), key = try key("Smile Left", state, id)
+                        state.shapes.chosen = key.id
+                        state.shapes.perform(.limit(key.id, to: .points(Dictionary(uniqueKeysWithValues: key.vertexDeltas.keys.map { ($0, 1) }))), on: id, editor: state)
+                    },
                     InterfacePicture("shapes-animate" + name, size: size, appearance: look, settle: 5000) { _ = try animated($0) }
                 ]
             }

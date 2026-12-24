@@ -110,7 +110,7 @@ final class WeightPainter {
         let task = Task { [weak self, weak editor] in
             do {
                 let made = try await Task.detached(priority: .userInitiated) {
-                    let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+                    let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
                                                             evaluatedSkeleton: figure, pose: pose, skeleton: body)
                     let stroke = try WeightStroke(binding: binding, mesh: mesh, world: world, skeleton: rig,
                                                   posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) }, rest: rest)

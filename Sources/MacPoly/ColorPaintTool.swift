@@ -167,7 +167,7 @@ final class ColorPaintTool {
             var posed: [SIMD3<Double>]?
             if data.skinBinding != nil || !data.shapeKeys.isEmpty {
                 let rig = data.skinBinding.flatMap { scene.skeletons[$0.skeletonID] }
-                posed = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+                posed = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
                                                      evaluatedSkeleton: skeletons.first { $0.id == rig?.id }, pose: pose, skeleton: rig)
                     .vertices.map { SIMD3(pgVec3d: $0.position) }
             }

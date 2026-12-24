@@ -385,7 +385,7 @@ struct PhysicsSetup {
             if let id = snapshot.objects[target]?.kind.meshData?.meshID { feed(snapshot.meshes[id]?.contentHashHex ?? "") }
         }
         // These dictionaries have no order of their own.
-        for key in data.shapeKeys {
+        for key in data.shownShapeKeys() {
             feed("\(key.id.uuidString) \(key.weight)")
             for id in key.vertexDeltas.keys.sorted() { feed("\(id) \(key.vertexDeltas[id]!)") }
         }
