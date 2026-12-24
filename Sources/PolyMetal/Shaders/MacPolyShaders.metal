@@ -2550,6 +2550,10 @@ fragment float4 skybox_fragment(
 // 2. Main Scene PBR 2.0 / Solid / Diagnostic Pass
 // ============================================================================
 
+// Mask and face set share one number: mask + 2 * set.
+inline float faceSetOf(float packed) { return floor(packed * 0.5f + 0.25f); }
+inline float maskOf(float packed) { return packed > 1.0f ? saturate(packed - 2.0f * faceSetOf(packed)) : packed; }
+
 struct MeshVaryings {
     float2 normalUV, combinedUV, emissionUV, occlusionUV;
     float4 position [[position]];
@@ -2607,7 +2611,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
     out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
-    out.mask = v.mask;
+    out.mask = maskOf(v.mask);
     out.vertexIDLo = v.vertexIDLo;
     out.faceIDLo = v.faceIDLo;
     return out;
@@ -2654,7 +2658,7 @@ vertex StudioVaryings studio_vertex(
     out.position = frame.viewProjMatrix * (inst.modelMatrix * float4(float3(v.position), 1.0f));
     out.position.xy += frame.viewportParams.zw * out.position.w;
     out.worldNormal = safeNormalize(extractNormalMatrix(inst) * float3(v.normal), float3(0, 1, 0));
-    out.mask = v.mask;
+    out.mask = maskOf(v.mask);
     out.color = placementColor(inst).rgb;
     out.selectionTint = inst.selectionTint;
     return out;
@@ -3077,6 +3081,39 @@ fragment float4 pbr_fragment_instanced(
 // ============================================================================
 // 3. Wireframe Pass
 // ============================================================================
+
+struct SculptTintVaryings {
+    float4 position [[position]];
+    float mask;
+    float faceSet [[flat]];
+};
+
+vertex SculptTintVaryings sculpt_tint_vertex(
+    uint vid [[vertex_id]], uint iid [[instance_id]],
+    device const PGDisplayVertexMSL* vertices [[buffer(0)]],
+    constant FrameUniforms& frame [[buffer(1)]],
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
+) {
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
+    PGDisplayVertexMSL v = vertices[vid];
+    SculptTintVaryings out;
+    out.position = frame.viewProjMatrix * (inst.modelMatrix * float4(float3(v.position), 1.0f));
+    out.position.z = max(0.0f, out.position.z - 0.0001f * out.position.w);
+    out.mask = maskOf(v.mask);
+    out.faceSet = faceSetOf(v.mask);
+    return out;
+}
+
+// amount.x is the opacity of a full mask, amount.y that of a face set. The colors match FaceSetSummary.
+fragment float4 sculpt_tint_fragment(SculptTintVaryings in [[stage_in]], constant float2& amount [[buffer(0)]]) {
+    float hue = fract(in.faceSet * 0.61803398875f) * 6.0f;
+    float3 k = fmod(float3(5.0f, 3.0f, 1.0f) + hue, 6.0f);
+    float3 color = 1.0f - 0.75f * saturate(min(k, 4.0f - k));
+    float set = in.faceSet > 0.5f ? amount.y : 0.0f, mask = saturate(in.mask) * amount.x;
+    float alpha = mask + set * (1.0f - mask);
+    return alpha > 0.0f ? float4(color * (set * (1.0f - mask) / alpha) + float3(0.10f, 0.09f, 0.12f) * (mask / alpha), alpha) : float4(0.0f);
+}
 
 struct WireVaryings {
     float4 position [[position]];

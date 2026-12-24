@@ -51,6 +51,7 @@ public extension DocumentSnapshot {
             for ik in rig.ikConstraints {
                 if let id = ik.targetObjectID, objects[id] == nil { throw LibraryError("Missing IK target for \(rig.name).") }
             }
+            do { try validateRigTargets() } catch { throw LibraryError(error.localizedDescription) }
         }
         for (id,object) in objects {
             guard collections[object.collectionID] != nil else { throw LibraryError("Missing collection for \(object.name).") }
@@ -96,6 +97,7 @@ public extension DocumentSnapshot {
                 throw LibraryError("Shape \(shape.name) references removed vertices.")
             }
         }
+        do { try validatePaintLayers() } catch { throw LibraryError(error.localizedDescription) }
         for (host,groom) in grooms {
             guard let meshID = objects[host]?.kind.meshData?.meshID, let mesh = meshes[meshID] else {
                 throw LibraryError("Missing groom emitter.")
@@ -105,7 +107,7 @@ public extension DocumentSnapshot {
         for clip in clips.values {
             for track in clip.tracks {
                 switch track.target {
-                case .jointTranslation(let id,let joint), .jointRotation(let id,let joint):
+                case .jointTranslation(let id,let joint), .jointRotation(let id,let joint), .jointScale(let id,let joint):
                     guard skeletons[id]?.joints.contains(where:{ $0.id == joint }) == true else {
                         throw LibraryError("Action \(clip.name) references a missing joint.")
                     }

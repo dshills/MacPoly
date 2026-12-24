@@ -9,9 +9,21 @@ public struct GeometryZoneSolver: SimulationSolver {
     private let initial: GeometryFieldCheckpoint
     private let evaluate: @Sendable (Int, GeometryFieldCheckpoint?) throws -> GeometryFieldResult
 
-    public init(program: GeometryFieldProgram, mesh: MeshHandle, domain: GeometryFieldDomain = .face) throws {
+    public init(program: GeometryFieldProgram, mesh: MeshHandle, domain: GeometryFieldDomain = .face,
+                scene: GeometryNodeScene? = nil) throws {
         try self.init(program: program, domain: domain) { frame, resume in
-            try GeometryFieldInterpreter.evaluate(program, mesh: mesh, domain: domain, frame: frame, resume: resume)
+            let context = GeometryFieldContext(mesh: mesh)
+            context.lookups = GeometrySurfaceLookups(scene, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
+            return try GeometryFieldInterpreter.evaluate(program, context: context, domain: domain, frame: frame, resume: resume)
+        }
+    }
+
+    /// Points as a graph makes them, which may lie on a curve.
+    public init(program: GeometryFieldProgram, points: [EvaluatedPointInstance], scene: GeometryNodeScene? = nil) throws {
+        try self.init(program: program, domain: .instance) { frame, resume in
+            let context = try GeometryFieldContext(points: points)
+            context.lookups = GeometrySurfaceLookups(scene, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
+            return try GeometryFieldInterpreter.evaluate(program, context: context, domain: .instance, frame: frame, resume: resume)
         }
     }
 

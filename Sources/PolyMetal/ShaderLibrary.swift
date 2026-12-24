@@ -71,6 +71,8 @@ public enum ShaderLibraryLoader {
             "pbr_fragment_instanced",
             "wireframe_vertex_instanced",
             "wireframe_fragment",
+            "sculpt_tint_vertex",
+            "sculpt_tint_fragment",
             "overlay_vertex",
             "overlay_fragment",
             "overlay_point_fragment",
@@ -125,6 +127,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let overlayLinesBGRA8Pipeline: any MTLRenderPipelineState
     public let overlayPointsBGRA8Pipeline: any MTLRenderPipelineState
     public let overlayWireframeBGRA8Pipeline: any MTLRenderPipelineState
+    let sculptTintPipeline: any MTLRenderPipelineState
 
     // Offscreen R32Uint pick pass (+ Depth32Float)
     public let pickPipeline: any MTLRenderPipelineState
@@ -171,6 +174,8 @@ public final class PipelineCatalog: @unchecked Sendable {
         let pbrOpaqueF = try surfaceFunction(cutout: false)
         let wireV = try requireFunction("wireframe_vertex_instanced")
         let wireF = try requireFunction("wireframe_fragment")
+        let sculptTintV = try requireFunction("sculpt_tint_vertex")
+        let sculptTintF = try requireFunction("sculpt_tint_fragment")
         let overlayV = try requireFunction("overlay_vertex")
         let overlayF = try requireFunction("overlay_fragment")
         let overlayPtF = try requireFunction("overlay_point_fragment")
@@ -338,6 +343,21 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.overlayWireframeBGRA8Pipeline = try buildPipeline("MacPoly.Overlay.Wireframe") { desc in
             desc.vertexFunction = wireV
             desc.fragmentFunction = wireF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .bgra8Unorm
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .sourceAlpha
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        self.sculptTintPipeline = try buildPipeline("MacPoly.Overlay.SculptTint") { desc in
+            desc.vertexFunction = sculptTintV
+            desc.fragmentFunction = sculptTintF
             let att = desc.colorAttachments[0]!
             att.pixelFormat = .bgra8Unorm
             att.isBlendingEnabled = true

@@ -8,21 +8,25 @@ public struct MultiresBrush: Codable, Sendable, Hashable {
     public var symmetryX: Bool
     public var invert: Bool
     public var frontFaceOnly: Bool
+    /// Only written when set, so brushes saved without it keep their bytes.
+    public var options: SculptBrushOptions?
 
     public init(kind: SculptBrushKind, radius: Double, strength: Double, symmetryX: Bool = false,
-                invert: Bool = false, frontFaceOnly: Bool = false) {
+                invert: Bool = false, frontFaceOnly: Bool = false, options: SculptBrushOptions? = nil) {
         self.kind = kind
         self.radius = radius
         self.strength = strength
         self.symmetryX = symmetryX
         self.invert = invert
         self.frontFaceOnly = frontFaceOnly
+        self.options = options
     }
 
     public func validate() throws {
         guard radius.isFinite, radius > 0, (0...1).contains(strength) else {
             throw PolyCoreError.invalidOperation("Use a positive radius and brush strength from zero to one.")
         }
+        try options?.validate()
     }
 }
 

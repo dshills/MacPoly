@@ -236,6 +236,21 @@ public struct SelectionState: Sendable, Hashable, Codable {
         }
     }
 
+    /// Edits these vertices and nothing else. Vertices that the mesh no longer has are left out, and without any
+    /// vertex left the selection stays as it was.
+    @discardableResult
+    public mutating func selectVertices(_ vertices: some Sequence<UInt64>, of object: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
+        guard mode == .edit, object == activeObjectID, let id = snapshot.objects[object]?.kind.meshData?.meshID,
+              let mesh = snapshot.meshes[id] else { return false }
+        let found = Set(vertices).intersection(mesh.vertices.lazy.map(\.id))
+        guard !found.isEmpty else { return false }
+        clearComponentSelection()
+        domain = .vertex
+        selectedVertexIDs = found
+        activeElementID = found.min()
+        return true
+    }
+
     public mutating func clearComponentSelection() {
         otherComponents = nil
         selectedVertexIDs.removeAll()

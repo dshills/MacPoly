@@ -213,7 +213,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     // MARK: - Viewport Configuration & Scene State
 
     private var paintMaps: SurfaceMaps?
-    public var paintStroke: TilePaintStroke? {
+    public var paintStroke: (any PaintPreviewSource)? {
         didSet {
             guard oldValue !== paintStroke else { return }
             paintMaps = nil
