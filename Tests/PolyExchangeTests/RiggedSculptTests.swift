@@ -130,6 +130,35 @@ final class RiggedSculptTests: XCTestCase {
         for point in got { XCTAssertLessThan(try XCTUnwrap(want.map { simd_distance($0, point) }.min()), 1e-4) }
     }
 
+    /// A shape on the cage moves the sculpted detail on screen, also with hidden faces, and arrives with it in a file.
+    func testSculptedPointsFollowShapesOnScreenAndInFiles() throws {
+        func raised(_ weight: Double, hiding hidden: Bool = false) throws -> Arm {
+            var scene = try arm(bent: false, hiding: hidden)
+            guard case .mesh(var data) = scene.doc.objects[scene.object]?.kind else { throw PolyCoreError.invalidOperation("No mesh") }
+            data.skinBinding = nil
+            data.shapeKeys = [ShapeKey(name: "Rise", weight: weight, vertexDeltas: Dictionary(uniqueKeysWithValues: scene.cage.vertices.map { ($0.id, SIMD3(0, 1 + 0.5 * place($0).x, 0)) }))]
+            scene.doc.objects[scene.object]?.kind = .mesh(data)
+            scene.doc.skeletons = [:]
+            return scene
+        }
+        for hidden in [false, true] { for quality in [EvaluationQuality.full, .interactive] {
+            let still = try places(shown(raised(0, hiding: hidden), quality)), moved = try places(shown(raised(1, hiding: hidden), quality))
+            XCTAssertEqual(still.count, moved.count)
+            XCTAssertGreaterThan(still.count, 250)
+            for (a, b) in zip(still, moved) { XCTAssertGreaterThan(b.y - a.y, 0.85, "A point at \(a) stayed behind") }
+        } }
+        let scene = try raised(1), want = try places(shown(scene, .full))
+        XCTAssertNoThrow(try scene.doc.validateSculpts())
+        let glb = try GLBExporter.exportGLB(snapshot: scene.doc, options: .init(approvedLosses: GLBExporter.preflightGLBExport(snapshot: scene.doc).requiredLossCodes))
+        XCTAssertEqual(glb.report.errors.map(\.message), [])
+        let back = try GLBImporter.importGLB(data: glb.data).snapshot
+        XCTAssertEqual(back.objects.values.compactMap(\.kind.meshData).flatMap(\.shapeKeys).map(\.name), ["Rise"])
+        let got = try places(only(SceneEvaluator().evaluate(snapshot: back, clipID: nil, frame: 0, quality: .full)))
+        XCTAssertGreaterThanOrEqual(got.count, want.count)
+        for point in got { XCTAssertLessThan(try XCTUnwrap(want.map { simd_distance($0, point) }.min()), 1e-4) }
+        XCTAssertEqual(FBXExporter(scene.doc, options: .init(selection: nil, frame: nil, convention: .unreal)).report.errors.map(\.message), [])
+    }
+
     /// USD keeps no bones for any rig. It gets the fine surface in its bent pose, and the report says what stays behind.
     func testUSDGetsTheBentSurfaceAndSaysWhatItLeavesOut() throws {
         let scene = try arm(), report = USDExporter.preflightUSDExport(snapshot: scene.doc)

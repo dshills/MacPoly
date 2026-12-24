@@ -60,6 +60,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
+    case shapeKeyTools = "shape-key-tools.v1"
     case boneAttachments = "bone-attachments.v1"
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
@@ -71,6 +72,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .volumes: return "1.16.0"
         case .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
+        case .shapeKeyTools: return "1.17.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
@@ -109,6 +111,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
         case .boneAttachments: return "Keep objects on the bones that carry them."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
+        case .shapeKeyTools: return "Keep face sliders and shape keys with their own range, that are muted or shown alone, that build on another key, or that move sculpt levels."
         case .volumes: return "Keep smoke, fire and fog with their baked frames."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
@@ -275,6 +278,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneRelations)
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
+        if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }
         if snapshot.skeletons.values.contains(where: { $0.carrier?.clipID != nil }) { features.append(.ownClips) }
         if !snapshot.grooms.isEmpty {

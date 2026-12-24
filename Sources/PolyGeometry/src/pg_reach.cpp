@@ -1,4 +1,5 @@
 #include "pg_reach.h"
+#include "pg_folds.hpp"
 #include "pg_mesh_internal.hpp"
 #include <algorithm>
 #include <memory>
@@ -143,7 +144,7 @@ PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double of
             faces.push_back(std::move(rim));
         }
         for (const auto& edge : mesh->edges) kept[EdgeKey(edge.v0, edge.v1)] = {edge.id, edge.flags};
-        return validateAndPublish(buildMeshFromSpecs(mesh->uuid, nextID, vertices, faces, &kept, false), outMesh, outDiagnostics);
+        return publishSplittingFolds(buildMeshFromSpecs(mesh->uuid, nextID, vertices, faces, &kept, false), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

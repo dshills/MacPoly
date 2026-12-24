@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -445,8 +445,8 @@ internal struct MCPToolRegistry: Sendable {
                     "ratio": MCPSchemaBuilder.number("Decimate: share of faces to keep, 0.02 to 1 (default 0.5)."),
                     "iterations": MCPSchemaBuilder.integer("Smooth: passes, 1 to 50 (default 3)."),
                     "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe: struts replace the faces (default true)."),
-                    "steps": MCPSchemaBuilder.integer("Screw: steps, 3 to 128 (default 24)."),
-                    "screwOffset": MCPSchemaBuilder.number("Screw: rise in meters (default 0)."),
+                    "steps": MCPSchemaBuilder.integer("Spin (screw): steps, 3 to 128 (default 24)."),
+                    "screwOffset": MCPSchemaBuilder.number("Spin (screw): rise in meters (default 0)."),
                     "points": MCPSchemaBuilder.boolean("Bevel: cut the corners where edges meet instead of the edges (default false)."),
                     "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
                     "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
@@ -1047,12 +1047,12 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "shape_key_set_weight",
-            description: "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.",
+            description: "Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "shapeKey": MCPSchemaBuilder.string("Shape key name or UUID."),
-                    "weight": MCPSchemaBuilder.number("Target blend weight in [0, 1].")
+                    "weight": MCPSchemaBuilder.number("Weight inside the range of the key.")
                 ],
                 required: ["object", "shapeKey", "weight"]
             )
@@ -4649,6 +4649,8 @@ internal struct MCPToolRegistry: Sendable {
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
+            case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
+            case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
@@ -5245,14 +5247,8 @@ internal struct MCPToolRegistry: Sendable {
                     ])
                 }
                 if !m.shapeKeys.isEmpty {
-                    dict["shapeKeys"] = .array(m.shapeKeys.map { sk in
-                        .object([
-                            "id": .string(sk.id.uuidString),
-                            "name": .string(sk.name),
-                            "weight": .double(sk.weight),
-                            "deltaCount": .int(Int64(sk.vertexDeltas.count))
-                        ])
-                    })
+                    dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
+                    if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -5842,9 +5838,16 @@ internal struct MCPToolRegistry: Sendable {
         // A character takes its bones and moves along, as in the app.
         let character = FigureRemoval(of: [obj.id], in: snapshot)
         let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        let whole = (keepChildren ? [obj.id] : snapshot.objectSubtrees(rootedAt: [obj.id])).union(character.parts)
+        let links = snapshot.linksLost(deleting: whole)
         var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
+            "notes": .array(DocumentSnapshot.sentences(about: links).map { .string($0) }),
+            "changedLinks": .array(links.map { link in
+                .object(["kind": .string(link.kind.rawValue), "name": .string(link.name), "owner": .string(link.ownerName), "ownerID": .string(link.owner.uuidString),
+                         "deletedName": .string(link.targetName), "removed": .bool(link.isRemoved)])
+            }),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
         ]
         if !character.isEmpty {
@@ -8341,7 +8344,7 @@ internal struct MCPToolRegistry: Sendable {
             )
         }
 
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = matched.limited(weight)
         _ = try await host.applyCommand(
             .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),
             label: "Adjust Shape Key \(matched.name)"
