@@ -62,6 +62,13 @@ final class EditManyUITests: XCTestCase {
         }
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).click()
         wait(first, "Selected", "a plain click")
+        // From the very start of the row.
+        for left in [4.0, 12, 20] {
+            for row in [second, first] {
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: left, dy: 0)).click()
+                wait(row, "Selected", "a plain click \(left) points from the edge")
+            }
+        }
         for (key, keys) in [("Shift", XCUIElement.KeyModifierFlags.shift), ("Command", .command)] {
             for place in [0.03, 0.2, 0.4, 0.6] {
                 for value in ["Selected", "Not selected"] {

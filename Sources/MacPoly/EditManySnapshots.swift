@@ -156,9 +156,11 @@ extension InterfacePicture {
         SceneListHandleView.rehearsal = { started.append($0) }
         defer { SceneListHandleView.rehearsal = nil; state.sceneDrag.dropOnNewCollection = nil }
         func handles(in view: NSView) -> [SceneListHandleView] { (view as? SceneListHandleView).map { [$0] } ?? view.subviews.flatMap(handles) }
-        func row(_ name: String) throws -> SceneListHandleView {
-            guard let found = window.contentView.map(handles)?.first(where: { $0.handle?.title == name }) else { throw CheckFailure(description: "No row \(name)") }
-            return found
+        /// The wide handle over the name, or the narrow one left of it.
+        func row(_ name: String, margin: Bool = false) throws -> SceneListHandleView {
+            let found = window.contentView.map(handles)?.filter { $0.handle?.title == name }.sorted { $0.bounds.width > $1.bounds.width } ?? []
+            guard found.count == 2 || (found.count == 1 && !margin) else { throw CheckFailure(description: "No \(margin ? "margin of the " : "")row \(name) (\(found.count))") }
+            return found[margin ? 1 : 0]
         }
         func send(_ type: NSEvent.EventType, _ place: NSPoint, _ keys: NSEvent.ModifierFlags = []) throws {
             guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -203,13 +205,13 @@ extension InterfacePicture {
         // Each press counts once, all along the row. Twice would add an object and take it away again.
         let other = stools[0]
         for (key, keys) in [("Shift", NSEvent.ModifierFlags.shift), ("Command", .command)] {
-            for part in [0.02, 0.25, 0.5, 0.75, 0.98] {
+            for (margin, part) in [(true, 0.1), (true, 0.9), (false, 0.02), (false, 0.1), (false, 0.25), (false, 0.5), (false, 0.75), (false, 0.98)] {
                 select([lamp], state)
                 try await Task.sleep(for: .milliseconds(100))
                 for (step, wanted) in [("adds", [lamp, other]), ("removes", [lamp])] {
-                    let view = try row("Stool 1")
+                    let view = try row("Stool 1", margin: margin)
                     try await pull(from: view.convert(NSPoint(x: view.bounds.width * part, y: view.bounds.midY), to: nil), keys: keys)
-                    try must(state.selection.selectedObjectIDs == wanted, "a \(key) click \(step) once at \(Int(part * 100))% of the row (selected \(state.selection.selectedObjectIDs.count))")
+                    try must(state.selection.selectedObjectIDs == wanted, "a \(key) click \(step) once at \(Int(part * 100))% of the \(margin ? "margin" : "row") (selected \(state.selection.selectedObjectIDs.count))")
                 }
             }
         }

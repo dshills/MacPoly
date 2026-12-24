@@ -489,6 +489,15 @@ public struct SceneTreeView: View {
             }
         }
         .padding(.leading, indent(row))
+        .overlay(alignment: .leading) { margin(row, index) }
+    }
+
+    /// The space left of an object works like its name. An arrow in it stays a button. Ends where the row's own handle begins.
+    @ViewBuilder private func margin(_ row: SceneTreeIndex.Row, _ index: SceneTreeIndex) -> some View {
+        let width = indent(row) + (row.hasChildren ? 0 : 16)
+        if width > 0, case .object(let id) = row.id, let object = editorState.snapshot.objects[id] {
+            handle(row, index) { click(object, $0) }.frame(width: width)
+        }
     }
 
     private func indent(_ row: SceneTreeIndex.Row) -> CGFloat { CGFloat(min(row.depth, 6)) * 9 }
