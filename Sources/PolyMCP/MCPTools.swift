@@ -8118,7 +8118,8 @@ internal struct MCPToolRegistry: Sendable {
             targetWorldPosition: targetWorldPos,
             poleTargetPosition: polePos ?? existing?.poleTargetPosition,
             weight: max(0.0, min(1.0, weight)),
-            maxIterations: maxIterations
+            maxIterations: maxIterations,
+            poleObjectID: polePos == nil ? existing?.poleObjectID : nil
         )
 
         _ = try await host.applyCommand(
@@ -8136,6 +8137,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetWorldPosition": .from(constraint.targetWorldPosition),
             "targetObjectID": constraint.targetObjectID.map { .string($0.uuidString) } ?? .null,
             "poleTargetPosition": constraint.poleTargetPosition.map { .from($0) } ?? .null,
+            "poleObjectID": constraint.poleObjectID.map { .string($0.uuidString) } ?? .null,
             "weight": .double(constraint.weight),
             "updatedExisting": .bool(existing != nil)
         ]))

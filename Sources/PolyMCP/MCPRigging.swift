@@ -287,7 +287,7 @@ extension MCPToolRegistry {
             guard let clip else { throw MCPToolError(code: "INVALID_KEY", message: "Give the clip and frame of the in-between.") }
             let ids = chosen ?? Set(rig.joints.map(\.id))
             let targets = Set(ids.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
-                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.compactMap { $0.targetObjectID.map { .objectTranslation($0) } })
+                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
             command = try snapshot.inBetweenCommand(clipID: clip.id, tick: tick, targets: targets, amount: amount)
             label = "Set In-Between"
         } else if action == "save" {
