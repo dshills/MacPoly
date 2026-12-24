@@ -26,7 +26,7 @@ extension MCPToolRegistry {
                     "kind": S.string("Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.",
                                      enumValues: SceneVolume.Kind.allCases.map(\.rawValue)),
                     "position": S.vec3("Middle of the box, relative to its parent. By default add stands the box on the ground at the origin."),
-                    "size": S.vec3("Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells."),
+                    "size": S.vec3("Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells."),
                     "keep": S.array(items: S.string("Side", enumValues: GasSettings.Side.allCases.map(\.rawValue)),
                                     description: "update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle."),
                     "fit": S.boolean("add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size."),

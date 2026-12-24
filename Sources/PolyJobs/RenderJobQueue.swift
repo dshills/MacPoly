@@ -296,7 +296,8 @@ public actor RenderJobQueue {
     private func applyIntermediateProgress(_ update: RenderJobProgress) {
         guard var record = jobs[update.id], !record.progress.state.isTerminal else { return }
         // Ignore stale out-of-order intermediate updates if a newer frame count was already recorded.
-        if update.completedFrames < record.progress.completedFrames {
+        if update.completedFrames < record.progress.completedFrames ||
+            (update.completedFrames == record.progress.completedFrames && update.elapsedSeconds < record.progress.elapsedSeconds) {
             return
         }
         var merged = update

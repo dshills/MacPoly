@@ -591,16 +591,17 @@ func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 
 // MeshPaintColorsFields are the fields of mesh.paintColors.
 type MeshPaintColorsFields struct {
-	ID         string   `json:"id"`
-	Positions  Float64s `json:"positions"`
-	Radius     float64  `json:"radius"`
-	Color      *Vector  `json:"color,omitempty"`
-	Strength   *float64 `json:"strength,omitempty"`
-	Hardness   *float64 `json:"hardness,omitempty"`
-	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
-	WholeFaces *bool    `json:"wholeFaces,omitempty"`
-	Mirror     *bool    `json:"mirror,omitempty"`
-	Faces      []int    `json:"faces,omitempty"`
+	ID           string   `json:"id"`
+	Positions    Float64s `json:"positions"`
+	Radius       float64  `json:"radius"`
+	Color        *Vector  `json:"color,omitempty"`
+	Strength     *float64 `json:"strength,omitempty"`
+	Hardness     *float64 `json:"hardness,omitempty"`
+	Mode         *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces   *bool    `json:"wholeFaces,omitempty"`
+	Mirror       *bool    `json:"mirror,omitempty"`
+	Faces        []int    `json:"faces,omitempty"`
+	PaletteColor *string  `json:"paletteColor,omitempty"`
 }
 
 // MeshPaintColorsResult is what mesh.paintColors returns.
@@ -608,7 +609,7 @@ type MeshPaintColorsResult struct {
 	Corners int `json:"corners"`
 }
 
-// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
 func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
 	var result MeshPaintColorsResult
 	err := s.Command("mesh.paintColors", fields, &result)
@@ -1034,6 +1035,10 @@ type CharacterAddFields struct {
 	Belt        *Color   `json:"belt,omitempty"`
 	EyeWhites   *Color   `json:"eyeWhites,omitempty"`
 	Pupils      *Color   `json:"pupils,omitempty"`
+	Brows       *Color   `json:"brows,omitempty"`
+	Mouth       *Color   `json:"mouth,omitempty"`
+	Expressions *bool    `json:"expressions,omitempty"`
+	Blinks      *bool    `json:"blinks,omitempty"`
 	Translation *Vector  `json:"translation,omitempty"`
 	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
 	Moves       []string `json:"moves,omitempty"`
@@ -1044,17 +1049,48 @@ type CharacterAddFields struct {
 
 // CharacterAddResult is what character.add returns.
 type CharacterAddResult struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name"`
-	SkeletonID string           `json:"skeletonID"`
-	Clips      []map[string]any `json:"clips"`
-	Grip       map[string]any   `json:"grip,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	SkeletonID  string           `json:"skeletonID"`
+	Clips       []map[string]any `json:"clips"`
+	Expressions []string         `json:"expressions"`
+	Grip        map[string]any   `json:"grip,omitempty"`
+	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
+	return result, err
+}
+
+// CharacterHairFields are the fields of character.hair.
+type CharacterHairFields struct {
+	ID         string   `json:"id"`
+	SkeletonID string   `json:"skeletonID"`
+	Style      *string  `json:"style,omitempty"`
+	Finish     *string  `json:"finish,omitempty"` // locks, cards, strands
+	Length     *float64 `json:"length,omitempty"`
+	Volume     *float64 `json:"volume,omitempty"`
+	Parting    *float64 `json:"parting,omitempty"`
+	Curl       *float64 `json:"curl,omitempty"`
+	Mess       *float64 `json:"mess,omitempty"`
+	Density    *float64 `json:"density,omitempty"`
+	Seed       *int     `json:"seed,omitempty"`
+	Color      *Color   `json:"color,omitempty"`
+}
+
+// CharacterHairResult is what character.hair returns.
+type CharacterHairResult struct {
+	ID        string `json:"id"`
+	Triangles int    `json:"triangles"`
+}
+
+// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
+	var result CharacterHairResult
+	err := s.Command("character.hair", fields, &result)
 	return result, err
 }
 
@@ -1071,14 +1107,44 @@ type CharacterMovesFields struct {
 
 // CharacterMovesResult is what character.moves returns.
 type CharacterMovesResult struct {
-	Clips []map[string]any `json:"clips"`
-	Grip  map[string]any   `json:"grip,omitempty"`
+	Clips   []map[string]any `json:"clips"`
+	Grip    map[string]any   `json:"grip,omitempty"`
+	GunGrip []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
 func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
 	var result CharacterMovesResult
 	err := s.Command("character.moves", fields, &result)
+	return result, err
+}
+
+// CharacterGunFields are the fields of character.gun.
+type CharacterGunFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	IDs        []string `json:"ids"`
+	Gun        string   `json:"gun"` // rifle, pistol
+	Moves      []string `json:"moves,omitempty"`
+	Style      *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterGunResult is what character.gun returns.
+type CharacterGunResult struct {
+	GunID      string           `json:"gunID"`
+	BoltID     string           `json:"boltID"`
+	MagazineID string           `json:"magazineID"`
+	IsNew      bool             `json:"isNew"`
+	Hidden     []string         `json:"hidden"`
+	Clips      []map[string]any `json:"clips"`
+}
+
+// CharacterGun: Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+func (s *Scene) CharacterGun(fields CharacterGunFields) (CharacterGunResult, error) {
+	var result CharacterGunResult
+	err := s.Command("character.gun", fields, &result)
 	return result, err
 }
 
@@ -1455,6 +1521,45 @@ type MaterialClearTextureFields struct {
 // MaterialClearTexture: Removes a texture from a material.
 func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
+}
+
+// PaletteGetResult is what palette.get returns.
+type PaletteGetResult struct {
+	HasPalette     bool             `json:"hasPalette"`
+	Look           *string          `json:"look,omitempty"`
+	Looks          []string         `json:"looks"`
+	Colors         []map[string]any `json:"colors"`
+	PaintedObjects []string         `json:"paintedObjects,omitempty"`
+}
+
+// PaletteGet: Reads the palette of the project: its colors, its looks and what follows them.
+func (s *Scene) PaletteGet() (PaletteGetResult, error) {
+	var result PaletteGetResult
+	err := s.Command("palette.get", struct{}{}, &result)
+	return result, err
+}
+
+// PaletteEditFields are the fields of palette.edit.
+type PaletteEditFields struct {
+	Collect  *bool            `json:"collect,omitempty"`
+	Swatches []map[string]any `json:"swatches,omitempty"`
+	Looks    []map[string]any `json:"looks,omitempty"`
+	Look     *string          `json:"look,omitempty"`
+	Links    []map[string]any `json:"links,omitempty"`
+	Fills    []map[string]any `json:"fills,omitempty"`
+	Remove   *bool            `json:"remove,omitempty"`
+}
+
+// PaletteEditResult is what palette.edit returns.
+type PaletteEditResult struct {
+	Notes []string `json:"notes"`
+}
+
+// PaletteEdit: Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+func (s *Scene) PaletteEdit(fields PaletteEditFields) (PaletteEditResult, error) {
+	var result PaletteEditResult
+	err := s.Command("palette.edit", fields, &result)
+	return result, err
 }
 
 // TexturesCombineFields are the fields of textures.combine.

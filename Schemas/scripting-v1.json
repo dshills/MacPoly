@@ -2264,6 +2264,11 @@
           "name" : "faces",
           "required" : false,
           "type" : "integers"
+        },
+        {
+          "name" : "paletteColor",
+          "required" : false,
+          "type" : "text"
         }
       ],
       "input" : {
@@ -2303,6 +2308,9 @@
             ],
             "type" : "string"
           },
+          "paletteColor" : {
+            "type" : "string"
+          },
           "positions" : {
             "contentEncoding" : "base64",
             "type" : "string"
@@ -2333,7 +2341,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."
     },
     {
       "changes" : true,
@@ -3902,6 +3910,26 @@
           "type" : "color"
         },
         {
+          "name" : "brows",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "mouth",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "expressions",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "blinks",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
           "name" : "translation",
           "required" : false,
           "type" : "vector3"
@@ -3948,7 +3976,18 @@
             "minItems" : 4,
             "type" : "array"
           },
+          "blinks" : {
+            "type" : "boolean"
+          },
           "bottom" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "brows" : {
             "items" : {
               "type" : "number"
             },
@@ -3974,6 +4013,9 @@
               "highest"
             ],
             "type" : "string"
+          },
+          "expressions" : {
+            "type" : "boolean"
           },
           "eyes" : {
             "items" : {
@@ -4016,6 +4058,14 @@
             "type" : "number"
           },
           "lips" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "mouth" : {
             "items" : {
               "type" : "number"
             },
@@ -4125,12 +4175,187 @@
           "type" : "records"
         },
         {
+          "name" : "expressions",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
-      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "short",
+            "swept",
+            "spiky",
+            "curly",
+            "bob",
+            "long",
+            "ponytail",
+            "bun",
+            "braid"
+          ]
+        },
+        {
+          "name" : "finish",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "locks",
+            "cards",
+            "strands"
+          ]
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "volume",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "parting",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "curl",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mess",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "density",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "curl" : {
+            "type" : "number"
+          },
+          "density" : {
+            "type" : "number"
+          },
+          "finish" : {
+            "enum" : [
+              "locks",
+              "cards",
+              "strands"
+            ],
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "mess" : {
+            "type" : "number"
+          },
+          "parting" : {
+            "type" : "number"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "style" : {
+            "enum" : [
+              "short",
+              "swept",
+              "spiky",
+              "curly",
+              "bob",
+              "long",
+              "ponytail",
+              "bun",
+              "braid"
+            ],
+            "type" : "string"
+          },
+          "volume" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.hair",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
     },
     {
       "changes" : true,
@@ -4227,9 +4452,156 @@
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "gun",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "rifle",
+            "pistol"
+          ]
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fps" : {
+            "type" : "integer"
+          },
+          "gun" : {
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ids",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.gun",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "gunID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boltID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "magazineID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "isNew",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "hidden",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden."
     },
     {
       "changes" : false,
@@ -6018,6 +6390,144 @@
 
       ],
       "summary" : "Removes a texture from a material."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.get",
+      "permission" : "material.read",
+      "result" : [
+        {
+          "name" : "hasPalette",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "looks",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "colors",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "paintedObjects",
+          "required" : false,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Reads the palette of the project: its colors, its looks and what follows them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collect",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "swatches",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "looks",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "links",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "fills",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "remove",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collect" : {
+            "type" : "boolean"
+          },
+          "fills" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "type" : "string"
+          },
+          "looks" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "type" : "boolean"
+          },
+          "swatches" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.edit",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."
     },
     {
       "changes" : true,
@@ -8615,6 +9125,8 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.gun",
+      "character.hair",
       "character.moves",
       "clip.set",
       "curve.edit",
@@ -8644,6 +9156,8 @@
       "objects.material",
       "objects.modifier",
       "objects.set",
+      "palette.edit",
+      "palette.get",
       "physics.refine",
       "property.get",
       "property.set",

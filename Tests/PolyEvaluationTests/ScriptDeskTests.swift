@@ -51,6 +51,7 @@ extension DocumentEditorState {
 
     func testRunAsksOnceAppliesOneStepAndUndoes() async throws {
         let desk = desk(), before = editor.committedSnapshot
+        desk.text += "# mine\n"
         desk.start()
         try await wait("question") { desk.question != nil }
         XCTAssertEqual(desk.question, .permissions([.edit]))
@@ -72,12 +73,33 @@ extension DocumentEditorState {
         XCTAssertFalse(desk.canUndoResult)
         // Another script starts with nothing allowed.
         desk.start(.python)
+        desk.text += "# mine\n"
         desk.start()
         try await wait("new question") { desk.question != nil }
         desk.stop()
         try await wait("stop") { !desk.isRunning }
         XCTAssertNil(desk.question)
         XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
+    }
+
+    func testMacPolysOwnFirstScriptRunsWithoutAQuestion() async throws {
+        let desk = desk(), before = editor.committedSnapshot
+        desk.start()
+        XCTAssertNil(desk.question)
+        try await wait("end") { !desk.isRunning }
+        XCTAssertEqual(desk.result, .changed("Added 1 object.", revision: editor.committedSnapshot.revision))
+        // That was no yes to anything written since then.
+        desk.text += "# mine\n"
+        desk.start()
+        XCTAssertEqual(desk.question, .permissions([.edit]))
+        desk.answer(false)
+        XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
+        // The same words in a file are the person's own.
+        desk.start(.python)
+        XCTAssertTrue(desk.save(to: folder.appending(path: "mine.py")))
+        desk.start()
+        XCTAssertEqual(desk.question, .permissions([.edit]))
+        desk.answer(false)
     }
 
     private func run(_ desk: ScriptDesk) async throws {
@@ -183,8 +205,7 @@ extension DocumentEditorState {
             desk.start(language)
             XCTAssertFalse(desk.isEdited)
             desk.start()
-            try await wait("\(language.title) question") { desk.question != nil || !desk.isRunning }
-            desk.answer(true)
+            XCTAssertNil(desk.question, language.title)
             try await wait("\(language.title) end") { !desk.isRunning }
             XCTAssertEqual(desk.output.map(\.text), ["Added a sphere\n"], language.title)
             XCTAssertEqual(editor.committedSnapshot.objects.count, count + 1, language.title)
@@ -207,6 +228,7 @@ extension DocumentEditorState {
 
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {
         let desk = desk(), before = editor.committedSnapshot
+        desk.text += "# mine\n"
         desk.start()
         try await wait("question") { desk.question != nil }
         desk.answer(false)

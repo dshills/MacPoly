@@ -8,9 +8,9 @@ struct ExchangeOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly exchange profiles [--json]
            macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars | --draco-bits N]
-                   [--engine gltf|unreal|unity|godot] [--json]
+                   [--engine gltf|unreal|unity|godot] [--no-blinking] [--json]
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
-                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot]
+                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--no-blinking]
                    [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
                    [--static] [--unit meters|centimeters|millimeters] [--choose part=version] [--json]
@@ -33,6 +33,7 @@ struct ExchangeOptions: Sendable, Equatable {
     Use --choose once for each version of a USD part, such as --choose "/Car{color}=red". The notes of an import list them.
     motion-save writes where every point of a mesh goes during the active clip. motion-open plays such a file on the mesh.
     Use --svg-curves for editable Bézier models at 90 px/in with the origin at bottom left.
+    Use --no-blinking when the game blinks the eyes of characters itself.
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
     game-asset replaces the object's detail levels and collision. Omit both to remove them.
@@ -55,6 +56,7 @@ struct ExchangeOptions: Sendable, Equatable {
     var frame: Int?
     var approved = Set<ExchangeLossCode>()
     var sidecars = false
+    var blinking = true
     var dracoBits: Int?
     var engine: GameAssetConvention?
     var asset = GameAssetRequest()
@@ -83,6 +85,7 @@ struct ExchangeOptions: Sendable, Equatable {
             guard seen.insert(token).inserted || token == "--choose" else { throw invalid }
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
+            if token == "--no-blinking", op == .export || op == .preflight { blinking = false; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
             if token == "--static", op == .import { staticOnly = true; continue }
             if token == "--overwrite", op == .export { overwrite = true; continue }
@@ -265,11 +268,12 @@ enum ExchangeCommand {
                 let doc = try PackageReader().read(at: input)
                 guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package before exporting.") }
                 hash = doc.snapshot.semanticHash()
-                let check = ExchangeRegistry.preflight(format, snapshot: doc.snapshot, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine)
+                let scene = options.blinking ? doc.snapshot : doc.snapshot.withoutBlinking()
+                let check = ExchangeRegistry.preflight(format, snapshot: scene, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine)
                 report = check
                 if check.isBlocked { throw ExchangeError.blocked(check) }
                 if options.operation == .export, let dest = options.output, let kind = CLIOutputKind(rawValue: format.rawValue) {
-                    report = try ExchangeRegistry.write(format, snapshot: doc.snapshot, to: dest, frame: options.frame,
+                    report = try ExchangeRegistry.write(format, snapshot: scene, to: dest, frame: options.frame,
                         approved: options.approved, sidecars: options.sidecars, overwrite: options.overwrite,
                         dracoBits: options.dracoBits, gameAssets: options.engine)
                     outputs = [.init(path: dest.path, kind: kind)]

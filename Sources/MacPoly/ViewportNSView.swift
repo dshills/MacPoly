@@ -96,8 +96,20 @@ public final class ViewportMTKView: MTKView {
         renderer.onTracingStopped = { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.editorState.tracingStopped = self.renderer.tracingStopped
+                let stopped = self.renderer.tracingStopped, byResets = stopped && self.renderer.stoppedByResets
+                if byResets, !self.editorState.tracingStoppedByResets { GraphicsResetNotice.say(GraphicsResetNotice.liveViewStopped) }
+                self.editorState.tracingStopped = stopped
+                self.editorState.tracingStoppedByResets = byResets
                 self.scheduleViewportDiagnostics()
+            }
+        }
+        renderer.onRecovery = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let notice = self.editorState.tracingReset
+                if self.renderer.recoversFromReset { notice.hear(.repeating) }
+                else if self.renderer.tracingStopped || self.renderer.shadingMode != .pathTraced { notice.end() }
+                else { notice.hear(.caughtUp) }
             }
         }
         renderer.onTraceStarted = { [weak self] in self?.scheduleViewportDiagnostics() }
@@ -663,6 +675,8 @@ public final class ViewportMTKView: MTKView {
             case .budget(let budget):
                 // Each stretch of the drag takes away or gives back the same share.
                 editorState.changeTriangleBudget { $0.triangles = Int((Double(budget.budget.triangles) * exp(dx * (fine ? 0.0005 : 0.005))).rounded()) }
+            case .volumeMesh(let session):
+                editorState.dragVolumeMesh(from: session, by: dx * (fine ? 0.0002 : 0.002))
             case .tool(_, let values, _):
                 editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)

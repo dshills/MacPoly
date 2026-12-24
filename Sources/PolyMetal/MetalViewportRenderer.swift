@@ -139,10 +139,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private func traceLater(after error: any Error) {
         let reset = (error as? TraceBatchFailure)?.isReset == true
         guard let pause = traceRetry.lost(at: CACurrentMediaTime(), reset: reset) else {
+            recoversFromReset = false
             Self.log.error("The live view stopped tracing after \(self.traceRetry.losses) losses: \(error.localizedDescription, privacy: .public)")
             return
         }
         Self.log.warning("The live view traces again in \(pause) s: \(error.localizedDescription, privacy: .public)")
+        // A loss of another kind does not end it. Only a good picture or giving up does.
+        if reset { recoversFromReset = true }
         nextAttempt?.cancel()
         nextAttempt = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(pause)) } catch { return }
@@ -176,6 +179,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         } else if outcome.isGood {
             state.completed += 1
             shownTrace = view
+            recoversFromReset = false
             state.adaptBands(from: pass.bandPixels, slowest: outcome.slowestBand)
             if state.completed == 1 { onTraceStarted?() }
         }
@@ -187,6 +191,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         nextAttempt = nil
         tracerUnavailable = false
         traceRetry = LiveTraceRetry()
+        recoversFromReset = false
     }
 
     /// The person asks for ray tracing again after it stopped.
@@ -198,6 +203,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// True while the view shows its normal picture because tracing failed too often. The view then says so.
     public var tracingStopped: Bool { traceRetry.gaveUp || tracerUnavailable }
     public var onTracingStopped: (@MainActor (Bool) -> Void)?
+    /// It stopped because the graphics chip was reset again and again, not because this scene or this Mac cannot be traced.
+    public var stoppedByResets: Bool { traceRetry.gaveUp && traceRetry.wasReset }
+    /// From a reset until the first good traced frame after it. The view shows its other picture meanwhile.
+    public private(set) var recoversFromReset = false {
+        didSet { if oldValue != recoversFromReset { onRecovery?(recoversFromReset) } }
+    }
+    public var onRecovery: (@MainActor (Bool) -> Void)?
 
     private static let log = Logger(subsystem: "com.macpoly", category: "Render")
     private(set) var traceRetry = LiveTraceRetry() {

@@ -177,6 +177,43 @@ final class PastedAttachmentTests: XCTestCase {
         XCTAssertGreaterThan(simd_distance(try world(blade, knight.clip, 0, held).columns.3, try world(blade, knight.clip, 9, held).columns.3), 1e-3)
     }
 
+    /// Copied in the middle of a slash by a hero who also slides forward. Elsewhere, everything stands where it was seen.
+    func testCopiesInTheMiddleOfASlashStayInPlace() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let hero = try add("Hero", at: [1, 0, 2], turn: 40, move: .swordSlash, to: &scene), sword = try addSword(in: hero, to: &scene)
+        scene = try show(hero.clip, attach(sword, hero, scene))
+        let bag = SceneObject(name: "Bag", collectionID: scene.rootCollectionID, parentID: hero.id, transform: Transform(translation: [0.2, 1, -0.2]), kind: .empty)
+        let cart = SceneObject(name: "Cart", collectionID: scene.rootCollectionID, kind: .empty)
+        for object in [bag, cart] { scene = try apply(.addObject(object: object, mesh: nil), to: scene) }
+        let start = try XCTUnwrap(scene.objects[hero.id]).transform.translation, clip = try XCTUnwrap(scene.clips[hero.clip]), middle = (clip.startFrame + clip.endFrame) / 2
+        func slide(_ id: ObjectID, _ from: SIMD3<Double>, _ to: SIMD3<Double>) -> AnimationTrack {
+            AnimationTrack(target: .objectTranslation(id), keyframes: [Keyframe(tick: clip.tick(atFrame: clip.startFrame), value: .vec3(from)), Keyframe(tick: clip.tick(atFrame: clip.endFrame), value: .vec3(to))])
+        }
+        scene.clips[hero.clip]?.tracks += [slide(hero.id, start, start + [3, 0, 1]), slide(cart.id, .zero, [0, 0, 4])]
+        // A held sword goes with the hand, whoever its parent is.
+        scene.objects[sword]?.parentID = cart.id
+        let now = Moment(clipID: hero.clip, frame: middle)
+        for id in [sword, bag.id, cart.id] {
+            XCTAssertGreaterThan(simd_distance(try world(id, hero.clip, middle, scene).columns.3, try world(id, hero.clip, clip.startFrame, scene).columns.3), 0.1, "It is on the move.")
+        }
+        let home = try copyAndPaste([sword], from: scene, at: now, offset: .zero)
+        for frame in [clip.startFrame, middle, clip.endFrame] {
+            assertSamePlace(try world(home.copies[sword]!, hero.clip, frame, home.scene), try world(sword, hero.clip, frame, scene), 1e-9, "the same hand, frame \(frame)")
+        }
+        let alone = try copyAndPaste([sword], from: scene, to: .makeEmpty(), at: now, offset: .zero)
+        assertSamePlace(alone.scene.worldMatrix(objectID: alone.copies[sword]!), try world(sword, hero.clip, middle, scene), 1e-6, "the sword alone")
+        let pair = try copyAndPaste([sword, bag.id], from: scene, to: .makeEmpty(), at: now, offset: .zero)
+        for id in [sword, bag.id] { assertSamePlace(pair.scene.worldMatrix(objectID: pair.copies[id]!), try world(id, hero.clip, middle, scene), 1e-6, scene.objects[id]!.name) }
+        let load = try copyAndPaste([sword, cart.id], from: scene, to: .makeEmpty(), at: now, offset: .zero), own = try XCTUnwrap(load.scene.clips.keys.first)
+        for id in [sword, cart.id] { assertSamePlace(try world(load.copies[id]!, own, middle, load.scene), try world(id, hero.clip, middle, scene), 1e-6, "with the cart, \(scene.objects[id]!.name)") }
+        // The hero is deleted before the paste, and the cart rolls on.
+        let kept = try BoneAttachmentMotion.copy([sword], in: scene, at: now)
+        let left = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: scene, at: now), to: scene)
+        let late = try paste(kept, [sword], in: left, offset: .zero), blade = try XCTUnwrap(late.copies[sword])
+        XCTAssertEqual(late.scene.objects[blade]?.parentID, cart.id)
+        assertSamePlace(try world(blade, hero.clip, middle, late.scene), try world(sword, hero.clip, middle, scene), 1e-6, "beside the cart that stayed")
+    }
+
     func testHeroWithoutTheSwordHasEmptyHands() throws {
         let (scene, hero, sword) = try story()
         let made = try copyAndPaste([hero.id], from: scene), second = try twin(of: hero, (made.scene, made.copies), from: scene)

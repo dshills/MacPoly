@@ -120,9 +120,9 @@ extension DetailedBody {
             }
         }
         let l1 = lip(0.118, 0.052, 0.052, nil, hold: 0), l2 = lip(0.092, 0.027, 0.028, nil, hold: 0), l3 = lip(0.086, 0.0035, 0.0035, -0.004, hold: 0.9), l4 = lip(0.080, 0.007, 0.007, -0.045, hold: 1)
-        c.wall(lips, l1) { _ in .skin }; c.wall(l1, l2) { _ in .skin }; c.wall(l2, l3) { _ in .lips }; c.wall(l3, l4) { _ in .skin }
+        c.wall(lips, l1) { _ in .skin }; c.wall(l1, l2) { _ in .skin }; c.wall(l2, l3) { _ in .lips }; c.wall(l3, l4) { _ in .lips }
         let deep = c.middle(l4)
-        c.cap(l4, 4, 2, .skin) { i, _ in c.add([u * 0.04 * Double(i - 2), deep.y, deep.z - u * 0.02], only, hold: 1) }
+        c.cap(l4, 4, 2, .mouth) { i, _ in c.add([u * 0.04 * Double(i - 2), deep.y, deep.z - u * 0.02], only, hold: 1) }
 
         for sign in [1.0, -1.0] {
             let L = sign > 0, e = L ? "L" : "R"

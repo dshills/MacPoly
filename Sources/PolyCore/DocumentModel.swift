@@ -45,8 +45,14 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var shapeKeys: [ShapeKey]
     /// Sliders beside a face that set several shape keys at once.
     public var faceControls: [FaceControl]
+    /// Set when the face blinks by itself.
+    public var blinking: Blinking?
     /// Optional procedural geometry node graph (V1.6 / Track C).
-    public var geometryGraph: GeometryNodeGraph?
+    public var geometryGraph: GeometryNodeGraph? {
+        get { graphApart.value }
+        set { graphApart = Apart(newValue) }
+    }
+    private var graphApart: Apart<GeometryNodeGraph>
     /// Named areas that modifiers and other tools can work on.
     public var vertexGroups: [VertexGroup]
 
@@ -57,6 +63,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding: MeshSkinBinding? = nil,
         shapeKeys: [ShapeKey] = [],
         faceControls: [FaceControl] = [],
+        blinking: Blinking? = nil,
         geometryGraph: GeometryNodeGraph? = nil,
         vertexGroups: [VertexGroup] = []
     ) {
@@ -67,7 +74,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
         self.faceControls = faceControls
-        self.geometryGraph = geometryGraph
+        self.blinking = blinking
+        self.graphApart = Apart(geometryGraph)
     }
 
     public static let maxMaterialSlots = 4096
@@ -83,7 +91,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, geometryGraph, vertexGroups
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, blinking, geometryGraph, vertexGroups
     }
 
     public init(from decoder: any Decoder) throws {
@@ -94,7 +102,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
-        geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+        blinking = try c.decodeIfPresent(Blinking.self, forKey: .blinking)
+        graphApart = Apart(try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph))
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
 
@@ -107,6 +116,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         try c.encode(shapeKeys, forKey: .shapeKeys)
         // Left out when empty, so older data and its hashes stay as they were.
         if !faceControls.isEmpty { try c.encode(faceControls, forKey: .faceControls) }
+        try c.encodeIfPresent(blinking, forKey: .blinking)
         try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
         if !vertexGroups.isEmpty { try c.encode(vertexGroups, forKey: .vertexGroups) }
     }
@@ -180,6 +190,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { volumeApart = Apart(newValue) }
     }
     private var volumeApart: Apart<SceneVolume>
+    /// The settings that made this hair, so that they can be changed. Nil on everything else.
+    public var hair: HairStyle? {
+        get { hairApart.value }
+        set { hairApart = Apart(newValue) }
+    }
+    private var hairApart: Apart<HairStyle>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -196,7 +212,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         gameAsset: GameAssetSpec? = nil,
         surfaceWear: SurfaceWear? = nil,
         physics: ObjectPhysics? = nil,
-        volume: SceneVolume? = nil
+        volume: SceneVolume? = nil,
+        hair: HairStyle? = nil
     ) {
         self.id = id
         self.name = name
@@ -213,11 +230,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
+        self.hairApart = Apart(hair)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume, hair
     }
 
     public init(from decoder: any Decoder) throws {
@@ -237,6 +255,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
+        hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -256,6 +275,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
         try c.encodeIfPresent(physics, forKey: .physics)
         try c.encodeIfPresent(volume, forKey: .volume)
+        try c.encodeIfPresent(hair, forKey: .hair)
     }
 }
 
@@ -274,6 +294,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// Colors that the whole project shares. At most one for now.
+    public var palettes: [ProjectPalette] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
@@ -818,6 +840,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             feedString(picture.depth.rawValue)
         }
+        for palette in palettes {
+            feedTag("palettes.v1")
+            if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
+        }
         for mark in assets {
             feedTag("asset-marks.v1")
             feedString(mark.id.uuidString)
@@ -1046,6 +1072,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 if let data = try? LibraryCoding.data(volume) { hasher.update(data: data) }
             }
 
+            if let hair = o.hair {
+                feedTag("hairStyle")
+                if let data = try? LibraryCoding.data(hair) { hasher.update(data: data) }
+            }
+
             switch o.kind {
             case .empty:
                 feedTag("empty")
@@ -1095,6 +1126,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedTag("faceControl"); feedString(control.id.uuidString); feedString(control.name)
                     feedVec3(control.position); feedDouble(control.value.x); feedDouble(control.value.y)
                     for link in control.links { feedString(link.shapeKeyID.uuidString); feedString(link.direction.rawValue); feedDouble(link.amount) }
+                }
+                if let blinking = m.blinking {
+                    feedTag("blinking")
+                    for key in blinking.keys { feedString(key.uuidString) }
                 }
                 feedInt64(Int64(m.materialSlots.count))
                 for slot in m.materialSlots { feedOptionalID(slot) }

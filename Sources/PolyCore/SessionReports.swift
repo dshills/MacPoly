@@ -327,6 +327,7 @@ private extension DocumentCommand {
         case .removeConstraint: return "Remove Constraint"
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
+        case .setHairStyle: return "Edit Hair"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -349,6 +350,7 @@ private extension DocumentCommand {
         case .removeShapeKey: return "Remove Shape Key"
         case .setShapeKeys: return "Edit Shape Keys"
         case .setFaceControls: return "Edit Face Sliders"
+        case .setBlinking(_, let blinking): return blinking == nil ? "Stop Blinking" : "Blink by Itself"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
         case .setMaterialNodes: return "Edit Material Nodes"

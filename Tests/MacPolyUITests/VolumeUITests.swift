@@ -15,6 +15,13 @@ final class VolumeUITests: XCTestCase {
     private func add(_ kind: String, in app: XCUIApplication) {
         app.descendants(matching: .any)["macpoly.toolbar.quickAddButton"].firstMatch.click()
         let tile = app.descendants(matching: .any)["macpoly.add.\(kind)"].firstMatch
+        // The tiles further down are only made once the list is scrolled near them.
+        let list = app.popovers.scrollViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        for _ in 0..<12 where !tile.exists || tile.frame.maxY > list.frame.maxY {
+            list.scroll(byDeltaX: 0, deltaY: -100)
+            usleep(200_000)
+        }
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         tile.click()
         XCTAssertTrue(app.descendants(matching: .any)["macpoly.volume.kind.\(kind)"].firstMatch.waitForExistence(timeout: 5))

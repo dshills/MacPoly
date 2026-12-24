@@ -90,7 +90,7 @@ final class ShapeKeyTool {
         shape(id, of: objectID, sculpting: sculpting, editor: editor)
     }
 
-    static let commands: Set<String> = ["shapes.new", "shapes.edit", "shapes.mirror", "shapes.sliders"]
+    static let commands: Set<String> = ["shapes.new", "shapes.edit", "shapes.mirror", "shapes.sliders", "shapes.blink"]
 
     func run(_ command: String, editor: DocumentEditorState) {
         guard let object = editor.activeObject, let data = object.kind.meshData else {
@@ -103,6 +103,7 @@ final class ShapeKeyTool {
         switch command {
         case "shapes.edit": shape(key.id, of: object.id, editor: editor)
         case "shapes.mirror": perform(.mirror(key.id), on: object.id, editor: editor)
+        case "shapes.blink": setBlinking(data.blinking == nil, on: object.id, editor: editor)
         case "shapes.sliders": addSliders(for: data.shapeKeys.map(\.id), on: object.id, editor: editor)
         default: break
         }
@@ -176,6 +177,13 @@ final class ShapeKeyTool {
             return
         }
         setSliders(data.faceControls + new, on: objectID, label: new.count == 1 ? "Add Face Slider" : "Add Face Sliders", editor: editor)
+    }
+
+    func setBlinking(_ on: Bool, on objectID: ObjectID, editor: DocumentEditorState) {
+        do {
+            let command = try editor.committedSnapshot.blinkingCommand(on, for: objectID)
+            apply(on ? "Blink by Itself" : "Stop Blinking", editor) { command }
+        } catch { editor.statusBannerMessage = error.localizedDescription }
     }
 
     func setSliders(_ controls: [FaceControl], on objectID: ObjectID, label: String, editor: DocumentEditorState) {

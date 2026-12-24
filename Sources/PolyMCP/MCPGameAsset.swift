@@ -54,6 +54,7 @@ extension MCPToolRegistry {
                     "atOrigin": S.boolean("Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false."),
                     "clips": clips,
                     "frame": S.integer("Freeze this frame instead of including the clips."),
+                    "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
                     "overwrite": S.boolean("Replace files that are already there. Default false."),
@@ -242,7 +243,7 @@ extension MCPToolRegistry {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
         let (engine, format) = try target(args)
         var notes = [String]()
-        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
+        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: args["blinking"]?.boolValue == false ? await host.readSnapshot().withoutBlinking() : await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
