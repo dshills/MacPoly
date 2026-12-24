@@ -38,8 +38,9 @@ public struct SculptPanelView: View {
                         .disabled(editorState.sculptSettings.radialSymmetryCount == 1)
                     }
                 }
-                StudioSection("Protect Areas", systemImage: "theatermask.and.paintbrush") {
-                    StudioHint("Paint with the Mask brush. Other brushes leave the painted area alone.")
+                SculptStampSection(editor: editorState)
+                SculptFaceSetsSection(editor: editorState)
+                SculptProtectSection(editor: editorState) {
                     HStack {
                         Button("Swap Protected Area") { changeMask("Invert Sculpt Mask") { $0.invertMask() } }
                             .accessibilityIdentifier("macpoly.sculpt.invertMask")
@@ -47,6 +48,7 @@ public struct SculptPanelView: View {
                             .accessibilityIdentifier("macpoly.sculpt.clearMask")
                     }
                 }
+                SculptTrimSection(editor: editorState)
                 StudioSection("Change the Whole Surface", systemImage: "circle.dashed") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         filter("Smooth", .smooth, 0.45, 3)
@@ -155,12 +157,13 @@ public struct SculptPanelView: View {
                     let chosen = editorState.sculptSettings.brush == brush
                     Button {
                         editorState.sculptSettings.brush = brush
+                        editorState.sculptTool.stop(editor: editorState)
                         if editorState.selection.mode != .sculpt { editorState.setInteractionMode(.sculpt) }
                     } label: {
                         VStack(spacing: 5) {
                             Image(systemName: icon(for: brush)).font(.system(size: 16, weight: .medium)).frame(height: 20)
                             Text(brush.displayName).font(.system(size: 10.5, weight: chosen ? .semibold : .medium))
-                                .lineLimit(1).minimumScaleFactor(0.85)
+                                .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
                         }
                         .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.85))
                         .frame(maxWidth: .infinity).frame(height: 54)
@@ -186,7 +189,18 @@ public struct SculptPanelView: View {
                          format: { editorState.snapshot.displayUnit.format($0) }) { editorState.sculptSettings.radiusMeters = $0 }
             StudioSlider(title: "Strength", value: editorState.sculptSettings.strength, range: 0.05...1,
                          format: { "\(Int(($0 * 100).rounded()))%" }) { editorState.sculptSettings.strength = $0 }
-            Toggle("Push in instead of out", isOn: $editorState.sculptSettings.invert)
+            if editorState.sculptSettings.brush == .layer {
+                StudioSlider(title: "Height", value: editorState.sculptSettings.options.layerHeight, range: 0...0.5,
+                             format: { $0 == 0 ? "Auto" : editorState.snapshot.displayUnit.format($0) }) { editorState.sculptSettings.options.layerHeight = $0 }
+                    .help("How far the layer rises. Auto follows the brush size")
+            }
+            if editorState.sculptSettings.brush == .multiplaneScrape {
+                StudioSlider(title: "Ridge angle", value: editorState.sculptSettings.options.planeAngle, range: 10...150,
+                             format: { "\(Int($0.rounded()))°" }) { editorState.sculptSettings.options.planeAngle = $0 }
+                    .help("Angle between the two planes")
+            }
+            Toggle(editorState.sculptSettings.brush == .faceSet ? "Remove sets instead of painting them" : "Push in instead of out",
+                   isOn: $editorState.sculptSettings.invert)
             Toggle("Only the side facing me", isOn: $editorState.sculptSettings.frontFaceOnly)
                 .accessibilityIdentifier("macpoly.sculpt.frontFaceOnly")
             Toggle("Press harder for a stronger stroke", isOn: $editorState.sculptSettings.pressureSensitivity)
@@ -210,6 +224,14 @@ public struct SculptPanelView: View {
         case .elasticGrab: "Pulls the surface as if it were rubber."
         case .scrape: "Shaves off high spots."
         case .clothFold: "Pushes the surface into folds like cloth."
+        case .layer: "Raises the surface by one even height, however often you cross it."
+        case .blob: "Swells the surface into a round ball."
+        case .fill: "Raises hollows and leaves high spots alone."
+        case .nudge: "Pushes the surface along itself."
+        case .slideRelax: "Moves crowded points along the surface without changing the shape."
+        case .multiplaneScrape: "Shaves two planes that meet in a sharp ridge along the stroke."
+        case .pose: "Bends a limb around its joint. The brush size reaches from the pointer to the joint."
+        case .faceSet: "Paints a face set: a colored part that you can hide or keep brushes inside."
         }
     }
 
@@ -229,6 +251,14 @@ public struct SculptPanelView: View {
         case .elasticGrab: return "hand.raised.fingers.spread"
         case .scrape: return "hammer.fill"
         case .clothFold: return "wind"
+        case .layer: return "square.3.layers.3d"
+        case .blob: return "circle.fill"
+        case .fill: return "drop.halffull"
+        case .nudge: return "hand.point.right"
+        case .slideRelax: return "circle.grid.3x3"
+        case .multiplaneScrape: return "triangle"
+        case .pose: return "figure.arms.open"
+        case .faceSet: return "paintpalette"
         }
     }
 }

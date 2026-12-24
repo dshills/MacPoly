@@ -545,7 +545,7 @@ internal enum ValidateCommand {
             for track in clip.tracks {
                 let missing: String?
                 switch track.target {
-                case .jointTranslation(let skeleton, let joint), .jointRotation(let skeleton, let joint):
+                case .jointTranslation(let skeleton, let joint), .jointRotation(let skeleton, let joint), .jointScale(let skeleton, let joint):
                     let exists = snapshot.skeletons[skeleton]?.joints.contains { $0.id == joint } == true
                     missing = exists ? nil : "joint \(joint.uuidString) on skeleton \(skeleton.uuidString)"
                 case .shapeKeyWeight(let object, let shape):

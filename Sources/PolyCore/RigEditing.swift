@@ -41,6 +41,14 @@ public struct RigPose: Sendable, Codable, Identifiable, Hashable {
     public let id: UUID
     public var name: String
     public var joints: [RigJointPose]
+    /// Where IK goals stand. Absent on armatures without IK, whose files stay as they were.
+    public var goals: [RigGoalPose]?
+}
+
+/// An IK goal by the bone it pulls, measured from where that bone rests, so that it fits a mirrored or another armature.
+public struct RigGoalPose: Sendable, Codable, Hashable {
+    public let jointID: JointID
+    public let offset: SIMD3<Double>
 }
 
 public struct BoneConstraint: Sendable, Codable, Identifiable, Hashable {
@@ -89,6 +97,8 @@ public struct RigAuthoring: Sendable, Codable, Hashable {
     /// intentionally left unconnected, so old poses and clips play unchanged.
     public var connectedJoints: [JointID]? = nil
     public var constraints: [BoneConstraint]
+    /// Absent until a bone follows something, so older files keep their bytes.
+    public var relations: [BoneRelation]? = nil
     public var correctives: [RigCorrective]
 
     public init(mode: RigMode = .edit, bindRevision: UInt64 = 0, collections: [BoneCollection] = [],
@@ -166,13 +176,14 @@ public extension SkeletonResource {
               Set(rig.constraints.map(\.id)).count == rig.constraints.count,
               Set(rig.correctives.map(\.id)).count == rig.correctives.count,
               rig.collections.allSatisfy({ !$0.name.isEmpty && validIDs($0.joints) }),
-              rig.poses.allSatisfy({ !$0.name.isEmpty && validIDs($0.joints.map(\.jointID)) &&
+              rig.poses.allSatisfy({ !$0.name.isEmpty && validIDs(($0.goals ?? []).map(\.jointID)) && ($0.goals ?? []).allSatisfy(\.offset.isFinite) && validIDs($0.joints.map(\.jointID)) &&
                   $0.joints.allSatisfy { $0.rotation.normalized() != nil && $0.translation.isFinite && $0.scale.isFinite } }),
               rig.constraints.allSatisfy({ ids.contains($0.jointID) && $0.target.isValid && (0...1).contains($0.influence) }),
               rig.correctives.allSatisfy({ ids.contains($0.jointID) && $0.rotation.normalized() != nil &&
                   (0.001...180).contains($0.falloffDegrees) && (0...1).contains($0.amplitude) }) else {
             throw PolyCoreError.invalidOperation("Invalid bone collection, lock, pose, corrective or constraint reference.")
         }
+        try validateRelations()
     }
 
     /// Keep rest edits atomic. Existing bindings retain their exact joint indices.
@@ -321,6 +332,9 @@ public extension SkeletonResource {
         var next = self
         for item in pose.joints {
             if let target = targets[item.jointID] { next.poseOverrides[target.id] = item.applied(to: target) }
+        }
+        for (goal, point) in goalPlaces(of: pose) {
+            if let i = next.ikConstraints.firstIndex(where: { $0.id == goal && $0.targetObjectID == nil }) { next.ikConstraints[i].targetWorldPosition = point }
         }
         try next.validateRig()
         self = next
