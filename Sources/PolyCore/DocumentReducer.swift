@@ -41,6 +41,8 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
             .cone(radiusBottom: bottom * factor, radiusTop: top * factor, height: height * factor, segments: segments, capEnds: caps)
         case .torus(let major, let minor, let majorSegments, let minorSegments):
             .torus(majorRadius: major * factor, minorRadius: minor * factor, majorSegments: majorSegments, minorSegments: minorSegments)
+        case .circle(let radius, let segments, let fan): .circle(radius: radius * factor, segments: segments, fan: fan)
+        case .geoSphere(let radius, let divisions): .geoSphere(radius: radius * factor, divisions: divisions)
         }
     }
 
