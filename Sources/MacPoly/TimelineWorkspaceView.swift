@@ -329,9 +329,11 @@ public struct TimelineWorkspaceView: View {
                     }
                 }
             } else {
+                let keyed = editorState.snapshot.propertyAnimation?.curves.filter { $0.clipID == clip?.id && !$0.keys.isEmpty }.count ?? 0
                 VStack(spacing: 5) {
-                    Text("Nothing moves yet").font(.system(size: 13, weight: .semibold))
-                    StudioHint("Select an object and add a key. Go to another frame, move the object and add another key. MacPoly fills in the motion between them.")
+                    Text(keyed == 0 ? "Nothing moves yet" : "\(keyed) \(keyed == 1 ? "setting has" : "settings have") keys").font(.system(size: 13, weight: .semibold))
+                    StudioHint(keyed > 0 ? "Keys for settings such as focus are changed where the setting is, in the panel on the right. The timeline shows the keys of moving objects."
+                               : "Select an object and add a key. Go to another frame, move the object and add another key. MacPoly fills in the motion between them.")
                         .multilineTextAlignment(.center).frame(maxWidth: 460)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

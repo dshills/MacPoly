@@ -30,6 +30,7 @@ struct StudioGuideBar: View {
             }
         }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.movesCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName

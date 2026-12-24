@@ -8,7 +8,7 @@ private func change(_ editor: DocumentEditorState, _ id: ObjectID, _ camera: Cam
     var copy = camera
     edit(&copy)
     guard copy != camera else { return }
-    _ = editor.commit(.updateCamera(objectID: id, camera: copy))
+    editor.cameraView.change(id, to: copy, in: editor)
 }
 
 /// Everything about one camera, the common choices first.
@@ -111,10 +111,10 @@ struct CameraLensControls: View {
                         LensButton(length: Int(own.rounded()), name: lens.1, chosen: abs(full - lens.0) < 1) { setLength(own) }
                     }
                 }
-                LensSlider(title: "Lens", value: length, range: 8...400, text: "\(Int(length.rounded())) mm") { setLength($0) }
+                LensSlider(title: "Lens", value: length, range: 8...400, text: "\(Int(length.rounded())) mm", dragging: drag) { setLength($0) }
                     .help("Longer lenses show less of the scene, closer")
             case .orthographic(let width):
-                LensSlider(title: "Width", value: width, range: 0.1...200, text: editor.snapshot.displayUnit.spoken(width)) { value in
+                LensSlider(title: "Width", value: width, range: 0.1...200, text: editor.snapshot.displayUnit.spoken(width), dragging: drag) { value in
                     change(editor, objectID, camera) { $0.projection = .orthographic(width: value) }
                 }
             }
@@ -126,11 +126,19 @@ struct CameraLensControls: View {
                 VStack(alignment: .leading, spacing: 8) {
                     sensor(optics)
                     HStack(spacing: 14) {
-                        ShiftPad(shift: SIMD2(optics.shiftX, optics.shiftY), aspect: aspect) { value in
+                        ShiftPad(shift: SIMD2(optics.shiftX, optics.shiftY), aspect: aspect, dragging: drag) { value in
                             set { $0.shiftX = value.x; $0.shiftY = value.y }
                         }
                         VStack(alignment: .leading, spacing: 7) {
-                            Text("Shift").foregroundStyle(.secondary)
+                            HStack {
+                                Text("Shift").foregroundStyle(.secondary)
+                                Spacer()
+                                if optics.shiftX != 0 || optics.shiftY != 0 {
+                                    Button { set { $0.shiftX = 0; $0.shiftY = 0 } } label: { Image(systemName: "arrow.counterclockwise") }
+                                        .buttonStyle(.plain).help("Put the picture back in the middle").accessibilityLabel("Reset shift")
+                                        .accessibilityIdentifier("macpoly.camera.shiftReset")
+                                }
+                            }
                             LensField(title: "Right", spokenTitle: "Shift right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
                                       identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }
                             LensField(title: "Up", spokenTitle: "Shift up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
@@ -186,6 +194,8 @@ struct CameraLensControls: View {
         .accessibilityIdentifier("macpoly.camera.sensorFit")
     }
 
+    private func drag(_ moving: Bool) { editor.cameraView.drag(moving, in: editor) }
+
     private func setLength(_ value: Double) {
         change(editor, objectID, camera) { $0.projection = .perspective(focalLengthMM: (value * 10).rounded() / 10) }
     }
@@ -200,6 +210,7 @@ private struct LensSlider: View {
     let range: ClosedRange<Double>
     let text: String
     var reversed = false
+    let dragging: (Bool) -> Void
     let set: (Double) -> Void
 
     var body: some View {
@@ -209,7 +220,7 @@ private struct LensSlider: View {
             Slider(value: Binding(get: {
                 let part = (log(min(max(value, range.lowerBound), range.upperBound)) - low) / (high - low)
                 return reversed ? 1 - part : part
-            }, set: { part in set(exp(low + (reversed ? 1 - part : part) * (high - low))) }), in: 0...1)
+            }, set: { part in set(exp(low + (reversed ? 1 - part : part) * (high - low))) }), in: 0...1, onEditingChanged: dragging)
                 .controlSize(.small).accessibilityLabel(title).accessibilityValue(text)
             Text(text).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
         }
@@ -221,13 +232,13 @@ private struct LensSlider: View {
 private struct ShiftPad: View {
     let shift: SIMD2<Double>
     let aspect: Double
+    let dragging: (Bool) -> Void
     let set: (SIMD2<Double>) -> Void
-    @State private var dragged: SIMD2<Double>?
+    @State private var start: SIMD2<Double>?
     @Environment(\.studioColors) private var colors
 
     var body: some View {
         let size = CGSize(width: 96, height: 74)
-        let now = dragged ?? shift
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06))
             Path { path in
@@ -238,15 +249,18 @@ private struct ShiftPad: View {
             RoundedRectangle(cornerRadius: 3).strokeBorder(colors.accent, lineWidth: 1.5)
                 .background(colors.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
                 .frame(width: 40, height: min(max(40 / max(aspect, 0.1), 14), 44))
-                .offset(x: min(max(now.x, -1), 1) * 28, y: -min(max(now.y, -1), 1) * 18)
+                .offset(x: Self.place(shift.x) * 28, y: -Self.place(shift.y) * 18)
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 1).onChanged { drag in
-            dragged = SIMD2(limit(shift.x + drag.translation.width / 56), limit(shift.y - drag.translation.height / 36))
+            if start == nil { start = shift; dragging(true) }
+            guard let start else { return }
+            // Fine steps: most shots need less than a fifth of the picture.
+            set(SIMD2(limit(start.x + drag.translation.width / 250), limit(start.y - drag.translation.height / 250)))
         }.onEnded { _ in
-            if let dragged { set(dragged) }
-            dragged = nil
+            start = nil
+            dragging(false)
         })
         .onTapGesture(count: 2) { set(.zero) }
         .help("Drag to move the picture without tilting the camera, so that tall buildings stay upright. Double-click to reset.")
@@ -255,7 +269,10 @@ private struct ShiftPad: View {
         .accessibilityIdentifier("macpoly.camera.shiftPad")
     }
 
-    private func limit(_ value: Double) -> Double { (min(max(value, -1), 1) * 100).rounded() / 100 }
+    private func limit(_ value: Double) -> Double { (min(max(value, -1), 1) * 1000).rounded() / 1000 }
+
+    /// Small shifts show clearly, large ones stay inside the pad.
+    private static func place(_ value: Double) -> Double { min(max(value * 1.3 / (abs(value) + 0.3), -1), 1) }
 }
 
 // MARK: - Focus
@@ -287,7 +304,8 @@ struct CameraFocusControls: View {
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("macpoly.camera.pickFocus")
-                LensSlider(title: "Blur", value: focus.fStop, range: 0.7...22, text: Self.stop(focus.fStop), reversed: true) { value in
+                LensSlider(title: "Blur", value: focus.fStop, range: 0.7...22, text: Self.stop(focus.fStop), reversed: true,
+                           dragging: { editor.cameraView.drag($0, in: editor) }) { value in
                     set { $0.focus?.fStop = (value * 10).rounded() / 10 }
                 }
                 .help("Small f-stops blur more, as on a real lens")
@@ -502,7 +520,7 @@ private struct CameraViewControls: View {
                 change(editor, id, camera) { $0.showSafeFrame = on }
             }))
             if camera.showSafeFrame {
-                StudioSlider(title: "Darkness", value: view.surround, range: 0...1, labelWidth: 58) { "\(Int(($0 * 100).rounded()))%" }
+                StudioSlider(title: "Darkness", value: view.surround, range: 0...1, labelWidth: 58, dragging: { editor.cameraView.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
                     change: { value in set { $0.surround = value } }
             }
             Divider()
@@ -540,7 +558,7 @@ private struct CameraViewControls: View {
                     if front, $0.opacity > 0.9 { $0.opacity = 0.5 }
                 }
             }
-            StudioSlider(title: "Opacity", value: item.opacity, range: 0...1, labelWidth: 58) { "\(Int(($0 * 100).rounded()))%" }
+            StudioSlider(title: "Opacity", value: item.opacity, range: 0...1, labelWidth: 58, dragging: { editor.cameraView.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
                 change: { value in edit(item) { $0.opacity = value } }
             Picker("Size", selection: Binding(get: { item.fit }, set: { fit in edit(item) { $0.fit = fit } })) {
                 Text("Fill the Picture").tag(CameraBackdrop.Fit.fill)

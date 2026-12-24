@@ -191,6 +191,21 @@ extension InterfacePicture {
         try check(!state.buildOverlayContext().showsCameraBlur, "the Quick shot stays as sharp as it renders")
         state.setWorkspace(.model)
 
+        // A drag shows every step at once and is one undo step.
+        if var data = state.snapshot.objects[fresh]?.kind.cameraData {
+            let before = state.history.undoCount, spot = state.currentPacket?.activeCamera
+            state.cameraView.drag(true, in: state)
+            for step in 1...5 {
+                data.optics.shiftX = Double(step) * 0.02
+                state.cameraView.change(fresh, to: data, in: state)
+            }
+            try check(state.history.undoCount == before && state.currentPacket?.activeCamera != spot, "a drag shows in the picture before letting go")
+            state.cameraView.drag(false, in: state)
+            try check(state.history.undoCount == before + 1 && state.committedSnapshot.objects[fresh]?.kind.cameraData?.optics.shiftX == 0.1, "a drag is one undo step")
+            state.performUndo()
+            try check(state.committedSnapshot.objects[fresh]?.kind.cameraData?.optics.shiftX == 0, "one undo takes the drag back")
+        }
+
         // The menu bar leaves the final shot alone. The Render stage takes it. Both look through the new camera, in one undo step.
         for takesShot in [false, true] {
             try await pause()

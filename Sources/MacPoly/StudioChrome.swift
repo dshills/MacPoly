@@ -147,13 +147,14 @@ struct StudioSlider: View {
     let value: Double
     let range: ClosedRange<Double>
     var labelWidth: CGFloat = 84
+    var dragging: @MainActor (Bool) -> Void = { _ in }
     let format: (Double) -> String
     let change: @MainActor (Double) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Text(title).font(.system(size: 12)).frame(width: labelWidth, alignment: .leading).lineLimit(1)
-            Slider(value: Binding(get: { value }, set: { change($0) }), in: range).controlSize(.small).accessibilityLabel(title)
+            Slider(value: Binding(get: { value }, set: { change($0) }), in: range, onEditingChanged: { dragging($0) }).controlSize(.small).accessibilityLabel(title)
             Text(format(value)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary)
                 .frame(width: 46, alignment: .trailing)
         }

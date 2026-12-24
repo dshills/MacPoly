@@ -174,6 +174,34 @@ final class CameraViewTool {
         return CameraOptics.evaluated(data.optics, of: id, pose: packet.evaluatedPose, worldMatrices: packet.worldMatrices).focus?.distance
     }
 
+    // MARK: - Settings
+
+    /// A slider or pad is being dragged. Each step shows at once, and the whole drag is one undo step.
+    @ObservationIgnored private var isDragging = false
+
+    func change(_ id: ObjectID, to camera: CameraData, in editor: DocumentEditorState) {
+        let command = DocumentCommand.updateCamera(objectID: id, camera: camera)
+        guard isDragging else { _ = editor.commit(command); return }
+        if !editor.history.hasActivePreview {
+            guard !editor.hasActivePreview, editor.personMayEdit(), case .success = editor.history.beginPreview(label: "Change Camera") else { return }
+        }
+        if case .failure(let error) = editor.history.updatePreview(command: command) { editor.reportTransientError(error.localizedDescription) }
+        editor.reevaluateScene()
+    }
+
+    func drag(_ moving: Bool, in editor: DocumentEditorState) {
+        // Another tool's unfinished change is not this drag's to keep.
+        if moving { isDragging = !editor.hasActivePreview; return }
+        guard isDragging else { return }
+        isDragging = false
+        guard editor.history.hasActivePreview else { return }
+        let result = editor.history.commitPreview(policy: .warn)
+        if !editor.handleHistoryCommitResult(result, retryCommand: nil) {
+            editor.history.cancelPreview()
+            editor.reevaluateScene()
+        }
+    }
+
     // MARK: - Moving the camera from its view
 
     /// Applies a navigation step. True when it moves the camera that the canvas looks through.
