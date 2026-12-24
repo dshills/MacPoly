@@ -530,7 +530,7 @@ final class MacPolyUITests: XCTestCase {
         box.click()
         let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
         let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
         app.menuBars.menuBarItems["Edit"].click()
         let undo = app.menuBars.menuItems["Undo Trim Outline"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "The cut must be one undo step.")

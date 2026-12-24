@@ -82,7 +82,8 @@ final class CurveUITests: XCTestCase {
     @MainActor
     private func drag(_ middle: XCUICoordinate, from start: CGVector, by way: CGVector) {
         let end = CGVector(dx: start.dx + way.dx, dy: start.dy + way.dy)
-        middle.withOffset(start).press(forDuration: 0.15, thenDragTo: middle.withOffset(end))
+        // press(forDuration:thenDragTo:) does not reach a Mac app as a mouse drag.
+        middle.withOffset(start).click(forDuration: 0.15, thenDragTo: middle.withOffset(end))
     }
 
     @MainActor
