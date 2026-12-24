@@ -49,7 +49,7 @@ enum MCPToolGuide {
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
-        "game_asset_check", "game_asset_export"
+        "game_asset_check", "game_asset_export", "motion_check"
     ]
     private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
@@ -84,6 +84,9 @@ enum MCPToolGuide {
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
+        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
+        "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
@@ -174,6 +177,9 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
         case "game_asset_palette": return "Sharing one color palette"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"

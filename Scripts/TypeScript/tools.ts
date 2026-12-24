@@ -640,6 +640,8 @@ export interface RigPoseEditTool {
   readonly followChain?: number;
   /** Frame of the keys. Needs clip. */
   readonly frame?: number;
+  /** rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false. */
+  readonly fromRest?: boolean;
   /** move: world offset in meters. */
   readonly offset?: Vector;
   /** blend: name or UUID of a saved pose. save: a new name. */
@@ -712,6 +714,86 @@ export interface MotionTrailsTool {
   readonly skeleton?: string;
   /** Default the clip start. */
   readonly startFrame?: number;
+}
+
+export interface CharacterAddTool {
+  /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+  readonly name: string;
+  /** Proportions to begin with. Default hero. */
+  readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
+  readonly colors?: { readonly bottom?: string; readonly eyes?: string; readonly hair?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
+  readonly head?: number;
+  /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
+  readonly height?: number;
+  /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
+  readonly legs?: number;
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+  readonly speed?: number;
+  /** How the moves feel. Default natural. */
+  readonly style?: "natural" | "bouncy" | "heavy";
+  /** Where the soles stand, in meters. Default [0, 0, 0]. */
+  readonly translation?: Vector;
+  /** Turn to the left, seen from above. Default 0, facing +Z. */
+  readonly turnDegrees?: number;
+  /** 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
+  readonly width?: number;
+}
+
+export interface CharacterMovesTool {
+  /** Name or UUID of the armature, or of the mesh that follows it. */
+  readonly skeleton: string;
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** First word of the clip names. Default the name of the character. */
+  readonly name?: string;
+  /** Make clips anew that already have these names. Default false. */
+  readonly replace?: boolean;
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+  readonly speed?: number;
+  /** How the moves feel. Default natural. */
+  readonly style?: "natural" | "bouncy" | "heavy";
+}
+
+export interface MotionCheckTool {
+  /** Default all clips that move the armature. */
+  readonly clips?: readonly string[];
+  /** Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature. */
+  readonly skeleton?: string;
+  /** Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
+  readonly speed?: number;
+}
+
+export interface RigAnimateTool {
+  /** Clip name, such as Walk. */
+  readonly clip: string;
+  /** The poses, 1 to 200. */
+  readonly keys: readonly ({ readonly frame: number; readonly copyOf?: number; readonly mirrorOf?: number; readonly moves?: readonly ({ readonly bone: string; readonly axis?: Vector; readonly degrees?: number; readonly factor?: Vector; readonly flat?: boolean; readonly offset?: Vector; })[]; })[];
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** Frames per second of a new clip. Default 24. */
+  readonly fps?: number;
+  /** The clip starts again at this frame, where the first pose returns. */
+  readonly loopFrame?: number;
+  /** Curve through the keys. Default true. False moves evenly from key to key. */
+  readonly smooth?: boolean;
+}
+
+export interface ImageAddTool {
+  /** Pixels per color, 1 to 256. Default 16. */
+  readonly cellSize?: number;
+  /** Rows of colors from top to bottom, all of the same length, instead of a file. */
+  readonly colors?: readonly (readonly string[])[];
+  /** Name of the image. A file keeps its own name by default. */
+  readonly name?: string;
+  /** Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side. */
+  readonly path?: string;
 }
 
 export interface ObjectPhysicsTool {
@@ -915,6 +997,60 @@ export interface AssetLibraryTool {
   readonly world?: boolean;
 }
 
+export interface GameAssetSetTool {
+  /** Mesh objects to set up alike. */
+  readonly objects: readonly string[];
+  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows. */
+  readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
+  /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
+  readonly hideBelow?: number;
+  /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
+  readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+}
+
+export interface GameAssetCheckTool {
+  /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
+  readonly clips?: readonly string[];
+  /** The engine that will read the file. gltf keeps to the open glTF extensions. */
+  readonly engine?: "gltf" | "unreal" | "unity" | "godot";
+  /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
+  readonly format?: "fbx" | "glb" | "gltf";
+  /** Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+  readonly objects?: readonly string[];
+}
+
+export interface GameAssetExportTool {
+  /** The engine that will read the file. gltf keeps to the open glTF extensions. */
+  readonly engine: "gltf" | "unreal" | "unity" | "godot";
+  /** Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
+  readonly objects: readonly string[];
+  /** Losses you accept, by the codes that game_asset_check reports. */
+  readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
+  /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
+  readonly atOrigin?: boolean;
+  /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
+  readonly clips?: readonly string[];
+  /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
+  readonly format?: "fbx" | "glb" | "gltf";
+  /** Freeze this frame instead of including the clips. */
+  readonly frame?: number;
+  /** Folder for one file per object. Made when it is not there. */
+  readonly outputDirectory?: string;
+  /** One file for all objects, ending in the format's own extension. */
+  readonly outputPath?: string;
+  /** Replace files that are already there. Default false. */
+  readonly overwrite?: boolean;
+}
+
+export interface GameAssetPaletteTool {
+  /** Swatches to change. */
+  readonly colors?: readonly ({ readonly swatch: number; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[];
+  /** Mesh objects to move to the palette. Leave out to only change colors. */
+  readonly objects?: readonly string[];
+  /** Name of the shared material. Default Palette. Use the same name to add to it. */
+  readonly palette?: string;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -1069,7 +1205,7 @@ export interface ObjectReparentTool {
   /** Child object name or UUID. */
   readonly object: string;
   /** New parent object name/UUID, or null to unparent to root. */
-  readonly parent?: unknown;
+  readonly parent?: string | null;
   /** Preserve world-space placement (default true). */
   readonly preserveWorld?: boolean;
 }
@@ -1429,7 +1565,7 @@ export interface MaterialAssignTool {
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Material name or UUID, or null to unassign. */
-  readonly material?: unknown;
+  readonly material?: string | null;
   /** Material slot index (default 0). */
   readonly slot?: number;
 }
@@ -1456,7 +1592,7 @@ export interface ClipActionTool {
   readonly operation: "inspect" | "migrate" | "set" | "clear" | "bake";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
-  readonly settings?: { readonly channels: readonly unknown[]; readonly layers: readonly unknown[]; readonly markers: readonly unknown[]; readonly frameRate?: { readonly denominator?: number; readonly numerator?: number; }; readonly tweakStripID?: string; };
+  readonly settings?: { readonly channels: readonly ({ readonly group: string; readonly handles: readonly ({ readonly incoming: number; readonly keyID: string; readonly outgoing: number; })[]; readonly modifiers: readonly ({ readonly affine?: { readonly offset?: number; readonly scale?: number; }; readonly limit?: { readonly maximum?: number; readonly minimum?: number; }; readonly wave?: { readonly amplitude?: number; readonly hertz?: number; }; })[]; readonly trackID: string; })[]; readonly layers: readonly ({ readonly id: string; readonly muted: boolean; readonly name: string; readonly solo: boolean; readonly strips: readonly ({ readonly blendIn: number; readonly blendOut: number; readonly clipID: string; readonly end: number; readonly id: string; readonly influence: number; readonly influenceKeys: readonly ({ readonly offset: number; readonly value: number; })[]; readonly mix: "replace" | "add" | "subtract" | "multiply"; readonly muted: boolean; readonly repeats: number; readonly reversed: boolean; readonly sourceEnd: number; readonly sourceStart: number; readonly start: number; readonly slot?: { readonly source: string; readonly target: string; }; })[]; })[]; readonly markers: readonly ({ readonly id: string; readonly name: string; readonly tick: number; })[]; readonly frameRate?: { readonly denominator?: number; readonly numerator?: number; }; readonly tweakStripID?: string; };
 }
 
 export interface ClipCreateTool {
@@ -1959,9 +2095,9 @@ export interface ShaderNodesCreatePresetTool {
 }
 
 export interface NodeGraphValidateTool {
-  readonly graph?: { readonly links?: readonly unknown[]; readonly nodes?: readonly unknown[]; };
+  readonly graph?: { readonly links?: readonly ({ readonly from?: string; readonly fromNodeID?: string; readonly fromSocket?: string; readonly to?: string; readonly toNodeID?: string; readonly toSocket?: string; })[]; readonly nodes?: readonly unknown[]; };
   /** Top-level custom graph links array (alternative to 'graph.links'). */
-  readonly links?: readonly unknown[];
+  readonly links?: readonly ({ readonly from?: string; readonly fromNodeID?: string; readonly fromSocket?: string; readonly to?: string; readonly toNodeID?: string; readonly toSocket?: string; })[];
   /** Optional material name or UUID whose shaderGraph should be validated. */
   readonly material?: string;
   /** Top-level custom graph nodes array (alternative to 'graph.nodes'). */
@@ -2373,7 +2509,7 @@ export interface CameraFrameSubjectTool {
   readonly azimuthDegrees?: number;
   /** Optional existing camera name or UUID to update (creates a new camera if omitted). */
   readonly camera?: string;
-  /** Framing tightness multiplier (smaller = tighter macro close-up, default 3.1). */
+  /** Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
   readonly distanceScale?: number;
   /** Vertical elevation angle in degrees (-60..85, default 24). */
   readonly elevationDegrees?: number;
@@ -5945,7 +6081,7 @@ export class Tools {
     return this.session.tool("rig_weight_stroke", settings);
   }
 
-  /** Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
+  /** Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
   rigPoseEdit(settings: RigPoseEditTool): Promise<ToolReply> {
     return this.session.tool("rig_pose_edit", settings);
   }
@@ -5963,6 +6099,31 @@ export class Tools {
   /** Report the path of objects and bones through a clip with key positions. Nothing is added to the document. */
   motionTrails(settings: MotionTrailsTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_trails", settings);
+  }
+
+  /** Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
+    return this.session.tool("character_add", settings);
+  }
+
+  /** Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate. */
+  characterMoves(settings: CharacterMovesTool): Promise<ToolReply> {
+    return this.session.tool("character_moves", settings);
+  }
+
+  /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
+  motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
+    return this.session.tool("motion_check", settings);
+  }
+
+  /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
+  rigAnimate(settings: RigAnimateTool): Promise<ToolReply> {
+    return this.session.tool("rig_animate", settings);
+  }
+
+  /** Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]]. */
+  imageAdd(settings: ImageAddTool = {}): Promise<ToolReply> {
+    return this.session.tool("image_add", settings);
   }
 
   /** Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step. */
@@ -5998,6 +6159,26 @@ export class Tools {
   /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
+  }
+
+  /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
+  gameAssetSet(settings: GameAssetSetTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_set", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+  gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
+    return this.session.tool("game_asset_check", settings);
+  }
+
+  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+  gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_export", settings);
+  }
+
+  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+  gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
+    return this.session.tool("game_asset_palette", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
@@ -6185,7 +6366,7 @@ export class Tools {
     return this.session.tool("render_movie", settings);
   }
 
-  /** Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. */
+  /** Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export. */
   exportGlb(settings: ExportGlbTool): Promise<ToolReply> {
     return this.session.tool("export_glb", settings);
   }
@@ -6425,7 +6606,7 @@ export class Tools {
     return this.session.tool("scene_align_and_distribute", settings);
   }
 
-  /** Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF. */
+  /** Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF. */
   cameraFrameSubject(settings: CameraFrameSubjectTool = {}): Promise<ToolReply> {
     return this.session.tool("camera_frame_subject", settings);
   }

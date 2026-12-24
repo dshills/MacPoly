@@ -12,6 +12,10 @@ public extension SkeletonResource {
         var result = self
         if clearing { result.poseOverrides = [:] } else { result.poseOverrides.merge(change.bones) { $1 } }
         for index in result.ikConstraints.indices {
+            if let pole = change.poles[result.ikConstraints[index].id] {
+                result.ikConstraints[index].poleObjectID = nil
+                result.ikConstraints[index].poleTargetPosition = pole
+            }
             guard let point = change.goals[result.ikConstraints[index].id] else { continue }
             result.ikConstraints[index].targetObjectID = nil
             result.ikConstraints[index].targetWorldPosition = point
@@ -142,23 +146,33 @@ public extension DocumentSnapshot {
 
         let home = rig.resetting().goals
         var armature = rig, taken = Set(objects.values.map(\.name))
-        for index in rig.ikConstraints.indices {
-            let goal = rig.ikConstraints[index]
-            guard let rest = home[goal.id], poses.contains(where: { $0.change.goals[goal.id].map { simd_distance($0, rest) > 1e-9 } ?? false }) else { continue }
-            let points = poses.map { $0.change.goals[goal.id] ?? rest }
-            if let id = goal.targetObjectID {
+        /// Keys an object that a constraint follows. A plain point cannot be keyed, so it gets an object, as an animator would give it.
+        func follow(_ id: ObjectID?, _ points: [SIMD3<Double>], from place: SIMD3<Double>, name base: String) throws -> ObjectID {
+            if let id {
                 guard let object = objects[id] else { throw PolyCoreError.invalidOperation("The IK goal object is missing.") }
                 let toParent = (object.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
                 write(.objectTranslation(id), points.map(toParent.transformPoint))
-            } else {
-                // A plain point cannot be keyed. Give the goal an object, as an animator would.
-                var name = "\(goal.name) Goal", number = 2
-                while !taken.insert(name).inserted { name = "\(goal.name) Goal \(number)"; number += 1 }
-                let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: goal.targetWorldPosition), renderVisible: false, kind: .empty)
-                commands.append(.addObject(object: object))
-                armature.ikConstraints[index].targetObjectID = object.id
-                write(.objectTranslation(object.id), points)
+                return id
             }
+            var name = base, number = 2
+            while !taken.insert(name).inserted { name = "\(base) \(number)"; number += 1 }
+            let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: place), renderVisible: false, kind: .empty)
+            commands.append(.addObject(object: object))
+            write(.objectTranslation(object.id), points)
+            return object.id
+        }
+        for index in rig.ikConstraints.indices {
+            let goal = rig.ikConstraints[index]
+            // Elbows and knees need a moving aim only where a move turns the body over or lifts the arms past it.
+            if let fixed = goal.poleTargetPosition {
+                let object = goal.poleObjectID.flatMap { objects[$0] }, aim = object.map { worldMatrix(objectID: $0.id).transformPoint(.zero) } ?? fixed
+                if poses.contains(where: { $0.change.poles[goal.id].map { simd_distance($0, aim) > 1e-9 } ?? false }) {
+                    armature.ikConstraints[index].poleObjectID = try follow(object?.id, poses.map { $0.change.poles[goal.id] ?? aim }, from: fixed, name: "\(goal.name) Pole")
+                }
+            }
+            guard let rest = home[goal.id], poses.contains(where: { $0.change.goals[goal.id].map { simd_distance($0, rest) > 1e-9 } ?? false }) else { continue }
+            let points = poses.map { $0.change.goals[goal.id] ?? rest }
+            armature.ikConstraints[index].targetObjectID = try follow(goal.targetObjectID, points, from: goal.targetWorldPosition, name: "\(goal.name) Goal")
         }
         if armature != rig { commands.append(.updateSkeleton(skeleton: armature)) }
         guard commands.contains(where: { if case .insertKeyframe = $0 { true } else { false } }) else {
