@@ -303,6 +303,7 @@ public final class ViewportMTKView: MTKView {
         editorState.quadDraw.leave(editor: editorState)
         editorState.knife.leave(editor: editorState)
         editorState.paint.leave()
+        if !editorState.colorPaint.isPainting { editorState.colorPaint.hover(nil, editor: editorState) }
         editorState.rig.leave(editor: editorState)
         editorState.curve.leave(editor: editorState)
         if editorState.activeGizmoDrag == nil {
@@ -319,6 +320,8 @@ public final class ViewportMTKView: MTKView {
             || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.hover(pt, view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             renderer.recordInput()
+        } else if editorState.colorPaint.isOn {
+            editorState.colorPaint.hover(surfaceHit(at: pt), editor: editorState)
         } else if editorState.paint.isOn {
             editorState.paint.hover(SIMD2(pt.x, pt.y), view: paintView())
         } else if editorState.selection.mode == .sculpt {
@@ -398,6 +401,12 @@ public final class ViewportMTKView: MTKView {
         if editorState.references.isMarking(in: editorState) {
             dragMode = .none
             if let ray = worldRayForViewportPoint(pt) { editorState.references.mark(ray, in: editorState) }
+            return
+        }
+
+        if editorState.colorPaint.isOn {
+            dragMode = .none
+            editorState.colorPaint.press(surfaceHit(at: pt), pressure: penPressure(event), editor: editorState)
             return
         }
 
@@ -494,6 +503,12 @@ public final class ViewportMTKView: MTKView {
             lastMousePoint = pt
             lastHoverPoint = pt
             editorState.quadDraw.drag(pt, view: quadDrawView(), editor: editorState)
+            return
+        }
+        if editorState.colorPaint.isPainting {
+            lastMousePoint = pt
+            lastHoverPoint = pt
+            editorState.colorPaint.move(surfaceHit(at: pt), pressure: penPressure(event), editor: editorState)
             return
         }
         if editorState.rig.isHolding {
@@ -610,6 +625,11 @@ public final class ViewportMTKView: MTKView {
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
+        if editorState.colorPaint.isPainting {
+            editorState.colorPaint.finish(editor: editorState)
+            dragMode = .none
+            return
+        }
         if editorState.rig.isHolding {
             editorState.rig.release(editor: editorState)
             dragMode = .none
@@ -658,6 +678,7 @@ public final class ViewportMTKView: MTKView {
             // Option without a drag picks the place that Clone copies from.
             if let press = optionPress, hypot(press.x - pt.x, press.y - pt.y) < 3 {
                 editorState.paint.setCloneSource(at: SIMD2(pt.x, pt.y), view: paintView())
+                if editorState.colorPaint.isOn { editorState.colorPaint.pick(surfaceHit(at: pt), editor: editorState) }
             }
             optionPress = nil
 
@@ -774,6 +795,7 @@ public final class ViewportMTKView: MTKView {
             if keyCode == 53 { editorState.rig.cancelHold(editor: editorState) }
             return
         }
+        if mods.isDisjoint(with: [.command, .option, .control]), editorState.colorPaint.key(keyCode, chars, editor: editorState) { return }
 
         if editorState.curve.type(chars, keyCode: keyCode, editor: editorState) { return }
 
@@ -1207,6 +1229,11 @@ public final class ViewportMTKView: MTKView {
             return hit
         }
         return nil
+    }
+
+    private func surfaceHit(at pt: NSPoint) -> ObjectPickHit? {
+        guard case .hit(let hit) = renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), useGPUIDPass: false) else { return nil }
+        return hit
     }
 
     /// Any visible surface, for drawing on it.

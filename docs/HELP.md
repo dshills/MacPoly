@@ -148,6 +148,17 @@ Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV
 
 Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
 
+### Color a shape without images
+
+Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors belong to the shape, so it needs no unwrapping. They suit low-poly game models and go along to GLB and FBX.
+
+- **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
+- Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
+- Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
+- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+
+For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
+
 ### Sculpt with stamps and face sets
 
 Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).

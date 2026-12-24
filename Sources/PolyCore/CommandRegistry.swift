@@ -817,6 +817,7 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerSceneFiles()
         reg.registerPhysics()
         reg.registerCameras()
+        reg.registerColors()
 
         // Render
         reg.register(CommandDescriptor(
