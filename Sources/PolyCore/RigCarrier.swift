@@ -27,13 +27,6 @@ public struct RigCarrier: Sendable, Hashable, Codable {
     }
 }
 
-extension ChildOfInverse {
-    /// An affine matrix, with the last row that rounding may have disturbed set exactly.
-    init(affine m: simd_double4x4) throws {
-        try self.init(values: (0..<4).flatMap { [m[$0].x, m[$0].y, m[$0].z, $0 == 3 ? 1 : 0] })
-    }
-}
-
 public extension SkeletonResource {
     /// From the armature's own space to the world, with the world matrices of the objects.
     /// Nil where both are the same: without a carrier, and while the carrier stands where it took the armature.

@@ -23,6 +23,13 @@ public struct AutomationServices: Sendable {
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
+    /// Puts objects on bones and takes them off. The notes say what a person should know.
+    public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
+    public var attachments: Attachments?
+
+    /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
+    public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
+
     /// Looks at the clips of an armature the way a player would.
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
@@ -32,7 +39,11 @@ public struct AutomationServices: Sendable {
     public var transferMotion: MoveTransfer?
 
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:]) {
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:],
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
+                attachments: Attachments? = nil) {
+        self.settle = settle
+        self.attachments = attachments
         self.bakeModifiers = bakeModifiers
         self.combineTextures = combineTextures
         self.bakeTextures = bakeTextures

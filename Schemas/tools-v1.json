@@ -5847,6 +5847,58 @@
     },
     {
       "changes" : true,
+      "name" : "object_attach_to_bone",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.",
+            "enum" : [
+              "attach",
+              "detach",
+              "pick_up",
+              "let_go",
+              "list"
+            ],
+            "type" : "string"
+          },
+          "bone" : {
+            "description" : "attach and pick_up: name or ID of the bone, such as Hand.R.",
+            "type" : "string"
+          },
+          "character" : {
+            "description" : "Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Name or ID of the object to attach. Required except for list.",
+            "type" : "string"
+          },
+          "place" : {
+            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.",
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold."
+    },
+    {
+      "changes" : true,
       "name" : "game_asset_set",
       "settings" : {
         "properties" : {
@@ -7566,6 +7618,14 @@
       "name" : "object_duplicate",
       "settings" : {
         "properties" : {
+          "alongside" : {
+            "description" : "List what belongs to it, such as a held sword or a horse, so the copies stay together.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "linked" : {
             "description" : "Share base mesh data with source object (default false).",
             "type" : "boolean"
@@ -7593,7 +7653,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own."
+      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands."
     },
     {
       "changes" : true,
@@ -21306,6 +21366,10 @@
           "speedDegreesPerSecond" : {
             "description" : "Angular velocity in deg/s for orbitAround (default 45.0).",
             "type" : "number"
+          },
+          "targetBone" : {
+            "description" : "Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.",
+            "type" : "string"
           },
           "targetObject" : {
             "description" : "Target name or UUID, required for a new Child Of.",
