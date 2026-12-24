@@ -175,6 +175,10 @@ Deleting an object also removes the constraints, modifiers and node settings tha
 
 A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
 
+### 2.14 Fog in the shape of a mesh needs reader 1.17.0
+
+A project with [fog in the shape of a mesh](VOLUMES.md#a-mesh-to-fog) has the required feature `shaped-fog.v1`, and earlier versions of MacPoly refuse to open it. Other fog is written as before.
+
 ### 2.15 A project palette needs reader 1.17.0
 
 A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.

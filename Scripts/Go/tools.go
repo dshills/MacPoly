@@ -2274,6 +2274,29 @@ func (t Tools) VolumeBake(settings VolumeBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("volume_bake", settings)
 }
 
+// VolumeConvertTool holds the settings of Tools.VolumeConvert.
+type VolumeConvertTool struct {
+	// One smoke or fire object, or one or more meshes that become a single fog.
+	Objects []string `json:"objects"`
+	// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+	Detail *int `json:"detail,omitempty"`
+	// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+	Frame *int `json:"frame,omitempty"`
+	// Hide the original (default true).
+	HideSource *bool `json:"hideSource,omitempty"`
+	// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+	Keep *float64 `json:"keep,omitempty"`
+	// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+	Smoothing *int `json:"smoothing,omitempty"`
+	// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+	Softness *float64 `json:"softness,omitempty"`
+}
+
+// VolumeConvert: Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+func (t Tools) VolumeConvert(settings VolumeConvertTool) (*ToolReply, error) {
+	return t.scene.Tool("volume_convert", settings)
+}
+
 // CameraEditTool holds the settings of Tools.CameraEdit.
 type CameraEditTool struct {
 	// set changes the camera. inspect only reports it. One of: set, inspect.

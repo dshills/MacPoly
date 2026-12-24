@@ -107,11 +107,15 @@ enum VolumeShaderSource {
 
     // Light removed per metre at a place in the box.
     inline float smokeDensity(constant SmokeVolume& v, uint index, float3 q, SmokeMaps density, bool smooth_) {
-        if (v.cells.w > 0.5f) return v.color.w * smokeFog(v, q);
+        float full = v.color.w;
+        if (v.cells.w > 0.5f) {
+            full *= smokeFog(v, q);
+            if (v.cells.w < 1.5f || !(full > 0.0f)) return full;
+        }
         float now = smokeCells(density[index * 2u], q, smooth_).x;
         if (v.cool.w > 0.0f) now = mix(now, smokeCells(density[index * 2u + 1u], q, smooth_).x, v.cool.w);
-        // A damaged bake can hold infinity or NaN.
-        return now > 0.0f ? v.color.w * min(now, 65504.0f) * smokeRim(v, q) : 0.0f;
+        // A damaged bake can hold infinity or NaN. Only gas has open sides, so the rim leaves fog alone.
+        return now > 0.0f ? full * min(now, 65504.0f) * smokeRim(v, q) : 0.0f;
     }
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
@@ -420,6 +424,9 @@ enum VolumeShaderSource {
     // so smoke gets darker with depth and toward its underside.
     inline float smokeShape(SmokeOpen open, float stays) { return mix(0.18f, 0.65f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
 
+    // Fog in the shape of a mesh shows its form by its outline, so it stays bright mist.
+    inline float smokeMist(SmokeOpen open, float stays) { return mix(0.55f, 1.25f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
+
     // Light that arrives at a place, without any shadow. Rectangles count as their centre.
     inline float3 smokeArrives(LightUniform light, bool calibrated, float3 position, thread float3& toLight) {
         uint kind = uint(light.positionAndKind.w + 0.5f);
@@ -574,7 +581,13 @@ enum VolumeShaderSource {
                                 source += set.volumes[i].color.rgb * arrives * removed[i] * (smokePhase(set.volumes[i].hot.w, along) + again[i]);
                         }
                     }
-                    if (working) source *= smokeShape(open, stays);
+                    if (working) {
+                        float mist = 0.0f;
+                        for (uint i = 0u; i < min(set.info.x, 8u); ++i) if (set.volumes[i].cells.w > 1.5f) mist += removed[i];
+                        float shape = smokeShape(open, stays);
+                        if (mist > 0.0f) shape = mix(shape, smokeMist(open, stays), saturate(mist / total));
+                        source *= shape;
+                    }
                 }
                 source += glow;
                 float passes = exp(-total * size);
