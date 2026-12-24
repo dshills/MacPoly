@@ -324,3 +324,21 @@ final class ShapingModifierTests: XCTestCase {
         }
     }
 }
+
+extension ShapingModifierTests {
+    func testTheAreaPreviewFollowsTheStackBelowIt() throws {
+        var world = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(world.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(world.objects[id]?.kind.meshData)
+        world.meshes[data.meshID] = MeshHandle.cube().clone(withNewID: data.meshID)
+        let limited = ModifierSpec(kind: .smooth(factor: 0.5, iterations: 1), reach: .init(.height(.init(from: 0, to: 0))))
+        let whole = ModifierSpec(kind: .shape(.triangulate))
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true)), limited, whole]
+        world.objects[id]?.kind = .mesh(data)
+        let packet = SceneEvaluator().evaluate(snapshot: world, clipID: nil, tick: 0)
+        let area = try XCTUnwrap(ModifierAreaPreview.make(limited.id, on: id, snapshot: world, packet: packet))
+        XCTAssertGreaterThan(area.positions.count, 50)
+        for (p, weight) in zip(area.positions, area.weights) { XCTAssertEqual(weight, p.y >= 0 ? 1 : 0) }
+        XCTAssertNil(try ModifierAreaPreview.make(whole.id, on: id, snapshot: world, packet: packet))
+    }
+}

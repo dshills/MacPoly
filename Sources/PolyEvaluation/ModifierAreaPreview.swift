@@ -1,0 +1,49 @@
+import Foundation
+import PolyCore
+import simd
+
+/// Where one modifier works, on the mesh as it reaches that modifier.
+public struct ModifierAreaPreview: Sendable {
+    /// Places in the object's own space, as triangles.
+    public let positions: [SIMD3<Double>]
+    public let triangles: [SIMD3<Int32>]
+    public let weights: [Float]
+
+    /// Nil when the modifier changes the whole mesh. `packet` is the picture on screen.
+    public static func make(_ modifierID: ModifierID, on host: ObjectID, snapshot: DocumentSnapshot, packet: RenderPacket) throws -> ModifierAreaPreview? {
+        guard let data = snapshot.objects[host]?.kind.meshData, let base = snapshot.meshes[data.meshID],
+              let place = data.modifiers.firstIndex(where: { $0.id == modifierID }), let reach = data.modifiers[place].reach else { return nil }
+        let world = packet.worldMatrices[host] ?? snapshot.worldMatrix(objectID: host)
+        let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
+        let bent = SkinningEvaluator.deformMesh(baseMesh: base, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+                                                evaluatedSkeleton: packet.skeletons.first { $0.id == rig?.id }, pose: packet.evaluatedPose ?? EvaluatedPose(), skeleton: rig)
+        var before = data
+        before.modifiers = Array(data.modifiers[..<place])
+        // Keep the modifier itself in the scene, so that the objects and pictures its area reads are there.
+        var whole = before
+        var own = data.modifiers[place]
+        own.enabled = true
+        whole.modifiers.append(own)
+        let context = ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: host, data: whole, world: world, matrices: packet.worldMatrices, seconds: 0)
+        let reached = before.modifiers.contains(where: \.enabled)
+            ? ModifierStackEvaluator.evaluate(baseMesh: bent, modifiers: before.modifiers, quality: packet.quality, sceneContext: context).mesh : bent
+        let mesh = try reached.commitTriangulate().get().mesh
+        var field: [Float]
+        if reach.source.isMeasured {
+            guard let shaping = context?.shaping else { return nil }
+            field = try shaping.weights(reach.source, on: mesh)
+        } else {
+            guard let weights = data.weights(for: reach.source, mesh: base, skeleton: rig) else {
+                throw PolyCoreError.invalidOperation("The area of this modifier is gone. Choose another one under Where.")
+            }
+            field = try weights.carried(from: bent, to: mesh).dense(on: mesh)
+        }
+        if reach.inverted { field = field.map { 1 - $0 } }
+        let corners = mesh.corners
+        let triangles = mesh.faces.compactMap { face -> SIMD3<Int32>? in
+            let ids = (0..<3).compactMap { mesh.index(ofVertex: corners[Int(face.cornerStart) + $0].vertexID).map(Int32.init) }
+            return ids.count == 3 ? SIMD3(ids[0], ids[1], ids[2]) : nil
+        }
+        return .init(positions: mesh.vertices.map { SIMD3(pgVec3d: $0.position) }, triangles: triangles, weights: field)
+    }
+}
