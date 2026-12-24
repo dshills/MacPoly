@@ -199,11 +199,14 @@ private struct AssetTile: View {
     @State private var image: NSImage?
     @State private var hovering = false
 
+    /// A picture with a background of its own covers the tile. A cut-out stands whole in front of the dusk.
+    private var fills: Bool { entry.target.kind == .world || image?.representations.first?.hasAlpha == false }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Group {
-                    if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: entry.target.kind == .world ? .fill : .fit) } else {
+                    if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: fills ? .fill : .fit) } else {
                         Image(systemName: entry.target.kind.symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.tertiary)
                     }
                 }
@@ -224,19 +227,62 @@ private struct AssetTile: View {
             guard let picture = entry.picture else { return image = nil }
             if let ready = Self.pictures.object(forKey: picture.sha256 as NSString) { return image = ready }
             // Read and decoded away from the main thread, so that long libraries scroll smoothly.
+            let isShipped = AssetLibraries.isShipped(entry.url) && entry.target.kind == .material
             let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
                 guard let data = picture.read(), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 384] as CFDictionary)
+                return small.map { $0.hasBackground ? $0.withoutAlpha(widened: isShipped) : $0 }
             }.value
             guard !Task.isCancelled else { return }
-            image = decoded.map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) }
+            image = decoded.map(NSImage.init(tile:))
             if let image { Self.pictures.setObject(image, forKey: picture.sha256 as NSString) }
         }
     }
 
     private var help: String {
         [entry.name, entry.summary, entry.author.isEmpty ? "" : "By \(entry.author)", entry.tags.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+extension NSImage {
+    /// At two pixels a point. The bitmap knows whether it has alpha, which an image made straight from a CGImage does not say.
+    convenience init(tile picture: CGImage) {
+        let bitmap = NSBitmapImageRep(cgImage: picture)
+        bitmap.size = NSSize(width: picture.width / 2, height: picture.height / 2)
+        self.init(size: bitmap.size)
+        addRepresentation(bitmap)
+    }
+}
+
+extension CGImage {
+    /// True when all four corners are solid.
+    var hasBackground: Bool {
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        for (x, y) in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)] {
+            guard let corner = cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
+                  let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+            context.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            if pixel[3] < 255 { return false }
+        }
+        return true
+    }
+
+    /// The same picture as a solid one. `widened` carries a plain backdrop out to both sides, so that a wide tile shows
+    /// the whole subject without cutting off its top and bottom.
+    func withoutAlpha(widened: Bool) -> CGImage {
+        let full = widened ? max(width, height * 9 / 4) : width, side = (full - width) / 2
+        guard let context = CGContext(data: nil, width: full, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return self }
+        if side > 0, let left = cropping(to: CGRect(x: 0, y: 0, width: 1, height: height)), let right = cropping(to: CGRect(x: width - 1, y: 0, width: 1, height: height)) {
+            context.interpolationQuality = .none
+            context.draw(left, in: CGRect(x: 0, y: 0, width: side + 1, height: height))
+            context.draw(right, in: CGRect(x: side + width - 1, y: 0, width: full - side - width + 1, height: height))
+        }
+        context.draw(self, in: CGRect(x: side, y: 0, width: width, height: height))
+        return context.makeImage() ?? self
     }
 }
 
