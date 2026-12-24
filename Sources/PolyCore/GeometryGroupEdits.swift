@@ -348,10 +348,7 @@ public extension DocumentSnapshot {
         var body = group.body(with: graph.groups)
         try edit(&body)
         try body.validateWhileEditing()
-        let change = settingGeometryGraphs([(object, graph.replacing(body.groups.filter { $0.id != id } + [.init(body: body)]))], label: label, removingKeys: removingKeys)
-        // A single change would go by its own label.
-        if case .batch = change { return change }
-        return .batch(commands: [change], label: label)
+        return settingGeometryGraphs([(object, graph.replacing(body.groups.filter { $0.id != id } + [.init(body: body)]))], label: label, removingKeys: removingKeys)
     }
 
     /// Settings of nodes on an object that keys or drivers use.

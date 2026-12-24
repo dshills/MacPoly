@@ -62,9 +62,22 @@ The range can be narrower than the setting allows. A wider one is kept, but the 
 
 Select more objects and choose **Use on Other Selected Objects** to give them the same graph. Each object keeps its own values. After changing the graph on one of them, **Update Them** brings the others along. Sharing is refused if an object would then read its own result.
 
+## Groups
+
+A group is a set of nodes that works as one node, so one fence or roof can serve many objects.
+
+- **Start from a ready one.** Choose **Add a Group** under **Procedural Shape** in the Inspector, or pick one under **Groups** in **Add Node**. **Gable Roof** takes the size of the object it is put on. **Fence** sets posts and two rails along a path.
+- **Make your own.** Click a node, Shift-click more, or hold Shift and drag a rectangle around them. Then choose **Make Group** and give it a name.
+- **Open and close.** Double-click the title of a group, or choose **Open**. The path above the nodes leads back out. A group can hold other groups, but never itself.
+- **Settings.** Inside a group, **Show on Group** on a node turns a setting into one of the group's own. **Settings** beside the group's name changes names, starting values and ranges.
+- **Edit once.** A change inside a group reaches every object that uses it, in one undo step. Each object keeps its own values.
+- **Ungroup** puts the nodes back in place of the group.
+
+A group lives in the objects that use it. When the last object stops using a group you made, it is gone after saving. The ready ones are always there.
+
 ## Files
 
-- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before.
+- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups needs MacPoly 1.17 or later.
 - GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
 - Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.
 - Joining an object that a graph reads into the object with that graph is refused, because the graph would lose its source.
@@ -72,3 +85,5 @@ Select more objects and choose **Use on Other Selected Objects** to give them th
 ## Outside the app
 
 The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`, `geo_nodes_edit_graph`, `geo_nodes_apply_starter`, `geo_nodes_set_inputs`, `geo_nodes_key_input` and `geo_nodes_share`. An edit that cannot run is refused whole. An edit that takes away a keyed or driven value is refused unless it passes `removeKeys`.
+
+For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo_group_edit`, `geo_group_use` and `geo_group_ungroup`. Use `geo_group_use` to put a ready or existing group on objects, then `geo_nodes_set_inputs` to give each object its own values.

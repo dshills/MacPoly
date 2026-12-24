@@ -53,6 +53,15 @@ extension InterfacePicture {
             }
         } + [
             alone("nodes-menu", NSSize(width: 330, height: 440), light: light) { _, _ in AnyView(GeometryNodeMenu { _ in }) },
+            alone("groups-menu", NSSize(width: 330, height: 440), light: light) { state, object in
+                state.useGeometryGroup(GeometryReadyGroup.roof.groupID, named: "Gable Roof", on: [object.id])
+                return AnyView(GeometryNodeMenu(snapshot: state.snapshot) { _ in })
+            },
+            alone("groups-settings", NSSize(width: 340, height: 460), light: light) { state, object in
+                state.useGeometryGroup(GeometryReadyGroup.roof.groupID, named: "Gable Roof", on: [object.id])
+                guard let graph = state.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, let node = graph.nodes.first(where: { $0.kind == .group }) else { return nil }
+                return AnyView(GeometryGroupSettings(editor: state, host: object.id, graph: GeometryOpenGroup(root: graph, path: [node.id]).graph) { _, _ in })
+            },
             alone("nodes-inputs", NSSize(width: 330, height: 420), light: light) { state, object in
                 AnyView(GeometryGraphInspector(editor: state, object: object, graph: object.kind.meshData?.geometryGraph).padding(12))
             },

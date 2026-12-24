@@ -134,7 +134,8 @@ public extension DocumentSnapshot {
         if removingKeys, let lost = geometryKeysLost(to: followingGroupEdits(graphs)) {
             return .batch(commands: [.setPropertyAnimation(lost.kept)] + edits, label: label)
         }
-        return edits.count == 1 ? edits[0] : .batch(commands: edits, label: label)
+        // A single change on its own would go by the general label.
+        return edits.count == 1 && label == "Edit Geometry Nodes" ? edits[0] : .batch(commands: edits, label: label)
     }
 
     /// What each target would get from the graph of `id`. Each keeps its own input values that still fit.

@@ -619,13 +619,13 @@ public struct NodeGraphEditorView: View {
             .onTapGesture {
                 pendingWire = nil
                 session.deleteTarget.takeKeyboard()
-                if !GeometryNodeSession.isAdding { session.chosen = [] }
+                if !session.isAdding { session.chosen = [] }
             }
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
                         // With Shift, a drag draws a rectangle around nodes.
-                        if session.bandStart == nil, activePanDrag == .zero, NSEvent.modifierFlags.contains(.shift) { session.bandStart = session.chosen }
+                        if session.bandStart == nil, activePanDrag == .zero, session.deleteTarget.clickKeys.contains(.shift) { session.bandStart = session.chosen }
                         if let before = session.bandStart { return choose(around: value, before: before) }
                         activePanDrag = value.translation
                     }

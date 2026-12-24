@@ -61,11 +61,11 @@ struct GeometryOpenGroup {
         return GeometryNodeSession()
     }
 
-    static var isAdding: Bool { !NSEvent.modifierFlags.isDisjoint(with: [.shift, .command]) }
+    var isAdding: Bool { !deleteTarget.clickKeys.isDisjoint(with: [.shift, .command]) }
 
-    func choose(_ id: NodeID, adding: Bool = isAdding) {
+    func choose(_ id: NodeID) {
         deleteTarget.takeKeyboard()
-        if !adding { chosen = [id] } else if chosen.remove(id) == nil { chosen.insert(id) }
+        if !isAdding { chosen = [id] } else if chosen.remove(id) == nil { chosen.insert(id) }
     }
 
     func reset() { (path, chosen, band) = ([], [], nil) }
@@ -384,7 +384,7 @@ struct GeometryGroupRows: View {
         let words = text.lowercased().split(separator: " "), choices = snapshot.geometryGroupsToAdd()
         let all = choices.project.map { group in
             let users = snapshot.objects(usingGeometryGroup: group.id).count
-            return Item(id: group.id, name: group.name, about: "Your group, used by \(users) \(users == 1 ? "object" : "objects").")
+            return Item(id: group.id, name: group.name, about: "In this project, used by \(users) \(users == 1 ? "object" : "objects").")
         } + choices.ready.map { Item(id: $0.groupID, name: $0.title, about: $0.summary) }
         return all.filter { item in words.allSatisfy { "\(item.name) \(item.about) group".lowercased().contains($0) } }
     }
