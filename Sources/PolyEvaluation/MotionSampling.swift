@@ -78,3 +78,30 @@ public extension BodyMeasure {
         self.init(human, in: scene)
     }
 }
+
+/// A move on its way to another armature: one undo step, with what a person or an agent wants to know about it.
+public struct BroughtMove: Sendable {
+    public let command: DocumentCommand
+    public let clip: TransferredClip
+    public let match: BoneMatch
+    /// How the new clip looks to a player.
+    public let check: MotionCheck
+}
+
+public extension DocumentSnapshot {
+    /// Brings a motion to an armature of this project. Corrections name a source bone by target bone, or nil to leave the target bone out.
+    /// Without a name the clip is called after the figure and the move.
+    func bringMove(_ motion: SkeletonMotion, to skeletonID: SkeletonID, corrections: [JointID: JointID?] = [:], settings: MotionTransferSettings = .init(),
+                   name: String? = nil, replaces: Bool = false, shows: Bool = true, cancelled: () -> Bool = { false }) throws -> BroughtMove {
+        guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose the armature that gets the move.") }
+        var match = BoneMatch(from: motion.skeleton, to: rig)
+        for (target, source) in corrections { match.set(source, for: target) }
+        let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), settings: settings, boundGoals: goalsNeedingPoles(of: rig), cancelled: cancelled)
+        let written = try transferCommand(made, to: skeletonID, name: name ?? transferredName(motion.name, from: motion.skeleton, to: rig), replaces: replaces, shows: shows)
+        var after = try DocumentReducer.apply(command: written.command, to: self, selection: .init()).get().snapshot
+        guard let clip = after.clips[written.clip.clipID], let now = after.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
+        // The check knows bones by plain names.
+        if (try? HumanBones(now)) == nil, let plain = BodyParts(now).human(now) { after.skeletons[skeletonID] = plain.skeleton }
+        return BroughtMove(command: written.command, clip: written.clip, match: match, check: try MotionCheck(clip, of: skeletonID, in: after, cancelled: cancelled))
+    }
+}
