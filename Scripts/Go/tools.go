@@ -2517,6 +2517,8 @@ type AssetLibraryTool struct {
 	Normal *Vector `json:"normal,omitempty"`
 	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+	Picture *bool `json:"picture,omitempty"`
 	// mark and unmark: name or ID of a saved pose of an armature.
 	Pose *string `json:"pose,omitempty"`
 	// use: point in world meters that a model stands on. Default is the middle of the ground.

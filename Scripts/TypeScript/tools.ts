@@ -1808,6 +1808,8 @@ export interface AssetLibraryTool {
   readonly normal?: Vector;
   /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
+  readonly picture?: boolean;
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
