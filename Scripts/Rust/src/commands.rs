@@ -1494,6 +1494,7 @@ pub struct CharacterAddResult {
     pub skeleton_id: String,
     pub clips: Vec<Json>,
     pub grip: Option<Json>,
+    pub gun_grip: Option<Vec<Json>>,
 }
 
 impl FromJson for CharacterAddResult {
@@ -1503,6 +1504,7 @@ impl FromJson for CharacterAddResult {
             skeleton_id: needed(json, "skeletonID")?,
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
+            gun_grip: maybe(json, "gunGrip")?,
         })
     }
 }
@@ -1537,6 +1539,7 @@ impl Fields for CharacterMovesFields<'_> {
 pub struct CharacterMovesResult {
     pub clips: Vec<Json>,
     pub grip: Option<Json>,
+    pub gun_grip: Option<Vec<Json>>,
 }
 
 impl FromJson for CharacterMovesResult {
@@ -1544,6 +1547,59 @@ impl FromJson for CharacterMovesResult {
         Some(CharacterMovesResult {
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
+            gun_grip: maybe(json, "gunGrip")?,
+        })
+    }
+}
+
+/// The fields of character.gun.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterGunFields<'a> {
+    pub skeleton_id: &'a str,
+    pub ids: &'a [&'a str],
+    /// rifle, pistol
+    pub gun: &'a str,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterGunFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("ids", &self.ids);
+        out.field("gun", &self.gun);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.gun returns.
+#[derive(Clone, Debug)]
+pub struct CharacterGunResult {
+    pub gun_id: String,
+    pub bolt_id: String,
+    pub magazine_id: String,
+    pub is_new: bool,
+    pub hidden: Vec<String>,
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for CharacterGunResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterGunResult {
+            gun_id: needed(json, "gunID")?,
+            bolt_id: needed(json, "boltID")?,
+            magazine_id: needed(json, "magazineID")?,
+            is_new: needed(json, "isNew")?,
+            hidden: needed(json, "hidden")?,
+            clips: needed(json, "clips")?,
         })
     }
 }
@@ -2682,9 +2738,14 @@ impl Scene {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
+    }
+
+    /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+    pub fn character_gun(&self, fields: CharacterGunFields) -> Result<CharacterGunResult> {
+        self.command("character.gun", &fields)
     }
 
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.

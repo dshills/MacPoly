@@ -1518,7 +1518,7 @@ type CharacterAddTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
 	Legs *float64 `json:"legs,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
 	Speed *float64 `json:"speed,omitempty"`
@@ -1543,7 +1543,7 @@ type CharacterMovesTool struct {
 	Skeleton string `json:"skeleton"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// First word of the clip names. Default the name of the character.
 	Name *string `json:"name,omitempty"`
@@ -1558,6 +1558,29 @@ type CharacterMovesTool struct {
 // CharacterMoves: Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
 func (t Tools) CharacterMoves(settings CharacterMovesTool) (*ToolReply, error) {
 	return t.scene.Tool("character_moves", settings)
+}
+
+// CharacterGunTool holds the settings of Tools.CharacterGun.
+type CharacterGunTool struct {
+	// Which gun. The other kind is hidden if the hand holds it already. One of: rifle, pistol.
+	Gun string `json:"gun"`
+	// Name or UUID of the armature, or of the mesh that follows it.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Default all five moves of this gun.
+	Moves []string `json:"moves,omitempty"`
+	// Make clips anew that already have these names. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+	Style *string `json:"style,omitempty"`
+}
+
+// CharacterGun: Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.
+func (t Tools) CharacterGun(settings CharacterGunTool) (*ToolReply, error) {
+	return t.scene.Tool("character_gun", settings)
 }
 
 // MotionCheckTool holds the settings of Tools.MotionCheck.

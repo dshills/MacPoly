@@ -3730,6 +3730,11 @@
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
       "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
@@ -3829,9 +3834,156 @@
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "gun",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "rifle",
+            "pistol"
+          ]
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fps" : {
+            "type" : "integer"
+          },
+          "gun" : {
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ids",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.gun",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "gunID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boltID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "magazineID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "isNew",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "hidden",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden."
     },
     {
       "changes" : false,
@@ -8048,6 +8200,7 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.gun",
       "character.moves",
       "clip.set",
       "curve.edit",

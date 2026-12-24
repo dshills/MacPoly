@@ -623,6 +623,7 @@ export interface CharacterAddResult {
   skeletonID: string;
   clips: Json[];
   grip?: Json;
+  gunGrip?: Json[];
 }
 
 /** The fields of character.moves. */
@@ -640,6 +641,29 @@ export interface CharacterMovesFields {
 export interface CharacterMovesResult {
   clips: Json[];
   grip?: Json;
+  gunGrip?: Json[];
+}
+
+/** The fields of character.gun. */
+export interface CharacterGunFields {
+  skeletonID: string;
+  ids: readonly string[];
+  gun: "rifle" | "pistol";
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.gun returns. */
+export interface CharacterGunResult {
+  gunID: string;
+  boltID: string;
+  magazineID: string;
+  isNew: boolean;
+  hidden: string[];
+  clips: Json[];
 }
 
 /** The fields of motion.check. */
@@ -1745,9 +1769,14 @@ export class Commands extends Session {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden. */
+  async characterGun(fields: CharacterGunFields): Promise<CharacterGunResult> {
+    return (await this.command("character.gun", fields)) as unknown as CharacterGunResult;
   }
 
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
