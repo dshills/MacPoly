@@ -3505,6 +3505,241 @@
       "changes" : true,
       "fields" : [
         {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "sourceSkeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clipID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "tempo",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "recorded"
+          ]
+        },
+        {
+          "name" : "travel",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "onTheSpot",
+            "overGround"
+          ]
+        },
+        {
+          "name" : "facesForward",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "plantFeet",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "loops",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "startFrame",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "endFrame",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "bones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "sourceBones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "stillBones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "type" : "integer"
+          },
+          "facesForward" : {
+            "type" : "boolean"
+          },
+          "fps" : {
+            "type" : "integer"
+          },
+          "loops" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "plantFeet" : {
+            "type" : "boolean"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sourceBones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "sourceSkeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "startFrame" : {
+            "type" : "integer"
+          },
+          "stillBones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "tempo" : {
+            "enum" : [
+              "natural",
+              "recorded"
+            ],
+            "type" : "string"
+          },
+          "travel" : {
+            "enum" : [
+              "keep",
+              "onTheSpot",
+              "overGround"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "sourceSkeletonID",
+          "clipID"
+        ],
+        "type" : "object"
+      },
+      "name" : "motion.transfer",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "clipID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "frames",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "fps",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "loops",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "speed",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "feetPlanted",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "matches",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "findings",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
           "name" : "frames",
           "required" : false,
           "type" : "number"
@@ -7420,6 +7655,7 @@
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "motion.transfer",
       "objects.material",
       "objects.modifier",
       "objects.set",
