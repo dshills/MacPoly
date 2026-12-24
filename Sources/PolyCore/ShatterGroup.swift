@@ -17,18 +17,29 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// What shattering changed on the original.
+    public struct Before: Codable, Hashable, Sendable {
+        /// Nil when it had no physics.
+        public var physics: ObjectPhysics?
+
+        public init(physics: ObjectPhysics?) { self.physics = physics }
+    }
+
     public var id: UUID
     /// The object that was shattered. It is hidden, and may have been deleted since.
     public var original: ObjectID
     public var bonds: [Bond]
     /// The pull that a bond withstands, in N/m². A bond breaks at `strength × area`.
     public var strength: Double
+    /// The original as it was, to put it back together. `DocumentCommand.shatter` fills it in. Nil when nobody noted it.
+    public var before: Before?
 
-    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = 10_000) {
+    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = Self.defaultStrength, before: Before? = nil) {
         self.id = id
         self.original = original
         self.bonds = bonds
         self.strength = strength
+        self.before = before
     }
 
     public static let pieceRange = 2...500
@@ -37,6 +48,8 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     /// For all groups of a document together.
     public static let maximumBonds = 100_000
     public static let strengthRange = 0.0...1e12
+    /// Carries an object of a few metres. A block one metre high already presses on its foot with about 10,000 N/m².
+    public static let defaultStrength = 100_000.0
 
     static func validate(_ groups: [Self], in snapshot: DocumentSnapshot) throws {
         guard !groups.isEmpty else { return }
@@ -48,6 +61,8 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
         for group in groups {
             guard strengthRange.contains(group.strength) else { throw fail("Strength must be from 0 to 1,000,000,000,000 N/m².") }
             guard !group.bonds.isEmpty else { throw fail("A group needs at least one bond.") }
+            // The original may be gone or changed by now, so only the values themselves are checked.
+            try group.before?.physics?.validateValues(fail)
             var pairs = Set<Set<ObjectID>>()
             for bond in group.bonds {
                 guard snapshot.objects[bond.a]?.kind.meshData != nil, snapshot.objects[bond.b]?.kind.meshData != nil else {
@@ -109,7 +124,8 @@ extension DocumentSnapshot {
             collections[piece.collectionID]?.objectIDs.append(piece.id)
             meshNames[data.meshID] = piece.name
         }
-        if let group = result.group {
+        if var group = result.group {
+            group.before = .init(physics: original.physics)
             guard group.original == result.original, group.bonds.allSatisfy({ ids.contains($0.a) && ids.contains($0.b) }) else {
                 throw fail("The bonds belong to other pieces.")
             }

@@ -16,11 +16,11 @@ public struct ShatterSettings: Hashable, Sendable {
     public var insideMaterial: MaterialID?
     /// Holds the pieces together until something hits them.
     public var holds: Bool
-    /// N/m². See `ShatterGroup.strength`.
+    /// N/m². See `ShatterGroup.strength`. A block a metre high presses on its foot with about 10,000.
     public var strength: Double
 
     public init(pieces: Int = 20, seed: UInt64 = 1, focus: SIMD3<Double>? = nil, focusStrength: Double = 0.7, insideMaterial: MaterialID? = nil,
-                holds: Bool = true, strength: Double = 10_000) {
+                holds: Bool = true, strength: Double = ShatterGroup.defaultStrength) {
         self.pieces = pieces
         self.seed = seed
         self.focus = focus

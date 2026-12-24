@@ -371,10 +371,8 @@ struct RigidJointState: Sendable {
         guard bond != nil, let second else { return simd_length(reaction) }
         let between = states[second].pose.position - states[first].pose.position, distance = simd_length(between)
         guard distance > 1e-12 else { return simd_length(reaction) }
-        // As in stone: faces that are pressed together hold against sliding, and crushing takes ten times what tearing does.
-        let along = between / distance, push = simd_dot(reaction, along), slide = simd_length(reaction - along * push)
-        guard push > 0 else { return simd_length(reaction) }
-        return simd_length(SIMD2(max(slide - 0.8 * push, 0), 0.1 * push))
+        let along = between / distance, pressure = max(simd_dot(reaction, along), 0)
+        return simd_length(reaction - along * (0.9 * pressure))
     }
 
     /// Adds the force on the anchor. The passes leave the impulse of one small step.

@@ -180,6 +180,10 @@ extension RigidWorld {
                     if !lumps.isEmpty { Self.add(rows, points, to: &loads, -1) }
                     Self.bounce(rows, points, movers)
                     if !lumps.isEmpty { Self.add(rows, points, to: &loads, 1) }
+                    if hasBonds {
+                        pushed = rows.filter { row in points[Int(row.first)..<Int(row.first + row.count)].contains { $0.peak > 0 } }
+                            .flatMap { [Int(pairs[Int($0.pair)].a), Int(pairs[Int($0.pair)].b)] }
+                    }
                     storeImpulses(points, rows)
                 }
             }
