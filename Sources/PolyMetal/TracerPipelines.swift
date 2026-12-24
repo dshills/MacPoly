@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import os
 
 /// The path tracer's compiled kernels. They hold no scene data, so any number of tracers can share them.
 final class TracerPipelines: @unchecked Sendable {
@@ -8,15 +9,16 @@ final class TracerPipelines: @unchecked Sendable {
     let resolve: any MTLComputePipelineState
     let depthProject: any MTLRenderPipelineState
     let depthAlwaysWrite: any MTLDepthStencilState
+    private let library: any MTLLibrary
+    private let settling = OSAllocatedUnfairLock<(any MTLComputePipelineState)?>(uncheckedState: nil)
 
     /// A supplied library replaces the bundled source, which lets tests inject a changed kernel.
     init(device: any MTLDevice, library supplied: (any MTLLibrary)?) throws {
         // Compile MSL 3.1 path tracer shader library at runtime
         let library = try supplied ?? Self.compileLibrary(device: device)
 
-        guard let ptFn = library.makeFunction(name: "pathtrace_rows_kernel") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
-        }
+        let ptFn = try Self.pathTrace(in: library, settlingTies: false)
+        self.library = library
         guard let denoiseFn = library.makeFunction(name: "atrous_denoise_kernel") else {
             throw PolyMetalError.shaderFunctionNotFound("atrous_denoise_kernel")
         }
@@ -58,6 +60,31 @@ final class TracerPipelines: @unchecked Sendable {
         depthAlwaysWrite = dsState
     }
 
+    /// The path tracer for scenes where surfaces lie in the same place. Compiled when the first such scene is rendered.
+    func settlingTies() throws -> any MTLComputePipelineState {
+        try settling.withLockUnchecked { ready in
+            if let ready { return ready }
+            do {
+                let made = try library.device.makeComputePipelineState(function: Self.pathTrace(in: library, settlingTies: true))
+                ready = made
+                return made
+            } catch {
+                throw PolyMetalError.pipelineCreationFailed("PathTracer compute pipeline: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private static func pathTrace(in library: any MTLLibrary, settlingTies: Bool) throws -> any MTLFunction {
+        var settlingTies = settlingTies
+        let constants = MTLFunctionConstantValues()
+        constants.setConstantValue(&settlingTies, type: .bool, index: 0)
+        do {
+            return try library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants)
+        } catch {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
+        }
+    }
+
     private static func compileLibrary(device: any MTLDevice) throws -> any MTLLibrary {
         let opts = MTLCompileOptions()
         opts.languageVersion = .version3_1
@@ -73,7 +100,7 @@ final class TracerPipelines: @unchecked Sendable {
                let source = try? String(contentsOf: url, encoding: .utf8),
                !source.isEmpty,
                let lib = try? device.makeLibrary(source: source, options: opts),
-               lib.makeFunction(name: "pathtrace_rows_kernel") != nil,
+               lib.functionNames.contains("pathtrace_rows_kernel"),
                lib.makeFunction(name: "atrous_denoise_kernel") != nil,
                lib.makeFunction(name: "pathtrace_resolve_srgb_kernel") != nil {
                 return lib

@@ -30,6 +30,7 @@ struct PTSubmeshMeta {
     uint materialIndex;
     uint pad0;
     uint lightMask;
+    uint overlaps; // Where the marks for surfaces in the same place start, in words from the first record. 0 for none
 };
 
 // Per-TLAS-instance metadata (128 bytes)
@@ -2554,6 +2555,34 @@ static inline float3 ptApplyProceduralSurfaceBump(
     return (dot(bumped, Ng) > 0.05f && dot(bumped, V) > 1e-4f) ? bumped : N;
 }
 
+// Only scenes with such surfaces carry this rule, because the code alone makes every ray slower. OverlappingSurfaces.swift
+// finds the triangles.
+constant bool kSettleTies [[function_constant(0)]];
+
+// Surfaces that lie in the same place tie for the nearest hit. Structure builds differ from launch to launch, and with
+// them the winner and the last digits of its distance. The first surface in scene order wins, so pictures repeat.
+inline void ptSettleTie(ray r, instance_acceleration_structure tlas, thread intersector<triangle_data, instancing>::result_type& hit) {
+    float margin = 1e-6f * hit.distance;
+    r.min_distance = max(r.min_distance, hit.distance - margin);
+    r.max_distance = hit.distance + margin;
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> near;
+    near.reset(r, tlas, 0xFFu, rules);
+    while (near.next()) {
+        uint3 other = uint3(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id());
+        bool first = other.x != hit.instance_id ? other.x < hit.instance_id
+            : other.y != hit.geometry_id ? other.y < hit.geometry_id : other.z < hit.primitive_id;
+        if (!first) continue;
+        hit.instance_id = other.x;
+        hit.geometry_id = other.y;
+        hit.primitive_id = other.z;
+        hit.distance = near.get_candidate_triangle_distance();
+        hit.triangle_barycentric_coord = near.get_candidate_triangle_barycentric_coord();
+    }
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
@@ -2945,6 +2974,12 @@ kernel void pathtrace_rows_kernel(
                 inst = instances[hit.instance_id];
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                if (kSettleTies && sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (hit.primitive_id >> 5u)] >> (hit.primitive_id & 31u)) & 1u) != 0u) {
+                    ptSettleTie(r, tlas, hit);
+                    inst = instances[hit.instance_id];
+                    geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
+                    sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                }
                 mat = materials[sm.materialIndex];
                 mat.baseColor *= ptInstanceColor(inst);
 
