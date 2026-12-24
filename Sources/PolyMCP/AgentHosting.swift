@@ -1,0 +1,133 @@
+import Foundation
+import PolyCore
+
+/// One tool call, as the person watching should see it.
+public struct AgentCall: Sendable {
+    public let tool: String
+    /// False for calls that leave the project as it is. Those go on while the person has control.
+    public let changesProject: Bool
+    public let text: String
+}
+
+/// Where an agent stands, in answer to session_status and session_wait.
+public struct AgentStatus: Sendable {
+    public var mayBuild: Bool
+    public var control: AgentControl
+    public var project: String?
+    public var personChanged: [String]
+
+    public init(mayBuild: Bool, control: AgentControl, project: String?, personChanged: [String] = []) {
+        self.mayBuild = mayBuild
+        self.control = control
+        self.project = project
+        self.personChanged = personChanged
+    }
+}
+
+/// A host where a person can watch, stop and join an agent. Without one, tools simply run.
+public protocol AgentAwareHost: MCPDocumentHost {
+    /// The name the agent gave when it connected.
+    func identify(_ name: String) async
+    /// Waits while the person has control. Throws when the call may not go ahead.
+    func begin(_ call: AgentCall) async throws
+    /// Returns what the person changed since the agent last looked.
+    func end(failed: Bool) async -> [String]
+    func say(_ text: String) async
+    func status() async -> AgentStatus
+    /// Answers as soon as the agent may build, or after the given time.
+    func waitForControl(seconds: Double) async -> AgentStatus
+}
+
+extension AgentSession {
+    /// A name people know, from the technical one a program sends.
+    public static func friendlyName(_ given: String) -> String {
+        let plain = given.lowercased()
+        for (part, name) in [("claude", "Claude"), ("codex", "Codex"), ("antigravity", "Antigravity"), ("cursor", "Cursor"),
+                             ("gemini", "Gemini"), ("windsurf", "Windsurf"), ("copilot", "Copilot"), ("visual studio code", "VS Code"),
+                             ("vscode", "VS Code"), ("zed", "Zed")] where plain.contains(part) { return name }
+        let trimmed = String(given.filter { !$0.isNewline }.prefix(30)).trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? "Your agent" : trimmed
+    }
+}
+
+extension MCPToolRegistry {
+    static let sessionSchemas: [MCPToolSchema] = [
+        MCPToolSchema(
+            name: "session_status",
+            description: "Say which project you are working in, whether you may build now, and what the person changed since you last looked.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "session_say",
+            description: "Show the person watching one short line in your own words, such as \"Next, the roof\". Use it when you start a new part.",
+            inputSchema: MCPSchemaBuilder.object(properties: ["text": MCPSchemaBuilder.string("One line, at most 120 characters.")], required: ["text"])
+        ),
+        MCPToolSchema(
+            name: "session_wait",
+            description: "Wait until the person lets you build again. Use it after PERSON_IN_CONTROL. Answers with what they changed. If mayBuild is still false, call it again.",
+            inputSchema: MCPSchemaBuilder.object(properties: ["seconds": MCPSchemaBuilder.number("Longest wait (1-50, default 45).")])
+        )
+    ]
+
+    /// Runs a call for an agent: finds the tool behind tools_run, checks its settings, waits for the person and passes on their changes.
+    func serve(_ name: String, _ settings: [String: JSONValue]) async -> MCPToolCallResult {
+        let call: (tool: String, settings: [String: JSONValue])
+        do {
+            call = try MCPToolGuide.unwrap(name, settings)
+            guard MCPToolGuide.byName[call.tool] != nil else { throw MCPToolGuide.unknownTool(call.tool) }
+            try Self.checkSettings(of: call.tool, in: call.settings)
+        } catch { return Self.refusal(error) }
+        guard let host = host as? any AgentAwareHost, call.tool != "tools_find", !call.tool.hasPrefix("session_") else {
+            return await callTool(name: call.tool, arguments: call.settings)
+        }
+        do {
+            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool, call.settings),
+                                           text: MCPToolGuide.doing(call.tool, call.settings)))
+        } catch { return Self.refusal(error) }
+        let result = await callTool(name: call.tool, arguments: call.settings)
+        let news = await host.end(failed: result.isError)
+        guard !news.isEmpty else { return result }
+        let note = "The person changed the project since you last looked: \(news.joined(separator: ". ")). Keep their changes unless they ask otherwise."
+        return MCPToolCallResult(content: result.content + [.text(note)], isError: result.isError)
+    }
+
+    private static func refusal(_ error: any Error) -> MCPToolCallResult {
+        guard let known = error as? MCPToolError else { return .error(code: "TOOL_ERROR", message: error.localizedDescription) }
+        return .error(code: known.code, message: known.message, suggestedAction: known.suggestedAction, diagnostics: known.diagnostics)
+    }
+
+    func handleSession(_ tool: String, _ settings: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let live = host as? any AgentAwareHost
+        switch tool {
+        case "session_say":
+            let text = try requireString("text", in: settings).split(whereSeparator: \.isNewline).joined(separator: " ")
+            await live?.say(String(text.prefix(120)))
+            return .json(.object(["shown": .bool(live != nil)]))
+        case "session_wait":
+            let seconds = min(50, max(1, settings["seconds"]?.doubleValue ?? 45))
+            if let live { return Self.describe(await live.waitForControl(seconds: seconds)) }
+        default:
+            if let live { return Self.describe(await live.status()) }
+        }
+        // No window, so nobody to share the project with.
+        let scene = await host.readSnapshot()
+        return .json(.object(["mayBuild": .bool(true), "project": .string(scene.name), "watched": .bool(false)]))
+    }
+
+    private static func describe(_ status: AgentStatus) -> MCPToolCallResult {
+        let control = switch status.control {
+        case .watching: "You are building and the person is watching."
+        case .together: "You and the person are both building."
+        case .paused: "The person paused you."
+        case .yours: "The person is editing by hand."
+        }
+        var reply: [String: JSONValue] = [
+            "mayBuild": .bool(status.mayBuild), "watched": .bool(true),
+            "project": status.project.map { .string($0) } ?? .null,
+            "control": .string(control)
+        ]
+        if !status.personChanged.isEmpty { reply["personChanged"] = .array(status.personChanged.map { .string($0) }) }
+        if !status.mayBuild { reply["next"] = .string("Call session_wait again, or stop and tell the person you are ready to go on.") }
+        return .json(.object(reply))
+    }
+}

@@ -59,7 +59,7 @@ extension MCPToolRegistry {
                     "seed": S.integer("Another number gives other whirls or patches.")
                 ], required: ["action"])),
             MCPToolSchema(name: "volume_bake",
-                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake in the inspector and can cancel it too. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
+                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["run", "cancel", "clear", "status"]),
                     "object": S.string("Smoke or fire object, by name or UUID."),
@@ -203,7 +203,8 @@ extension MCPToolRegistry {
                     "bake": .null
                 ]) { $1 }
                 if let progress = activity?.progress {
-                    entry["running"] = .object(["progress": .double(progress), "startedBy": .string(activity?.isByAgent == true ? "agent" : "person")])
+                    entry["running"] = .object(["progress": .double(progress), "startedBy": .string(activity?.isByAgent == true ? "agent" : "person")]
+                        .merging(activity?.isHeld == true ? ["waitsForPerson": .bool(true)] : [:]) { $1 })
                 }
                 if let failure = activity?.failure { entry["failure"] = .string(failure) }
                 if let e = VolumeRun.estimate(of: id, in: snapshot) {

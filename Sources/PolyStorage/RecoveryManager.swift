@@ -938,10 +938,10 @@ private enum RecoveryIO {
         }
 
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
-        var motions: [ObjectID: MotionMember.Loaded] = [:]
+        var motions: [String: MotionMember.Loaded] = [:]
         for ref in meta.blobRefs where MotionMember.isMember(ref.relativePath) {
             let id = try MotionMember.objectID(of: ref.relativePath)
-            motions[id] = MotionMember.load(try fileSystem.readData(at: blobsDir.appendingPathComponent(ref.blobFileName, isDirectory: false)), for: id)
+            motions[ref.relativePath] = MotionMember.load(try fileSystem.readData(at: blobsDir.appendingPathComponent(ref.blobFileName, isDirectory: false)), for: id)
         }
         var volumes: [ObjectID: VolumeMember.Loaded] = [:]
         for ref in meta.blobRefs where VolumeMember.isMember(ref.relativePath) {

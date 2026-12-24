@@ -9,11 +9,25 @@ import XCTest
 /// Only the window and the solver are stand-ins.
 @MainActor
 final class VolumeAgentTests: XCTestCase {
+    /// An agent as the app keeps it, with the same rules about whose turn it is.
+    @MainActor
+    private final class Agent: VolumeBakeAgent {
+        var session = AgentSession(name: "Claude", control: .together), isConnected = true
+        var bakeName: String { session.name }
+        var bakeTurn: VolumeBakeTurn { session.control.agentMayBuild ? .now : isConnected ? .later : .never }
+        func storeBake(_ command: DocumentCommand, in host: some VolumeHost) -> Bool {
+            guard let window = host as? Window, window.history.commit(command: command).isCommitted else { return false }
+            window.history.creditLastStep(to: session.name, label: "Bake", joiningPrevious: false)
+            return true
+        }
+    }
+
     /// A window as the panel and the tools see it.
     @MainActor
     private final class Window: VolumeHost, VolumeBakeHost {
         let history: TransactionHistory
         let volumes = VolumeController()
+        let agent = Agent()
         var isOpen = true, played: Int?
         init(_ snapshot: DocumentSnapshot) { history = TransactionHistory(initialSnapshot: snapshot) }
 
@@ -23,7 +37,7 @@ final class VolumeAgentTests: XCTestCase {
         }
 
         nonisolated var volumeBakes: any VolumeBakeRunner {
-            VolumeAgentBakes { [weak self] id in
+            VolumeAgentBakes(agent: agent) { [weak self] id in
                 guard let self, isOpen, history.committedSnapshot.documentID == id else { return nil }
                 return (volumes, self)
             }
@@ -32,6 +46,7 @@ final class VolumeAgentTests: XCTestCase {
         var volumeDocument: DocumentSnapshot { history.committedSnapshot }
         var isVolumeBlocked: Bool { history.hasActivePreview }
         let volumeFrame = 0
+        var mayStoreVolume: Bool { !agent.isConnected || agent.session.control.personMayBuild }
         func applyVolume(_ command: DocumentCommand) -> Bool { history.commit(command: command).isCommitted }
         func isWatchingVolume(_ id: ObjectID) -> Bool { true }
         func playVolume(from frame: Int) { played = frame }
@@ -138,7 +153,7 @@ final class VolumeAgentTests: XCTestCase {
             let answer = Task { await bake(tools, "run", wait: waits ? nil : false) }
             try await wait("the progress") { volumes.progress == 0.25 }
             XCTAssertEqual(volumes.running, stage.smoke)
-            XCTAssertEqual(volumes.starter, .agent, "The card says who started it.")
+            XCTAssertEqual(volumes.starter.agentName, "Claude", "The card says who started it.")
             XCTAssertEqual(volumes.state(of: stage.smoke, in: stage.window.volumeDocument), .running(0.25))
             let status = try entry(await bake(tools, "status"))
             XCTAssertEqual(status["running"], .object(["progress": .double(0.25), "startedBy": .string("agent")]))
@@ -161,11 +176,12 @@ final class VolumeAgentTests: XCTestCase {
         XCTAssertEqual(baked["bake"]?.objectValue?["startFrame"], .int(3))
         XCTAssertNil(baked["running"], "The answer is the same as before when the caller waits.")
         XCTAssertEqual(stage.window.history.undoCount, 1)
+        XCTAssertEqual(stage.window.history.undoAuthor, "Claude", "Undo names the agent.")
         XCTAssertNil(stage.window.played, "The person keeps the frame they look at.")
         XCTAssertFalse(stage.window.volumes.isRunning)
         stage.window.volumes.bake(stage.smoke, in: stage.window)
         try await wait("the person's bake") { stage.window.played == 3 }
-        XCTAssertEqual(stage.window.volumes.starter, .person)
+        XCTAssertNil(stage.window.volumes.starter.agentName)
     }
 
     func testOneSideCannotStartWhileTheOtherBakes() async throws {
@@ -185,7 +201,7 @@ final class VolumeAgentTests: XCTestCase {
         _ = try entry(await bake(tools, "run", wait: false))
         volumes.bake(stage.steam, in: stage.window)
         XCTAssertEqual(volumes.running, stage.smoke, "The panel leaves the agent's bake alone.")
-        XCTAssertEqual(volumes.starter, .agent)
+        XCTAssertEqual(volumes.starter.agentName, "Claude")
         let idle = await bake(tools, "cancel", "Steam")
         XCTAssertTrue(idle.contains("NOT_RUNNING"), idle)
         let stopped = try entry(await bake(tools, "cancel"))
@@ -225,7 +241,7 @@ final class VolumeAgentTests: XCTestCase {
             await Task.detached { bridge.stop() }.value
             try await wait("the progress") { volumes.progress == 0.25 }
             XCTAssertEqual(volumes.running, stage.smoke)
-            XCTAssertEqual(volumes.starter, .agent)
+            XCTAssertEqual(volumes.starter.agentName, "Claude")
             if isCancelled { volumes.cancel() } else { stage.solver.release() }
             try await wait("the end") { !volumes.isRunning && !stage.solver.isWorking }
             XCTAssertEqual(stage.window.volumeDocument.volumeBakes[stage.smoke] == nil, isCancelled)
@@ -248,6 +264,79 @@ final class VolumeAgentTests: XCTestCase {
             let failure = try entry(await bake(tools, "status"))["failure"]?.stringValue
             XCTAssertEqual(failure?.contains("project changed"), waits ? true : nil, "The person can read why nothing was kept.")
         }
+    }
+
+    // MARK: - Pause and take over
+
+    /// Nothing changes while the person has control. A finished bake waits, and is kept when the agent may go on.
+    func testAPausedAgentsBakeWaitsForThePerson() async throws {
+        for (control, waits) in [(AgentControl.paused, false), (.yours, false), (.yours, true)] {
+            let stage = try stage(), window = stage.window, volumes = window.volumes, tools = stage.tools
+            volumes.patience = .milliseconds(150)
+            let answer = Task { await bake(tools, "run", wait: waits) }
+            try await wait("the bake") { stage.solver.isWorking }
+            if control == .paused { window.agent.session.pause() } else { window.agent.session.takeOver() }
+            stage.solver.release()
+            try await wait("the hold") { volumes.isHeld }
+            let status = try entry(await bake(tools, "status"))
+            XCTAssertEqual(status["running"]?.objectValue?["waitsForPerson"], .bool(true))
+            let said = await answer.value
+            if waits { XCTAssertTrue(said.contains("PERSON_IN_CONTROL") && said.contains("session_wait"), said) }
+            // What the person does meanwhile stays, and the bake says that it is out of date.
+            var volume = try XCTUnwrap(window.volumeDocument.objects[stage.smoke]?.volume)
+            volume.look.density = 9
+            XCTAssertTrue(window.applyVolume(.setVolume(objectID: stage.smoke, volume)))
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertTrue(window.volumeDocument.volumeBakes.isEmpty)
+            window.agent.session.handBack()
+            try await wait("the bake to be stored") { !volumes.isRunning }
+            XCTAssertNotNil(window.volumeDocument.volumeBakes[stage.smoke])
+            XCTAssertEqual(window.volumeDocument.objects[stage.smoke]?.volume?.look.density, 9)
+            XCTAssertFalse(volumes.isHeld)
+        }
+    }
+
+    func testAHeldBakeCanBeCancelledAndIsNotKeptWhenTheAgentLeaves() async throws {
+        for leaves in [false, true] {
+            let stage = try stage(), window = stage.window, volumes = window.volumes, tools = stage.tools
+            _ = try entry(await bake(tools, "run", wait: false))
+            window.agent.session.takeOver()
+            stage.solver.release()
+            try await wait("the hold") { volumes.isHeld }
+            if leaves { window.agent.isConnected = false } else { volumes.cancel() }
+            try await wait("the end") { !volumes.isRunning }
+            XCTAssertTrue(window.volumeDocument.volumeBakes.isEmpty)
+            XCTAssertFalse(volumes.isHeld)
+            guard leaves else { continue }
+            guard case .failed(let reason)? = volumes.state(of: stage.smoke, in: window.volumeDocument) else { return XCTFail("The card says why.") }
+            XCTAssertTrue(reason.message.contains("Claude left"), reason.message)
+        }
+    }
+
+    /// The person started a bake and then let the agent build alone.
+    func testAPersonsBakeWaitsWhileTheyOnlyWatch() async throws {
+        let stage = try stage(), window = stage.window
+        window.agent.session.start(.watching)
+        window.volumes.bake(stage.smoke, in: window)
+        stage.solver.release()
+        try await wait("the hold") { window.volumes.isHeld }
+        XCTAssertTrue(window.volumeDocument.volumeBakes.isEmpty)
+        window.agent.session.takeOver()
+        try await wait("the bake to be stored") { !window.volumes.isRunning }
+        XCTAssertNotNil(window.volumeDocument.volumeBakes[stage.smoke])
+        XCTAssertNil(window.history.undoAuthor)
+    }
+
+    func testOnlyTheAgentThatStartedABakeCancelsIt() async throws {
+        let stage = try stage(), window = stage.window, volumes = window.volumes, other = Agent()
+        other.session.rename("Codex")
+        volumes.bake(stage.smoke, in: window, by: .agent(other))
+        let refused = await bake(stage.tools, "cancel")
+        XCTAssertTrue(refused.contains("Codex") && refused.contains("ANOTHER_AGENT"), refused)
+        let second = await bake(stage.tools, "run", "Steam")
+        XCTAssertTrue(second.contains("started by Codex"), second)
+        XCTAssertEqual(volumes.running, stage.smoke)
+        volumes.cancel()
     }
 
     // MARK: - Without a window

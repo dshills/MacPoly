@@ -1,0 +1,78 @@
+import Foundation
+import PolyCore
+import PolyExchange
+import PolyStorage
+@testable import PolyMCP
+import XCTest
+
+/// Importing scenes and recording motion the way an agent does.
+final class SceneFileToolTests: XCTestCase {
+    private static let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Parity")
+
+    /// A project has to come back exactly as it was imported.
+    func testEverySampleSavesAndReopens() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for path in ["alembic/motion.abc", "usd/motion.usda", "usd/layers.usdz", "fbx/rig.fbx", "fbx/optics.fbx"] {
+            let scene = try SceneImportSettings().read(Self.fixtures.appendingPathComponent(path)).snapshot, copy = root.appendingPathComponent(path.replacingOccurrences(of: "/", with: "-") + ".macpoly")
+            _ = try PackageWriter().write(snapshot: scene, to: copy)
+            let opened = try PackageReader().read(at: copy)
+            XCTAssertFalse(opened.requiresRepair, path)
+            XCTAssertEqual(opened.snapshot.semanticHash(), scene.semanticHash(), path)
+        }
+    }
+
+    func testInspectImportRecordSaveAndPlay() async throws {
+        let empty = DocumentSnapshot.makeEmpty(), host = InMemoryMCPDocumentHost(initialSnapshot: empty)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = JSONValue.array(["usd/motion.usda", "alembic/motion.abc"].map { .string(Self.fixtures.appendingPathComponent($0).path) })
+
+        let seen = await registry.callTool(name: "import_scene", arguments: ["paths": paths, "action": .string("inspect")])
+        XCTAssertFalse(seen.isError, "\(seen.answer ?? .null)")
+        XCTAssertEqual(seen.answer?["files"]?.arrayValue?.count, 2)
+        XCTAssertEqual(seen.answer?["files"]?.arrayValue?.first?["animated"]?.boolValue, true)
+        var now = await host.readSnapshot()
+        XCTAssertEqual(now.semanticHash(), empty.semanticHash(), "Looking changes nothing.")
+        for bad: [String: JSONValue] in [[:], ["paths": .array([.string("/no/such.fbx")])], ["paths": paths, "versions": .object(["/No{one}": .string("x")])], ["paths": paths, "alembicUnit": .string("miles")]] {
+            let refused = await registry.callTool(name: "import_scene", arguments: bad)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+        let added = await registry.callTool(name: "import_scene", arguments: ["paths": paths])
+        XCTAssertFalse(added.isError, "\(added.answer ?? .null)")
+        now = await host.readSnapshot()
+        XCTAssertNotNil(now.renderSettings.activeClipID)
+        let body = try XCTUnwrap(now.objects.values.first { $0.kind.meshData?.skinBinding != nil })
+
+        func motion(_ action: String, _ more: [String: JSONValue] = [:]) async -> MCPToolCallResult {
+            await registry.callTool(name: "motion_cache", arguments: more.merging(["object": .string(body.id.uuidString), "action": .string(action)]) { a, _ in a })
+        }
+        let file = folder.appendingPathComponent("body.pc2").path
+        let missing = await motion("set", ["speed": .double(2)])
+        XCTAssertTrue(missing.isError, "There is nothing to change yet.")
+        let saved = await motion("save", ["path": .string(file)])
+        XCTAssertFalse(saved.isError, "\(saved.answer ?? .null)")
+        let twice = await motion("save", ["path": .string(file)])
+        XCTAssertTrue(twice.isError, "It does not replace a file.")
+        let recorded = await motion("record")
+        XCTAssertFalse(recorded.isError, "\(recorded.answer ?? .null)")
+        let opened = await motion("open", ["path": .string(file), "speed": .double(2)])
+        XCTAssertFalse(opened.isError, "\(opened.answer ?? .null)")
+        XCTAssertEqual(opened.answer?["motion"]?["frames"]?.intValue, recorded.answer?["motion"]?["frames"]?.intValue)
+        now = await host.readSnapshot()
+        XCTAssertEqual(now.meshCaches[body.id]?.speed, 2)
+        let removed = await motion("remove")
+        XCTAssertFalse(removed.isError)
+        now = await host.readSnapshot()
+        XCTAssertNil(now.meshCaches[body.id])
+    }
+}
+
+private extension MCPToolCallResult {
+    var answer: JSONValue? {
+        content.first?.jsonValue.objectValue?["text"]?.stringValue.flatMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }
+    }
+}

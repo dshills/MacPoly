@@ -174,8 +174,9 @@ struct VolumeBakeCard: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("macpoly.volume.status")
             HStack(spacing: 8) { buttons(state) }
-            if case .running = state, editor.volumes.starter == .agent {
-                StudioHint("Started by an agent").accessibilityIdentifier("macpoly.volume.starter")
+            if case .running = state, let name = editor.volumes.starter.agentName {
+                StudioHint(editor.volumes.isHeld ? "Finished. \(name) keeps it when you let it go on." : "Started by \(name)")
+                    .accessibilityIdentifier("macpoly.volume.starter")
             }
             size(state)
             ForEach(Array(notes.prefix(3).enumerated()), id: \.offset) { _, note in

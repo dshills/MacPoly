@@ -95,6 +95,7 @@ final class VolumeJoinTests: XCTestCase {
         init(_ snapshot: DocumentSnapshot) { history = TransactionHistory(initialSnapshot: snapshot) }
         var volumeDocument: DocumentSnapshot { history.committedSnapshot }
         var isVolumeBlocked: Bool { false }
+        let mayStoreVolume = true
         func applyVolume(_ command: DocumentCommand) -> Bool { history.commit(command: command).isCommitted }
         var volumeFrame = 0
         var isWatching = true

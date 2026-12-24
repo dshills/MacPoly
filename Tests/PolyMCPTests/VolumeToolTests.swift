@@ -207,7 +207,9 @@ final class VolumeToolTests: XCTestCase {
             "emitters": .array([.object(["object": .string("Pot"), "smoke": .double(4)])])]))
         var scene = await stage.scene()
         let pot = try XCTUnwrap(scene.objects.values.first { $0.name == "Pot" }?.id)
-        let panel = VolumeAddition(.smoke, selected: [pot], bounds: [pot: BoundingBox3d(min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5])], in: scene) { $0 }
+        let corners = try XCTUnwrap(scene.objects[pot]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }).vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let around = corners.reduce(BoundingBox3d.empty) { $0.expanded(by: $1) }
+        let panel = VolumeAddition(.smoke, selected: [pot], bounds: [pot: around], in: scene) { $0 }
         XCTAssertEqual(smoke["size"]?.vec3Value, panel.object.volume?.size)
         XCTAssertEqual(smoke["position"]?.vec3Value, panel.object.transform.translation)
         XCTAssertEqual(smoke["fade"]?.doubleValue, 0.7)
