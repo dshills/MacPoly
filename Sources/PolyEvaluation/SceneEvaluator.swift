@@ -853,7 +853,8 @@ public final class SceneEvaluator: Sendable {
             if !stackResult.realizedSources.isEmpty { realizedSources[oid] = stackResult.realizedSources }
             var instanceSets = stackResult.instanceSets
             if let groom = snapshot.grooms[oid], stackResult.isValid {
-                let key = scope + "groom:" + evaluatedMeshHash + ":" + groom.contentHash
+                let limit = quality.usesViewportLimits && groom.segmentCount > LiveHair.pieces ? LiveHair.pieces : nil
+                let key = scope + (limit == nil ? "groom:" : "live groom:") + evaluatedMeshHash + ":" + groom.contentHash
                 protectedStackKeys.insert(key)
                 do {
                     let tube: MeshHandle?
@@ -861,7 +862,7 @@ public final class SceneEvaluator: Sendable {
                         tube = cached.result.mesh
                         meshCacheHits += 1
                     } else {
-                        tube = try GroomGeometry.build(groom, on: stackResult.mesh, broker: resourceBroker,
+                        tube = try GroomGeometry.build(groom, on: stackResult.mesh, limit: limit, broker: resourceBroker,
                                                        priority: priority, documentID: snapshot.documentID)
                         if let tube {
                             meshEvaluations += 1

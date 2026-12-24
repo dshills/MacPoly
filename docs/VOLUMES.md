@@ -31,6 +31,12 @@ Each pass writes only its own cells and reads only what an earlier pass finished
 
 Frame *k* of a bake shows the gas after *k* frames, so the first frame is empty.
 
+## Room at the sides
+
+Gas that leaves the box is gone, and it fades out in front of open sides. When much of it is cut off there, the panel offers a larger box. It asks only when gas at an open side, other than the top, stays denser than 35 percent of what the densest gas of the bake usually is, for half a second on end.
+
+This is a cautious guess. It stays quiet for ordinary boxes, so it also misses some that are too narrow, above all thin smoke from a flat, wide source. If smoke or fire looks cut off, make the box larger yourself.
+
 ## Limits
 
 2,097,152 cells, 256 along a side, 2,000 frames, 480 MiB for one bake and 1 GiB for all bakes of a project. One bake has to fit into the undo history, which holds 512 MiB. `VolumeRun.estimate` gives the largest size a bake can have before it starts. Empty blocks are not stored, so most bakes are far smaller. A bake that outgrows the room left in the project stops with a message.
@@ -59,3 +65,22 @@ All numbers are little-endian.
 The frames follow without gaps. A frame is a bit mask with one bit for each block of 8 × 8 × 8 cells, then 2,048 bytes for each block whose bit is set. Blocks and cells run along x, then y, then z. A cell has 4 bytes: density as a half float, heat and flame as bytes from 0 to 1. Cells beyond the edge of the grid are 0.
 
 Reading checks every size, offset, mask and density before anything is used. A damaged bake is refused with a reason.
+
+## Smoke or fire to a mesh
+
+**Make a Mesh** on the bake card, **Smoke or Fire to Mesh** in the command search, or the agent tool `volume_convert`. The frame on screen counts, also between two baked frames.
+
+- **Keep** is the share of the smoke that ends up inside the mesh. The level that belongs to it is worked out from the smoke itself, so 85% means the same for thin and for thick smoke.
+- **Smoothness** softens the smoke first, and **Detail** is the number of cells along the longest side.
+- Fire uses its flames. If none are left at that frame, it uses its smoke.
+- The mesh is always closed, also where the smoke touches its box. Parts smaller than a two-hundredth of the largest one are left out.
+
+`pg_volume_surface` finds the level and uses the surface builder of Voxel Remesh. The smoke stays in the project, hidden.
+
+## A mesh to fog
+
+**Turn into Fog** beside Triangle Budget, **Mesh to Fog** in the command search, or `volume_convert`. All selected meshes become one fog, as they look at this frame, with their pose and modifiers.
+
+`pg_volume_fill` counts along rays on three axes how often each goes in and out, and two of the three have to agree. So parts may overlap and have small gaps. Open sheets become a thin layer. **Softness** then blurs the outline.
+
+The shape is stored in the format below, as one frame, and `FogShape.isShaped` says that it counts. It multiplies the height, patches and drift of the fog, which can still change at any time. **Fill the Box** lets go of the shape. Files with such fog need reader 1.17.0 and carry the feature `shaped-fog.v1`.

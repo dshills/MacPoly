@@ -159,7 +159,19 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - You get exactly the color you pick. The first stroke moves the plain color of the material into the paint and turns the material white, so the shape looks as before. Other shapes with the same material keep theirs. **Erase** brings back the color from before.
 - A material with a picture, a pattern or nodes goes on tinting the paint, and the panel says so.
 
-The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
+The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Low-Poly Island in Three Seasons** in the Library is colored this way, with a palette that has a spring, an autumn and a winter look.
+
+### Share a palette and change the whole look
+
+A palette holds a few named colors that materials, painted shapes and characters share. It can have several looks, such as Summer, Winter and Night. Find **Palette** in **UV & Materials**, both on **Materials** and on **Paint → On Points and Faces**.
+
+- **Collect from Project** makes a palette from the plain materials and painted colors you already have. Nothing changes its look.
+- Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
+- **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
+- Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
+- Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, and Frames and Trim.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets
 
@@ -168,6 +180,10 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 ### Rig and pose a character
 
 Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+
+### Give a character hair
+
+Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
 ### Make and animate faces
 
@@ -194,6 +210,15 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
+
+### Smoke, fire and fog
+
+Select a shape, choose **Add → Smoke** or **Fire**, then press **Bake**. MacPoly works out the motion and plays it. Fog needs no bake.
+
+- **The box:** Drag the dots to resize it. A new size needs a new bake. In Wireframe a bake shows only its box.
+- **The look:** Density, color and glow change at once and need no new bake.
+- **Flame Detail:** Adds fine tongues of flame when the fire is drawn. At 0 you see only the simulation.
+- **Brightness:** The Ray Traced view shows thick white smoke darker than a finished picture, because it follows light through fewer bounces. Use a finished picture to judge it.
 
 ### Find objects in a large scene
 

@@ -533,6 +533,8 @@ internal enum RenderCommand {
             cancellationToken: cancellationToken,
             onProgress: { update in
                 switch update.state {
+                case .running where update.isRepeatingLostWork:
+                    CLIIO.writeStderr(GraphicsResetReport.note + "\n")
                 case .running:
                     let shouldEmit = lastReported.withLock { state -> Bool in
                         if state.completed == update.completedFrames && state.current == update.currentFrame {

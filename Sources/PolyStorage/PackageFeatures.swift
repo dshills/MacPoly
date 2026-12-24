@@ -58,22 +58,27 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case realSize = "real-size.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
+    case shapedFog = "shaped-fog.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case shapeKeyTools = "shape-key-tools.v1"
+    case blinking = "blinking.v1"
     case boneAttachments = "bone-attachments.v1"
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case projectPalette = "project-palette.v1"
+    case hairStyles = "hair-styles.v1"
+    case groomShape = "groom-shape.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
-        case .shapeKeyTools: return "1.17.0"
-        case .vertexGroups: return "1.17.0"
+        case .shapeKeyTools, .blinking: return "1.17.0"
+        case .vertexGroups, .shapedFog: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -104,19 +109,24 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .hairStyles: return "Keep hairstyles adjustable."
+        case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
         case .boneAttachments: return "Keep objects on the bones that carry them."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
+        case .blinking: return "Keep faces that blink by themselves."
         case .shapeKeyTools: return "Keep face sliders and shape keys with their own range, that are muted or shown alone, that build on another key, or that move sculpt levels."
         case .volumes: return "Keep smoke, fire and fog with their baked frames."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
         case .riggedSculpts: return "Bend sculpt levels with the bones of their cage."
+        case .shapedFog: return "Keep fog in the shape of a mesh."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
@@ -202,12 +212,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneAttachments)
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
+        if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
+        if snapshot.objects.values.contains(where: { $0.volume?.fog?.isShaped == true }) { features.append(.shapedFog) }
         try snapshot.validateMeshCaches()
         if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if snapshot.usesVolumes {
@@ -229,6 +241,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.referencePictures.isEmpty {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             features.append(.referencePictures)
+        }
+        if !snapshot.palettes.isEmpty {
+            try ProjectPalette.validate(snapshot.palettes)
+            features.append(.projectPalette)
         }
         if let resource = snapshot.drawing {
             try resource.validate()
@@ -279,6 +295,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
         if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
+        if try snapshot.validateBlinking() { features.append(.blinking) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }
         if snapshot.skeletons.values.contains(where: { $0.carrier?.clipID != nil }) { features.append(.ownClips) }
         if !snapshot.grooms.isEmpty {
@@ -286,6 +303,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
             }
             features.append(.grooms)
+            if snapshot.grooms.values.contains(where: { $0.shape != .plain }) { features.append(.groomShape) }
             if snapshot.grooms.values.contains(where: { $0.guides.isEmpty }) {
                 features.append(.emptyGroom)
             }

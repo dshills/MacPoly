@@ -101,6 +101,28 @@ final class TraceRecoveryTests: XCTestCase {
         XCTAssertEqual(faults.hits, 3)
     }
 
+    /// Whoever asked for the picture hears of the loss, and hears that it goes on long before the picture is finished.
+    func testAPictureTellsWhenItRepeatsAndWhenItGoesOn() throws {
+        for interval in [TimeInterval.infinity, 0] {
+            let faults = Faults(["Batch": [40: Self.hang]]), tracer = try tracer(faults)
+            tracer.checkpointInterval = interval
+            let events = OSAllocatedUnfairLock(initialState: [(GraphicsResetReport.Event, Int)]())
+            _ = try GraphicsResetReport.listening({ event in events.withLock { $0.append((event, 0)) } }) {
+                faults.watch = { kind, _ in
+                    if kind == "Batch" { events.withLock { if !$0.isEmpty { $0[$0.count - 1].1 += 1 } } }
+                }
+                return try render(tracer)
+            }
+            let heard = events.withLock { $0 }
+            XCTAssertEqual(heard.map(\.0), [.repeating, .caughtUp], "\(interval)")
+            XCTAssertGreaterThan(heard.first?.1 ?? 0, 0, "Some work is repeated first.")
+            XCTAssertGreaterThan(heard.last?.1 ?? 0, 24 * 6 / 2, "The line goes away while most of the picture is still ahead.")
+        }
+        let events = OSAllocatedUnfairLock(initialState: 0)
+        _ = try GraphicsResetReport.listening({ _ in events.withLock { $0 += 1 } }) { try render(tracer(Faults())) }
+        XCTAssertEqual(events.withLock { $0 }, 0)
+    }
+
     /// Smoke makes the command buffers smaller. Every repeat has to use the same ones, and the same baked frames.
     func testAPictureWithSmokeIsTheSameAfterResets() throws {
         var scene = DocumentSnapshot.makeDefault()
@@ -150,8 +172,8 @@ final class TraceRecoveryTests: XCTestCase {
             faults.always[kind] = Self.hang
             let tracer = try tracer(faults, waits: waits)
             XCTAssertThrowsError(try render(tracer, budget: 97 * 73)) {
-                XCTAssertTrue($0.localizedDescription.contains("reset again and again"), "\($0)")
-                XCTAssertTrue($0.localizedDescription.contains("Caused GPU Hang"), "\($0)")
+                XCTAssertTrue($0.localizedDescription.hasPrefix("The graphics chip was reset 6 times"), "\($0)")
+                XCTAssertFalse($0.localizedDescription.contains("GPU"), "\($0)")
             }
             XCTAssertEqual(waits.withLock { $0 }, 7.75, accuracy: 0.01, kind)
             if kind != "Batch" { XCTAssertEqual(faults.seen[kind], TraceRecovery.limitInARow + 1) }
@@ -205,7 +227,7 @@ final class TraceRecoveryTests: XCTestCase {
             try recovery.pause(after: lost, cancelled: { false })
             recovery.progress()
         }
-        XCTAssertThrowsError(try recovery.pause(after: lost, cancelled: { false })) { XCTAssertTrue($0.localizedDescription.contains("21 resets")) }
+        XCTAssertThrowsError(try recovery.pause(after: lost, cancelled: { false })) { XCTAssertTrue($0.localizedDescription.hasPrefix("The graphics chip was reset 21 times")) }
         let stuck = TraceRecovery(wait: { _ in })
         for _ in 0..<TraceRecovery.limitInARow { try stuck.pause(after: lost, cancelled: { false }) }
         XCTAssertThrowsError(try stuck.pause(after: lost, cancelled: { false }))

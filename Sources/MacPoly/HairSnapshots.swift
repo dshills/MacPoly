@@ -1,0 +1,140 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import SwiftUI
+import simd
+
+/// Pictures of hair on characters and of its panel. "hair-check" works the panel's commands and counts undo steps.
+@MainActor
+extension InterfacePicture {
+    private static func must(_ condition: Bool, _ what: String) throws {
+        guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
+        print("CHECKED \(what)")
+    }
+
+    private static func figure(_ build: CharacterBody.Build, _ style: HairStyle?, at place: SIMD3<Double>, turn: Double = 0, name: String, in scene: inout DocumentSnapshot, moves: [HumanMove] = []) throws {
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let id = ObjectID()
+        try run(scene.characterCommand(CharacterBody(build), name: name, objectID: id, at: place, turn: turn, moves: .init(moves: moves)).command)
+        if let style { try run(scene.hairCommand(style, on: id).command) }
+    }
+
+    private static func gallery(_ finish: HairStyle.Finish, _ build: CharacterBody.Build = .hero, turn: Double) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Hair Salon")
+            for (i, cut) in HairStyle.Cut.allCases.enumerated() {
+                let tone = HairSample.colors[(i * 2 + 2) % HairSample.colors.count].color
+                try? figure(build, HairStyle(cut, finish: finish, color: tone), at: [Double(i % 5) * 0.95 + (i > 4 ? 0.47 : 0), i > 4 ? 0 : 0.72, i > 4 ? 0 : -1.1], turn: turn, name: cut.title, in: &scene)
+            }
+            return scene
+        }
+    }
+
+    private static func one(_ style: HairStyle?, moves: [HumanMove] = []) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Hero")
+            try? figure(.hero, style, at: .zero, name: "Hero", in: &scene, moves: moves)
+            return scene
+        }
+    }
+
+    private static func look(_ controller: StudioWindowController, selecting name: String?, at center: SIMD3<Double>, distance: Double, yaw: Double, pitch: Double = 0.1) {
+        let state = controller.macPolyDocument.editorState
+        state.stopPlayback()
+        let id = state.snapshot.objects.values.first { $0.name == name }?.id
+        _ = state.commit(.selectObjects(ids: id.map { [$0] } ?? []))
+        state.editorCamera.target = center
+        state.editorCamera.distance = distance
+        state.editorCamera.yaw = yaw
+        state.editorCamera.pitch = pitch
+        state.reevaluateScene()
+    }
+
+    private static func picture(_ name: String, _ scene: @escaping @MainActor () -> DocumentSnapshot, size: NSSize = NSSize(width: 1728, height: 1080), light: Bool = false,
+                                prepare: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
+        var result = InterfacePicture(name + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 6000, prepare: prepare)
+        result.scene = scene
+        return result
+    }
+
+    static var hairPictures: [InterfacePicture] {
+        let small = NSSize(width: 1024, height: 700), long = NSSize(width: 1280, height: 1500)
+        return HairStyle.Finish.allCases.flatMap { finish in
+            [("", -20.0), ("-back", 160)].map { view in
+                picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.6, 1.62, -0.3], distance: 4.1, yaw: 0) }
+            }
+        } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [2.0, 1.8, -0.3], distance: 4.3, yaw: 0) }]
+            + [false, true].flatMap { light in
+                [picture("hair-panel", one(HairStyle(.long, color: HairSample.colors[5].color)), size: long, light: light) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
+                 picture("hair-panel-small", one(HairStyle(.ponytail, finish: .cards, color: HairSample.colors[4].color)), size: small, light: light) { look($0, selecting: "Hero Hair", at: [0, 1.15, 0], distance: 1.9, yaw: 2.2) }]
+            } + [picture("hair-first", one(nil), size: long) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
+                 picture("hair-close", one(HairStyle(.swept, finish: .strands, color: HairSample.colors[3].color))) { look($0, selecting: nil, at: [0, 1.32, 0], distance: 0.95, yaw: 0.6) },
+                 picture("hair-check", one(nil, moves: [.run]), prepare: checkHair), InterfacePicture("rename-check", prepare: checkRename)]
+    }
+
+    private static func checkHair(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        guard let hero = state.snapshot.objects.values.first(where: { $0.name == "Hero" })?.id else { throw CheckFailure(description: "no hero") }
+        _ = state.commit(.selectObjects(ids: [hero]))
+        func panel() throws -> HairSection { HairSection(editor: state, object: try found(state, hero)) }
+        try panel().choose(.ponytail)
+        guard let hair = state.snapshot.hair(on: hero).first else { throw CheckFailure(description: "no hair") }
+        try must(state.selection.selectedObjectIDs == [hero], "the character stays selected when it gets hair")
+        // An undo step closes when the next event arrives, as it does with a real click. A pause alone does not close it.
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(500))
+        state.sharing.drag(true, in: state)
+        for length in [1.1, 1.4, 1.7] { try panel().change { $0.length = length } }
+        state.sharing.drag(false, in: state)
+        try await Task.sleep(for: .milliseconds(300))
+        try must(state.committedSnapshot.objects[hair]?.hair?.length == 1.7, "dragging Length changes the hair")
+        state.performUndo()
+        try must(state.snapshot.objects[hair]?.hair?.length == 1, "one undo takes back the whole drag")
+        state.performUndo()
+        try must(state.snapshot.objects[hair] == nil, "one more undo takes the hair off")
+        state.performRedo()
+        // The hair moves with the head.
+        state.stopPlayback()
+        state.reevaluateScene()
+        let still = state.evaluatedBounds([hair]), head = state.evaluatedBounds([hero])
+        state.currentFrame = 8
+        state.reevaluateScene()
+        let moved = state.evaluatedBounds([hair]), body = state.evaluatedBounds([hero])
+        try must(simd_distance(still.center, moved.center) > 0.02, "hair moves when the character runs")
+        try must(abs((moved.max.y - body.max.y) - (still.max.y - head.max.y)) < 0.03, "hair stays on the head in the run")
+    }
+
+    /// A name is kept when the keyboard goes somewhere else.
+    private static func checkRename(_ controller: StudioWindowController) async throws {
+        final class Kept { var names: [String?] = [] }
+        func field(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(field) }
+        for (ending, wanted) in [("elsewhere", "Lamp!"), ("escape", nil), ("return", "Lamp!")] as [(String, String?)] {
+            let kept = Kept()
+            let window = NSWindow(contentViewController: NSHostingController(rootView: VStack { RenameField("Name", name: "Lamp") { kept.names.append($0) }; TextField("Other", text: .constant("")) }.frame(width: 240, height: 90)))
+            window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+            window.orderBack(nil)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(400))
+            guard let content = window.contentView, case let fields = field(content), fields.count == 2 else { throw CheckFailure(description: "the name field is missing") }
+            if fields[0].currentEditor() == nil { window.makeFirstResponder(fields[0]) }
+            try await Task.sleep(for: .milliseconds(200))
+            guard let typing = fields[0].currentEditor() as? NSTextView else { throw CheckFailure(description: "the name field takes no keys") }
+            typing.setSelectedRange(NSRange(location: typing.string.count, length: 0))
+            typing.insertText("!", replacementRange: typing.selectedRange())
+            try await Task.sleep(for: .milliseconds(100))
+            switch ending {
+            case "escape": typing.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            case "return": typing.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            default: window.makeFirstResponder(fields[1])
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            try must(kept.names.count == 1 && kept.names[0] == wanted, "renaming ends once with \(ending) and gives \(wanted ?? "the old name")")
+        }
+    }
+
+    private static func found(_ state: DocumentEditorState, _ id: ObjectID) throws -> SceneObject {
+        guard let object = state.snapshot.objects[id] else { throw CheckFailure(description: "the character is gone") }
+        return object
+    }
+}
+#endif

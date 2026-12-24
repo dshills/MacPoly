@@ -78,6 +78,7 @@ public enum ModalToolSession: Sendable, Equatable {
     /// `field` counts through the values that dragging and typing change.
     case tool(MeshTool, values: MeshToolValues, field: Int)
     case budget(TriangleBudgetSession)
+    case volumeMesh(VolumeMeshSession)
 
     public var title: String {
         switch self {
@@ -91,6 +92,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
         case .budget: return "Triangle Budget"
+        case .volumeMesh(let session): return session.title
         }
     }
 
@@ -161,7 +163,9 @@ public final class DocumentEditorState {
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
-    @ObservationIgnored var budgetJob: Task<Void, Never>?
+    @ObservationIgnored var previewJob: Task<Void, Never>?
+    /// The scene as it was when a mesh began to turn into fog.
+    @ObservationIgnored var fogSource: RenderPacket?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -187,7 +191,9 @@ public final class DocumentEditorState {
     public var isTurntableActive: Bool = false
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
-    public var shadingMode: ShadingMode = .solid
+    public var shadingMode: ShadingMode = .solid {
+        didSet { if shadingMode == .pathTraced, oldValue == .pathTraced, tracingStopped { onRetryTracing?() } }
+    }
     @ObservationIgnored var viewSwitch = ViewSwitch()
     /// Whether the scene stood on the stage when it was last shown. Nil before the first time.
     @ObservationIgnored var stoodOnStage: Bool?
@@ -207,11 +213,18 @@ public final class DocumentEditorState {
     public var pathTraceSampleCount: Int = 0
     /// The view shows its normal picture because ray tracing failed again and again.
     public var tracingStopped = false
+    /// It stopped because the graphics chip was reset again and again.
+    var tracingStoppedByResets = false
+    let tracingReset = GraphicsResetNotice(GraphicsResetNotice.liveView, isLive: true)
     // Keep the export default independent of the automatic preview choice.
     private(set) var chosenRenderEngine: RenderEngineKind?
     public var renderEngine: RenderEngineKind {
         get { chosenRenderEngine ?? .raster }
-        set { chosenRenderEngine = newValue }
+        set {
+            let isAgain = chosenRenderEngine == newValue
+            chosenRenderEngine = newValue
+            if isAgain, newValue == .pathTracer, tracingStopped { onRetryTracing?() }
+        }
     }
     var hasTransientRenderChanges: Bool {
         hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
@@ -231,13 +244,18 @@ public final class DocumentEditorState {
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions {
         if agent?.isQuiet == true { return .none }
-        guard case .budget(let session) = modalSession else { return overlayOptions }
+        let showsTriangles: Bool
+        switch modalSession {
+        case .budget(let session): showsTriangles = session.showsTriangles
+        case .volumeMesh(let session): showsTriangles = session.showsTriangles
+        default: return overlayOptions
+        }
         // The shape is what counts here, so bones and handles make room for the triangles.
         var options = overlayOptions
         options.showIcons = false
         options.showOutlines = false
         options.showGizmos = false
-        options.showWireframeOverlay = session.showsTriangles
+        options.showWireframeOverlay = showsTriangles
         return options
     }
     public var snapSettings: SnapSettings = SnapSettings() {
@@ -2813,7 +2831,7 @@ public final class DocumentEditorState {
     public func commitModalSession() -> Bool {
         if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
-        if holdsTriangleBudget() { return false }
+        if holdsTriangleBudget() || holdsVolumeMesh() { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
@@ -2828,6 +2846,7 @@ public final class DocumentEditorState {
         let result = history.commitPreview(policy: .warn)
         if result.isCommitted {
             modalSession = nil
+            fogSource = nil
             defer { rememberPreview() }
             let ok = handleHistoryCommitResult(result, retryCommand: nil)
             if ok, !moved.isEmpty { noteMove(of: moved) }
@@ -2863,7 +2882,8 @@ public final class DocumentEditorState {
             return
         }
         guard modalSession != nil || history.hasActivePreview else { return }
-        budgetJob?.cancel()
+        previewJob?.cancel()
+        fogSource = nil
         resetEditInput()
         modalSession = nil
         lastAction.preview = nil
@@ -4609,6 +4629,7 @@ public final class DocumentEditorState {
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
+        case _ where id.hasPrefix("palette."): PaletteActions.command(String(id.dropFirst(8)), self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))

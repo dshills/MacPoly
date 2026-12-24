@@ -34,6 +34,8 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// False for a tool without a number to drag or type.
         var toolTakesValue = true
+        /// What dragging in the canvas does, for tools that take no typed value.
+        var toolDrag: String?
         /// The tool has choices in the panel.
         var toolHasChoices = false
         /// The number of points clicked while the knife is out.
@@ -67,6 +69,8 @@ struct StudioGuide: Equatable {
         var hasPhysics = false
         /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
         var volumeRun: String?
+        /// The finished bake of an agent waits for the person.
+        var hasVolumeOffer = false
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -81,8 +85,8 @@ struct StudioGuide: Equatable {
         func command(_ text: String, _ id: String) -> Step { Step(text, key: now.shortcut(id), command: id) }
 
         if let tool = now.toolPreview {
-            steps = [Step(now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
-                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+            steps = [Step(now.toolDrag ?? (now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
+                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does")), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
         } else if let points = now.knifePoints {
             let text = points == 0 ? "Click a point, edge or face where the cut starts"
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
@@ -155,7 +159,9 @@ struct StudioGuide: Equatable {
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
             case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
             case .smoke:
-                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                steps = now.hasVolumeOffer
+                    ? [Step("A finished bake is waiting. Keep it or throw it away in the Object tab"), command("Frame", "viewport.frameSelection")]
+                    : [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
                               : "Drag the dots to resize the box, then bake it to see it move"),
                          now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
