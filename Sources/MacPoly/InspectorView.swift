@@ -143,7 +143,7 @@ public struct InspectorView: View {
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
-                                VertexGroupsSection(editor: editorState, object: obj, data: mData)
+                                VertexGroupsSection(editor: editorState, object: obj, data: mData).onlyActive(in: editorState)
                                 PhysicsSection(editor: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)

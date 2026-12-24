@@ -270,7 +270,10 @@ enum AutomationAuthoring {
             guard let base = current.settings else {
                 throw AutomationError("\(op): the settings of a \(current.kind) modifier are not available to commands.")
             }
-            spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(settings) { $1 }, context: op,
+            var merged = base.merging(settings) { $1 }
+            // Following something else starts from where both stand now.
+            if let followed = settings["targetObject"], followed != base["targetObject"], settings["fit"] == nil { merged["fit"] = nil }
+            spec.kind = try AutomationModifiers.make(current.kind, settings: merged, context: op,
                                                      target: { try target($0, host: host, scene: scene, op: op, kind: current.kind) }).fittingFollow(host: host.id, in: scene)
         }
         return spec

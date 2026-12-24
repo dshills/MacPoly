@@ -76,7 +76,7 @@ struct ShapingModifierView: View {
                 copy.image = id
                 var next = modifier
                 next.kind = .shape(.relief(copy))
-                _ = editor.commit(.batch(commands: setup + [.updateModifier(objectID: object.id, modifier: next)], label: "Choose Picture"))
+                editor.sharing.change(.updateModifier(objectID: object.id, modifier: next), after: setup, in: editor)
             }
         case .waves(let s):
             Picker("Shape", selection: bind(s, \.shape) { .waves($0) }) {

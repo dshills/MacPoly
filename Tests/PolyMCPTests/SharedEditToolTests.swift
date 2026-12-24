@@ -43,6 +43,34 @@ final class SharedEditToolTests: XCTestCase {
 
     private func names(_ list: String...) -> JSONValue { .array(list.map(JSONValue.string)) }
 
+    func testNewerModifiersChangeTogetherAndKeepTheirAreas() async throws {
+        var scene = await host.readSnapshot()
+        let box = ids["Box"]!, crate = ids["Crate"]!, lamp = ids["Lamp"]!, spot = ids["Spot"]!, group = VertexGroup(name: "Top", weights: .empty)
+        scene.objects[crate]?.transform.translation = [0, 3, 0]
+        scene.objects[spot]?.transform.translation = [5, 0, 0]
+        for (id, height) in [(box, 0.1), (crate, 0.4)] {
+            guard case .mesh(var data)? = scene.objects[id]?.kind else { return XCTFail() }
+            var waves = ModifierSpec(kind: .shape(.waves(.init(height: height, length: 1))))
+            if id == box { data.vertexGroups = [group]; waves.reach = ModifierReach(.group(group.id)) }
+            data.modifiers = [ModifierSpec(kind: .shape(.follow(.fitted(to: lamp, host: id, in: scene)))), waves]
+            scene.objects[id]?.kind = .mesh(data)
+        }
+        host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let both = names("Box", "Crate")
+        _ = try await call("objects_edit", ["objects": both, "modifier": .object(["kind": .string("waves"), "settings": .object(["length": .double(3)])])])
+        _ = try await call("objects_edit", ["objects": both, "modifier": .object(["kind": .string("follow"), "settings": .object(["targetObject": .string(spot.uuidString)])])])
+        let after = await host.readSnapshot()
+        for (id, height) in [(box, 0.1), (crate, 0.4)] {
+            let list = try XCTUnwrap(after.objects[id]?.kind.meshData?.modifiers)
+            XCTAssertEqual(list[1][number: "length"], 3)
+            XCTAssertEqual(list[1][number: "height"], height)
+            XCTAssertEqual(list[1].reach, id == box ? ModifierReach(.group(group.id)) : nil)
+            guard case .follow(let settings)? = list[0].kind.shaping else { return XCTFail() }
+            XCTAssertEqual(settings.target, spot)
+            XCTAssertEqual(settings.fit, FollowSettings.fitted(to: spot, host: id, in: after).fit, "each is fitted where it stands")
+        }
+    }
+
     func testOneCallChangesEverythingInOneStep() async throws {
         let reply = try await call("objects_edit", ["objects": names("Lamp", "Spot", "Box", "Crate"), "renderVisible": .bool(false),
             "place": .object(["positionY": .double(2)]), "light": .object(["intensity": .double(7), "outerCone": .double(50)]),

@@ -40,6 +40,7 @@ struct ModifierAreaControls: View {
     @ViewBuilder private var place: some View {
         HStack(spacing: 6) {
             Text("Where")
+            if editor.sharing.objects(in: editor).count > 1 { OnlyActiveNote() }
             Spacer(minLength: 8)
             Menu(name) { menu }
                 .controlSize(.small).fixedSize().help("Limit \(modifier.name) to part of the mesh").accessibilityIdentifier("macpoly.modifier.where")
@@ -149,7 +150,7 @@ struct ModifierAreaControls: View {
 
     private var shown: some View {
         HStack(spacing: 4) {
-            Text("Shown in")
+            Text("Shown in").shared("hiddenIn")
             Spacer(minLength: 8)
             eye(.canvas, "cube", "the canvas")
             eye(.editMode, "square.and.pencil", "Edit mode")
