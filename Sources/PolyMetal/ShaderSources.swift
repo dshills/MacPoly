@@ -3429,10 +3429,35 @@ fragment float4 accumulate_linear_fragment(
     return sampleVal * resolve.sampleWeight;
 }
 
+// The brightest value in each square of 16 by 16 pixels. Glare comes only from very bright pixels, so the resolve pass can
+// leave out its many reads wherever none are near.
+constant int kBrightTile = 16;
+
+kernel void bright_tiles_kernel(
+    uint2 tile [[thread_position_in_grid]],
+    texture2d<float, access::read> picture [[texture(0)]],
+    texture2d<float, access::write> tiles [[texture(1)]]
+) {
+    uint2 first = tile * uint(kBrightTile), end = min(first + uint(kBrightTile), uint2(picture.get_width(), picture.get_height()));
+    float3 most = float3(0.0f);
+    for (uint y = first.y; y < end.y; ++y) for (uint x = first.x; x < end.x; ++x) { most = max(most, picture.read(uint2(x, y)).rgb); }
+    tiles.write(float4(max(most.r, max(most.g, most.b)), 0.0f, 0.0f, 0.0f), tile);
+}
+
+// Whether a pixel up to `reach` away may be brighter than `limit`. The margin covers rounding.
+inline bool brightNear(texture2d<float> tiles, int2 coord, int2 reach, int2 size, float limit) {
+    int2 low = max(coord - reach, int2(0)) / kBrightTile, high = min(coord + reach, size - 1) / kBrightTile;
+    for (int y = low.y; y <= high.y; ++y) for (int x = low.x; x <= high.x; ++x) {
+        if (!(tiles.read(uint2(int2(x, y))).r <= limit * 0.999f)) { return true; }
+    }
+    return false;
+}
+
 fragment float4 resolve_linear_to_srgb_fragment(
     FullscreenVaryings in [[stage_in]],
     constant ResolveUniforms& resolve [[buffer(0)]],
-    texture2d<float> linearHDR [[texture(0)]]
+    texture2d<float> linearHDR [[texture(0)]],
+    texture2d<float> brightTiles [[texture(1)]]
 ) {
     uint2 coord = uint2(in.position.xy);
     float4 accum = linearHDR.read(coord);
@@ -3468,11 +3493,18 @@ fragment float4 resolve_linear_to_srgb_fragment(
 
     linearColor = max(linearColor, float3(0.0f)) * resolve.exposureLinear;
 
-    if (glareStrength > 0.002f && texW > 4) {
+    // Without the map every pixel looks for glare, which gives the same picture.
+    bool hasTiles = (resolve.pad0 & 0x100u) != 0u;
+    bool streaks = glareStrength > 0.002f && texW > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(28, 0), int2(texW, texH), 1.25f / resolve.exposureLinear));
+    // Rays need brighter pixels than streaks do, but also find them above and below.
+    bool rays = glareStrength > 0.002f && texW > 4 && texH > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(7, 12), int2(texW, texH), 2.8f / resolve.exposureLinear));
+    if (streaks || rays) {
         // Silky-smooth contiguous 1px-stride 28-tap horizontal Panavision anamorphic lens streak (zero stepping or combing!)
         float3 streak = float3(0.0f);
         float weightSum = 0.0f;
-        for (int dx = 1; dx <= 28; ++dx) {
+        for (int dx = 1; dx <= 28 && streaks; ++dx) {
             float w = exp(-float(dx) * 0.105f);
             uint2 cL = uint2(uint(clamp(int(coord.x) - dx, 0, texW - 1)), coord.y);
             uint2 cR = uint2(uint(clamp(int(coord.x) + dx, 0, texW - 1)), coord.y);
@@ -3489,7 +3521,7 @@ fragment float4 resolve_linear_to_srgb_fragment(
         // V6.0 6-Point Cinema Optical Aperture Starburst Diffraction Spikes (±60 deg on HDR peaks)
         float3 starRays = float3(0.0f);
         float starW = 0.0f;
-        if (texH > 4) {
+        if (rays) {
             for (int st = 1; st <= 14; ++st) {
                 float w = exp(-float(st) * 0.22f);
                 int ox = int(round(float(st) * 0.50f));

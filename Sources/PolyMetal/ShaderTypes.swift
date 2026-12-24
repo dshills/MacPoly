@@ -734,6 +734,8 @@ public struct ResolveUniforms: Sendable {
     public static let flagTransparentBackground: UInt32 = 1 << 0
     public static let flagApplyToneMap: UInt32 = 1 << 1
     public static let flagEncodeSRGB: UInt32 = 1 << 2
+    /// In `pad0`, above the film grain: a map of the brightest pixels is bound.
+    static let hasBrightTiles: UInt32 = 1 << 8
 
     public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0, pad0: UInt32 = 0) {
         self.exposureLinear = exposureLinear

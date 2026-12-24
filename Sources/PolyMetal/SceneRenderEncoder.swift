@@ -147,6 +147,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackShadowTexture: any MTLTexture
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
+    private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
     private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
@@ -966,8 +967,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         anamorphicGlare: Double = 0.0,
         chromaticAberration: Double = 0.0,
         colorLook: ColorGradeLook = .neutral,
-        filmGrain: Double = 0.0
+        filmGrain: Double = 0.0,
+        findsBrightTiles: Bool = true
     ) {
+        let tiles = anamorphicGlare > 0 && findsBrightTiles ? brightTiles(of: linearSource, commandBuffer: commandBuffer) : nil
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = outputTarget
         passDesc.colorAttachments[0].loadAction = .dontCare
@@ -993,12 +996,35 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             exposureLinear: Float(exp2(exposureStops)),
             sampleWeight: 1.0,
             flags: flags,
-            pad0: grainByte & 0xFF
+            pad0: (grainByte & 0xFF) | (tiles == nil ? 0 : ResolveUniforms.hasBrightTiles)
         )
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
         encoder.setFragmentTexture(linearSource, index: 0)
+        encoder.setFragmentTexture(tiles ?? linearSource, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
+    }
+
+    /// Where the picture is bright enough to glare. Nil when there is no memory for it, and then every pixel has to look.
+    private func brightTiles(of picture: any MTLTexture, commandBuffer: any MTLCommandBuffer) -> (any MTLTexture)? {
+        let width = (picture.width + 15) / 16, height = (picture.height + 15) / 16
+        let tiles = keptBrightTiles.withLockUnchecked { kept -> (any MTLTexture)? in
+            if let kept, kept.width == width, kept.height == height { return kept }
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: width, height: height, mipmapped: false)
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            descriptor.storageMode = .private
+            kept = cache.makeResidentTexture(descriptor)
+            kept?.label = "MacPoly.BrightTiles"
+            return kept
+        }
+        guard let tiles, let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
+        encoder.label = "MacPoly.BrightTiles"
+        encoder.setComputePipelineState(pipelines.brightTilesPipeline)
+        encoder.setTexture(picture, index: 0)
+        encoder.setTexture(tiles, index: 1)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        encoder.endEncoding()
+        return tiles
     }
 
     // MARK: - Pass 4: Editor Overlays Pass (Viewport ONLY, Never Called Offscreen)
