@@ -15,6 +15,7 @@ extension InterfacePicture {
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("bevel-corners" + suffix, size: size, appearance: look) { bevelCorners($0) },
+                InterfacePicture("tool-rip-side" + suffix, size: size, appearance: look) { try ripSide($0) },
                 InterfacePicture("bevel-note" + suffix, size: size, appearance: look) { bevelNote($0) },
                 InterfacePicture("tool-bevel-note" + suffix, size: size, appearance: look) { bevelToolNote($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
@@ -66,6 +67,36 @@ extension InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
         _ = state.commit(.addModifier(objectID: id, modifier: ModifierSpec(kind: .bevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)))))
         state.frameSelection()
+    }
+
+    private static func holds(_ good: Bool, _ what: String) throws {
+        if !good { throw NSError(domain: "MeshToolSnapshots", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not true: \(what)"]) }
+    }
+
+    /// A rip shows a plain distance on both sides, and typing keeps the side it was dragged to.
+    private static func ripSide(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        try tool(controller, .rip, .edge, drag: 0, values: ["distance": 0.1])
+        guard let distance = MeshTool.rip.parameter("distance") else { throw CocoaError(.featureUnsupported) }
+        func now() throws -> (stored: Double, shown: Double) {
+            guard case .tool(let tool, let values, _)? = state.modalSession else { throw CocoaError(.featureUnsupported) }
+            return (values[distance], state.shownValue(tool, distance, values))
+        }
+        func type(_ text: String) { for key in text { _ = state.meshToolKey(String(key), isDelete: false, isTab: false) } }
+        func start(_ value: Double) { state.updateMeshTool(MeshToolValues(["distance": value])) }
+        for side in [1.0, -1] {
+            start(side * 0.1)
+            try holds(try now().shown == 0.1, "side \(side) shows a plain distance")
+            type("0.25")
+            try holds(abs(try now().stored - side * 0.25) < 1e-9, "typing keeps side \(side)")
+            start(side * 0.1)
+            type("-0.25")
+            try holds(abs(try now().stored + side * 0.25) < 1e-9, "a minus sign opens the side across from \(side)")
+            start(side * 0.1)
+            state.setMeshToolValue(distance, 0)
+            state.setMeshToolValue(distance, 0.3)
+            try holds(abs(try now().stored - side * 0.3) < 1e-9, "the slider keeps side \(side) through zero")
+        }
     }
 
     /// The same note while the tool runs, in the line at the bottom.
