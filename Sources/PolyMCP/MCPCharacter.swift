@@ -27,6 +27,7 @@ extension MCPToolRegistry {
                     "width": S.number("0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build."),
                     "colors": S.object(properties: Dictionary(uniqueKeysWithValues: colors)),
                     "expressions": S.boolean("Gives the face shape keys with the names of ARKit: \(FaceExpression.allCases.map(\.rawValue).joined(separator: ", ")). Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true."),
+                    "blinks": S.boolean("Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true."),
                     "translation": S.vec3("Where the soles stand, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
                     "moves": moves, "style": style, "speed": speed, "fps": fps
                 ], required: ["name"])),
@@ -129,7 +130,7 @@ extension MCPToolRegistry {
                                  detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
-                                                 expressions: args["expressions"]?.boolValue ?? true,
+                                                 expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
                                                  moves: try Self.moveSettings(args))
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
