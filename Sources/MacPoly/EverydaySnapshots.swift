@@ -77,6 +77,11 @@ extension InterfacePicture {
     }
 
     private static func bevelled(_ state: DocumentEditorState) throws {
+        try bevelling(state)
+        try expect(state.commitModalSession(), "a bevel is applied")
+    }
+
+    private static func bevelling(_ state: DocumentEditorState) throws {
         state.setInteractionMode(.edit)
         state.setComponentDomain(.edge)
         guard let id = state.selection.activeObjectID, let mesh = state.snapshot.objects[id]?.kind.meshData.flatMap({ state.snapshot.meshes[$0.meshID] }) else {
@@ -90,7 +95,6 @@ extension InterfacePicture {
         next.setComponents(parts, for: id)
         state.setSelectionDirectly(next)
         state.beginBevelPreview()
-        try expect(state.commitModalSession(), "a bevel is applied")
     }
 
     private static func steps(_ state: DocumentEditorState) throws {
@@ -105,6 +109,7 @@ extension InterfacePicture {
         InterfacePicture("adjust-light", appearance: .light) { try bevelled($0.macPolyDocument.editorState) },
         InterfacePicture("adjust-small", size: NSSize(width: 1024, height: 728)) { try bevelled($0.macPolyDocument.editorState) },
         InterfacePicture("adjust-small-light", size: NSSize(width: 1024, height: 728), appearance: .light) { try bevelled($0.macPolyDocument.editorState) },
+        InterfacePicture("adjust-running", size: NSSize(width: 1024, height: 728)) { try bevelling($0.macPolyDocument.editorState) },
         InterfacePicture("hidden-count", size: NSSize(width: 1024, height: 728)) { $0.macPolyDocument.editorState.changeVisibility(.hide) },
         panel(.history, name: "history-steps") { try steps($0) }, panel(.history, name: "history-steps-light", light: true) { try steps($0) },
         panel(.snapping, name: "snapping"), panel(.snapping, name: "snapping-light", light: true),
