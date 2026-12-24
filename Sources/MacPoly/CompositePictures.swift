@@ -272,6 +272,7 @@ extension InterfacePicture {
         guard let first, let glare = graph.nodes.first(where: { $0.operation.typeName == "glare" })?.id, let last = graph.nodes.last?.id else { return }
         for (name, id) in [("first", first), ("glare", glare), ("last", last)] {
             guard let setting = graph.node(id)?.operation.info.settings.first(where: { if case .float = $0.standard { $0.range != nil } else { false } }), let range = setting.range else { continue }
+            var failure: String?
             var whole: [Double] = [], main: [Double] = [], edits: [Double] = [], draws: [Double] = [], mainWork: [Double] = [], allWork: [Double] = []
             for step in 0..<120 {
                 let shows = session.shows, value = range.lowerBound + (range.upperBound - range.lowerBound) * Double(step % 40 + 1) / 41
@@ -283,7 +284,9 @@ extension InterfacePicture {
                 window(check.window)
                 main.append(ms(begin.duration(to: .now)))
                 let first = work(CLOCK_THREAD_CPUTIME_ID) - mine
-                while session.shows == shows, begin.duration(to: .now) < .seconds(5) { try await Task.sleep(for: .microseconds(500)) }
+                while session.shows == shows, session.problem == nil, begin.duration(to: .now) < .seconds(5) { try await Task.sleep(for: .microseconds(500)) }
+                // A step without its picture says nothing about speed.
+                if session.shows == shows { failure = session.problem?.message ?? "No picture came within five seconds."; break }
                 let drawn = ContinuousClock.now
                 mine = work(CLOCK_THREAD_CPUTIME_ID)
                 window(check.window)
@@ -295,6 +298,7 @@ extension InterfacePicture {
                 await check.pause(8)
             }
             session.finish()
+            if let failure { print("COMP TIMING \(name) DOES NOT COUNT after \(whole.count) steps: \(failure)"); continue }
             func at(_ values: [Double], _ part: Double) -> String { String(format: "%.1f", values.sorted()[Int(Double(values.count - 1) * part)]) }
             print("COMP TIMING \(name) \(setting.key), \(graph.nodes.count) nodes: step p50 \(at(whole, 0.5)) p95 \(at(whole, 0.95)) max \(at(whole, 1)) ms, main thread p50 \(at(main, 0.5)) p95 \(at(main, 0.95)) max \(at(main, 1)) ms (edit p50 \(at(edits, 0.5)), picture p50 \(at(draws, 0.5))), processor time main p50 \(at(mainWork, 0.5)) p95 \(at(mainWork, 0.95)), all threads p50 \(at(allWork, 0.5)) p95 \(at(allWork, 0.95)) ms")
         }
