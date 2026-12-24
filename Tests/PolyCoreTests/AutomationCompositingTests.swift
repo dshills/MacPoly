@@ -21,7 +21,7 @@ final class AutomationCompositingTests: XCTestCase {
     }
 
     func testAScriptBuildsAndChangesAGraph() throws {
-        let glow = UUID().uuidString, mask = UUID().uuidString, ramp = UUID().uuidString, curves = UUID().uuidString, copy = UUID().uuidString
+        let glow = NodeID().uuidString, mask = NodeID().uuidString, ramp = NodeID().uuidString, curves = NodeID().uuidString, copy = NodeID().uuidString
         let box = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID).uuidString
         var graph = try XCTUnwrap(run(
             ["op": "composite.add", "nodeID": glow, "operation": "glare", "name": "Glow", "settings": ["type": "star", "points": 6, "tint": [1, 0.5, 0.2]]],

@@ -172,7 +172,7 @@ final class ScriptToolsTests: XCTestCase {
 
     /// The compositing commands and `composite_graph` share their code, so they refuse with the same words.
     func testAScriptCompositesWithSharedCommands() throws {
-        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start), glow = UUID().uuidString
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start), glow = NodeID().uuidString
         var session = try session(start)
         func run(_ command: String) throws -> [String: Any] { try send(&session, "session.run", #"{"commands":[\#(command)]}"#) }
         XCTAssertNotNil(try run(#"{"op":"composite.add","nodeID":"\#(glow)","operation":"glare"}"#)["result"])

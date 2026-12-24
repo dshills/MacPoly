@@ -151,10 +151,12 @@ final class CompositingToolTests: XCTestCase {
         guard case .effect(let empty)? = now.node(try id("Thing"))?.operation else { return XCTFail("No mask") }
         XCTAssertEqual(empty.targets.count, 0, "A second click takes it out again.")
 
+        await step("connect", ["from": .string("Shot"), "node": .string("Blur"), "input": .string("Mask")])
         await step("set", ["node": .string("Shot"), "settings": .object(["pass": .string("Depth")])])
         now = try await graph()
         XCTAssertEqual(now.node(shot)?.operation.socket, .depth)
-        XCTAssertFalse(now.links.contains { $0.fromNodeID == shot && $0.toNodeID == blur && $0.toSocket == "Image" }, "A wire that cannot carry a distance goes.")
+        XCTAssertFalse(now.links.contains { $0.fromNodeID == shot && $0.toNodeID == blur && $0.toSocket == "Mask" }, "A wire that cannot carry a distance goes.")
+        XCTAssertTrue(now.links.contains { $0.fromNodeID == shot && $0.toNodeID == blur && $0.toSocket == "Image" }, "A distance can be shown as a picture, so this wire stays.")
         let present = await host.readSnapshot()
         let camera = try XCTUnwrap(present.objects.values.first { $0.kind.cameraData != nil }).name
         await step("source", ["node": .string("Shot"), "camera": .string(camera), "name": .string("Other View")])
