@@ -487,7 +487,7 @@ public final class SceneEvaluator: Sendable {
         )
         let pose = animResult.pose
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
-        let snapshot = moved.snapshot
+        let snapshot = moved.snapshot.showingModifiers(quality: quality, selection: selection)
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)

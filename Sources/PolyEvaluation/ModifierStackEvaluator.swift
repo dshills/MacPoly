@@ -35,6 +35,8 @@ public struct EvaluatedStackResult: Sendable {
     /// Set when a graph brought in faces that use other objects' materials.
     /// Starts with the object's own slots.
     public internal(set) var materialSlots: [MaterialID?]?
+    /// Areas that later stages still need, in the vertex order of `mesh`. Only prefixes keep them.
+    var reachFields = ReachFields()
     var residentBytes: Int {
         instanceSets.reduce(mesh.estimatedMemoryBytes) { $0 + $1.placementBytes + $1.prototype.estimatedMemoryBytes }
     }
@@ -161,6 +163,7 @@ public struct ModifierSceneContext: Sendable {
     public let targets: [ObjectID: ModifierTargetMeshInfo]
     public let timeSeconds: Double
     public let materialSlotCount: Int
+    public var reach: ModifierReachScene?
 
     public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo], timeSeconds: Double = 0.0,
                 materialSlotCount: Int = 0) {
@@ -241,6 +244,11 @@ public struct ModifierStackEvaluator: Sendable {
         feedInt64(Int64(enabledModifiers.count))
 
         for mod in enabledModifiers {
+            if let reach = mod.reach {
+                feedTag("reach")
+                feedTag(reach.inverted ? "outside" : "inside")
+                feedTag(sceneContext?.reach?.weights[reach.source]?.digest ?? "missing")
+            }
             switch mod.kind {
             case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
                 feedTag("mirror")
@@ -410,6 +418,8 @@ public struct ModifierStackEvaluator: Sendable {
         var enabledStageIdx = 0
 
         let enabled = modifiers.filter(\.enabled)
+        func sources(after index: Int) -> Set<ModifierReach.Source> { Set(enabled.dropFirst(index + 1).compactMap(\.reach?.source)) }
+        var fields = ReachFields()
         var prefixKeys: [String] = []
         if let prefixes, enabled.count > 1 {
             var link = baseHash
@@ -419,6 +429,10 @@ public struct ModifierStackEvaluator: Sendable {
             }
             for index in prefixKeys.indices.reversed() {
                 guard let hit = prefixes.lookup(prefixKeys[index]) else { continue }
+                // A limited modifier added later needs areas that this result never carried.
+                let needed = sources(after: index).filter { sceneContext?.reach?.weights[$0] != nil }
+                guard needed.allSatisfy({ hit.reachFields.values[$0] != nil }) else { continue }
+                fields = hit.reachFields
                 enabledStageIdx = index + 1
                 currentMesh = hit.mesh
                 usedViewportReducedLevel = hit.usedViewportReducedLevel
@@ -426,18 +440,35 @@ public struct ModifierStackEvaluator: Sendable {
                 break
             }
         }
+        if enabledStageIdx == 0, sceneContext?.reach != nil {
+            fields = (try? ReachFields(sceneContext?.reach, sources: sources(after: -1), on: baseMesh)) ?? fields
+        }
         for modifier in enabled.dropFirst(enabledStageIdx) {
-            let stageResult = evaluateSingleStage(
-                mesh: currentMesh,
-                modifier: modifier,
-                quality: quality,
-                maxTriangles: triLimit,
-                sceneContext: sceneContext,
-                resourceBroker: resourceBroker,
-                priority: priority,
-                documentID: documentID,
-                usedViewportReducedLevel: &usedViewportReducedLevel
-            )
+            func run(_ mesh: MeshHandle) -> StageOutcome {
+                evaluateSingleStage(
+                    mesh: mesh,
+                    modifier: modifier,
+                    quality: quality,
+                    maxTriangles: triLimit,
+                    sceneContext: sceneContext,
+                    resourceBroker: resourceBroker,
+                    priority: priority,
+                    documentID: documentID,
+                    reach: modifier.reach.map { ($0, fields) },
+                    usedViewportReducedLevel: &usedViewportReducedLevel
+                )
+            }
+            var stageResult = run(currentMesh)
+            if case .success(let stageMesh, _) = stageResult {
+                do {
+                    fields = try fields.following(modifier.kind, from: currentMesh, to: stageMesh, keeping: sources(after: enabledStageIdx)) { marked in
+                        guard case .success(let mesh, _) = run(marked) else { return nil }
+                        return mesh
+                    }
+                } catch {
+                    stageResult = .failure(makeErrorDiagnostic(modifier: modifier, error: .invalidOperation(error.localizedDescription)))
+                }
+            }
 
             switch stageResult {
             case .success(let stageMesh, let stageDiagnosticsOutput):
@@ -470,10 +501,12 @@ public struct ModifierStackEvaluator: Sendable {
             }
             if enabledStageIdx < prefixKeys.count && allDiagnostics.isEmpty {
                 let prefixKey = prefixKeys[enabledStageIdx]
-                prefixes?.store(prefixKey, EvaluatedStackResult(
+                var prefix = EvaluatedStackResult(
                     mesh: currentMesh, baseCage: baseMesh, isValid: true,
                     usedViewportReducedLevel: usedViewportReducedLevel,
-                    triangleCount: derivedTriangleCount(of: currentMesh), contentKey: prefixKey))
+                    triangleCount: derivedTriangleCount(of: currentMesh), contentKey: prefixKey)
+                prefix.reachFields = fields
+                prefixes?.store(prefixKey, prefix)
             }
             enabledStageIdx += 1
         }
@@ -533,9 +566,15 @@ public struct ModifierStackEvaluator: Sendable {
             targets[id] = ModifierTargetMeshInfo(mesh: mesh, worldMatrix: matrix, meshHash: mesh.contentHashHex,
                                                  curve: snapshot.curveSource(for: id))
         }
-        guard !targets.isEmpty || timeDependent else { return nil }
-        return ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
+        let reach = snapshot.meshes[data.meshID].flatMap { mesh in
+            ModifierReachScene.make(data: data, mesh: snapshot.sculpts[data.meshID]?.surface ?? mesh,
+                                    skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] })
+        }
+        guard !targets.isEmpty || timeDependent || reach != nil else { return nil }
+        var context = ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
                                     materialSlotCount: data.materialSlots.count)
+        context.reach = reach
+        return context
     }
 
     public static func applyThrough(
@@ -639,6 +678,43 @@ public struct ModifierStackEvaluator: Sendable {
         return overflow ? .max : bytes
     }
 
+    /// Runs a modifier on part of the mesh. `whole` gives its result on all of it.
+    private static func evaluateLimited(mesh: MeshHandle, modifier: ModifierSpec, area: ModifierReach, fields: ReachFields,
+                                        whole: () -> StageOutcome) -> StageOutcome {
+        guard let weights = fields.weights(area) else {
+            return .failure(makeDiagnostic(modifier: modifier, code: "MOD_REACH_MISSING",
+                message: "The area that '\(modifier.name)' works on is gone.",
+                suggestedAction: "Choose another area under Where, or let it work on the whole mesh."))
+        }
+        guard let style = modifier.kind.reachStyle else {
+            return .failure(makeDiagnostic(modifier: modifier, code: "MOD_REACH_UNSUPPORTED",
+                message: "'\(modifier.name)' always changes the whole mesh.", suggestedAction: "Set Where to Whole mesh."))
+        }
+        guard weights.contains(where: { $0 > 0 }) else { return .success(mesh: mesh, diagnostics: []) }
+        if weights.allSatisfy({ $0 == 1 }) { return whole() }
+        // Checks settings and limits, and gives the shape to blend toward.
+        let full = whole()
+        guard case .success(let moved, let diagnostics) = full else { return full }
+        let limited: MeshHandle.ReachResult
+        switch (style, modifier.kind) {
+        case (.bevel, .bevel(let width, let segments, let filter, let angle)):
+            limited = mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, within: weights)
+        case (.solidify, .solidify(let thickness, let offset, let rim)):
+            limited = mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
+        default:
+            guard moved.vertexCount == mesh.vertexCount else { return full }
+            let positions = zip(zip(mesh.vertices, moved.vertices), weights).map { pair, w in
+                simd_mix(SIMD3<Double>(pgVec3d: pair.0.position), SIMD3<Double>(pgVec3d: pair.1.position), SIMD3(repeating: Double(w)))
+            }
+            guard case .success(let result, let more) = deformed(mesh, positions: positions, modifier: modifier) else { return full }
+            return .success(mesh: result, diagnostics: diagnostics + more)
+        }
+        switch limited {
+        case .success(let result): return .success(mesh: result.mesh, diagnostics: result.diagnostics)
+        case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
+        }
+    }
+
     private static func evaluateSingleStage(
         mesh: MeshHandle,
         modifier: ModifierSpec,
@@ -648,8 +724,16 @@ public struct ModifierStackEvaluator: Sendable {
         resourceBroker: ResourceBroker,
         priority: ResourcePriority,
         documentID: DocumentID?,
+        reach: (ModifierReach, ReachFields)? = nil,
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
+        if let (area, fields) = reach {
+            return evaluateLimited(mesh: mesh, modifier: modifier, area: area, fields: fields) {
+                evaluateSingleStage(mesh: mesh, modifier: modifier, quality: quality, maxTriangles: maxTriangles, sceneContext: sceneContext,
+                                    resourceBroker: resourceBroker, priority: priority, documentID: documentID,
+                                    usedViewportReducedLevel: &usedViewportReducedLevel)
+            }
+        }
         if mesh.isReadOnlyPreview {
             return .failure(makeDiagnostic(
                 modifier: modifier,

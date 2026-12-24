@@ -1,3 +1,4 @@
+#include "pg_reach.h"
 #include "pg_folds.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
@@ -1443,4 +1444,12 @@ PGStatus pg_modifier_subdivide(
 ) {
     return pg_modifier_subdivide_with_corners(mesh, levels, preserveBoundaries, false,
                                               maxTriangles, outMesh, outDiagnostics);
+}
+
+PGStatus pg_modifier_bevel_edge_ids(PGMeshRef mesh, PGBevelFilter filter, double angleRadians, PGIDList* outIDs) {
+    if (!mesh || !outIDs || !isFinite(angleRadians)) return PG_ERR_INVALID_ARGUMENT;
+    try {
+        *outIDs = makeIDList(filterBevelEdges(*mesh, filter, angleRadians));
+        return PG_OK;
+    } catch (...) { return PG_ERR_OUT_OF_MEMORY; }
 }

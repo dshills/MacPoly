@@ -243,17 +243,25 @@ public struct ModifierSpec: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var enabled: Bool
     public var kind: ModifierKind
+    /// The part of the mesh it works on. Nil means everywhere.
+    public var reach: ModifierReach?
+    /// Places that leave it out while it is on. Nil means none.
+    public var hiddenIn: ModifierPlaces?
 
     public init(
         id: ModifierID = ModifierID(),
         name: String? = nil,
         enabled: Bool = true,
-        kind: ModifierKind
+        kind: ModifierKind,
+        reach: ModifierReach? = nil,
+        hiddenIn: ModifierPlaces? = nil
     ) {
         self.id = id
         self.name = name ?? kind.defaultName
         self.enabled = enabled
         self.kind = kind
+        self.reach = reach
+        self.hiddenIn = hiddenIn
     }
 }
 

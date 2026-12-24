@@ -1,0 +1,56 @@
+import Foundation
+import PolyGeometry
+
+public extension ModifierKind {
+    /// How a modifier works on part of a mesh. Nil means it always changes the whole mesh.
+    enum ReachStyle: Sendable { case blend, bevel, solidify }
+
+    var reachStyle: ReachStyle? {
+        switch self {
+        case .simpleDeform, .displace, .smooth, .surface(.shrinkwrap), .surface(.lattice), .surface(.curve): return .blend
+        case .bevel: return .bevel
+        case .solidify: return .solidify
+        default: return nil
+        }
+    }
+
+    /// The kernel gives every new vertex the mask of the place it came from. The others build a surface of their own.
+    var carriesMask: Bool {
+        switch self {
+        case .mirror, .array, .bevel, .solidify, .subdivide, .decimate, .surface(.weld), .surface(.curveArray): return true
+        default: return false
+        }
+    }
+}
+
+public extension MeshHandle {
+    typealias ReachResult = Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError>
+
+    /// A copy whose sculpt mask holds `values`, one for each vertex in mesh order.
+    func withMask(_ values: [Float]) -> MeshHandle? {
+        var out: PGMeshRef?
+        guard pg_mesh_with_mask(rawRef, values, values.count, &out) == PG_OK, let out else { return nil }
+        return MeshHandle(takingOwnership: out)
+    }
+
+    func applyBevel(width: Double, segments: UInt32, filter: BevelFilter, angleDegrees: Double, within weights: [Float]) -> ReachResult {
+        run("Bevel modifier failed") {
+            pg_modifier_bevel_within(rawRef, width, segments, filter.pgFilter, angleDegrees * .pi / 180, weights, weights.count, $0, $1)
+        }
+    }
+
+    func applySolidify(thickness: Double, offset: Double, createRim: Bool, within weights: [Float]) -> ReachResult {
+        run("Solidify modifier failed") {
+            pg_modifier_solidify_within(rawRef, thickness, offset, createRim, weights, weights.count, $0, $1)
+        }
+    }
+
+    private func run(_ fallback: String, _ body: (UnsafeMutablePointer<PGMeshRef?>, UnsafeMutablePointer<PGDiagnosticList>) -> PGStatus) -> ReachResult {
+        var out: PGMeshRef?
+        var list = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&list) }
+        let status = body(&out, &list), diagnostics = extractDiagnostics(list)
+        guard status == PG_OK, let out else { return .failure(makeGeometryError(status, diagnostics: diagnostics, fallback: fallback)) }
+        return .success((MeshHandle(takingOwnership: out), diagnostics))
+    }
+}
