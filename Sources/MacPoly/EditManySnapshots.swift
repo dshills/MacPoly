@@ -185,24 +185,30 @@ extension InterfacePicture {
             for (step, pause) in [(6.0, 10), (2, 16), (0.5, 16)] {
                 started = []
                 try await pull(from: middle("Lamp 1"), rest: rest, step: step, pause: pause, count: Int(24 / step))
-                try must(started == [[.object(lamp)]], "a pull starts one drag, at \(Int(step / Double(pause) * 1000)) points a second after \(rest) ms")
+                try must(started == [[.object(lamp)]], "a pull starts one drag, at \(Int(step / Double(pause) * 1000)) points a second after \(rest) ms (started \(started.count))")
             }
         }
         started = []
         select(stools, state)
         try await pull(from: middle("Stool 2"), step: 1, count: 12)
-        try must(started == [stools.map(SceneListItem.object)] && state.selection.selectedObjectIDs == stools, "a selected row takes the others along, and the selection stays")
+        try must(started == [stools.map(SceneListItem.object)] && state.selection.selectedObjectIDs == stools, "a selected row takes the others along, and the selection stays (started \(started.count), rows \(started.first?.count ?? 0))")
         started = []
         try await pull(from: middle("Lights"), step: 1, count: 12)
-        try must(started == [[.collection(room.collections["Lights"]!)]], "a collection can be pulled")
+        try must(started == [[.collection(room.collections["Lights"]!)]], "a collection can be pulled (started \(started.count))")
         started = []
+        let scene = state.snapshot.semanticHash()
         try await pull(from: middle("Lamp 1"), step: 1, count: 2)
-        try must(started.isEmpty && state.selection.selectedObjectIDs == [lamp], "a click with a slight shake selects")
+        try must(state.snapshot.semanticHash() == scene, "a click leaves the scene as it is")
+        try must(started.isEmpty && state.selection.selectedObjectIDs == [lamp], "a click with a slight shake only selects (started \(started.count), selected \(state.selection.selectedObjectIDs.count))")
         // The eye of the selected row lies right of what can be pulled.
         try await Task.sleep(for: .milliseconds(300))
-        let edge = try row("Lamp 1")
-        try await pull(from: edge.convert(NSPoint(x: edge.bounds.maxX + 13, y: edge.bounds.midY), to: nil))
-        try must(state.snapshot.objects[lamp]?.viewportVisible == false && state.selection.selectedObjectIDs == [lamp], "the eye still hides the object")
+        let edge = try row("Lamp 1"), eye = edge.convert(NSPoint(x: edge.bounds.maxX + 13, y: edge.bounds.midY), to: nil)
+        // The app is never active here, and AppKit keeps the first press on an inactive window from SwiftUI's buttons.
+        guard let content = window.contentView, let pressed = content.hitTest(content.superview?.convert(eye, from: nil) ?? eye) else { throw CheckFailure(description: "Nothing at the eye") }
+        let accepts: @convention(block) (NSView, NSEvent?) -> Bool = { _, _ in true }
+        class_replaceMethod(object_getClass(pressed), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(accepts), "B@:@")
+        try await pull(from: eye)
+        try must(state.snapshot.objects[lamp]?.viewportVisible == false && state.selection.selectedObjectIDs == [lamp], "the eye still hides the object (the press went to \(Swift.type(of: pressed)))")
         try must(edge.hitTest(edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: edge.superview)) == nil, "everything but a press goes on to the row")
 
         // A drop on New Collection opens the name with the keyboard in it, also after a press on the canvas.
@@ -217,7 +223,7 @@ extension InterfacePicture {
         let folders = Set(state.snapshot.collections.keys)
         started = []
         try await pull(from: middle("Lamp 2"), step: 1, count: 12)
-        try must(started.count == 1 && !(window.firstResponder is NSText), "a pull leaves the keyboard alone")
+        try must(started.count == 1 && !(window.firstResponder is NSText), "a pull leaves the keyboard alone (started \(started.count))")
         let note = NSPasteboardItem(), type = NSPasteboard.PasteboardType(SceneListDrag.type.identifier)
         note.setData(Data([1]), forType: type)
         let info = SnapshotDrag(items: [note], at: window.convertPoint(fromScreen: NSPoint(x: button.midX, y: button.midY)), in: window)

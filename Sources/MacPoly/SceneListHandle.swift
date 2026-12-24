@@ -38,6 +38,9 @@ final class SceneListHandleView: NSView, NSDraggingSource {
         return super.hitTest(point)
     }
 
+    /// A row in a window behind can be clicked or dragged right away, as in Finder. The buttons beside it do not take such a press.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func isAccessibilityElement() -> Bool { false }
 
     override func mouseDown(with event: NSEvent) {
