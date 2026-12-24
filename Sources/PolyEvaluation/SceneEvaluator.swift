@@ -414,7 +414,7 @@ public final class SceneEvaluator: Sendable {
         }
         let instances = packet.instances.map(rebased)
         let batches = packet.instanceBatches.map {
-            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation)
+            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation, isParticles: $0.isParticles)
         }
         let lights = packet.lights.map { light in
             var result = light
@@ -1050,7 +1050,7 @@ public final class SceneEvaluator: Sendable {
                             var signature = Hasher()
                             for value in [batch.generation, UInt64(nextPickID), host.isSelected ? 1 : 0] { signature.combine(value) }
                             nextPickID += UInt32(placed.count)
-                            instanceBatches.append(RenderInstanceBatch(prototype: prototype, placements: placed, generation: UInt64(truncatingIfNeeded: signature.finalize())))
+                            instanceBatches.append(RenderInstanceBatch(prototype: prototype, placements: placed, generation: UInt64(truncatingIfNeeded: signature.finalize()), isParticles: true))
                             placementCount += placed.count
                         }
                     }

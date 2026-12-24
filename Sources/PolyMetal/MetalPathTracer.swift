@@ -1272,13 +1272,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let materialIDs = Dictionary(uniqueKeysWithValues: packet.materials.keys.sorted().enumerated().map {
             ($0.element, UInt32($0.offset + 1))
         })
-        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
-            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none, false) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements), $0.isParticles) }
         func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
         var capacity = 0
         var geometryKeys: [String] = []
         var seen = Set<String>()
-        for (host, placements) in hosts where visible(host) && placements?.isEmpty != true {
+        for (host, placements, _) in hosts where visible(host) && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
             capacity += placements?.count ?? 1
             if seen.insert(mesh.renderCacheKey).inserted { geometryKeys.append(mesh.renderCacheKey) }
@@ -1360,7 +1360,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return newIdx
         }
 
-        for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
+        for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
             guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh, build: build) else { continue }
 
@@ -1400,7 +1400,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
                     surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
-                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]))
+                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
                 }
             }
 

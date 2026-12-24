@@ -65,7 +65,7 @@ public extension RenderPacket {
                 worldBounds: host.worldBounds, materialSlots: slots, viewportVisible: host.viewportVisible, renderVisible: host.renderVisible, locked: host.locked,
                 isSelected: host.isSelected, isActive: host.isActive, hasInvalidModifier: host.hasInvalidModifier, firstFailingModifierID: host.firstFailingModifierID,
                 usedReducedViewportLevel: host.usedReducedViewportLevel, editCageContentKey: host.editCageContentKey)
-            return RenderInstanceBatch(prototype: moved, placements: placements, generation: batch.generation)
+            return RenderInstanceBatch(prototype: moved, placements: placements, generation: batch.generation, isParticles: batch.isParticles)
         }
         return result
     }
