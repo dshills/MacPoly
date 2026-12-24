@@ -377,14 +377,14 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertEqual(codes(strong), [])
         XCTAssertEqual(strong.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.map(\.range.upperBound).max() ?? 0, 1.5, accuracy: 1e-5)
         character.smile = { 20 * $0 }
-        // Past ten times its strength a shape stays at that limit, and a note names it.
+        // Past ten times its strength a shape stays at that limit, and a note names the move.
         var limited = character
         limited.smile = { min(20 * $0, ShapeKey.limits.upperBound) }
         let wild = try check(character, shown: limited)
         XCTAssertEqual(codes(wild), ["GLB_SHAPE_KEY_LIMITED"])
         let key = try XCTUnwrap(wild.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.first), note = try XCTUnwrap(wild.report.warnings.first?.message)
         XCTAssertEqual(key.range.upperBound, ShapeKey.limits.upperBound)
-        XCTAssertTrue(note.contains(key.name) && note.contains("were limited"), note)
+        XCTAssertTrue(note.contains("Walk") && note.contains("were limited"), note)
     }
 
     func testAThingInTheHandFollowsItsBone() throws {
