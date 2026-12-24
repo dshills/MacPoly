@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import PolyCore
+import QuartzCore
 import simd
 
 /// Averages slightly shifted frames while the view stands still. Edges become smooth and soft shadows lose their
@@ -20,7 +21,8 @@ final class StageRefiner {
     let cache: GPUResourceCache
     private(set) var count = 0
     private var key: Key?
-    private var sum: (any MTLTexture)?
+    private(set) var sum: (any MTLTexture)?
+    let average = AverageGuard()
     private var pipeline: (any MTLRenderPipelineState)?
     private var unavailable = false
 
@@ -34,10 +36,17 @@ final class StageRefiner {
 
     /// Starts over when the picture has changed. Call once before a frame.
     func begin(_ key: Key) {
-        if self.key != key { reset(); self.key = key }
+        guard self.key != key else { return }
+        reset()
+        self.key = key
+        average.pictureChanged(at: CACurrentMediaTime())
     }
 
-    func reset() { key = nil; count = 0 }
+    func reset() {
+        key = nil
+        count = 0
+        average.startOver()
+    }
 
     /// Where in its pixel this frame looks. The last one looks at the middle, because overlays are tested against its depth.
     static func shift(_ index: Int) -> SIMD2<Float> {

@@ -436,7 +436,6 @@ final class VolumeLightTests: XCTestCase {
         let lost = rest.send(), next = rest.send()
         rest.done(lost, finished: false)
         XCTAssertEqual(rest.count, 0)
-        XCTAssertTrue(rest.recovers)
         rest.done(next, finished: true)
         XCTAssertEqual(rest.count, 0)
         XCTAssertEqual(try draw(moved), 1)
@@ -484,6 +483,18 @@ final class VolumeLightTests: XCTestCase {
         let smoky = try await run()
         XCTAssertEqual(renderer.volumeRest.count, VolumeRest.pictures)
         XCTAssertLessThanOrEqual(smoky, VolumeRest.pictures + 1)
+
+        // A picture of an average is lost: the average starts over by itself, after a pause, and gets smooth again.
+        renderer.simulatedFrameFailure = { _ in true }
+        renderer.currentPacket = try packet(lights: [sun], eye: [3, 3, 5])
+        view.draw()
+        let until = Date().addingTimeInterval(20)
+        while renderer.volumeAverage.mayAverage(at: CACurrentMediaTime()), Date() < until { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(renderer.volumeAverage.mayAverage(at: CACurrentMediaTime()), "It pauses after a loss.")
+        XCTAssertEqual(renderer.volumeRest.count, 0)
+        renderer.simulatedFrameFailure = nil
+        _ = try await run()
+        XCTAssertEqual(renderer.volumeRest.count, VolumeRest.pictures)
 
         renderer.currentPacket = SceneEvaluator().evaluate(snapshot: .makeEmpty(), clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
         view.draw()

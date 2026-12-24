@@ -121,7 +121,7 @@ struct VolumeOpenness: @unchecked Sendable {
 public final class VolumeRest: @unchecked Sendable {
     static let pictures = 12
     private struct State {
-        var key = Data(), average: (any MTLTexture)?, sent = 0, count = 0, run = 0, grew = false, losses = 0
+        var key = Data(), average: (any MTLTexture)?, sent = 0, count = 0, run = 0, grew = false
 
         /// Pictures on their way belong to the run before, so they no longer count.
         mutating func restart() { (sent, count, run) = (0, 0, run + 1) }
@@ -135,8 +135,8 @@ public final class VolumeRest: @unchecked Sendable {
     var wantsMore: Bool { state.withLockUnchecked { $0.grew && $0.sent < Self.pictures } }
     /// Whether the picture since `start` is the first of a new average.
     var isFirst: Bool { state.withLockUnchecked { $0.sent == 1 } }
-    /// Whether to draw again after a lost picture. A chip that loses one after another is left alone.
-    var recovers: Bool { state.withLockUnchecked { (1...2).contains($0.losses) } }
+    /// Whether the picture since `start` added to the average.
+    var grew: Bool { state.withLockUnchecked { $0.grew } }
 
     func start() { state.withLockUnchecked { $0.grew = false } }
 
@@ -181,7 +181,6 @@ public final class VolumeRest: @unchecked Sendable {
 
     func done(_ run: Int, finished: Bool) {
         state.withLockUnchecked { state in
-            state.losses = finished ? 0 : state.losses + 1
             guard run == state.run else { return }
             if finished { state.count += 1 } else { state.restart() }
         }

@@ -91,6 +91,15 @@ public final class ViewportMTKView: MTKView {
         DispatchQueue.main.async { [weak self] in
             self?.editorState.handleMetalDeviceState(available: available, message: msg)
         }
+        // A frame may be drawing now, so tell the interface afterwards.
+        renderer.onTracingStopped = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.editorState.tracingStopped = self.renderer.tracingStopped
+                self.scheduleViewportDiagnostics()
+            }
+        }
+        editorState.onRetryTracing = { [weak self] in self?.renderer.retryTracing() }
         editorState.onRequestViewportRedraw = { [weak self] in
             self?.syncRendererFromState()
         }
@@ -156,6 +165,7 @@ public final class ViewportMTKView: MTKView {
     private func updateProgressivePathTraceTimer() {
         guard editorState.displayedShading == .pathTraced,
               renderer.isDeviceAvailable,
+              !renderer.tracingStopped,
               window != nil,
               MetalPathTracer.isSupported(device: renderer.device) else {
             stopProgressivePathTraceTimer()
@@ -182,6 +192,7 @@ public final class ViewportMTKView: MTKView {
                 guard !Task.isCancelled, let self else { break }
                 guard self.editorState.displayedShading == .pathTraced,
                       self.renderer.isDeviceAvailable,
+                      !self.renderer.tracingStopped,
                       self.window != nil else {
                     self.stopProgressivePathTraceTimer()
                     break
