@@ -71,4 +71,16 @@ final class SunSkyTests: XCTestCase {
         next.sunSky?.haze = 2
         XCTAssertThrowsError(try run(moved, .updateEnvironment(next)))
     }
+
+    /// Editing code keeps many copies of objects on background threads with small stacks.
+    func testLightSettingsDoNotMakeEveryObjectLarger() {
+        XCTAssertLessThanOrEqual(MemoryLayout<LightData>.size, MemoryLayout<MeshObjectData>.size)
+        var light = LightData(kind: .point), copy = light
+        copy.shaping.sourceRadius = 0.2
+        XCTAssertEqual(light.shaping, .standard)
+        light.shaping.sourceRadius = 0.2
+        XCTAssertEqual(light, copy)
+        copy.shaping = .standard
+        XCTAssertEqual(copy, LightData(kind: .point))
+    }
 }

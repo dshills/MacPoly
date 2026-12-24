@@ -68,7 +68,20 @@ public struct LightData: Sendable, Hashable, Codable {
     /// Optional finite attenuation range in meters for punctual lights.
     public var range: Double?
     public var castsShadows: Bool
-    public var shaping: LightShaping
+    /// Kept outside the light, because the editing code holds many temporary copies of objects on small stacks.
+    /// Nil is the standard shaping, so that equal lights are always stored alike.
+    private var shapingStore: Outside<LightShaping>?
+    public var shaping: LightShaping {
+        get { shapingStore?.value ?? .standard }
+        set { shapingStore = newValue == .standard ? nil : Outside(value: newValue) }
+    }
+
+    private final class Outside<Value: Sendable & Hashable>: Sendable, Hashable {
+        let value: Value
+        init(value: Value) { self.value = value }
+        static func == (a: Outside, b: Outside) -> Bool { a === b || a.value == b.value }
+        func hash(into hasher: inout Hasher) { hasher.combine(value) }
+    }
 
     public init(
         kind: LightKind = .directional,
