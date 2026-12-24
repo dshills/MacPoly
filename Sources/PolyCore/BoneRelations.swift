@@ -62,6 +62,17 @@ public extension BoneRelation.Kind {
         }
     }
 
+    /// What people read. Files, tools and scripts keep `title`.
+    var shownTitle: String {
+        switch self {
+        case .dampedTrack: return "Aim At"
+        case .limitRotation: return "Limit Turn"
+        case .copyRotation: return "Match Turn"
+        case .stretchTo: return "Stretch To"
+        case .splineIK: return "Bend Along a Curve"
+        }
+    }
+
     /// The scene object this relation cannot work without.
     var objectID: ObjectID? {
         switch self {
@@ -172,7 +183,7 @@ public extension SkeletonResource {
     internal func validateRelations() throws {
         guard let relations = rigAuthoring?.relations else { return }
         func refuse(_ relation: BoneRelation, _ reason: String) -> PolyCoreError {
-            .invalidOperation("“\(relation.name)” \(reason)")
+            .invalidOperation("“\(relation.shownName)” \(reason)")
         }
         guard !relations.isEmpty, relations.count <= BoneRelation.maximumPerRig,
               Set(relations.map(\.id)).count == relations.count else {
@@ -225,12 +236,17 @@ public extension DocumentSnapshot {
         for rig in skeletons.values {
             for relation in rig.relations {
                 if let id = relation.kind.curveID, curveSource(for: id) == nil {
-                    throw PolyCoreError.invalidOperation("“\(relation.name)” on “\(rig.name)” needs its curve object. Remove the constraint before deleting or converting the curve.")
+                    throw PolyCoreError.invalidOperation("“\(relation.shownName)” on “\(rig.name)” needs its curve object. Remove the constraint before deleting or converting the curve.")
                 }
                 if let id = relation.kind.objectID, objects[id] == nil {
-                    throw PolyCoreError.invalidOperation("“\(relation.name)” on “\(rig.name)” needs its target object. Remove the constraint before deleting the target.")
+                    throw PolyCoreError.invalidOperation("“\(relation.shownName)” on “\(rig.name)” needs its target object. Remove the constraint before deleting the target.")
                 }
             }
         }
     }
+}
+
+public extension BoneRelation {
+    /// The name to show. One that nobody changed reads as in the Add menu, while the project keeps the stored one.
+    var shownName: String { name == kind.title ? kind.shownTitle : name }
 }

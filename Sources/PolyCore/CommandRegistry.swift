@@ -767,7 +767,7 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         for (id, title, tooltip) in [
-            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas. Run again to stop."),
+            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas, or give them rules: Aim At (Damped Track), Match Turn (Copy Rotation), Limit Turn (Limit Rotation), Stretch To, Bend Along a Curve (Spline IK). Run again to stop."),
             ("rig.paintWeights", "Paint Weights", "Paint how strongly the selected mesh follows each bone. Run again to stop."),
             ("rig.human", "Add Human Rig", "Place a ready skeleton inside the selected body."),
             ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
