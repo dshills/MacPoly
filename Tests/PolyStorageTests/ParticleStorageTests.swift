@@ -32,6 +32,7 @@ final class ParticleStorageTests: XCTestCase {
         doc = try run(doc, .setParticles(settings: [ids[0]: emitter, ids[2]: ParticleEmitter(look: .collection(doc.rootCollectionID))]))
         let meshes = [MeshHandle.cube(), .cube()]
         let pieces = meshes.map { SceneObject(name: "Piece", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID)), physics: .init(startsAsleep: true)) }
+        doc.objects[ids[2]]?.physics = ObjectPhysics(mass: 2.0 / 3, bounce: 0.25)
         doc = try run(doc, .shatter(ShatterResult(original: ids[2], pieces: pieces, meshes: meshes,
                                                   group: .init(original: ids[2], bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 1.0 / 3)]))))
         return (doc, ids, force.id)
@@ -49,6 +50,7 @@ final class ParticleStorageTests: XCTestCase {
         XCTAssertEqual(opened.objects[force]?.forceField, doc.objects[force]?.forceField)
         XCTAssertEqual(opened.shatterGroups, doc.shatterGroups)
         XCTAssertEqual(opened.shatterGroups.count, 1)
+        XCTAssertEqual(opened.shatterGroups[0].before?.physics?.mass, 2.0 / 3)
         // Sets have no order, but files do.
         let again = try PackageWriter().write(snapshot: opened, to: root.appendingPathComponent("Again.macpoly")).manifest
         XCTAssertEqual(again.inventory, manifest.inventory)

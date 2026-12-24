@@ -158,21 +158,32 @@ extension RigidWorld {
         let members = lump.members, count = members.count
         var place = [Int: Int](minimumCapacity: count)
         for (k, i) in members.enumerated() { place[i] = k }
-        // The change of motion that all of them share.
-        var push = SIMD3<Double>.zero, turn = SIMD3<Double>.zero
-        for i in members {
-            push += loads.push[i]
-            turn += loads.turn[i] + simd_cross(starts[i].position - lump.center, loads.push[i])
-        }
-        let whole = simd_double3x3(lump.properties.axes)
-        let speed = push / lump.mass, spin = whole * ((whole.transpose * turn) / (lump.properties.inertia * lump.mass))
-        // What the bonds have to give each piece, so that it takes part in that motion: along, then about its middle.
+        // What the bonds have to give each piece, so that it takes part in the motion of the lump: along, then about its
+        // middle. First what the spin asks for, less what the piece got itself.
         var wanted = [SIMD3<Double>](repeating: .zero, count: 2 * count)
+        let parts = members.map { i -> (mass: Double, arm: SIMD3<Double>, inertia: simd_double3x3) in
+            let m = 1 / properties[i].inverseMass, frame = simd_double3x3(starts[i].rotation * properties[i].axes)
+            return (m, starts[i].position - lump.center, frame * simd_double3x3(diagonal: properties[i].inertia * m) * frame.transpose)
+        }
         for (k, i) in members.enumerated() {
-            let m = 1 / properties[i].inverseMass, r = starts[i].position - lump.center
-            let frame = simd_double3x3(starts[i].rotation * properties[i].axes)
-            wanted[k] = m * (speed + simd_cross(spin, r) + simd_cross(lump.spin, simd_cross(lump.spin, r)) * dt) - loads.push[i]
-            wanted[count + k] = frame * (properties[i].inertia * m * (frame.transpose * spin)) - loads.turn[i]
+            let (m, r, inertia) = parts[k]
+            wanted[k] = simd_cross(lump.spin, simd_cross(lump.spin, r)) * (m * dt) - loads.push[i]
+            wanted[count + k] = simd_cross(lump.spin, inertia * lump.spin) * dt - loads.turn[i]
+        }
+        // Then the change of motion that all of them share. Bonds only pass things on, so nothing may be left over in sum:
+        // there would be no solution, and the search for it would run away. The second pass takes away what rounding left.
+        let whole = simd_double3x3(lump.properties.axes)
+        for _ in 0..<2 {
+            var push = SIMD3<Double>.zero, turn = SIMD3<Double>.zero
+            for k in 0..<count {
+                push += wanted[k]
+                turn += wanted[count + k] + simd_cross(parts[k].arm, wanted[k])
+            }
+            let speed = push / lump.mass, spin = whole * ((whole.transpose * turn) / (lump.properties.inertia * lump.mass))
+            for k in 0..<count {
+                wanted[k] -= parts[k].mass * (speed + simd_cross(spin, parts[k].arm))
+                wanted[count + k] -= parts[k].inertia * spin
+            }
         }
 
         struct Link { var a: Int, b: Int, armA: SIMD3<Double>, armB: SIMD3<Double>, stiffness: Double, bending: Double }

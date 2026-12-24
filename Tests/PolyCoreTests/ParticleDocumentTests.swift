@@ -76,6 +76,27 @@ final class ParticleDocumentTests: XCTestCase {
         refuses(.setShatterStrength(group: UUID(), strength: 1), doc, "no longer")
     }
 
+    func testAShatteredGroupRemembersThePhysicsOfTheOriginal() throws {
+        XCTAssertEqual(try shattered().0.shatterGroups[0].before, ShatterGroup.Before(physics: nil))
+        let (doc, ids) = try boxes(["Vase"]), meshes = [MeshHandle.cube(), .cube()]
+        for physics in [ObjectPhysics(mass: 7, velocity: [1, 2, 3]), ObjectPhysics(kind: .obstacle, isEnabled: false, shape: .mesh)] {
+            var doc = doc
+            doc.objects[ids[0]]?.physics = physics
+            let pieces = meshes.map { SceneObject(name: "Piece", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID)), physics: .init()) }
+            let group = ShatterGroup(original: ids[0], bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 1)])
+            doc = try apply(.shatter(.init(original: ids[0], pieces: pieces, meshes: meshes, group: group)), doc).snapshot
+            XCTAssertEqual(doc.objects[ids[0]]?.physics?.isEnabled, false)
+            XCTAssertEqual(doc.shatterGroups[0].before?.physics, physics)
+            var broken = doc
+            broken.shatterGroups[0].before?.physics?.mass = .nan
+            XCTAssertThrowsError(try broken.validateEffects()) { XCTAssertTrue($0.localizedDescription.contains("Mass"), $0.localizedDescription) }
+        }
+        // Files from before this was noted still open.
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(try shattered().0.shatterGroups[0])) as? [String: Any])
+        XCTAssertNotNil(fields.removeValue(forKey: "before"))
+        XCTAssertNil(try JSONDecoder().decode(ShatterGroup.self, from: JSONSerialization.data(withJSONObject: fields)).before)
+    }
+
     func testBondsFollowCopiesAndDeletions() throws {
         let (doc, original, pieces, _) = try shattered()
         let copied = try apply(.duplicateObjects(objectIDs: pieces, linked: false, offset: .zero), doc)

@@ -341,6 +341,17 @@ final class ShatterTests: XCTestCase {
         for (a, b) in zip(near.sorted(), far.sorted()) { XCTAssertEqual(a, b, accuracy: a * 1e-3) }
     }
 
+    func testThereIsOneDefaultStrength() throws {
+        XCTAssertEqual(ShatterSettings().strength, ShatterGroup.defaultStrength)
+        XCTAssertEqual(ShatterGroup(original: ObjectID(), bonds: []).strength, ShatterGroup.defaultStrength)
+        XCTAssertTrue(ShatterGroup.strengthRange.contains(ShatterGroup.defaultStrength))
+        // A file without a strength is refused, not given one in silence.
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ShatterGroup(original: ObjectID(), bonds: []))) as? [String: Any])
+        XCTAssertNoThrow(try JSONDecoder().decode(ShatterGroup.self, from: JSONSerialization.data(withJSONObject: fields)))
+        fields["strength"] = nil
+        XCTAssertThrowsError(try JSONDecoder().decode(ShatterGroup.self, from: JSONSerialization.data(withJSONObject: fields)))
+    }
+
     func testRefusalsLeaveTheDocumentAlone() throws {
         var scene = Scene()
         let sheet = scene.add(.plane()), locked = scene.add(.cube(), locked: true), box = scene.add(.cube()), before = scene.doc.semanticHash()

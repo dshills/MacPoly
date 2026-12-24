@@ -243,9 +243,9 @@ final class PhysicsForceTests: XCTestCase {
 
     /// A shattered block with its middle at `height`.
     private func block(_ size: SIMD3<Double> = [1, 1, 1], pieces: Int = 24, height: Double, strength: Double = 10_000, end: Int, isWaiting: Bool = true,
-                       mesh: MeshHandle? = nil) throws -> (Scene, [ObjectID]) {
+                       mesh: MeshHandle? = nil, seed: UInt64 = 1) throws -> (Scene, [ObjectID]) {
         var scene = Scene(.init(endFrame: end))
-        let id = scene.add(mesh ?? .cube(size: size), at: at(0, height, 0)), result = try Shatter.result(scene.doc, object: id, settings: .init(pieces: pieces, strength: strength))
+        let id = scene.add(mesh ?? .cube(size: size), at: at(0, height, 0)), result = try Shatter.result(scene.doc, object: id, settings: .init(pieces: pieces, seed: seed, strength: strength))
         scene.doc = try DocumentReducer.apply(command: .shatter(result), to: scene.doc, selection: SelectionState()).get().snapshot
         if !isWaiting { for piece in result.pieces { scene.doc.objects[piece.id]?.physics?.startsAsleep = false } }
         return (scene, result.pieces.map(\.id))
@@ -300,10 +300,56 @@ final class PhysicsForceTests: XCTestCase {
         XCTAssertEqual(one.inputs, two.inputs)
     }
 
+    func testABlowAtTheEndOfAStepIsNotLost() throws {
+        // At 12 m/s and 192 steps a second the ball ends its eighth step exactly at the block, which still sleeps then.
+        for speed in [11.0, 12, 13] {
+            var (scene, ids) = try block(pieces: 30, height: 0.5, strength: 50_000, end: 48)
+            scene.add(.uvSphere(radius: 0.2, segments: 16, rings: 10), .init(mass: 60, velocity: [speed, 0, 0]), at: at(-1.2, 0.6, 0))
+            XCTAssertGreaterThan(try distortion(PhysicsRun.bake(scene.doc), ids, 48), 0.05, "\(speed)")
+        }
+    }
+
     func testATallColumnStandsUnderItsOwnWeight() throws {
-        // 40 kPa at its foot, four times the strength of the bonds, but it only presses.
-        let (scene, ids) = try block([0.6, 4, 0.6], pieces: 30, height: 2, end: 36, isWaiting: false)
-        XCTAssertLessThan(try distortion(PhysicsRun.bake(scene.doc), ids, 36), 0.02)
+        // Four metres press on the foot with 40 kPa.
+        for seed in 1...3 {
+            let (scene, ids) = try block([0.6, 4, 0.6], pieces: 30, height: 2, strength: ShatterGroup.defaultStrength, end: 36, isWaiting: false, seed: UInt64(seed))
+            XCTAssertLessThan(try distortion(PhysicsRun.bake(scene.doc), ids, 36), 0.02, "\(seed)")
+        }
+    }
+
+    func testBondsCarryTheWeightAboveThem() throws {
+        let (scene, _) = try block([0.6, 4, 0.6], pieces: 30, height: 2, strength: 1e9, end: 36, isWaiting: false)
+        for rate in [96.0, 192, 384] {
+            let runner = try PhysicsRunner(PhysicsSetup(scene.doc, sourceClipID: nil))
+            var bodies = runner.solids.map {
+                PhysicsBody(object: $0.id, collider: $0.collider, inverseMass: 1 / $0.settings.mass, friction: 0.5, bounce: 0, linearDamping: 0, angularDamping: 0, groups: 1, startsAsleep: false)
+            }
+            bodies.append(PhysicsBody(object: nil, collider: PhysicsColliders.ground(height: 0), inverseMass: 0, friction: 0.5, bounce: 0, linearDamping: 0, angularDamping: 0, groups: .max, startsAsleep: false))
+            var world = try RigidWorld(bodies: bodies, states: runner.states, joints: runner.joints, gravity: [0, -9.81, 0], wind: .zero, iterations: 8)
+            // Pieces above these heights do not reach the ground, so the bonds across carry everything.
+            var carried = [1.0: 0.0, 2: 0, 3: 0], weight = carried, area = carried, worst = carried
+            let steps = Int(rate / 4)
+            for step in 0..<steps {
+                try world.step(1 / rate)
+                guard step >= steps / 2 else { continue }
+                func isAbove(_ body: Int, _ level: Double) -> Bool { world.states[body].pose.position.y > level }
+                for level in carried.keys {
+                    for (index, body) in world.bodies.enumerated() where body.inverseMass > 0 && isAbove(index, level) { weight[level]! += 9.81 / body.inverseMass }
+                    var across = 0.0
+                    for joint in world.joints where isAbove(joint.first, level) != isAbove(joint.second!, level) {
+                        carried[level]! += joint.reaction.y * rate * (isAbove(joint.second!, level) ? 1 : -1)
+                        across += joint.bond!
+                        worst[level]! = max(worst[level]!, joint.load(world.states) * rate / joint.bond!)
+                    }
+                    area[level] = across
+                }
+            }
+            let count = Double(steps - steps / 2)
+            for level in carried.keys {
+                XCTAssertEqual(carried[level]! / weight[level]!, 1, accuracy: 0.02, "\(rate) \(level)")
+                XCTAssertLessThan(worst[level]!, 5 * weight[level]! / count / area[level]!, "\(rate) \(level)")
+            }
+        }
     }
 
     func testBreakingThrowsNothingAround() throws {

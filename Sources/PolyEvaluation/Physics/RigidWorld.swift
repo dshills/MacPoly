@@ -92,6 +92,8 @@ struct RigidWorld: Sendable {
     private(set) var lumpOf = [Int]()
     /// Whether there were bonds at first.
     private(set) var hasPieces = false
+    /// Bodies that a contact pushed in the last step. Only kept while there are bonds.
+    var pushed = [Int]()
     /// Forces of fields, one for each body. Empty without fields.
     private(set) var forces = [RigidForce]()
     /// What each body felt when it last moved, and bodies that wait for something to touch them.
@@ -377,14 +379,32 @@ struct RigidWorld: Sendable {
     /// Solves a step again without the bonds that broke in it, so that what is hit gives way at once.
     private mutating func solveBreaking(_ dt: Double) {
         for round in 1...Self.breakingRounds {
-            let before = (current, pairs, joints, lastSmallStep)
+            var before = (current, pairs, joints, lastSmallStep)
             solve(dt)
+            // A blow can come at the very end of a step, before anything seemed to touch. What slept through it stood
+            // like a wall, so it wakes and gets the blow itself.
+            let struck = struckAsleep()
+            if !struck.isEmpty {
+                (current, pairs, joints, lastSmallStep) = before
+                for index in struck {
+                    current[index].isAsleep = false
+                    stillTime[index] = 0
+                }
+                before.0 = current
+                solve(dt)
+            }
             guard round < Self.breakingRounds else { return }
             let broken = Set(joints.indices.filter { joints[$0].bond != nil && isOverloaded(joints[$0], dt) })
             guard !broken.isEmpty else { return }
             (current, pairs, joints, lastSmallStep) = before
             breakJoints(dt, broken)
         }
+    }
+
+    /// Sleeping bodies that something pushed in the last solution, each with everything it is bonded to.
+    private func struckAsleep() -> [Int] {
+        let lumps = Set(pushed.lazy.filter { properties[$0].inverseMass > 0 && current[$0].isAsleep }.map { lumpOf[$0] })
+        return lumps.isEmpty ? [] : current.indices.filter { current[$0].isAsleep && properties[$0].inverseMass > 0 && lumps.contains(lumpOf[$0]) }
     }
 
     private func isOverloaded(_ joint: RigidJointState, _ dt: Double) -> Bool {
