@@ -393,6 +393,7 @@ export interface MeshPaintColorsFields {
   wholeFaces?: boolean;
   mirror?: boolean;
   faces?: readonly number[];
+  paletteColor?: string;
 }
 
 /** What mesh.paintColors returns. */
@@ -951,6 +952,31 @@ export interface MaterialTextureFields {
 export interface MaterialClearTextureFields {
   materialID: string;
   channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
+}
+
+/** What palette.get returns. */
+export interface PaletteGetResult {
+  hasPalette: boolean;
+  look?: string;
+  looks: string[];
+  colors: Json[];
+  paintedObjects?: string[];
+}
+
+/** The fields of palette.edit. */
+export interface PaletteEditFields {
+  collect?: boolean;
+  swatches?: Json[];
+  looks?: Json[];
+  look?: string;
+  links?: Json[];
+  fills?: Json[];
+  remove?: boolean;
+}
+
+/** What palette.edit returns. */
+export interface PaletteEditResult {
+  notes: string[];
 }
 
 /** The fields of textures.combine. */
@@ -1718,7 +1744,7 @@ export class Commands extends Session {
     await this.command("mesh.removeLayer", fields);
   }
 
-  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color. */
   async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
     return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
   }
@@ -1966,6 +1992,16 @@ export class Commands extends Session {
   /** Removes a texture from a material. */
   async materialClearTexture(fields: MaterialClearTextureFields): Promise<void> {
     await this.command("material.clearTexture", fields);
+  }
+
+  /** Reads the palette of the project: its colors, its looks and what follows them. */
+  async paletteGet(): Promise<PaletteGetResult> {
+    return (await this.command("palette.get")) as unknown as PaletteGetResult;
+  }
+
+  /** Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away. */
+  async paletteEdit(fields: PaletteEditFields = {}): Promise<PaletteEditResult> {
+    return (await this.command("palette.edit", fields)) as unknown as PaletteEditResult;
   }
 
   /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */

@@ -114,7 +114,7 @@ final class LayerCarryTests: XCTestCase {
         try check(try mesh.applySolidify(thickness: 0.2, offset: 0, createRim: true, within: some).get().mesh, "thickness in one place")
     }
 
-    /// The sides of a gutter that gets narrow cross over at that end when they are thick, so its floor is split in two.
+    /// The sides of a gutter that gets narrow cross over at that end when they are thick, so its floor crosses over too.
     func testThicknessThatFoldsAFace() throws {
         let positions: [SIMD3<Double>] = [[-1, 1, 0], [-0.05, 0, 0], [0.05, 0, 0], [1, 1, 0], [-1, 1, 1], [-0.5, 0, 1], [0.5, 0, 1], [1, 1, 1]]
         let mesh = try painted(positions, [[0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3]], slots: [1, 2, 3])
@@ -135,7 +135,8 @@ final class LayerCarryTests: XCTestCase {
                     origin[SIMD3<Double>(pgVec3d: vertex.position)] = positions.min { simd_distance($0, start) < simd_distance($1, start) }
                 }
             }
-            try check(folded, faces: faces + 1, "folded, \(name)") { origin[$0] ?? $0 }
+            // The floor and the end face below it are split.
+            try check(folded, faces: faces + 2, "folded, \(name)") { origin[$0] ?? $0 }
         }
     }
 

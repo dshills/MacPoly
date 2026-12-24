@@ -104,7 +104,7 @@ class Tools:
         """Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs.
 
         object: Mesh object name or UUID.
-        values: Input ID or name to value. Null returns to the default.
+        values: Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
         """
         return self._run('geo_nodes_set_inputs', {"object": object, "values": values})
 
@@ -1175,7 +1175,7 @@ class Tools:
         """
         return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
 
-    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
@@ -1185,12 +1185,13 @@ class Tools:
         hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
         mirror: For stroke: paint the other side too, across the object's X axis (default false).
         mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
+        palette_color: Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
         points: For stroke: 1 to 4096 points in meters, in order.
         radius: For stroke: brush radius in meters.
         strength: For stroke: 0 to 1 (default 1).
         whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
         """
-        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -1297,7 +1298,7 @@ class Tools:
         return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
 
     def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
-        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 
         colors: Swatches to change.
         objects: Mesh objects to move to the palette. Leave out to only change colors.
@@ -1497,6 +1498,19 @@ class Tools:
         weight: assign: from 0 to 1 (default 1). 0 takes vertices out.
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
+
+    def project_palette(self, *, collect: bool | None = None, colors: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, links: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, looks: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> Any:
+        """Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+
+        collect: Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+        colors: Colors to add or change.
+        fills: Meshes or faces to paint with a palette color, on their points.
+        links: Materials that follow a color. They take its color, roughness and metal.
+        look: The look that the project shows from now on.
+        looks: Looks to add or change. They are handled before the colors.
+        remove: Remove the whole palette. Everything keeps the colors it has.
+        """
+        return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
 
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.

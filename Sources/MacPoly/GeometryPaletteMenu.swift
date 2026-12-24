@@ -24,7 +24,8 @@ struct GeometryPaletteMenu: View {
                     Button("Stop Following") { stop() }
                 }
             } label: {
-                if let name { Label(name, systemImage: "paintpalette.fill").font(.system(size: 11)).lineLimit(1) } else { Image(systemName: "paintpalette") }
+                // The panel has no room for the name of the color. The tooltip and the menu tell it.
+                Image(systemName: name == nil ? "paintpalette" : "paintpalette.fill").foregroundStyle(name == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help(name.map { "\(input.name) follows ‘\($0)’ in the palette" } ?? "Let \(input.name) follow a color of the palette")

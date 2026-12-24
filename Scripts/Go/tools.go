@@ -159,7 +159,7 @@ func (t Tools) GeoNodesEditGraph(settings GeoNodesEditGraphTool) (*ToolReply, er
 type GeoNodesSetInputsTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Input ID or name to value. Null returns to the default.
+	// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
 	Values map[string]any `json:"values"`
 }
 
@@ -2331,6 +2331,8 @@ type MeshPaintColorsTool struct {
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
 	Mode *string `json:"mode,omitempty"`
+	// Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
+	PaletteColor *string `json:"paletteColor,omitempty"`
 	// For stroke: 1 to 4096 points in meters, in order.
 	Points []Vector `json:"points,omitempty"`
 	// For stroke: brush radius in meters.
@@ -2585,7 +2587,7 @@ type GameAssetPaletteTool struct {
 	Palette *string `json:"palette,omitempty"`
 }
 
-// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 func (t Tools) GameAssetPalette(settings GameAssetPaletteTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_palette", settings)
 }
@@ -2941,6 +2943,89 @@ type GroupEditTool struct {
 // GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
+}
+
+// ProjectPaletteColorsLooks is one part of ProjectPaletteColorsLooks.
+type ProjectPaletteColorsLooks struct {
+	// Name of the look.
+	Look string `json:"look"`
+	// Color such as #6b4a2f.
+	Color *string `json:"color,omitempty"`
+	// 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteColors is one part of ProjectPaletteColors.
+type ProjectPaletteColors struct {
+	// Name of the color, such as Roof. A new name adds a color.
+	Name string `json:"name"`
+	// Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.
+	Color *string `json:"color,omitempty"`
+	// What this color is in single looks.
+	Looks []ProjectPaletteColorsLooks `json:"looks,omitempty"`
+	// 0 to 1, for materials. Default 0.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Take this color away. What followed it keeps its present color.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+	// 0 to 1, for materials. Default 0.8.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteFills is one part of ProjectPaletteFills.
+type ProjectPaletteFills struct {
+	// Name of the palette color.
+	Color string `json:"color"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Only these face IDs. Default the whole mesh.
+	Faces []int `json:"faces,omitempty"`
+}
+
+// ProjectPaletteLinks is one part of ProjectPaletteLinks.
+type ProjectPaletteLinks struct {
+	// Material name or UUID.
+	Material string `json:"material"`
+	// Name of the palette color to follow. Leave out to let the material go.
+	Color *string `json:"color,omitempty"`
+}
+
+// ProjectPaletteLooks is one part of ProjectPaletteLooks.
+type ProjectPaletteLooks struct {
+	// Name of the look. A new name adds a look.
+	Name string `json:"name"`
+	// For a new look: the look to start from. Default the one that shows.
+	Like *string `json:"like,omitempty"`
+	// Take this look away.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+}
+
+// ProjectPaletteTool holds the settings of Tools.ProjectPalette.
+type ProjectPaletteTool struct {
+	// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+	Collect *bool `json:"collect,omitempty"`
+	// Colors to add or change.
+	Colors []ProjectPaletteColors `json:"colors,omitempty"`
+	// Meshes or faces to paint with a palette color, on their points.
+	Fills []ProjectPaletteFills `json:"fills,omitempty"`
+	// Materials that follow a color. They take its color, roughness and metal.
+	Links []ProjectPaletteLinks `json:"links,omitempty"`
+	// The look that the project shows from now on.
+	Look *string `json:"look,omitempty"`
+	// Looks to add or change. They are handled before the colors.
+	Looks []ProjectPaletteLooks `json:"looks,omitempty"`
+	// Remove the whole palette. Everything keeps the colors it has.
+	Remove *bool `json:"remove,omitempty"`
+}
+
+// ProjectPalette: Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+func (t Tools) ProjectPalette(settings ProjectPaletteTool) (*ToolReply, error) {
+	return t.scene.Tool("project_palette", settings)
 }
 
 // MeshBudgetTool holds the settings of Tools.MeshBudget.

@@ -111,7 +111,8 @@ public extension DocumentSnapshot {
                 guard let material = materials[slot], next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
                 // White under paint only lets the paint show.
                 let c = material.baseColorFactor
-                if c.x == 1, c.y == 1, c.z == 1, meshes[data.meshID]?.renderColorLayerID != nil { continue }
+                let isPainted = meshes[data.meshID]?.renderColorLayerID != nil || data.geometryGraph?.inputs.contains { $0.kind == .color } == true
+                if c.x == 1, c.y == 1, c.z == 1, isPainted { continue }
                 if !next.join(material, owner: object.name), !left.contains(material.name) { left.append(material.name) }
             }
         }

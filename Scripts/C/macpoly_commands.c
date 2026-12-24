@@ -441,6 +441,7 @@ mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_pa
     if (fields.whole_faces.set) mp_put_bool(&w, "wholeFaces", fields.whole_faces.value);
     if (fields.mirror.set) mp_put_bool(&w, "mirror", fields.mirror.value);
     mp_put_integers(&w, "faces", fields.faces, false);
+    mp_put_text(&w, "paletteColor", fields.palette_color, false);
     const mp_json *reply = mp_command(scene, "mesh.paintColors", mp_end(&w));
     if (!reply) return result;
     result.corners = (long)mp_value(mp_get(reply, "corners"));
@@ -1082,6 +1083,37 @@ void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fi
     mp_put_text(&w, "materialID", fields.material_id, true);
     mp_put_text(&w, "channel", fields.channel, true);
     mp_command(scene, "material.clearTexture", mp_end(&w));
+}
+
+mp_palette_get_result mp_cmd_palette_get(mp_scene *scene) {
+    mp_palette_get_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    const mp_json *reply = mp_command(scene, "palette.get", mp_end(&w));
+    if (!reply) return result;
+    result.has_palette = mp_get(reply, "hasPalette") && mp_get(reply, "hasPalette")->flag;
+    result.look = mp_text(mp_get(reply, "look"));
+    result.looks = mp_take_texts(scene, mp_get(reply, "looks"));
+    result.colors = mp_get(reply, "colors");
+    result.painted_objects = mp_take_texts(scene, mp_get(reply, "paintedObjects"));
+    return result;
+}
+
+mp_palette_edit_result mp_cmd_palette_edit(mp_scene *scene, mp_palette_edit_fields fields) {
+    mp_palette_edit_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    if (fields.collect.set) mp_put_bool(&w, "collect", fields.collect.value);
+    mp_put_json(&w, "swatches", fields.swatches);
+    mp_put_json(&w, "looks", fields.looks);
+    mp_put_text(&w, "look", fields.look, false);
+    mp_put_json(&w, "links", fields.links);
+    mp_put_json(&w, "fills", fields.fills);
+    if (fields.remove.set) mp_put_bool(&w, "remove", fields.remove.value);
+    const mp_json *reply = mp_command(scene, "palette.edit", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
 }
 
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields) {

@@ -315,12 +315,15 @@
                   "type" : "array"
                 },
                 {
+                  "type" : "string"
+                },
+                {
                   "type" : "null"
                 }
               ],
-              "description" : "Number, boolean, [x,y,z] or [r,g,b,a]."
+              "description" : "Number, boolean, [x,y,z], [r,g,b,a], or the name of a palette color or object."
             },
-            "description" : "Input ID or name to value. Null returns to the default.",
+            "description" : "Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.",
             "type" : "object"
           }
         },
@@ -6648,168 +6651,6 @@
     },
     {
       "changes" : true,
-      "name" : "project_palette",
-      "settings" : {
-        "properties" : {
-          "collect" : {
-            "description" : "Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.",
-            "type" : "boolean"
-          },
-          "colors" : {
-            "description" : "Colors to add or change.",
-            "items" : {
-              "properties" : {
-                "color" : {
-                  "description" : "Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.",
-                  "type" : "string"
-                },
-                "looks" : {
-                  "description" : "What this color is in single looks.",
-                  "items" : {
-                    "properties" : {
-                      "color" : {
-                        "description" : "Color such as #6b4a2f.",
-                        "type" : "string"
-                      },
-                      "look" : {
-                        "description" : "Name of the look.",
-                        "type" : "string"
-                      },
-                      "metallic" : {
-                        "description" : "0 to 1.",
-                        "type" : "number"
-                      },
-                      "roughness" : {
-                        "description" : "0 to 1.",
-                        "type" : "number"
-                      }
-                    },
-                    "required" : [
-                      "look"
-                    ],
-                    "type" : "object"
-                  },
-                  "type" : "array"
-                },
-                "metallic" : {
-                  "description" : "0 to 1, for materials. Default 0.",
-                  "type" : "number"
-                },
-                "name" : {
-                  "description" : "Name of the color, such as Roof. A new name adds a color.",
-                  "type" : "string"
-                },
-                "remove" : {
-                  "description" : "Take this color away. What followed it keeps its present color.",
-                  "type" : "boolean"
-                },
-                "rename" : {
-                  "description" : "A new name.",
-                  "type" : "string"
-                },
-                "roughness" : {
-                  "description" : "0 to 1, for materials. Default 0.8.",
-                  "type" : "number"
-                }
-              },
-              "required" : [
-                "name"
-              ],
-              "type" : "object"
-            },
-            "type" : "array"
-          },
-          "fills" : {
-            "description" : "Meshes or faces to paint with a palette color, on their points.",
-            "items" : {
-              "properties" : {
-                "color" : {
-                  "description" : "Name of the palette color.",
-                  "type" : "string"
-                },
-                "faces" : {
-                  "description" : "Only these face IDs. Default the whole mesh.",
-                  "items" : {
-                    "type" : "integer"
-                  },
-                  "type" : "array"
-                },
-                "object" : {
-                  "description" : "Mesh object name or UUID.",
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "object",
-                "color"
-              ],
-              "type" : "object"
-            },
-            "type" : "array"
-          },
-          "links" : {
-            "description" : "Materials that follow a color. They take its color, roughness and metal.",
-            "items" : {
-              "properties" : {
-                "color" : {
-                  "description" : "Name of the palette color to follow. Leave out to let the material go.",
-                  "type" : "string"
-                },
-                "material" : {
-                  "description" : "Material name or UUID.",
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "material"
-              ],
-              "type" : "object"
-            },
-            "type" : "array"
-          },
-          "look" : {
-            "description" : "The look that the project shows from now on.",
-            "type" : "string"
-          },
-          "looks" : {
-            "description" : "Looks to add or change. They are handled before the colors.",
-            "items" : {
-              "properties" : {
-                "like" : {
-                  "description" : "For a new look: the look to start from. Default the one that shows.",
-                  "type" : "string"
-                },
-                "name" : {
-                  "description" : "Name of the look. A new name adds a look.",
-                  "type" : "string"
-                },
-                "remove" : {
-                  "description" : "Take this look away.",
-                  "type" : "boolean"
-                },
-                "rename" : {
-                  "description" : "A new name.",
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "name"
-              ],
-              "type" : "object"
-            },
-            "type" : "array"
-          },
-          "remove" : {
-            "description" : "Remove the whole palette. Everything keeps the colors it has.",
-            "type" : "boolean"
-          }
-        },
-        "type" : "object"
-      },
-      "summary" : "Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name."
-    },
-    {
-      "changes" : true,
       "name" : "mesh_bevel",
       "settings" : {
         "properties" : {
@@ -7653,6 +7494,168 @@
         "type" : "object"
       },
       "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
+    },
+    {
+      "changes" : true,
+      "name" : "project_palette",
+      "settings" : {
+        "properties" : {
+          "collect" : {
+            "description" : "Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.",
+            "type" : "boolean"
+          },
+          "colors" : {
+            "description" : "Colors to add or change.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.",
+                  "type" : "string"
+                },
+                "looks" : {
+                  "description" : "What this color is in single looks.",
+                  "items" : {
+                    "properties" : {
+                      "color" : {
+                        "description" : "Color such as #6b4a2f.",
+                        "type" : "string"
+                      },
+                      "look" : {
+                        "description" : "Name of the look.",
+                        "type" : "string"
+                      },
+                      "metallic" : {
+                        "description" : "0 to 1.",
+                        "type" : "number"
+                      },
+                      "roughness" : {
+                        "description" : "0 to 1.",
+                        "type" : "number"
+                      }
+                    },
+                    "required" : [
+                      "look"
+                    ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                },
+                "metallic" : {
+                  "description" : "0 to 1, for materials. Default 0.",
+                  "type" : "number"
+                },
+                "name" : {
+                  "description" : "Name of the color, such as Roof. A new name adds a color.",
+                  "type" : "string"
+                },
+                "remove" : {
+                  "description" : "Take this color away. What followed it keeps its present color.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "A new name.",
+                  "type" : "string"
+                },
+                "roughness" : {
+                  "description" : "0 to 1, for materials. Default 0.8.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "fills" : {
+            "description" : "Meshes or faces to paint with a palette color, on their points.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Name of the palette color.",
+                  "type" : "string"
+                },
+                "faces" : {
+                  "description" : "Only these face IDs. Default the whole mesh.",
+                  "items" : {
+                    "type" : "integer"
+                  },
+                  "type" : "array"
+                },
+                "object" : {
+                  "description" : "Mesh object name or UUID.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "object",
+                "color"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "description" : "Materials that follow a color. They take its color, roughness and metal.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Name of the palette color to follow. Leave out to let the material go.",
+                  "type" : "string"
+                },
+                "material" : {
+                  "description" : "Material name or UUID.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "material"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "description" : "The look that the project shows from now on.",
+            "type" : "string"
+          },
+          "looks" : {
+            "description" : "Looks to add or change. They are handled before the colors.",
+            "items" : {
+              "properties" : {
+                "like" : {
+                  "description" : "For a new look: the look to start from. Default the one that shows.",
+                  "type" : "string"
+                },
+                "name" : {
+                  "description" : "Name of the look. A new name adds a look.",
+                  "type" : "string"
+                },
+                "remove" : {
+                  "description" : "Take this look away.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "A new name.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "description" : "Remove the whole palette. Everything keeps the colors it has.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name."
     },
     {
       "changes" : true,
