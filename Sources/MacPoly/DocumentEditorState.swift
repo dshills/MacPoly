@@ -77,6 +77,7 @@ public enum ModalToolSession: Sendable, Equatable {
     case vertexSlide(factor: Double, neighbor: Int, count: Int)
     /// `field` counts through the values that dragging and typing change.
     case tool(MeshTool, values: MeshToolValues, field: Int)
+    case budget(TriangleBudgetSession)
 
     public var title: String {
         switch self {
@@ -89,6 +90,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .slide: return "Edge Slide"
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
+        case .budget: return "Triangle Budget"
         }
     }
 
@@ -159,6 +161,7 @@ public final class DocumentEditorState {
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
+    @ObservationIgnored var budgetJob: Task<Void, Never>?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -222,7 +225,17 @@ public final class DocumentEditorState {
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
     /// Nothing is drawn over the work while an agent builds and the person watches.
-    var shownOverlays: OverlayOptions { agent?.isQuiet == true ? .none : overlayOptions }
+    var shownOverlays: OverlayOptions {
+        if agent?.isQuiet == true { return .none }
+        guard case .budget(let session) = modalSession else { return overlayOptions }
+        // The shape is what counts here, so bones and handles make room for the triangles.
+        var options = overlayOptions
+        options.showIcons = false
+        options.showOutlines = false
+        options.showGizmos = false
+        options.showWireframeOverlay = session.showsTriangles
+        return options
+    }
     public var snapSettings: SnapSettings = SnapSettings() {
         didSet { if oldValue != snapSettings { preferences.snapSettings = snapSettings } }
     }
@@ -692,7 +705,7 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -2740,6 +2753,7 @@ public final class DocumentEditorState {
     public func commitModalSession() -> Bool {
         if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
+        if holdsTriangleBudget() { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
@@ -2789,6 +2803,7 @@ public final class DocumentEditorState {
             return
         }
         guard modalSession != nil || history.hasActivePreview else { return }
+        budgetJob?.cancel()
         resetEditInput()
         modalSession = nil
         lastAction.preview = nil
@@ -3611,28 +3626,6 @@ public final class DocumentEditorState {
         }
     }
 
-    public func applyDecimateQEM(targetRatio: Double, preserveBoundaries: Bool = true) {
-        guard !hasActivePreview else {
-            reportTransientError("Apply or cancel the active preview first.")
-            return
-        }
-        guard let activeID = selection.activeObjectID,
-              let obj = snapshot.objects[activeID],
-              case .mesh(let mData) = obj.kind,
-              let mesh = snapshot.meshes[mData.meshID] else {
-            reportTransientError("Select a mesh object to decimate.")
-            return
-        }
-        switch mesh.decimateQEM(targetRatio: targetRatio, preserveBoundaries: preserveBoundaries) {
-        case .success(let resultMesh):
-            if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "QEM Decimate")) {
-                statusBannerMessage = "Decimate complete (\(resultMesh.faceCount) faces)."
-            }
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-        }
-    }
-
     public func bakeHighToLowAndAssign(
         highPolyObjectID: ObjectID,
         mapType: BakeMapType,
@@ -3738,6 +3731,12 @@ public final class DocumentEditorState {
             reevaluateScene()
         }
         onRequestViewportRedraw?()
+    }
+
+    /// Plain gray would hide the first colors that somebody paints. After them the view stays as the person has it.
+    func showFirstColors() {
+        if workspace == .uvMaterials { if shadingBeforeMaterials == .solid { shadingBeforeMaterials = nil } }
+        else if shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
     }
 
     /// A stroke shows maps that are not in the document yet, or takes them away again.
@@ -4477,6 +4476,7 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.quadRemeshRequest = QuadRemeshRequest(id: id)
             }
+        case "model.triangleBudget": beginTriangleBudget()
         case "model.quadDraw": quadDraw.toggle(editor: self)
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
         case "model.gridFill": showGridFill()

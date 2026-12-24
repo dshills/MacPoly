@@ -159,9 +159,10 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
 - Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
 - Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
-- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+- You get exactly the color you pick. The first stroke moves the plain color of the material into the paint and turns the material white, so the shape looks as before. Other shapes with the same material keep theirs. **Erase** brings back the color from before.
+- A material with a picture, a pattern or nodes goes on tinting the paint, and the panel says so.
 
-The colors show in every view except Wireframe, and in final pictures. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
+The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
 
 ### Share a palette and change the whole look
 

@@ -365,26 +365,30 @@ final class StageTests: XCTestCase {
         commands.waitUntilCompleted()
     }
 
+    private func rings(_ count: Int) throws -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let mesh = MeshID()
+        scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
+        scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
+        for index in 1..<max(count, 2) where count > 1 {
+            var copy = try XCTUnwrap(scene.objects[cube.id])
+            copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
+            copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
+            scene.objects[copy.id] = copy
+            scene.objectOrder.append(copy.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
+        }
+        return scene
+    }
+
     /// Prints how long the graphics chip works on a frame with and without the stage while the camera moves. Runs only when asked for.
     @MainActor
     func testFrameTimes() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         for (name, count) in [("1 shape", 1), ("400 shapes", 400)] {
-            var scene = DocumentSnapshot.makeDefault()
-            let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
-            let mesh = MeshID()
-            scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
-            scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
-            for index in 1..<max(count, 2) where count > 1 {
-                var copy = try XCTUnwrap(scene.objects[cube.id])
-                copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
-                copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
-                scene.objects[copy.id] = copy
-                scene.objectOrder.append(copy.id)
-                scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
-            }
-            let still = SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 16.0 / 9)
+            let still = SceneEvaluator().evaluate(snapshot: try rings(count), aspectRatio: 16.0 / 9)
             for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
                 let renderer = MetalViewportRenderer(device: device)
                 let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
@@ -408,6 +412,43 @@ final class StageTests: XCTestCase {
         }
     }
 
+    /// A real turn, with and without the smaller pictures of a moving view.
+    @MainActor
+    func testTurningTimes() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let evaluator = SceneEvaluator()
+        for count in [1, 400] {
+            let start = evaluator.evaluate(snapshot: try rings(count), aspectRatio: 16.0 / 9)
+            for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
+                for adapts in [false, true] {
+                    let renderer = MetalViewportRenderer(device: device)
+                    let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
+                    renderer.attach(to: view)
+                    fix(view)
+                    renderer.shadingMode = .materialPreview
+                    renderer.stage = stage
+                    renderer.adaptsToMotion = adapts
+                    renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+                    renderer.currentPacket = start
+                    var times: [Double] = []
+                    let eye = start.cameraPositionWorld
+                    for frame in 0..<60 {
+                        let a = Double(frame) * 0.01
+                        renderer.currentPacket = evaluator.reproject(start, cameraOverride: .lookAt(
+                            eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+                        view.draw()
+                        try wait(for: renderer)
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
+                        times.append(renderer.lastGPUDurationMs)
+                    }
+                    let sorted = times.dropFirst(20).sorted()
+                    print("TURN \(count) \(label), adapts \(adapts): median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])), scale \(renderer.lastSceneScale), fewer samples \(renderer.drewFewerSamples)")
+                }
+            }
+        }
+    }
+
     @MainActor
     func testStagesAndTheRimCanBeSeen() throws {
         let plain = try draw(nil)
@@ -423,6 +464,39 @@ final class StageTests: XCTestCase {
         let stage = ViewStage(look: .showroom, isDark: true)
         let changed = zip(try draw(stage), try draw(stage, selected: true)).filter { $0 != $1 }.count
         XCTAssertGreaterThan(changed, 200, "The rim shows")
+    }
+
+    /// Thin shapes far above their shadow are easy to miss. With too few looks the floor got grainy and lighter while the view turned.
+    @MainActor
+    func testShadowsOfThinShapesStayTheSameWhileTheViewTurns() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let evaluator = SceneEvaluator(), start = evaluator.evaluate(snapshot: try rings(400), aspectRatio: 16.0 / 9), eye = start.cameraPositionWorld
+        let pictures = try [false, true].map { fewer in
+            let renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 960, height: 540), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.motion.hasSoftEffects = true
+            if fewer { for _ in 0..<2 { renderer.motion.record(milliseconds: 15, step: 0) } }
+            renderer.currentPacket = start
+            for a in [0.1, 0.2] {
+                renderer.currentPacket = evaluator.reproject(start, cameraOverride: .lookAt(
+                    eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+            }
+            let target = try XCTUnwrap(view.currentDrawable?.texture)
+            view.draw()
+            XCTAssertEqual(renderer.drewFewerSamples, fewer)
+            XCTAssertEqual(renderer.lastSceneScale, 1)
+            return try pixels(of: target, renderer)
+        }
+        let lighter = zip(pictures[1], pictures[0]).map { Double($0) - Double($1) }.reduce(0, +) / Double(pictures[0].count)
+        let apart = difference(pictures[1], pictures[0])
+        print("Thin shadows while turning: lighter by \(lighter), difference \(apart)")
+        XCTAssertLessThan(abs(lighter), 0.1)
+        XCTAssertLessThan(apart, 0.7, "It was 1.0 with half as many looks, and is 0.4 now")
     }
 
     @MainActor

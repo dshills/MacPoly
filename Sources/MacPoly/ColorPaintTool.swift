@@ -34,15 +34,24 @@ final class ColorPaintTool {
     private(set) var cursor: BrushCursorOverlayState?
     /// Why the selected shape cannot be painted.
     private(set) var problem: String?
+    /// What goes on tinting the paint, such as a picture.
+    private(set) var note: String?
     private(set) var isPreparing = false
     /// The largest useful brush, from the size of the shapes.
     private(set) var reach = 1.0
     /// sRGB colors that the shapes already have, the most common first.
     private(set) var used: [SIMD3<Double>] = []
 
-    private struct Part { let object: ObjectID; let meshID: MeshID; let stroke: ColorStroke; let base: [SIMD3<Float>]; let light: [Float]; let start: Int }
+    private struct Part {
+        let object: ObjectID; let meshID: MeshID; let shape: ColorPainting.Shape; let stroke: ColorStroke; let base: [SIMD3<Float>]; let light: [Float]; let start: Int
+        /// Modifiers move the surface that people see and point at.
+        let isShaped: Bool
+    }
     /// Built away from the main thread and handed over whole. Only the main thread touches it afterwards.
-    private struct Skin: @unchecked Sendable { let parts: [Part]; let surface: WeightSurfaceOverlay; let size: Double; let spacing: Double; let used: [SIMD3<Double>] }
+    private struct Skin: @unchecked Sendable { let parts: [Part]; let surface: WeightSurfaceOverlay; let size: Double; let extent: Double; let used: [SIMD3<Double>]
+        /// A stroke shows on the finished shape itself. Only very dense shapes without modifiers show it on a simple surface until it ends.
+        let isLive: Bool
+    }
     private struct Key: Equatable { let objects: [ObjectID]; let revision: UInt64; let frame: Int; let faces: Set<UInt64>? }
     @ObservationIgnored private var skin: Skin?
     @ObservationIgnored private var ready: Key?
@@ -50,6 +59,12 @@ final class ColorPaintTool {
     @ObservationIgnored private var sized: [ObjectID] = []
     @ObservationIgnored private var choseFaces = false
     @ObservationIgnored private var hasTouched = false
+    /// The pointer was on a part that modifiers make, far from the shape itself.
+    @ObservationIgnored private var missedCopy = false
+    @ObservationIgnored private weak var painter: DocumentEditorState?
+    @ObservationIgnored private var hasPreview = false
+    /// What the last press said about the selection. It goes when the selection changes.
+    @ObservationIgnored private var saidAbout: (objects: [ObjectID], text: String)?
 
     var isReady: Bool { ready != nil && building == nil && skin != nil }
 
@@ -69,6 +84,8 @@ final class ColorPaintTool {
     }
 
     func release() {
+        dropPreview()
+        note = nil
         building?.task.cancel()
         building = nil
         skin = nil
@@ -119,16 +136,21 @@ final class ColorPaintTool {
     private func prepare(_ editor: DocumentEditorState) {
         guard isOn, !isPainting, !editor.isPlaying, !editor.history.hasActivePreview else { return }
         let ids = objects(editor)
+        if let said = saidAbout, said.objects != ids {
+            if editor.statusBannerMessage == said.text { editor.statusBannerMessage = nil }
+            saidAbout = nil
+        }
         let key = Key(objects: ids, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: onlySelectedFaces ? selectedFaces(editor) : nil)
         guard ready != key, building?.key != key else { return }
         building?.task.cancel()
         building = nil
         let scene = editor.snapshot, obstacle = ids.isEmpty ? "Select a shape to paint on." : ids.lazy.compactMap { ColorPainting.obstacle($0, in: scene) }.first
         guard obstacle == nil, let packet = editor.currentPacket else {
-            (skin, ready, problem, isPreparing) = (nil, key, obstacle, false)
+            (skin, ready, problem, note, isPreparing) = (nil, key, obstacle, nil, false)
             return
         }
         problem = nil
+        note = ColorPainting.note(ids, in: scene)
         isPreparing = true
         let worlds = Dictionary(uniqueKeysWithValues: ids.map { ($0, packet.worldMatrices[$0] ?? scene.worldMatrix(objectID: $0)) })
         let skeletons = packet.skeletons, pose = packet.evaluatedPose ?? EvaluatedPose()
@@ -142,8 +164,8 @@ final class ColorPaintTool {
                 if self.sized != ids {
                     self.sized = ids
                     self.reach = max(made.size * 0.5, 1e-4)
-                    // Large enough to touch a point wherever the pointer is.
-                    self.radius = min(self.reach, max(made.size * 0.05, made.spacing * 0.8, 1e-5))
+                    // About a tenth of the shape across. A stroke finds the face or point under it, however small the brush is.
+                    self.radius = min(self.reach, max(made.extent * 0.05, 1e-5))
                     if !self.choseFaces {
                         self.wholeFaces = made.parts.reduce(0) { $0 + $1.stroke.mesh.faceCount } < 1500
                         self.choseFaces = false
@@ -161,8 +183,9 @@ final class ColorPaintTool {
 
     private nonisolated static func build(_ ids: [ObjectID], scene: DocumentSnapshot, worlds: [ObjectID: simd_double4x4], skeletons: [EvaluatedSkeleton],
                                           pose: EvaluatedPose, faces: Set<UInt64>?) throws -> Skin {
-        var parts = [Part](), places = [SIMD3<Double>](), triangles = [SIMD3<Int32>](), spacing = 0.0, lift: Float = 0.002, counts = [SIMD3<Int32>: Int]()
-        for (id, mesh) in try ColorPainting.targets(ids, in: scene) {
+        var parts = [Part](), places = [SIMD3<Double>](), triangles = [SIMD3<Int32>](), extent = 0.0, counts = [SIMD3<Int32>: Int]()
+        for shape in try ColorPainting.shapes(ids, in: scene) {
+            let id = shape.object, mesh = shape.mesh
             try Task.checkCancellation()
             guard let data = scene.objects[id]?.kind.meshData, let world = worlds[id] else { continue }
             var posed: [SIMD3<Double>]?
@@ -172,13 +195,11 @@ final class ColorPaintTool {
                                                      evaluatedSkeleton: skeletons.first { $0.id == rig?.id }, pose: pose, skeleton: rig)
                     .vertices.map { SIMD3(pgVec3d: $0.position) }
             }
-            // Modifiers move the visible surface away from the cage, so the colors have to come forward a little more.
-            if data.modifiers.contains(where: \.enabled) { lift = 0.02 }
             let stroke = try ColorStroke(mesh: mesh, world: world, posed: posed, faces: faces)
             var base = [SIMD3<Float>](repeating: .one, count: stroke.colors.count)
             for face in mesh.faces {
                 let slot = Int(face.materialSlot)
-                guard slot < data.materialSlots.count, let material = data.materialSlots[slot].flatMap({ scene.materials[$0] }) else { continue }
+                guard !shape.slots.contains(slot), slot < data.materialSlots.count, let material = data.materialSlots[slot].flatMap({ scene.materials[$0] }) else { continue }
                 let tint = SIMD3<Float>(SIMD3(material.baseColorFactor.x, material.baseColorFactor.y, material.baseColorFactor.z))
                 for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) { base[i] = tint }
             }
@@ -193,12 +214,13 @@ final class ColorPaintTool {
                 counts[SIMD3(Int32((color.x * 255).rounded()), Int32((color.y * 255).rounded()), Int32((color.z * 255).rounded())), default: 0] += 1
             }
             let start = Int32(places.count)
-            parts.append(Part(object: id, meshID: data.meshID, stroke: stroke, base: base, light: light, start: Int(start)))
+            parts.append(Part(object: id, meshID: shape.meshID, shape: shape, stroke: stroke, base: base, light: light, start: Int(start),
+                              isShaped: data.modifiers.contains(where: \.enabled) || data.geometryGraph != nil))
+            if extent == 0 { extent = BoundingBox3d(points: stroke.cornerPositions).extents.max() }
             places += stroke.cornerPositions
             triangles += stroke.triangles.map { $0 &+ SIMD3(repeating: start) }
-            spacing = max(spacing, stroke.pointSpacing)
         }
-        let known = parts, surface = WeightSurfaceOverlay(positions: places, triangles: triangles, lift: lift) { node in
+        let known = parts, surface = WeightSurfaceOverlay(positions: places, triangles: triangles, lift: 0.002) { node in
             let part = known.last { $0.start <= node }!
             return shown(part, node - part.start)
         }
@@ -209,7 +231,8 @@ final class ColorPaintTool {
             let color = srgb(SIMD3<Float>(item.key) / 255)
             if !used.contains(where: { simd_distance($0, color) < 0.08 }) { used.append(color) }
         }
-        return Skin(parts: parts, surface: surface, size: places.isEmpty ? 1 : simd_length(BoundingBox3d(points: places).extents), spacing: spacing, used: used)
+        return Skin(parts: parts, surface: surface, size: places.isEmpty ? 1 : simd_length(BoundingBox3d(points: places).extents), extent: extent, used: used,
+                    isLive: triangles.count <= 40_000 || parts.contains(where: \.isShaped))
     }
 
     /// The color over the material, with a soft light so that the form stays readable.
@@ -229,14 +252,16 @@ final class ColorPaintTool {
     func surface(in editor: DocumentEditorState) -> WeightSurfaceOverlay? {
         guard isOn, editor.workspace != .render else { return nil }
         prepare(editor)
-        return editor.isPlaying ? nil : skin?.surface
+        return editor.isPlaying || !isPainting || skin?.isLive == true ? nil : skin?.surface
     }
 
     // MARK: - Strokes
 
     private func brush(pressure: Double) -> ColorBrush {
-        ColorBrush(radius: radius, strength: strength * min(1, max(0.05, pressure)), hardness: 1 - softness, color: ink, mode: mode,
-                   wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored, paletteSlot: paletteSlot)
+        var brush = ColorBrush(radius: radius, strength: strength * min(1, max(0.05, pressure)), hardness: 1 - softness, color: ink, mode: mode,
+                               wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored, paletteSlot: paletteSlot)
+        brush.findsPoints = true
+        return brush
     }
 
     func hover(_ hit: ObjectPickHit?, editor: DocumentEditorState) {
@@ -253,12 +278,16 @@ final class ColorPaintTool {
         }
         // A drag may start beside the shape and paint once it gets there.
         if let hit, !objects(editor).contains(hit.objectID) {
-            editor.statusBannerMessage = "Select ‘\(editor.snapshot.objects[hit.objectID]?.name ?? "this shape")’ first to paint on it."
+            let text = "Select ‘\(editor.snapshot.objects[hit.objectID]?.name ?? "this shape")’ first to paint on it."
+            editor.statusBannerMessage = text
+            saidAbout = (objects(editor), text)
             return
         }
         editor.statusBannerMessage = nil
+        painter = editor
         isPainting = true
         hasTouched = false
+        missedCopy = false
         for part in skin.parts { part.stroke.begin() }
         move(hit, pressure: pressure, editor: editor)
     }
@@ -268,27 +297,69 @@ final class ColorPaintTool {
         if let hit {
             hasTouched = true
             let brush = brush(pressure: pressure)
-            for part in skin.parts {
-                let changed = part.stroke.move(to: hit.worldPoint, normal: hit.worldNormal, brush: brush)
-                skin.surface.recolor(changed.map { $0 + part.start }) { Self.shown(part, $0 - part.start) }
+            // Rounded or smoothed surfaces lie a little beside the shape that holds the colors.
+            var place: SIMD3<Double>? = hit.worldPoint
+            if let part = skin.parts.first(where: { $0.object == hit.objectID }), part.isShaped { place = part.stroke.place(near: hit.worldPoint, reach: part.stroke.size * 0.2) }
+            var hasChanged = false
+            if let place {
+                for part in skin.parts {
+                    let changed = part.stroke.move(to: place, normal: hit.worldNormal, brush: brush)
+                    hasChanged = hasChanged || !changed.isEmpty
+                    if !skin.isLive { skin.surface.recolor(changed.map { $0 + part.start }) { Self.shown(part, $0 - part.start) } }
+                }
+            } else {
+                missedCopy = true
+                for part in skin.parts { part.stroke.lift() }
             }
+            if hasChanged, skin.isLive { showStroke(editor) }
         } else { for part in skin.parts { part.stroke.lift() } }
         hover(hit, editor: editor)
+    }
+
+    /// Everything that the running stroke has changed, as one command.
+    private func strokeCommand(_ editor: DocumentEditorState) throws -> DocumentCommand {
+        let changed = skin?.parts.filter(\.stroke.hasChanges) ?? [], label = strokeLabel
+        let materials = try ColorPainting.whitening(changed.map(\.shape), in: editor.committedSnapshot)
+        return .batch(commands: try materials + changed.map { .replaceMesh(meshID: $0.meshID, newMesh: try $0.stroke.finished(), label: label) }, label: label)
+    }
+
+    private var strokeLabel: String { switch mode { case .paint: "Paint Colors"; case .erase: "Erase Colors"; case .smooth: "Smooth Colors" } }
+
+    /// The finished shape with its modifiers, gloss and light takes the paint while the pointer moves.
+    private func showStroke(_ editor: DocumentEditorState) {
+        do {
+            if !hasPreview {
+                guard editor.beginVolumePreview(label: strokeLabel) else { return }
+                hasPreview = true
+            }
+            if let problem = editor.updateVolumePreview(try strokeCommand(editor)) { editor.statusBannerMessage = problem }
+        } catch { editor.statusBannerMessage = error.localizedDescription }
+    }
+
+    private func dropPreview() {
+        guard hasPreview else { return }
+        hasPreview = false
+        painter?.cancelVolumePreview()
     }
 
     func finish(editor: DocumentEditorState) {
         guard isPainting else { return }
         isPainting = false
-        guard let skin else { return }
+        guard let skin else { dropPreview(); return }
         let changed = skin.parts.filter(\.stroke.hasChanges)
         guard !changed.isEmpty else {
-            editor.statusBannerMessage = wholeFaces || mode != .paint || !hasTouched ? nil : "There is no point under the brush. Make it larger, or paint whole faces."
+            editor.statusBannerMessage = if !hasTouched { "Drag on the selected shape to paint it." }
+                else if missedCopy { "A modifier makes this part. Paint on the original side, or apply the modifier first." }
+                else { nil }
             return
         }
-        let label = switch mode { case .paint: "Paint Colors"; case .erase: "Erase Colors"; case .smooth: "Smooth Colors" }
+        let isFirst = isUnpainted(editor)
         do {
-            let commands = try changed.map { DocumentCommand.replaceMesh(meshID: $0.meshID, newMesh: try $0.stroke.finished(), label: label) }
-            if editor.commit(.batch(commands: commands, label: label)), let old = ready {
+            let command = try strokeCommand(editor), wasShown = hasPreview
+            hasPreview = false
+            // The last sample stands in the document exactly as it was shown.
+            if wasShown ? editor.commitVolumePreview() : editor.commit(command), let old = ready {
+                if isFirst { editor.showFirstColors() }
                 // The strokes already hold these colors, so the next one can start at once.
                 ready = Key(objects: old.objects, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: old.faces)
                 if mode == .paint { used = Array(([color] + used.filter { simd_distance($0, color) > 0.08 }).prefix(12)) }
@@ -302,7 +373,13 @@ final class ColorPaintTool {
     func cancel() {
         guard isPainting else { return }
         isPainting = false
+        dropPreview()
         ready = nil
+    }
+
+    private func isUnpainted(_ editor: DocumentEditorState) -> Bool {
+        let scene = editor.committedSnapshot
+        return !scene.objects.values.contains { $0.kind.meshData.flatMap { scene.meshes[$0.meshID] }?.colorLayers.isEmpty == false }
     }
 
     /// Takes the color under the pointer.
@@ -343,7 +420,8 @@ final class ColorPaintTool {
         do {
             guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Select a shape first.") }
             if faces?.isEmpty == true { throw PolyCoreError.invalidOperation("Select faces in Edit mode first.") }
-            _ = editor.commit(try ColorPainting.fill(ids, color: ink, faces: faces, paletteSlot: paletteSlot, in: editor.committedSnapshot))
+            let isFirst = isUnpainted(editor)
+            if editor.commit(try ColorPainting.fill(ids, color: ink, faces: faces, paletteSlot: paletteSlot, in: editor.committedSnapshot)), isFirst { editor.showFirstColors() }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
@@ -351,6 +429,12 @@ final class ColorPaintTool {
     func edit(_ label: String, editor: DocumentEditorState, _ change: (MeshHandle) throws -> MeshHandle) {
         guard let mesh = editor.activeMeshHandle else { return }
         do { _ = editor.commit(.replaceMesh(meshID: mesh.meshID, newMesh: try change(mesh), label: label)) }
+        catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
+    func removeLayer(_ id: UInt32, editor: DocumentEditorState) {
+        guard let object = editor.selection.activeObjectID else { return }
+        do { _ = editor.commit(try ColorPainting.removeLayer(id, of: object, in: editor.committedSnapshot)) }
         catch { editor.reportTransientError(error.localizedDescription) }
     }
 

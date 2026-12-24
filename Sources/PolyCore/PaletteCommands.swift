@@ -72,7 +72,11 @@ public extension DocumentSnapshot {
             commands.append(try scene.paletteCommand(palette, label: ""))
             material = new.id
         }
-        commands += shapes.map { .assignMaterial(objectID: $0, slotIndex: 0, materialID: material) }
+        // On painted shapes a colored material would tint the paint, so they take the color as paint.
+        func isPainted(_ id: ObjectID) -> Bool { objects[id]?.kind.meshData.flatMap { meshes[$0.meshID] }?.colorLayers.isEmpty == false }
+        commands += shapes.filter { !isPainted($0) }.map { .assignMaterial(objectID: $0, slotIndex: 0, materialID: material) }
+        let painted = shapes.filter(isPainted)
+        if !painted.isEmpty { commands.append(try ColorPainting.fill(painted, color: paint.color, paletteSlot: slot, in: self)) }
         return .batch(commands: commands, label: "Use \(swatch.name)")
     }
 
@@ -102,6 +106,9 @@ public extension DocumentSnapshot {
             guard let object = objects[id], let data = object.kind.meshData else { continue }
             for case let slot? in data.materialSlots {
                 guard let material = materials[slot], next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
+                // White under paint only lets the paint show.
+                let c = material.baseColorFactor
+                if c.x == 1, c.y == 1, c.z == 1, meshes[data.meshID]?.renderColorLayerID != nil { continue }
                 if !next.join(material, owner: object.name), !left.contains(material.name) { left.append(material.name) }
             }
         }
@@ -184,7 +191,14 @@ extension ProjectPalette {
 extension MeshHandle {
     /// Ties painted colors that look like palette colors, or like a blend of two of them, to the palette. Nil when nothing fits.
     func tyingColors(to palette: ProjectPalette) throws -> MeshHandle? {
-        guard let layer = renderColorLayerID, let colors = cornerColors(layerID: layer) else { return nil }
+        guard let layer = renderColorLayerID else { return nil }
+        // The color under the paint follows too, so that erasing fits the look that shows.
+        let shown = try tyingColors(of: layer, to: palette), ground = (shown ?? self).groundLayerID
+        return try ground.flatMap { try (shown ?? self).tyingColors(of: $0, to: palette) } ?? shown
+    }
+
+    private func tyingColors(of layer: UInt32, to palette: ProjectPalette) throws -> MeshHandle? {
+        guard let colors = cornerColors(layerID: layer) else { return nil }
         let old = paletteKeys(layerID: layer)
         var keys = old ?? Array(repeating: PaletteKeys.outside, count: colors.count), known = [SIMD4<Float>: SIMD4<Float>]()
         let paints = palette.colors.compactMap { swatch in palette.paint(slot: swatch.slot).map { (slot: swatch.slot, color: $0.color) } }

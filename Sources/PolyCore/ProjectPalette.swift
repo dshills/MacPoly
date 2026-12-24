@@ -313,6 +313,7 @@ public extension MeshHandle {
         guard let keys, keys.contains(where: { $0 != PaletteKeys.outside }) else { return try old.map { try next.removingRawColorLayer($0) } ?? next }
         if let old { return try next.replacingLayerColors(old, colors: keys) }
         guard let name = next.allColorLayers.first(where: { $0.id == layerID })?.name else { return next }
+        guard next.canAddColorLayer else { throw PolyCoreError.invalidOperation("This shape has too many color layers to follow the palette. Delete one of them first.") }
         return try next.addingRawColorLayer(name: PaletteKeys.layerName(for: name), colors: keys)
     }
 
@@ -327,7 +328,7 @@ public extension MeshHandle {
         let changed = Set(old.colors.map(\.slot).filter { !gone.contains($0) && old.paint(slot: $0)?.color != new.paint(slot: $0)?.color })
         guard !gone.isEmpty || !changed.isEmpty else { return nil }
         var result: MeshHandle?
-        for layer in colorLayers {
+        for layer in paintLayers {
             guard var keys = paletteKeys(layerID: layer.id), var colors = cornerColors(layerID: layer.id) else { continue }
             let reader = PaletteReader(old, keys: keys)
             var known = [SIMD4<Float>: PaletteReader.Mix](), touched = false

@@ -15,6 +15,7 @@ enum AutomationRigging {
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "motion.check": ["skeletonID", "clipID", "speed"],
+        "motion.transfer": ["skeletonID", "sourceSkeletonID", "clipID", "name", "tempo", "travel", "facesForward", "plantFeet", "loops", "startFrame", "endFrame", "fps", "bones", "sourceBones", "stillBones", "replace"],
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
         "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]
@@ -40,7 +41,7 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
-        if ["character.add", "character.moves", "motion.check"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
+        if ["character.add", "character.moves", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
         func bone(_ id: JointID?, _ field: String = "boneID") throws -> JointNode {
@@ -191,6 +192,10 @@ enum AutomationRigging {
         default:
             let id = try layer().id
             guard color || list.count > 1 else { throw AutomationError("\(a.op): a mesh keeps at least one UV map.") }
+            if color, let object = a.id {
+                do { return Outcome(command: try ColorPainting.removeLayer(id, of: object, in: scene)) }
+                catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
+            }
             return replaced(try mesh.removingLayer(id, color: color), "Remove Layer")
         }
     }

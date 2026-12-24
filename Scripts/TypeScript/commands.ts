@@ -315,6 +315,25 @@ export interface MeshEditResult {
   resultCount: number;
 }
 
+/** The fields of mesh.reduce. */
+export interface MeshReduceFields {
+  id: string;
+  triangles: number;
+  protect?: readonly string[];
+  protection?: number;
+  symmetric?: boolean;
+}
+
+/** What mesh.reduce returns. */
+export interface MeshReduceResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  triangles: number;
+  before: number;
+  notes: string[];
+}
+
 /** The fields of mesh.layers. */
 export interface MeshLayersFields {
   id: string;
@@ -579,6 +598,40 @@ export interface MotionCheckFields {
 /** What motion.check returns. */
 export interface MotionCheckResult {
   clips: Json[];
+}
+
+/** The fields of motion.transfer. */
+export interface MotionTransferFields {
+  skeletonID: string;
+  sourceSkeletonID: string;
+  clipID: string;
+  name?: string;
+  tempo?: "natural" | "recorded";
+  travel?: "keep" | "onTheSpot" | "overGround";
+  facesForward?: boolean;
+  plantFeet?: boolean;
+  loops?: boolean;
+  startFrame?: number;
+  endFrame?: number;
+  fps?: number;
+  bones?: readonly string[];
+  sourceBones?: readonly string[];
+  stillBones?: readonly string[];
+  replace?: boolean;
+}
+
+/** What motion.transfer returns. */
+export interface MotionTransferResult {
+  clipID: string;
+  name: string;
+  frames: number;
+  fps: number;
+  loops: boolean;
+  speed: number;
+  feetPlanted: boolean;
+  matches: Json[];
+  findings: string[];
+  notes: string[];
 }
 
 /** The fields of key.move. */
@@ -1497,6 +1550,11 @@ export class Commands extends Session {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
   }
 
+  /** Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+  async meshReduce(fields: MeshReduceFields): Promise<MeshReduceResult> {
+    return (await this.command("mesh.reduce", fields)) as unknown as MeshReduceResult;
+  }
+
   /** Lists the UV maps and color layers of a mesh. */
   async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
     return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
@@ -1620,6 +1678,11 @@ export class Commands extends Session {
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
   async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
     return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one. */
+  async motionTransfer(fields: MotionTransferFields): Promise<MotionTransferResult> {
+    return (await this.command("motion.transfer", fields)) as unknown as MotionTransferResult;
   }
 
   /** Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
@@ -2138,6 +2201,11 @@ export class Mesh {
   /** Gives it other points and faces. */
   async replace(geometry: Geometry): Promise<void> {
     await this.object.scene.meshReplace({ id: this.object.id, ...pack(geometry) });
+  }
+
+  /** Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail. */
+  async reduce(triangles: number, protect?: readonly string[], protection?: number, symmetric?: boolean): Promise<void> {
+    await this.object.scene.meshReduce({ id: this.object.id, triangles, protect, protection, symmetric });
   }
 
   /** Rounds or cuts off edges. */
