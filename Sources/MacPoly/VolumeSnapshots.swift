@@ -260,18 +260,18 @@ extension InterfacePicture {
     private static func renderAll(_ state: DocumentEditorState) throws {
         try setUpAll(state)
         guard let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map(URL.init(fileURLWithPath:)) else { return }
-        func packet(_ frame: Int, aspect: Double = 1.6) -> RenderPacket {
+        func packet(_ frame: Int, aspect: Double = 480.0 / 270) -> RenderPacket {
             SceneEvaluator().evaluate(snapshot: state.snapshot, frame: frame, quality: .full, cameraOverride: state.editorCamera.cameraOverride(aspectRatio: aspect), aspectRatio: aspect)
         }
-        let quick = try OffscreenRenderer(), settings = RenderSettings(width: 640, height: 400)
+        let quick = try OffscreenRenderer(), settings = RenderSettings(width: 480, height: 270)
         let shot = try quick.renderFrame(packet: packet(20), settings: settings), early = try quick.renderFrame(packet: packet(6), settings: settings)
         try shot.pngData.write(to: folder.appendingPathComponent("volumes-quick.png"))
         try early.pngData.write(to: folder.appendingPathComponent("volumes-quick-early.png"))
         try require(shot.rgba8SRGBBytes != early.rgba8SRGBBytes, "the bake moves")
-        print("VOLUME QUICK 640x400 \(shot.renderTimeMilliseconds) ms")
+        print("VOLUME QUICK 480x270 \(shot.renderTimeMilliseconds) ms")
         guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { return print("VOLUME REALISTIC not supported here") }
         let clock = ContinuousClock(), start = clock.now
-        let traced = try MetalPathTracer(device: device).renderFrame(packet: packet(20, aspect: 480.0 / 270), width: 480, height: 270, settings: PathTracerSettings(samplesPerPixel: 32))
+        let traced = try MetalPathTracer(device: device).renderFrame(packet: packet(20), width: 480, height: 270, settings: PathTracerSettings(samplesPerPixel: 32))
         print("VOLUME REALISTIC 480x270, 32 samples, \(clock.now - start)")
         try traced.pngData.write(to: folder.appendingPathComponent("volumes-realistic.png"))
     }
