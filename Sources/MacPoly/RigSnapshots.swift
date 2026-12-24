@@ -383,11 +383,15 @@ extension InterfacePicture {
             try await wait("the move") { model.result != nil && !model.isBusy }
             try expect(model.result?.made.check.findings.isEmpty == true, "a move that looks good")
             // Bringing it adds one clip and one undo step. Undo takes it away again.
+            // Edits of one event are undone together, so the figures get an event of their own.
+            try await Task.sleep(for: .milliseconds(300))
             let before = state.committedSnapshot
             try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
             if state.isPlaying { state.stopPlayback() }
+            try await Task.sleep(for: .milliseconds(300))
             state.performUndo()
-            try expect(state.committedSnapshot.clips.count == before.clips.count && state.committedSnapshot.objects.count == before.objects.count, "one undo step")
+            let after = state.committedSnapshot
+            try expect(after.clips.count == before.clips.count && after.objects.count == before.objects.count, "one undo step, clips \(before.clips.count) to \(after.clips.count), objects \(before.objects.count) to \(after.objects.count)")
             // A corrected bone changes the match, and a file takes the place of the clip.
             guard let rig = model.targetRig, let head = BodyParts(rig)[.head] else { return }
             model.correct(head, nil)

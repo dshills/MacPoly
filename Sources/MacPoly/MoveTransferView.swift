@@ -297,9 +297,9 @@ private struct MovingFigure: View {
         }
     }
 
-    private func draw(_ limbs: Limbs, at share: Double, _ canvas: GraphicsContext, _ size: CGSize) {
+    private func draw(_ limbs: Limbs, at moment: Double, _ canvas: GraphicsContext, _ size: CGSize) {
         guard !motion.poses.isEmpty else { return }
-        let places = motion.poses[min(Int(share * Double(motion.poses.count)), motion.poses.count - 1)].places, scale = size.height * 0.68 * share / limbs.tall
+        let places = motion.poses[min(Int(moment * Double(motion.poses.count)), motion.poses.count - 1)].places, scale = size.height * 0.68 * share / limbs.tall
         let ground = CGPoint(x: size.width / 2, y: size.height * 0.88), center = places[limbs.hips]
         let across = SIMD3(cos(0.62), 0, -sin(0.62)), away = SIMD3(sin(0.62), 0, cos(0.62))
         // The camera goes along with the hips. The height over the ground stays, so that a jump is seen.
