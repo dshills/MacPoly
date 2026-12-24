@@ -1,8 +1,8 @@
 # MacPoly Binary Motion Layout (`.mpmotion` v1.0)
 
-**Applies to:** `.macpoly/motions/<object uuid>.mpmotion`
+**Applies to:** `.macpoly/motions/<object uuid>.mpmotion` (solved physics) and `.macpoly/caches/<object uuid>.mpmotion` (recorded or imported motion)
 
-One member holds the solved vertex positions of one mesh object in its local space, over a range of frames. All numbers are little-endian. There is no padding between the three parts.
+One member holds the vertex positions of one mesh object in its local space, over a range of frames. All numbers are little-endian. There is no padding between the three parts.
 
 | Offset | Size | Type | Field |
 | --- | --- | --- | --- |
@@ -23,4 +23,4 @@ One member holds the solved vertex positions of one mesh object in its local spa
 
 A stored value `n` stands for `lower + n / 65535 × (upper - lower)`. Vertices follow the order of the base mesh. The samples take at most 1 GiB.
 
-`scene.json` lists each motion in `meshMotions` with a digest of its contents. A reader refuses a package when a listed file is missing, when a file is not listed, or when either digest differs.
+`scene.json` lists each motion in `meshMotions` or `meshCaches` with a digest of its contents. A reader refuses a package when a listed file is missing, when a file is not listed, or when either digest differs.

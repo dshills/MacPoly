@@ -51,7 +51,7 @@ final class PhysicsStorageTests: XCTestCase {
         let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
         XCTAssertEqual(manifest.requiredFeatures, ["physics.v1"])
         XCTAssertEqual(manifest.minimumReaderVersion, "1.15.0")
-        XCTAssertEqual(PolyStorageModule.currentReaderVersion, "1.15.0")
+        XCTAssertEqual(PolyStorageModule.currentReaderVersion, "1.17.0")
         XCTAssertEqual(manifest.inventory.filter { $0.path.hasPrefix("motions/") }.map(\.path), ["motions/\(cloth.uuidString).mpmotion"])
         let opened = try PackageReader().read(at: url).snapshot
         XCTAssertFalse(opened.isReadOnly)
@@ -162,9 +162,10 @@ final class PhysicsStorageTests: XCTestCase {
         }
         let listed = try decode()
         XCTAssertEqual(listed.motionDigests, [cloth: digest])
-        XCTAssertEqual(try listed.motions(from: [cloth: .motion(doc.meshMotions[cloth]!)]), doc.meshMotions)
+        let file = MotionMember.path(for: cloth), other = MotionMember.path(for: body)
+        XCTAssertEqual(try listed.motions(from: [file: .motion(doc.meshMotions[cloth]!)]), [file: doc.meshMotions[cloth]!])
         XCTAssertThrowsError(try listed.motions(from: [:]))
-        XCTAssertThrowsError(try listed.motions(from: [cloth: .motion(doc.meshMotions[cloth]!), body: .motion(doc.meshMotions[cloth]!)])) {
+        XCTAssertThrowsError(try listed.motions(from: [file: .motion(doc.meshMotions[cloth]!), other: .motion(doc.meshMotions[cloth]!)])) {
             XCTAssertTrue($0.localizedDescription.contains("‘Door’"))
         }
         func row(_ id: String, _ digest: String) -> CanonicalJSONValue { .object(["objectID": .string(id), "digest": .string(digest)]) }
