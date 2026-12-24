@@ -483,9 +483,9 @@ struct Reducer {
             const uint32_t from = end ? v : u, other = end ? u : v;
             for (uint32_t i : verts[from].triangles) {
                 const auto& t = tris[i];
-                if (!t.alive || t.slot(other) >= 0) continue;
+                if (isGone(t) || t.slot(other) >= 0) continue;
                 const int k = t.slot(from);
-                std::array<PGVec3d, 3> was = {verts[t.v[0]].p, verts[t.v[1]].p, verts[t.v[2]].p}, now = was;
+                std::array<PGVec3d, 3> was = {placeOf(t.v[0]), placeOf(t.v[1]), placeOf(t.v[2])}, now = was;
                 std::array<const Weights*, 3> old = {&verts[t.v[0]].bones, &verts[t.v[1]].bones, &verts[t.v[2]].bones}, next = old;
                 now[k] = p;
                 next[k] = &bones;
@@ -512,21 +512,30 @@ struct Reducer {
 
     std::vector<uint32_t> shared;
 
+    // A join that is about to happen on the other side of a mirrored shape.
+    struct Twin { uint32_t u = kNone, v = kNone; PGVec3d p{0, 0, 0}; } twin;
+    uint32_t nameOf(uint32_t w) const { return w == twin.v ? twin.u : w; }
+    const PGVec3d& placeOf(uint32_t w) const { return twin.u != kNone && (w == twin.u || w == twin.v) ? twin.p : verts[w].p; }
+    bool isGone(const Triangle& t) const { return !t.alive || (twin.u != kNone && t.slot(twin.u) >= 0 && t.slot(twin.v) >= 0); }
+
     // Whether `v` can join `u` at `p` without tearing, folding or doubling the surface.
     bool fits(uint32_t u, uint32_t v, const PGVec3d& p) {
         shared.clear();
         ++tick;
-        for (uint32_t t : verts[u].triangles) if (tris[t].alive) {
+        for (uint32_t t : verts[u].triangles) if (!isGone(tris[t])) {
             if (tris[t].slot(v) >= 0) shared.push_back(t);
-            for (uint32_t w : tris[t].v) stamp[w] = tick;
+            for (uint32_t w : tris[t].v) stamp[nameOf(w)] = tick;
         }
         if (shared.empty() || shared.size() > 2) return false;
         size_t common = 0;
         const uint32_t seen = tick++;
-        for (uint32_t t : verts[v].triangles) if (tris[t].alive) for (uint32_t w : tris[t].v)
+        for (uint32_t t : verts[v].triangles) if (!isGone(tris[t])) for (uint32_t raw : tris[t].v) {
+            const uint32_t w = nameOf(raw);
             if (w != u && w != v && stamp[w] == seen) { stamp[w] = tick; ++common; }
+        }
         if (common != shared.size()) return false;
-        if (partCount[tris[shared[0]].part] <= (verts[u].border || verts[v].border ? 2u : 4u)) return false;
+        const uint32_t twice = twin.u == kNone ? 0 : 2;
+        if (partCount[tris[shared[0]].part] <= (verts[u].border || verts[v].border ? 2u : 4u) + twice) return false;
         // An iris stays, if only as two triangles.
         if (stage < 2) for (uint32_t t : shared) {
             const uint32_t r = tris[t].region, lost = uint32_t(std::count_if(shared.begin(), shared.end(), [&](uint32_t o) { return tris[o].region == r; }));
@@ -536,9 +545,9 @@ struct Reducer {
             const uint32_t from = end ? v : u, other = end ? u : v;
             for (uint32_t i : verts[from].triangles) {
                 const auto& t = tris[i];
-                if (!t.alive || t.slot(other) >= 0) continue;
+                if (isGone(t) || t.slot(other) >= 0) continue;
                 const int k = t.slot(from);
-                const auto &a = verts[t.v[(k + 1) % 3]].p, &b = verts[t.v[(k + 2) % 3]].p;
+                const auto &a = placeOf(t.v[(k + 1) % 3]), &b = placeOf(t.v[(k + 2) % 3]);
                 const auto edge = sub(b, a), before = cross(edge, sub(verts[from].p, a)), after = cross(edge, sub(p, a));
                 const double was = length(before), now = length(after);
                 if (now <= 1e-14) return false;
@@ -649,15 +658,16 @@ struct Reducer {
         }
         if (!connected(mu, mv)) return false;
         const auto image = reflected(entry.p);
-        if (!fits(mu, mv, image) || !fits(u, v, entry.p)) return false;
+        if (!fits(u, v, entry.p)) return false;
+        twin = {u, v, entry.p};
+        const bool both = fits(mu, mv, image);
+        twin = {};
+        if (!both || !fits(u, v, entry.p)) return false;
         join(u, v, entry.p);
-        if (fits(mu, mv, image)) {
-            join(mu, mv, image);
-            verts[u].mirror = mu;
-            verts[mu].mirror = u;
-        } else {
-            verts[u].mirror = verts[mu].mirror = verts[mv].mirror = kNone;
-        }
+        fits(mu, mv, image); // finds the triangles between them
+        join(mu, mv, image);
+        verts[u].mirror = mu;
+        verts[mu].mirror = u;
         offerAround(heap, u);
         if (mu != u) offerAround(heap, mu);
         return true;
