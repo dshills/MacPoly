@@ -63,14 +63,16 @@ public enum VideoMotion {
         let count = Int(((last - first) * rate).rounded()) + 1
         guard count <= MotionTransfer.mostFrames else { throw PolyCoreError.invalidOperation("This video is too long. Use a part with at most \(MotionTransfer.mostFrames) pictures.") }
         var next = 0
-        let frames = (0..<count).map { i -> SeenBody in
+        var frames = (0..<count).map { i -> SeenBody in
             let time = first + Double(i) / rate
             while next + 1 < seen.count, abs(seen[next + 1].time - time) <= abs(seen[next].time - time) { next += 1 }
             return seen[next]
         }
         if cancelled() { throw CancellationError() }
 
-        let turns = turned(frames)
+        var turns = turned(frames)
+        // Mixed up sides also mislead the turn, so it is found once more when they are put right.
+        if let righted = righted(frames, turns) { frames = righted; turns = turned(frames) }
         if cancelled() { throw CancellationError() }
         let own = limbs.reduce(0) { sum, limb in sum + MotionTransfer.median(frames.map { simd_distance($0.body[limb.to]!, $0.body[limb.from]!) }) }
         let shares = known.flatMap { $0.count == limbs.count && $0.allSatisfy { $0 > 0 } ? $0 : nil } ?? proportions(frames), whole = shares.reduce(0, +)
@@ -127,6 +129,54 @@ public enum VideoMotion {
             let near = path[max(0, i - 3)...min(path.count - 1, i + 3)].map { angles[$0] }
             return atan2(near.reduce(0) { $0 + sin($1) }, near.reduce(0) { $0 + cos($1) })
         }
+    }
+
+    // MARK: Left and right
+
+    private static let pairs: [[(BodyPoint, BodyPoint)]] = [
+        [(.leftShoulder, .rightShoulder), (.leftElbow, .rightElbow), (.leftWrist, .rightWrist)], [(.leftHip, .rightHip), (.leftKnee, .rightKnee), (.leftAnkle, .rightAnkle)]]
+
+    /// From the side, the picture sometimes takes the left arm for the right one, and is quite sure of it. The body in three dimensions rarely does.
+    /// Swaps them back where the other reading fits much better. Nil when all is well.
+    static func righted(_ frames: [SeenBody], _ turns: [Double]) -> [SeenBody]? {
+        var looks = [Double]()
+        for frame in frames { for (l, limb) in limbs.enumerated() {
+            if let a = frame.picture[limb.from], let b = frame.picture[limb.to], min(a.trust, b.trust) > 0.3 { looks.append(simd_distance(a.place, b.place) / average[l]) }
+        } }
+        let tall = MotionTransfer.median(frames.map { frame in limbs.reduce(0) { $0 + simd_distance(frame.body[$1.to]!, frame.body[$1.from]!) } }) / average.reduce(0, +)
+        let scale = high(looks) * tooLong / max(tall, 1e-9)
+        guard scale > 1e-9 else { return nil }
+        var result = frames, isChanged = false
+        for (part, pair) in pairs.enumerated() {
+            let other = Dictionary(uniqueKeysWithValues: pair.flatMap { [($0.0, $0.1), ($0.1, $0.0)] }), own = limbs[(part * 4)..<(part * 4 + 4)]
+            // How badly each reading fits, in shares of the limbs. Unsure points say nothing.
+            let costs = zip(frames, turns).map { frame, angle -> [Double] in
+                [false, true].map { isSwapped in
+                    own.reduce(0.0) { sum, limb in
+                        guard let a = frame.picture[isSwapped ? other[limb.from]! : limb.from], let b = frame.picture[isSwapped ? other[limb.to]! : limb.to], min(a.trust, b.trust) > 0.3 else { return sum }
+                        let way = frame.body[limb.to]! - frame.body[limb.from]!, laid = turn(way, angle), seen = (b.place - a.place) / scale
+                        return sum + min(1, simd_distance(seen, [laid.x, laid.y]) / simd_length(way))
+                    }
+                }
+            }
+            // Sides seldom change, so a swap has to pay for itself.
+            let change = 2.0, swap = 0.4
+            var best = [0.0, change], back = [[Int]]()
+            for cost in costs {
+                let from = [0, 1].map { state in best[state] <= best[1 - state] + change ? state : 1 - state }
+                best = [0, 1].map { state in best[from[state]] + (from[state] == state ? 0 : change) + cost[state] + Double(state) * swap }
+                back.append(from)
+            }
+            var state = best[0] <= best[1] ? 0 : 1
+            for f in frames.indices.reversed() {
+                if state == 1 {
+                    isChanged = true
+                    for (left, right) in pair { result[f].picture[left] = frames[f].picture[right]; result[f].picture[right] = frames[f].picture[left] }
+                }
+                state = back[f][state]
+            }
+        }
+        return isChanged ? result : nil
     }
 
     // MARK: How long the limbs are

@@ -117,6 +117,22 @@ final class VideoMotionTests: XCTestCase {
         } }
     }
 
+    func testMixedUpSidesArePutRight() throws {
+        let walk = try XCTUnwrap(try actor().moves["Walk"]), good = seen(walk, angle: 60), turns = VideoMotion.turned(good)
+        XCTAssertNil(VideoMotion.righted(good, turns), "Nothing was wrong")
+        var mixed = good
+        let wrong = 5..<17
+        for f in wrong { for (left, right) in [(BodyPoint.leftShoulder, BodyPoint.rightShoulder), (.leftElbow, .rightElbow), (.leftWrist, .rightWrist)] {
+            mixed[f].picture[left] = good[f].picture[right]
+            mixed[f].picture[right] = good[f].picture[left]
+        } }
+        XCTAssertGreaterThan(simd_distance(mixed[5].picture[.leftWrist]!.place, good[5].picture[.leftWrist]!.place), 20)
+        let righted = try XCTUnwrap(VideoMotion.righted(mixed, turns))
+        // Where the arms cross, both readings fit, so the edges may be off by a picture or two.
+        let still = good.indices.filter { simd_distance(righted[$0].picture[.leftWrist]!.place, good[$0].picture[.leftWrist]!.place) > 20 }
+        XCTAssertLessThanOrEqual(still.count, 3, "\(still)")
+    }
+
     func testAShortHoleIsBridgedAndALongOneIsRefused() throws {
         let walk = try XCTUnwrap(try actor().moves["Walk"]), whole = seen(walk, angle: 40)
         var some = whole
