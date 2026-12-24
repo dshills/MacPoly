@@ -239,7 +239,26 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         let sheet = NSWindow()
         sheet.title = "Motion Capture (BVH)"
         sheet.styleMask = [.titled]
-        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state, source: source) { [weak sheet, weak window] in
+        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state, source: source, bring: { [weak self, weak sheet, weak window] url in
+            if let sheet { window?.endSheet(sheet) }
+            DispatchQueue.main.async { self?.presentMoveTransfer(source: url) }
+        }) { [weak sheet, weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
+    @objc public func bringMoveAction(_ sender: Any?) {
+        presentMoveTransfer()
+    }
+
+    func presentMoveTransfer(source: URL? = nil) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow(), model = MoveTransferModel(state)
+        if let source { model.read(source) }
+        sheet.title = "Bring a Move"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: MoveTransferView(model: model) { [weak sheet, weak window] in
             if let sheet { window?.endSheet(sheet) }
         })
         window.beginSheet(sheet)
