@@ -215,9 +215,9 @@ public:
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
     /// Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
     mp_tool_reply scene_diff(mp_tool_scene_diff_settings settings = {}) const { auto reply = mp_tool_scene_diff(raw, settings); check(raw); return reply; }
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus.
     mp_tool_reply object_add_primitive(mp_tool_object_add_primitive_settings settings) const { auto reply = mp_tool_object_add_primitive(raw, settings); check(raw); return reply; }
-    /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+    /// Add a camera at `position` that looks at `target`.
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
     /// Add a directional, point, spot or area light aimed at `target`.
     mp_tool_reply object_add_light(mp_tool_object_add_light_settings settings = {}) const { auto reply = mp_tool_object_add_light(raw, settings); check(raw); return reply; }
@@ -259,11 +259,11 @@ public:
     mp_tool_reply uv_project(mp_tool_uv_project_settings settings) const { auto reply = mp_tool_uv_project(raw, settings); check(raw); return reply; }
     /// Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
     mp_tool_reply uv_unwrap_and_pack(mp_tool_uv_unwrap_and_pack_settings settings) const { auto reply = mp_tool_uv_unwrap_and_pack(raw, settings); check(raw); return reply; }
-    /// Create a PBR 2.0 material with optional studio preset and custom property overrides.
+    /// Create a material, from a preset or your own values.
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
     /// Assign a material (by name or UUID, or null to clear) to an object's material slot.
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
-    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
     /// Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
     mp_tool_reply clip_action(mp_tool_clip_action_settings settings) const { auto reply = mp_tool_clip_action(raw, settings); check(raw); return reply; }
@@ -275,7 +275,7 @@ public:
     mp_tool_reply pose_evaluate(mp_tool_pose_evaluate_settings settings = {}) const { auto reply = mp_tool_pose_evaluate(raw, settings); check(raw); return reply; }
     /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
     mp_tool_reply render_frame(mp_tool_render_frame_settings settings = {}) const { auto reply = mp_tool_render_frame(raw, settings); check(raw); return reply; }
-    /// Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+    /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }
@@ -285,7 +285,7 @@ public:
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
     /// Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
-    /// Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+    /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
     /// Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut.
     mp_tool_reply mesh_bisect(mp_tool_mesh_bisect_settings settings) const { auto reply = mp_tool_mesh_bisect(raw, settings); check(raw); return reply; }
@@ -351,7 +351,7 @@ public:
     mp_tool_reply import_fbx(mp_tool_import_fbx_settings settings) const { auto reply = mp_tool_import_fbx(raw, settings); check(raw); return reply; }
     /// One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.
     mp_tool_reply deliver_asset_package(mp_tool_deliver_asset_package_settings settings) const { auto reply = mp_tool_deliver_asset_package(raw, settings); check(raw); return reply; }
-    /// Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+    /// Add a closed box with rounded edges and a UV map.
     mp_tool_reply object_add_rounded_box(mp_tool_object_add_rounded_box_settings settings = {}) const { auto reply = mp_tool_object_add_rounded_box(raw, settings); check(raw); return reply; }
     /// Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis.
     mp_tool_reply object_add_gear(mp_tool_object_add_gear_settings settings = {}) const { auto reply = mp_tool_object_add_gear(raw, settings); check(raw); return reply; }
@@ -375,7 +375,7 @@ public:
     mp_tool_reply rig_add_articulated_character(mp_tool_rig_add_articulated_character_settings settings = {}) const { auto reply = mp_tool_rig_add_articulated_character(raw, settings); check(raw); return reply; }
     /// Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.
     mp_tool_reply scene_align_and_distribute(mp_tool_scene_align_and_distribute_settings settings) const { auto reply = mp_tool_scene_align_and_distribute(raw, settings); check(raw); return reply; }
-    /// Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+    /// Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
     mp_tool_reply camera_frame_subject(mp_tool_camera_frame_subject_settings settings = {}) const { auto reply = mp_tool_camera_frame_subject(raw, settings); check(raw); return reply; }
     /// Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).
     mp_tool_reply export_stl(mp_tool_export_stl_settings settings) const { auto reply = mp_tool_export_stl(raw, settings); check(raw); return reply; }
@@ -515,7 +515,7 @@ public:
     mp_tool_reply object_add_pipe_organ(mp_tool_object_add_pipe_organ_settings settings = {}) const { auto reply = mp_tool_object_add_pipe_organ(raw, settings); check(raw); return reply; }
     /// Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material).
     mp_tool_reply object_add_rose_window(mp_tool_object_add_rose_window_settings settings = {}) const { auto reply = mp_tool_object_add_rose_window(raw, settings); check(raw); return reply; }
-    /// Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+    /// Set mesh objects on the ground, so that nothing floats or sinks in. One undo step.
     mp_tool_reply scene_auto_place_on_ground(mp_tool_scene_auto_place_on_ground_settings settings = {}) const { auto reply = mp_tool_scene_auto_place_on_ground(raw, settings); check(raw); return reply; }
     /// Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview.
     mp_tool_reply render_pathtraced_contact_sheet(mp_tool_render_pathtraced_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_pathtraced_contact_sheet(raw, settings); check(raw); return reply; }

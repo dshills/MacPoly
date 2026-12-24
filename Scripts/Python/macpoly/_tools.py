@@ -1516,63 +1516,63 @@ class Tools:
         return self._run('scene_diff', {"baselineHash": baseline_hash, "baselineObjects": baseline_objects})
 
     def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
-        """Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
+        """Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus.
 
-        kind: Primitive geometry kind.
+        kind: Shape.
         cap_ends: Cap cylinder/cone ends (default true).
         depth: Plane depth in meters.
         divisions: Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
         fan: Circle: triangles around the center instead of one face (default false).
         height: Cylinder or cone height in meters.
-        major_radius: Torus major radius in meters.
-        material: Optional material name or UUID to assign to slot 0.
-        minor_radius: Torus minor tube radius in meters.
-        minor_segments: Torus minor segment count.
-        name: Optional object name.
+        major_radius: Torus ring radius in meters.
+        material: Material name or UUID.
+        minor_radius: Torus tube radius in meters.
+        minor_segments: Segments around the torus tube.
+        name: Object name.
         radius: Radius in meters (sphere, cylinder, cone bottom, torus major).
         radius_bottom: Cone bottom radius in meters.
         radius_top: Cone top radius in meters.
         rings: Sphere ring count.
-        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
-        scale: Scale [sx,sy,sz] or uniform scalar.
+        rotation_degrees: Euler XYZ [rx,ry,rz] in degrees.
+        scale: [sx,sy,sz] or one number.
         seg_x: Plane X subdivisions.
         seg_z: Plane Z subdivisions.
-        segments: Radial/major segment count.
-        size: Cube dimensions [x,y,z] or uniform scalar; or plane size.
-        translation: World/local translation [x,y,z] in meters.
+        segments: Segments around.
+        size: Cube size [x,y,z] or one number, or plane size.
+        translation: Place [x,y,z] in meters.
         width: Plane width in meters.
         """
         return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
 
     def object_add_camera(self, *, far_clip: float | None = None, focal_length_mm: float | None = None, name: str | None = None, near_clip: float | None = None, orthographic_width: float | None = None, position: Vector | None = None, set_active: bool | None = None, target: Vector | None = None) -> Any:
-        """Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+        """Add a camera at `position` that looks at `target`.
 
         far_clip: Far clip distance in meters (default 1000).
-        focal_length_mm: 35mm-equivalent perspective focal length in mm (default 36).
-        name: Optional camera name.
+        focal_length_mm: 35mm-equivalent focal length in mm (default 36).
+        name: Camera name.
         near_clip: Near clip distance in meters (default 0.05).
-        orthographic_width: If set, creates an orthographic camera with this horizontal width in meters.
-        position: Camera world position [x,y,z].
-        set_active: Set as active render camera (default true).
-        target: Look-at target point [x,y,z] (default [0,0,0]).
+        orthographic_width: Makes an orthographic camera this many meters wide.
+        position: Place [x,y,z].
+        set_active: Render through it (default true).
+        target: Point [x,y,z] to look at (default [0,0,0]).
         """
         return self._run('object_add_camera', {"farClip": far_clip, "focalLengthMM": focal_length_mm, "name": name, "nearClip": near_clip, "orthographicWidth": orthographic_width, "position": position, "setActive": set_active, "target": target})
 
     def object_add_light(self, *, casts_shadows: bool | None = None, color: Vector | None = None, height: float | None = None, inner_cone_degrees: float | None = None, intensity: float | None = None, kind: Literal["directional", "point", "spot", "area"] | None = None, name: str | None = None, outer_cone_degrees: float | None = None, position: Vector | None = None, range: float | None = None, target: Vector | None = None, width: float | None = None) -> Any:
         """Add a directional, point, spot or area light aimed at `target`.
 
-        casts_shadows: Whether light casts shadows.
+        casts_shadows: Cast shadows.
         color: Linear RGB color [r,g,b] (default [1,1,1]).
-        height: Height of an area light in meters (default 1.5).
-        inner_cone_degrees: Spot light inner cone angle in degrees (default 20).
+        height: Area: height in meters (default 1.5).
+        inner_cone_degrees: Spot: inner cone in degrees (default 20).
         intensity: Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
         kind: Light kind.
-        name: Optional light name.
-        outer_cone_degrees: Spot light outer cone angle in degrees (default 35).
-        position: Light world position [x,y,z].
-        range: Optional finite attenuation range in meters for punctual lights.
-        target: Target point [x,y,z] the light aims toward (default [0,0,0]).
-        width: Width of an area light in meters (default 2).
+        name: Light name.
+        outer_cone_degrees: Spot: outer cone in degrees (default 35).
+        position: Place [x,y,z].
+        range: Point and spot: how far the light reaches in meters.
+        target: Point [x,y,z] to aim at (default [0,0,0]).
+        width: Area: width in meters (default 2).
         """
         return self._run('object_add_light', {"castsShadows": casts_shadows, "color": color, "height": height, "innerConeDegrees": inner_cone_degrees, "intensity": intensity, "kind": kind, "name": name, "outerConeDegrees": outer_cone_degrees, "position": position, "range": range, "target": target, "width": width})
 
@@ -1664,8 +1664,8 @@ class Tools:
         distance: Extrusion distance in meters.
         object: Mesh object name or UUID.
         angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
-        custom_direction: Optional custom extrusion direction vector [dx,dy,dz].
-        face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
+        custom_direction: Direction [dx,dy,dz] instead of the normals.
+        face_direction: Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.
         face_i_ds: Explicit face IDs to extrude.
         individual: Extrude each face separately along its own normal. Omit customDirection. Default false.
         """
@@ -1736,64 +1736,64 @@ class Tools:
 
         kind: Modifier kind.
         object: Mesh object name or UUID.
-        angle_degrees: Bevel: angle threshold in degrees (default 30).
-        axis: Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x).
+        angle_degrees: Bevel: smallest angle in degrees (default 30).
+        axis: Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).
         bidirectional: Try both projection directions (default true).
-        bisect: Mirror: bisect negative side before mirroring (default true).
-        boolean_op: Boolean modifier op.
+        bisect: Mirror: cut off the negative side first (default true).
+        boolean_op: Boolean operation.
         connected_only: Weld only connected vertices.
         corner: Bevel: how strips meet at a corner (default smooth).
-        count: Array: total copy count (default 3). curveArray with count spacing (default 8).
-        create_rim: Solidify: generate connecting rim faces (default true).
+        count: Array: copies in all (default 3). curveArray: with count spacing (default 8).
+        create_rim: Solidify: close the rim (default true).
         curve_offset: curve and curveArray: meters along the curve before the start (default 0).
-        deform_mode: SimpleDeform mode.
+        deform_mode: simpleDeform mode.
         distance: curveArray: meters between copies with distance spacing (default 1).
-        enabled: Enable modifier immediately (default true).
-        factor: SimpleDeform taper factor or Smooth factor [0..1].
+        enabled: Turned on (default true).
+        factor: simpleDeform taper or smooth strength, 0 to 1.
         filter: Bevel: edge filter.
         gap: curveArray: meters between fitted copies (default 0). Negative overlaps them.
-        iterations: Smooth modifier Laplacian iterations 1..50 (default 3).
+        iterations: Smooth: passes, 1 to 50 (default 3).
         keep_sharp: Preserve sharp edges.
-        lattice_index: Control index in the fitted 2 by 2 by 2 cage, 0 through 7.
-        lattice_offset: Control displacement in lattice coordinates.
-        levels: Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget.
-        max_distance: Maximum surface search distance. Zero is unlimited.
-        max_resolution: Remesh max grid resolution 16..192 (default 96).
-        name: Optional custom modifier name.
+        lattice_index: Lattice: corner of the 2 by 2 by 2 cage, 0 to 7.
+        lattice_offset: Lattice: how far that corner moves.
+        levels: Subdivide: levels (0-32, default 1), within the mesh budget.
+        max_distance: Longest search distance. 0 is unlimited.
+        max_resolution: Remesh: largest grid, 16 to 192 (default 96).
+        name: Modifier name.
         negative_direction: Project along the negative axis.
-        noise_scale: Displace 3D fBM noise frequency scale (default 2.5).
+        noise_scale: Displace: noise frequency (default 2.5).
         normal_mode: Normal weighting.
         normal_threshold: Merge nearly equal weights.
         normal_weight: Weight from 1 to 100.
-        octaves: Displace noise octaves 1..8 (default 4).
-        offset: Array: per-copy translation offset [dx,dy,dz].
+        octaves: Displace: octaves, 1 to 8 (default 4).
+        offset: Array: step per copy [dx,dy,dz].
         operation: Same as booleanOp.
         pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
         points: Bevel: cut the corners where edges meet instead of the edges (default false).
         preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
         profile: Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
-        ratio: Decimate modifier target face ratio 0.02..1.0 (default 0.5).
-        replace_original: Wireframe modifier: replace original faces with struts (default true).
+        ratio: Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
+        replace_original: Wireframe: struts replace the faces (default true).
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
-        rotation_degrees: Array: per-copy Euler rotation [rx,ry,rz] in degrees.
-        scale: Array: per-copy scale [sx,sy,sz].
-        screw_offset: Screw modifier helical axial pitch in meters (default 0.0).
-        seed: Displace deterministic seed (default 421).
+        rotation_degrees: Array: turn per copy [rx,ry,rz] in degrees.
+        scale: Array: scale per copy [sx,sy,sz].
+        screw_offset: Screw: rise in meters (default 0).
+        seed: Displace: seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
         spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
-        steps: Screw modifier angular steps 3..128 (default 24).
-        strength: Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
+        steps: Screw: steps, 3 to 128 (default 24).
+        strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
-        surface_offset: Shrinkwrap offset along the target normal.
+        surface_offset: Shrinkwrap: distance from the surface.
         target: Same as targetObject.
         target_object: Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID.
         thickness: Solidify: shell thickness in meters (default 0.05).
         transfer_channel: Surface attribute.
-        viewport_levels: Subdivide: optional reduced viewport levels.
-        voxel_size: Remesh modifier voxel size in meters (default 0.08).
-        weld_center: Mirror: weld center seam vertices (default true).
-        weld_tolerance: Mirror: center weld tolerance in meters (default 0.001).
+        viewport_levels: Subdivide: levels in the viewport.
+        voxel_size: Remesh: voxel size in meters (default 0.08).
+        weld_center: Mirror: join the seam (default true).
+        weld_tolerance: Mirror: how close points join, in meters (default 0.001).
         width: Bevel: width in meters (default 0.05).
         """
         return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "corner": corner, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "points": points, "preserveBoundaries": preserve_boundaries, "profile": profile, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
@@ -1837,7 +1837,7 @@ class Tools:
         return self._run('uv_unwrap_and_pack', {"object": object, "autoMarkSeams": auto_mark_seams, "paddingPixels": padding_pixels, "textureSize": texture_size})
 
     def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, transmission: float | None = None) -> Any:
-        """Create a PBR 2.0 material with optional studio preset and custom property overrides.
+        """Create a material, from a preset or your own values.
 
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
         clearcoat: Clearcoat factor in [0, 1].
@@ -1850,13 +1850,13 @@ class Tools:
         iridescence_thickness_nm: Thin-film thickness in nanometers [100..1200] (default 420.0).
         metallic: Metallic factor in [0, 1].
         name: Material name.
-        pattern_scale: 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
-        preset: Optional material preset.
+        pattern_scale: Pattern frequency, 0.05 to 100 (default 2.5).
+        preset: Material preset.
         roughness: Roughness factor in [0, 1].
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
         surface_pattern: Built-in surface pattern that needs no texture (default 'none').
-        transmission: Glass/dielectric transmission factor in [0, 1].
+        transmission: Light through glass, 0 to 1.
         """
         return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
 
@@ -1870,7 +1870,7 @@ class Tools:
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
     def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None) -> Any:
-        """Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+        """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
         background_color: Linear RGB background color [r,g,b].
@@ -1926,37 +1926,37 @@ class Tools:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
-        aperture_f_stop: Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
-        bounces: Path tracer maximum bounces (1-16, default 6).
-        camera: Optional camera object name or UUID.
-        clip: Optional clip name or UUID.
-        denoise: Enable À-Trous wavelet denoiser for path tracer (default true).
+        aperture_f_stop: f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
+        bounces: Path tracer bounces (1-16, default 6).
+        camera: Camera name or UUID.
+        clip: Clip name or UUID.
+        denoise: Path tracer: remove noise (default true).
         engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
-        focus_distance: Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
+        focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
         frame: Animation frame to render (default 0).
         height: Render height in pixels (16-4096, default 512).
-        include_base64_image: Include inline MCP image content block (default true).
+        include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
-        samples: Raster spatial supersampling count: 1 or 4 (default 1).
+        samples: Raster samples: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
-        transparent: Transparent alpha background (default false).
+        transparent: Transparent background (default false).
         width: Render width in pixels (16-4096, default 512).
         """
         return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
-        """Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+        """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
 
-        clip: Optional clip name or UUID.
+        clip: Clip name or UUID.
         frame: Animation frame to render (default 0).
-        height: Total contact sheet height in pixels (default 1024).
-        include_base64_image: Include inline MCP image content block (default true).
+        height: Whole height in pixels (default 1024).
+        include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the contact sheet PNG.
         samples: Samples per pixel: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
-        width: Total contact sheet width in pixels (default 1024).
+        width: Whole width in pixels (default 1024).
         """
         return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
 
@@ -2009,12 +2009,12 @@ class Tools:
         return self._run('export_usdz', {"outputPath": output_path, "allowLoss": allow_loss, "includeAnimation": include_animation, "overwrite": overwrite})
 
     def mesh_boolean(self, *, object_a: str, object_b: str, operation: Literal["union", "difference", "intersection"], delete_b: bool | None = None) -> Any:
-        """Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+        """Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
 
-        object_a: Primary target mesh object name or UUID (modified in place).
-        object_b: Secondary operand/cutter mesh object name or UUID.
+        object_a: Mesh to change, by name or UUID.
+        object_b: Second mesh or cutter, by name or UUID.
         operation: Boolean operation to perform.
-        delete_b: Delete objectB after Boolean completes (default false).
+        delete_b: Delete objectB afterwards (default false).
         """
         return self._run('mesh_boolean', {"objectA": object_a, "objectB": object_b, "operation": operation, "deleteB": delete_b})
 
@@ -2416,18 +2416,18 @@ class Tools:
         return self._run('deliver_asset_package', {"outputDirectory": output_directory, "allowLoss": allow_loss, "assetName": asset_name, "includeBase64Preview": include_base64_preview, "previewSize": preview_size})
 
     def object_add_rounded_box(self, *, bevel_radius: float | None = None, depth: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
-        """Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+        """Add a closed box with rounded edges and a UV map.
 
-        bevel_radius: Corner fillet radius in meters (default 0.22).
-        depth: Box depth along Z in meters (default 1.6).
-        height: Box height along Y in meters (default 1.2).
-        material: Optional material name or UUID to assign.
-        name: Optional object name (default 'RoundedBox').
-        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
-        scale: Scale [sx, sy, sz].
-        segments: Fillet smoothness segments 1..6 (default 3).
-        translation: World translation [x, y, z] in meters.
-        width: Box width along X in meters (default 2.0).
+        bevel_radius: Radius of the rounded edges in meters (default 0.22).
+        depth: Along Z in meters (default 1.6).
+        height: Along Y in meters (default 1.2).
+        material: Material name or UUID.
+        name: Object name (default 'RoundedBox').
+        rotation_degrees: Euler XYZ [rx,ry,rz] in degrees.
+        scale: [sx,sy,sz].
+        segments: Segments across each rounded edge, 1 to 6 (default 3).
+        translation: Place [x,y,z] in meters.
+        width: Along X in meters (default 2).
         """
         return self._run('object_add_rounded_box', {"bevelRadius": bevel_radius, "depth": depth, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
 
@@ -2589,16 +2589,16 @@ class Tools:
         return self._run('scene_align_and_distribute', {"objects": objects, "operation": operation, "spacing": spacing})
 
     def camera_frame_subject(self, *, azimuth_degrees: float | None = None, camera: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, name: str | None = None, objects: Sequence[str] | None = None, set_active: bool | None = None) -> Any:
-        """Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+        """Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
 
-        azimuth_degrees: Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).
-        camera: Optional existing camera name or UUID to update (creates a new camera if omitted).
+        azimuth_degrees: Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
+        camera: Camera to change, by name or UUID. Without it a new one is made.
         distance_scale: Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
-        elevation_degrees: Vertical elevation angle in degrees (-60..85, default 24).
-        focal_length_mm: Perspective focal length in mm (default 50).
-        name: Camera name when creating a new camera (default 'HeroCamera').
-        objects: Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes).
-        set_active: Set as the active render camera (default true).
+        elevation_degrees: Angle above the ground in degrees (-60 to 85, default 24).
+        focal_length_mm: Focal length in mm (default 50).
+        name: Name of a new camera (default 'HeroCamera').
+        objects: Object names or UUIDs (default: all visible meshes except a studio backdrop).
+        set_active: Render through it (default true).
         """
         return self._run('camera_frame_subject', {"azimuthDegrees": azimuth_degrees, "camera": camera, "distanceScale": distance_scale, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "name": name, "objects": objects, "setActive": set_active})
 
@@ -3623,10 +3623,10 @@ class Tools:
         return self._run('object_add_rose_window', {"depth": depth, "glassMaterial": glass_material, "goldTrimMaterial": gold_trim_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation})
 
     def scene_auto_place_on_ground(self, *, ground_y: float | None = None, objects: Sequence[str] | None = None) -> Any:
-        """Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+        """Set mesh objects on the ground, so that nothing floats or sinks in. One undo step.
 
-        ground_y: Target floor elevation in meters (default 0.0).
-        objects: Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects.
+        ground_y: Height of the ground in meters (default 0).
+        objects: Objects to set down. Without it, all mesh objects except flat ones.
         """
         return self._run('scene_auto_place_on_ground', {"groundY": ground_y, "objects": objects})
 

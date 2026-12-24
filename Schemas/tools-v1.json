@@ -7593,7 +7593,7 @@
             "type" : "number"
           },
           "kind" : {
-            "description" : "Primitive geometry kind.",
+            "description" : "Shape.",
             "enum" : [
               "cube",
               "plane",
@@ -7607,23 +7607,23 @@
             "type" : "string"
           },
           "majorRadius" : {
-            "description" : "Torus major radius in meters.",
+            "description" : "Torus ring radius in meters.",
             "type" : "number"
           },
           "material" : {
-            "description" : "Optional material name or UUID to assign to slot 0.",
+            "description" : "Material name or UUID.",
             "type" : "string"
           },
           "minorRadius" : {
-            "description" : "Torus minor tube radius in meters.",
+            "description" : "Torus tube radius in meters.",
             "type" : "number"
           },
           "minorSegments" : {
-            "description" : "Torus minor segment count.",
+            "description" : "Segments around the torus tube.",
             "type" : "integer"
           },
           "name" : {
-            "description" : "Optional object name.",
+            "description" : "Object name.",
             "type" : "string"
           },
           "radius" : {
@@ -7643,7 +7643,7 @@
             "type" : "integer"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ rotation [rx,ry,rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz] in degrees.",
             "items" : {
               "type" : "number"
             },
@@ -7665,7 +7665,7 @@
                 "type" : "array"
               }
             ],
-            "description" : "Scale [sx,sy,sz] or uniform scalar."
+            "description" : "[sx,sy,sz] or one number."
           },
           "segX" : {
             "description" : "Plane X subdivisions.",
@@ -7676,7 +7676,7 @@
             "type" : "integer"
           },
           "segments" : {
-            "description" : "Radial/major segment count.",
+            "description" : "Segments around.",
             "type" : "integer"
           },
           "size" : {
@@ -7693,10 +7693,10 @@
                 "type" : "array"
               }
             ],
-            "description" : "Cube dimensions [x,y,z] or uniform scalar; or plane size."
+            "description" : "Cube size [x,y,z] or one number, or plane size."
           },
           "translation" : {
-            "description" : "World/local translation [x,y,z] in meters.",
+            "description" : "Place [x,y,z] in meters.",
             "items" : {
               "type" : "number"
             },
@@ -7714,7 +7714,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material."
+      "summary" : "Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus."
     },
     {
       "changes" : true,
@@ -7726,11 +7726,11 @@
             "type" : "number"
           },
           "focalLengthMM" : {
-            "description" : "35mm-equivalent perspective focal length in mm (default 36).",
+            "description" : "35mm-equivalent focal length in mm (default 36).",
             "type" : "number"
           },
           "name" : {
-            "description" : "Optional camera name.",
+            "description" : "Camera name.",
             "type" : "string"
           },
           "nearClip" : {
@@ -7738,11 +7738,11 @@
             "type" : "number"
           },
           "orthographicWidth" : {
-            "description" : "If set, creates an orthographic camera with this horizontal width in meters.",
+            "description" : "Makes an orthographic camera this many meters wide.",
             "type" : "number"
           },
           "position" : {
-            "description" : "Camera world position [x,y,z].",
+            "description" : "Place [x,y,z].",
             "items" : {
               "type" : "number"
             },
@@ -7751,11 +7751,11 @@
             "type" : "array"
           },
           "setActive" : {
-            "description" : "Set as active render camera (default true).",
+            "description" : "Render through it (default true).",
             "type" : "boolean"
           },
           "target" : {
-            "description" : "Look-at target point [x,y,z] (default [0,0,0]).",
+            "description" : "Point [x,y,z] to look at (default [0,0,0]).",
             "items" : {
               "type" : "number"
             },
@@ -7766,7 +7766,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera."
+      "summary" : "Add a camera at `position` that looks at `target`."
     },
     {
       "changes" : true,
@@ -7774,7 +7774,7 @@
       "settings" : {
         "properties" : {
           "castsShadows" : {
-            "description" : "Whether light casts shadows.",
+            "description" : "Cast shadows.",
             "type" : "boolean"
           },
           "color" : {
@@ -7787,11 +7787,11 @@
             "type" : "array"
           },
           "height" : {
-            "description" : "Height of an area light in meters (default 1.5).",
+            "description" : "Area: height in meters (default 1.5).",
             "type" : "number"
           },
           "innerConeDegrees" : {
-            "description" : "Spot light inner cone angle in degrees (default 20).",
+            "description" : "Spot: inner cone in degrees (default 20).",
             "type" : "number"
           },
           "intensity" : {
@@ -7809,15 +7809,15 @@
             "type" : "string"
           },
           "name" : {
-            "description" : "Optional light name.",
+            "description" : "Light name.",
             "type" : "string"
           },
           "outerConeDegrees" : {
-            "description" : "Spot light outer cone angle in degrees (default 35).",
+            "description" : "Spot: outer cone in degrees (default 35).",
             "type" : "number"
           },
           "position" : {
-            "description" : "Light world position [x,y,z].",
+            "description" : "Place [x,y,z].",
             "items" : {
               "type" : "number"
             },
@@ -7826,11 +7826,11 @@
             "type" : "array"
           },
           "range" : {
-            "description" : "Optional finite attenuation range in meters for punctual lights.",
+            "description" : "Point and spot: how far the light reaches in meters.",
             "type" : "number"
           },
           "target" : {
-            "description" : "Target point [x,y,z] the light aims toward (default [0,0,0]).",
+            "description" : "Point [x,y,z] to aim at (default [0,0,0]).",
             "items" : {
               "type" : "number"
             },
@@ -7839,7 +7839,7 @@
             "type" : "array"
           },
           "width" : {
-            "description" : "Width of an area light in meters (default 2).",
+            "description" : "Area: width in meters (default 2).",
             "type" : "number"
           }
         },
@@ -8150,7 +8150,7 @@
             "type" : "number"
           },
           "customDirection" : {
-            "description" : "Optional custom extrusion direction vector [dx,dy,dz].",
+            "description" : "Direction [dx,dy,dz] instead of the normals.",
             "items" : {
               "type" : "number"
             },
@@ -8163,7 +8163,7 @@
             "type" : "number"
           },
           "faceDirection" : {
-            "description" : "AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).",
+            "description" : "Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.",
             "type" : "string"
           },
           "faceIDs" : {
@@ -8471,11 +8471,11 @@
       "settings" : {
         "properties" : {
           "angleDegrees" : {
-            "description" : "Bevel: angle threshold in degrees (default 30).",
+            "description" : "Bevel: smallest angle in degrees (default 30).",
             "type" : "number"
           },
           "axis" : {
-            "description" : "Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x).",
+            "description" : "Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).",
             "enum" : [
               "x",
               "y",
@@ -8488,11 +8488,11 @@
             "type" : "boolean"
           },
           "bisect" : {
-            "description" : "Mirror: bisect negative side before mirroring (default true).",
+            "description" : "Mirror: cut off the negative side first (default true).",
             "type" : "boolean"
           },
           "booleanOp" : {
-            "description" : "Boolean modifier op.",
+            "description" : "Boolean operation.",
             "enum" : [
               "union",
               "difference",
@@ -8514,11 +8514,11 @@
             "type" : "string"
           },
           "count" : {
-            "description" : "Array: total copy count (default 3). curveArray with count spacing (default 8).",
+            "description" : "Array: copies in all (default 3). curveArray: with count spacing (default 8).",
             "type" : "integer"
           },
           "createRim" : {
-            "description" : "Solidify: generate connecting rim faces (default true).",
+            "description" : "Solidify: close the rim (default true).",
             "type" : "boolean"
           },
           "curveOffset" : {
@@ -8526,7 +8526,7 @@
             "type" : "number"
           },
           "deformMode" : {
-            "description" : "SimpleDeform mode.",
+            "description" : "simpleDeform mode.",
             "enum" : [
               "twist",
               "bend",
@@ -8539,11 +8539,11 @@
             "type" : "number"
           },
           "enabled" : {
-            "description" : "Enable modifier immediately (default true).",
+            "description" : "Turned on (default true).",
             "type" : "boolean"
           },
           "factor" : {
-            "description" : "SimpleDeform taper factor or Smooth factor [0..1].",
+            "description" : "simpleDeform taper or smooth strength, 0 to 1.",
             "type" : "number"
           },
           "filter" : {
@@ -8561,7 +8561,7 @@
             "type" : "number"
           },
           "iterations" : {
-            "description" : "Smooth modifier Laplacian iterations 1..50 (default 3).",
+            "description" : "Smooth: passes, 1 to 50 (default 3).",
             "type" : "integer"
           },
           "keepSharp" : {
@@ -8595,11 +8595,11 @@
             "type" : "string"
           },
           "latticeIndex" : {
-            "description" : "Control index in the fitted 2 by 2 by 2 cage, 0 through 7.",
+            "description" : "Lattice: corner of the 2 by 2 by 2 cage, 0 to 7.",
             "type" : "integer"
           },
           "latticeOffset" : {
-            "description" : "Control displacement in lattice coordinates.",
+            "description" : "Lattice: how far that corner moves.",
             "items" : {
               "type" : "number"
             },
@@ -8608,19 +8608,19 @@
             "type" : "array"
           },
           "levels" : {
-            "description" : "Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget.",
+            "description" : "Subdivide: levels (0-32, default 1), within the mesh budget.",
             "type" : "integer"
           },
           "maxDistance" : {
-            "description" : "Maximum surface search distance. Zero is unlimited.",
+            "description" : "Longest search distance. 0 is unlimited.",
             "type" : "number"
           },
           "maxResolution" : {
-            "description" : "Remesh max grid resolution 16..192 (default 96).",
+            "description" : "Remesh: largest grid, 16 to 192 (default 96).",
             "type" : "integer"
           },
           "name" : {
-            "description" : "Optional custom modifier name.",
+            "description" : "Modifier name.",
             "type" : "string"
           },
           "negativeDirection" : {
@@ -8628,7 +8628,7 @@
             "type" : "boolean"
           },
           "noiseScale" : {
-            "description" : "Displace 3D fBM noise frequency scale (default 2.5).",
+            "description" : "Displace: noise frequency (default 2.5).",
             "type" : "number"
           },
           "normalMode" : {
@@ -8653,11 +8653,11 @@
             "type" : "string"
           },
           "octaves" : {
-            "description" : "Displace noise octaves 1..8 (default 4).",
+            "description" : "Displace: octaves, 1 to 8 (default 4).",
             "type" : "integer"
           },
           "offset" : {
-            "description" : "Array: per-copy translation offset [dx,dy,dz].",
+            "description" : "Array: step per copy [dx,dy,dz].",
             "items" : {
               "type" : "number"
             },
@@ -8691,11 +8691,11 @@
             "type" : "number"
           },
           "ratio" : {
-            "description" : "Decimate modifier target face ratio 0.02..1.0 (default 0.5).",
+            "description" : "Decimate: share of faces to keep, 0.02 to 1 (default 0.5).",
             "type" : "number"
           },
           "replaceOriginal" : {
-            "description" : "Wireframe modifier: replace original faces with struts (default true).",
+            "description" : "Wireframe: struts replace the faces (default true).",
             "type" : "boolean"
           },
           "rollDegrees" : {
@@ -8703,7 +8703,7 @@
             "type" : "number"
           },
           "rotationDegrees" : {
-            "description" : "Array: per-copy Euler rotation [rx,ry,rz] in degrees.",
+            "description" : "Array: turn per copy [rx,ry,rz] in degrees.",
             "items" : {
               "type" : "number"
             },
@@ -8712,7 +8712,7 @@
             "type" : "array"
           },
           "scale" : {
-            "description" : "Array: per-copy scale [sx,sy,sz].",
+            "description" : "Array: scale per copy [sx,sy,sz].",
             "items" : {
               "type" : "number"
             },
@@ -8721,11 +8721,11 @@
             "type" : "array"
           },
           "screwOffset" : {
-            "description" : "Screw modifier helical axial pitch in meters (default 0.0).",
+            "description" : "Screw: rise in meters (default 0).",
             "type" : "number"
           },
           "seed" : {
-            "description" : "Displace deterministic seed (default 421).",
+            "description" : "Displace: seed (default 421).",
             "type" : "integer"
           },
           "segments" : {
@@ -8746,11 +8746,11 @@
             "type" : "string"
           },
           "steps" : {
-            "description" : "Screw modifier angular steps 3..128 (default 24).",
+            "description" : "Screw: steps, 3 to 128 (default 24).",
             "type" : "integer"
           },
           "strength" : {
-            "description" : "Displacement in meters or shrinkwrap and lattice influence from 0 to 1.",
+            "description" : "Displace: meters. Shrinkwrap and lattice: 0 to 1.",
             "type" : "number"
           },
           "stretch" : {
@@ -8758,7 +8758,7 @@
             "type" : "boolean"
           },
           "surfaceOffset" : {
-            "description" : "Shrinkwrap offset along the target normal.",
+            "description" : "Shrinkwrap: distance from the surface.",
             "type" : "number"
           },
           "target" : {
@@ -8784,19 +8784,19 @@
             "type" : "string"
           },
           "viewportLevels" : {
-            "description" : "Subdivide: optional reduced viewport levels.",
+            "description" : "Subdivide: levels in the viewport.",
             "type" : "integer"
           },
           "voxelSize" : {
-            "description" : "Remesh modifier voxel size in meters (default 0.08).",
+            "description" : "Remesh: voxel size in meters (default 0.08).",
             "type" : "number"
           },
           "weldCenter" : {
-            "description" : "Mirror: weld center seam vertices (default true).",
+            "description" : "Mirror: join the seam (default true).",
             "type" : "boolean"
           },
           "weldTolerance" : {
-            "description" : "Mirror: center weld tolerance in meters (default 0.001).",
+            "description" : "Mirror: how close points join, in meters (default 0.001).",
             "type" : "number"
           },
           "width" : {
@@ -8989,11 +8989,11 @@
             "type" : "string"
           },
           "patternScale" : {
-            "description" : "3D procedural pattern spatial frequency in [0.05..100] (default 2.5).",
+            "description" : "Pattern frequency, 0.05 to 100 (default 2.5).",
             "type" : "number"
           },
           "preset" : {
-            "description" : "Optional material preset.",
+            "description" : "Material preset.",
             "enum" : [
               "brushedAluminum",
               "clearcoatRed",
@@ -9071,13 +9071,13 @@
             "type" : "string"
           },
           "transmission" : {
-            "description" : "Glass/dielectric transmission factor in [0, 1].",
+            "description" : "Light through glass, 0 to 1.",
             "type" : "number"
           }
         },
         "type" : "object"
       },
-      "summary" : "Create a PBR 2.0 material with optional studio preset and custom property overrides."
+      "summary" : "Create a material, from a preset or your own values."
     },
     {
       "changes" : true,
@@ -9170,7 +9170,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
+      "summary" : "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
     },
     {
       "changes" : true,
@@ -9711,23 +9711,23 @@
             "type" : "string"
           },
           "apertureFStop" : {
-            "description" : "Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.",
+            "description" : "f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.",
             "type" : "number"
           },
           "bounces" : {
-            "description" : "Path tracer maximum bounces (1-16, default 6).",
+            "description" : "Path tracer bounces (1-16, default 6).",
             "type" : "integer"
           },
           "camera" : {
-            "description" : "Optional camera object name or UUID.",
+            "description" : "Camera name or UUID.",
             "type" : "string"
           },
           "clip" : {
-            "description" : "Optional clip name or UUID.",
+            "description" : "Clip name or UUID.",
             "type" : "string"
           },
           "denoise" : {
-            "description" : "Enable À-Trous wavelet denoiser for path tracer (default true).",
+            "description" : "Path tracer: remove noise (default true).",
             "type" : "boolean"
           },
           "engine" : {
@@ -9739,7 +9739,7 @@
             "type" : "string"
           },
           "focusDistance" : {
-            "description" : "Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.",
+            "description" : "Focus distance in meters. Defaults to the camera's, then the project's.",
             "type" : "number"
           },
           "frame" : {
@@ -9751,7 +9751,7 @@
             "type" : "integer"
           },
           "includeBase64Image" : {
-            "description" : "Include inline MCP image content block (default true).",
+            "description" : "Return the picture itself (default true).",
             "type" : "boolean"
           },
           "outputPath" : {
@@ -9768,7 +9768,7 @@
             "type" : "string"
           },
           "samples" : {
-            "description" : "Raster spatial supersampling count: 1 or 4 (default 1).",
+            "description" : "Raster samples: 1 or 4 (default 1).",
             "type" : "integer"
           },
           "shadingMode" : {
@@ -9787,7 +9787,7 @@
             "type" : "integer"
           },
           "transparent" : {
-            "description" : "Transparent alpha background (default false).",
+            "description" : "Transparent background (default false).",
             "type" : "boolean"
           },
           "width" : {
@@ -9805,7 +9805,7 @@
       "settings" : {
         "properties" : {
           "clip" : {
-            "description" : "Optional clip name or UUID.",
+            "description" : "Clip name or UUID.",
             "type" : "string"
           },
           "frame" : {
@@ -9813,11 +9813,11 @@
             "type" : "integer"
           },
           "height" : {
-            "description" : "Total contact sheet height in pixels (default 1024).",
+            "description" : "Whole height in pixels (default 1024).",
             "type" : "integer"
           },
           "includeBase64Image" : {
-            "description" : "Include inline MCP image content block (default true).",
+            "description" : "Return the picture itself (default true).",
             "type" : "boolean"
           },
           "outputPath" : {
@@ -9839,13 +9839,13 @@
             "type" : "string"
           },
           "width" : {
-            "description" : "Total contact sheet width in pixels (default 1024).",
+            "description" : "Whole width in pixels (default 1024).",
             "type" : "integer"
           }
         },
         "type" : "object"
       },
-      "summary" : "Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG."
+      "summary" : "Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective."
     },
     {
       "changes" : false,
@@ -10022,15 +10022,15 @@
       "settings" : {
         "properties" : {
           "deleteB" : {
-            "description" : "Delete objectB after Boolean completes (default false).",
+            "description" : "Delete objectB afterwards (default false).",
             "type" : "boolean"
           },
           "objectA" : {
-            "description" : "Primary target mesh object name or UUID (modified in place).",
+            "description" : "Mesh to change, by name or UUID.",
             "type" : "string"
           },
           "objectB" : {
-            "description" : "Secondary operand/cutter mesh object name or UUID.",
+            "description" : "Second mesh or cutter, by name or UUID.",
             "type" : "string"
           },
           "operation" : {
@@ -10050,7 +10050,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA."
+      "summary" : "Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result."
     },
     {
       "changes" : true,
@@ -11799,27 +11799,27 @@
       "settings" : {
         "properties" : {
           "bevelRadius" : {
-            "description" : "Corner fillet radius in meters (default 0.22).",
+            "description" : "Radius of the rounded edges in meters (default 0.22).",
             "type" : "number"
           },
           "depth" : {
-            "description" : "Box depth along Z in meters (default 1.6).",
+            "description" : "Along Z in meters (default 1.6).",
             "type" : "number"
           },
           "height" : {
-            "description" : "Box height along Y in meters (default 1.2).",
+            "description" : "Along Y in meters (default 1.2).",
             "type" : "number"
           },
           "material" : {
-            "description" : "Optional material name or UUID to assign.",
+            "description" : "Material name or UUID.",
             "type" : "string"
           },
           "name" : {
-            "description" : "Optional object name (default 'RoundedBox').",
+            "description" : "Object name (default 'RoundedBox').",
             "type" : "string"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ rotation [rx, ry, rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz] in degrees.",
             "items" : {
               "type" : "number"
             },
@@ -11828,7 +11828,7 @@
             "type" : "array"
           },
           "scale" : {
-            "description" : "Scale [sx, sy, sz].",
+            "description" : "[sx,sy,sz].",
             "items" : {
               "type" : "number"
             },
@@ -11837,11 +11837,11 @@
             "type" : "array"
           },
           "segments" : {
-            "description" : "Fillet smoothness segments 1..6 (default 3).",
+            "description" : "Segments across each rounded edge, 1 to 6 (default 3).",
             "type" : "integer"
           },
           "translation" : {
-            "description" : "World translation [x, y, z] in meters.",
+            "description" : "Place [x,y,z] in meters.",
             "items" : {
               "type" : "number"
             },
@@ -11850,13 +11850,13 @@
             "type" : "array"
           },
           "width" : {
-            "description" : "Box width along X in meters (default 2.0).",
+            "description" : "Along X in meters (default 2).",
             "type" : "number"
           }
         },
         "type" : "object"
       },
-      "summary" : "Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs."
+      "summary" : "Add a closed box with rounded edges and a UV map."
     },
     {
       "changes" : true,
@@ -12471,11 +12471,11 @@
       "settings" : {
         "properties" : {
           "azimuthDegrees" : {
-            "description" : "Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).",
+            "description" : "Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).",
             "type" : "number"
           },
           "camera" : {
-            "description" : "Optional existing camera name or UUID to update (creates a new camera if omitted).",
+            "description" : "Camera to change, by name or UUID. Without it a new one is made.",
             "type" : "string"
           },
           "distanceScale" : {
@@ -12483,32 +12483,32 @@
             "type" : "number"
           },
           "elevationDegrees" : {
-            "description" : "Vertical elevation angle in degrees (-60..85, default 24).",
+            "description" : "Angle above the ground in degrees (-60 to 85, default 24).",
             "type" : "number"
           },
           "focalLengthMM" : {
-            "description" : "Perspective focal length in mm (default 50).",
+            "description" : "Focal length in mm (default 50).",
             "type" : "number"
           },
           "name" : {
-            "description" : "Camera name when creating a new camera (default 'HeroCamera').",
+            "description" : "Name of a new camera (default 'HeroCamera').",
             "type" : "string"
           },
           "objects" : {
-            "description" : "Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes).",
+            "description" : "Object names or UUIDs (default: all visible meshes except a studio backdrop).",
             "items" : {
               "type" : "string"
             },
             "type" : "array"
           },
           "setActive" : {
-            "description" : "Set as the active render camera (default true).",
+            "description" : "Render through it (default true).",
             "type" : "boolean"
           }
         },
         "type" : "object"
       },
-      "summary" : "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF."
+      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field."
     },
     {
       "changes" : false,
@@ -16555,11 +16555,11 @@
       "settings" : {
         "properties" : {
           "groundY" : {
-            "description" : "Target floor elevation in meters (default 0.0).",
+            "description" : "Height of the ground in meters (default 0).",
             "type" : "number"
           },
           "objects" : {
-            "description" : "Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects.",
+            "description" : "Objects to set down. Without it, all mesh objects except flat ones.",
             "items" : {
               "description" : "Object name or UUID",
               "type" : "string"
@@ -16569,7 +16569,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command."
+      "summary" : "Set mesh objects on the ground, so that nothing floats or sinks in. One undo step."
     },
     {
       "changes" : false,
