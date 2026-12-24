@@ -404,10 +404,7 @@ extension ShatterGroup {
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: pieces, keepChildren: true),
                                            .setVisibility(objectIDs: [original.id], viewportVisible: true),
                                            .setRenderIncluded(objectIDs: [original.id], renderVisible: true)]
-        if var settings = original.physics, !settings.isEnabled {
-            settings.isEnabled = true
-            commands.append(.setObjectPhysics(settings: [original.id: settings]))
-        }
+        if let before, before.physics != original.physics { commands.append(.setObjectPhysics(settings: [original.id: before.physics])) }
         return commands + [.selectObjects(ids: [original.id])]
     }
 }

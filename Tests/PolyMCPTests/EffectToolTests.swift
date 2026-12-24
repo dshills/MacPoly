@@ -4,18 +4,12 @@ import PolyEvaluation
 import simd
 import XCTest
 
-/// The tools for particles, forces and shattering, with stand-ins for both engines.
+/// The tools for particles, forces and shattering, with the real cutter and a stand-in for the solver.
 final class EffectToolTests: XCTestCase {
     private struct Refused: LocalizedError { var errorDescription: String? { "The mesh is open. Repair it first." } }
 
     private static let fake = EffectsService(
-        shatter: { doc, id, settings in
-            guard settings.pieces != 13 else { throw Refused() }
-            let meshes = (0..<settings.pieces).map { _ in MeshHandle.cube(size: [0.1, 0.1, 0.1]) }
-            let pieces = meshes.enumerated().map { SceneObject(name: "Piece \($0)", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $1.meshID)), physics: ObjectPhysics()) }
-            let bonds = zip(pieces, pieces.dropFirst()).map { ShatterGroup.Bond(a: $0.id, b: $1.id, area: 1) }
-            return ShatterResult(original: id, pieces: pieces, meshes: meshes, group: settings.holds ? ShatterGroup(original: id, bonds: bonds, strength: settings.strength) : nil)
-        },
+        shatter: EffectsService.live.shatter,
         particles: { doc, _, id, _ in
             guard doc.objects[id]?.particles?.origin != .volume else { throw Refused() }
             return ParticleFrame(groups: [])
@@ -38,6 +32,11 @@ final class EffectToolTests: XCTestCase {
             doc.objectOrder.append(object.id)
             doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
         }
+        let mesh = MeshHandle.plane(), sheet = SceneObject(name: "Sheet", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        doc.meshes[mesh.meshID] = mesh
+        doc.objects[sheet.id] = sheet
+        doc.objectOrder.append(sheet.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(sheet.id)
         let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
         var registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         registry.effects = Self.fake
@@ -94,9 +93,9 @@ final class EffectToolTests: XCTestCase {
         let result = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4), "strength": .int(500)])
         XCTAssertFalse(result.isError)
         var doc = await stage.host.readSnapshot()
-        XCTAssertEqual(doc.objects.count, 6)
+        XCTAssertGreaterThanOrEqual(doc.objects.count, 7)
         XCTAssertEqual(doc.shatterGroups.first?.strength, 500)
-        for name in ["Piece 2", "Box"] {
+        for name in ["Box Piece 2", "Box"] {
             let change = await stage.call("object_shatter", "strength", ["object": .string(name), "strength": .int(name == "Box" ? 7 : 8)])
             XCTAssertFalse(change.isError)
         }
@@ -114,7 +113,7 @@ final class EffectToolTests: XCTestCase {
             ("object_particles", "solve", ["objects": box]), ("force_field", "add", [:]), ("force_field", "add", ["kind": .string("magnet")]),
             ("force_field", "add", ["kind": .string("wind"), "direction": .from(SIMD3<Double>.zero)]), ("force_field", "add", ["kind": .string("wind"), "seed": .int(3)]),
             ("force_field", "update", ["force": .string("Box"), "strength": .int(1)]), ("force_field", "add", ["kind": .string("wind"), "affects": .array([.string("light")])]),
-            ("object_shatter", "run", ["object": .string("Box"), "pieces": .int(1)]), ("object_shatter", "run", ["object": .string("Box"), "pieces": .int(13)]),
+            ("object_shatter", "run", ["object": .string("Box"), "pieces": .int(1)]), ("object_shatter", "run", ["object": .string("Sheet")]),
             ("object_shatter", "run", ["object": .string("Box"), "focusStrength": .int(2)]), ("object_shatter", "strength", ["object": .string("Box"), "strength": .int(5)])
         ]
         for (tool, action, more) in bad {

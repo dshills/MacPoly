@@ -4,7 +4,7 @@ import simd
 import Synchronization
 import XCTest
 
-/// What the particle, force and shatter controls decide, and shattering and solving as they show it, with stand-ins for both engines.
+/// What the particle, force and shatter controls decide, and shattering and solving as they show it, with the real engines except where a test has to hold one still.
 @MainActor
 final class EffectsEditingTests: XCTestCase {
     private final class Host: EffectsHost {
@@ -35,7 +35,7 @@ final class EffectsEditingTests: XCTestCase {
         return (doc, ids)
     }
 
-    /// Two halves in place of the cutter.
+    /// Two halves at once, where a test looks at the timing or the settings and not at the pieces.
     nonisolated private static func halves(_ doc: DocumentSnapshot, _ id: ObjectID, _ settings: ShatterSettings) -> ShatterResult {
         let meshes = [MeshHandle.cube(size: [1, 2, 2]), .cube(size: [1, 2, 2])]
         let pieces = meshes.enumerated().map { i, mesh in
@@ -46,7 +46,7 @@ final class EffectsEditingTests: XCTestCase {
             ? ShatterGroup(original: id, bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 4)], strength: settings.strength) : nil)
     }
 
-    private func controller(shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult = halves,
+    private func controller(shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult = EffectsService.live.shatter,
                             progress: @escaping @Sendable (DocumentID) -> [ParticleStore.Progress] = { _ in [] },
                             cancel: @escaping @Sendable (DocumentID) -> Void = { _ in },
                             resume: @escaping @Sendable (DocumentID) -> Void = { _ in }) -> EffectsController {
@@ -215,7 +215,7 @@ final class EffectsEditingTests: XCTestCase {
         try await wait("the pieces") { effects.breaking == nil }
         XCTAssertNil(effects.failure)
         let after = host.effectsDocument
-        XCTAssertEqual(after.objects.count, 3)
+        XCTAssertGreaterThanOrEqual(after.objects.count, 21)
         XCTAssertEqual(after.objects[ids[0]]?.viewportVisible, false)
         XCTAssertEqual(after.shatterGroups.first?.strength, 5_000)
         _ = host.history.undo()
@@ -273,24 +273,33 @@ final class EffectsEditingTests: XCTestCase {
         XCTAssertNotNil(effects.failure)
     }
 
-    /// The real cutter behind the same controls.
-    func testTheRealCutterBreaksAndPutsBack() async throws {
-        let (doc, ids) = try scene(1) { _, object in object.physics = ObjectPhysics() }
-        let host = Host(doc), effects = controller(shatter: EffectsService.live.shatter)
-        effects.shatter.pieces = 6
-        effects.shatter(ids[0], in: host)
-        try await wait("the pieces") { effects.breaking == nil }
-        XCTAssertNil(effects.failure?.message)
-        let after = host.effectsDocument, group = try XCTUnwrap(after.shatterGroups.first)
-        XCTAssertGreaterThanOrEqual(group.pieces.count, 6)
-        XCTAssertEqual(after.objects.count, group.pieces.count + 1)
-        XCTAssertEqual(after.objects[ids[0]]?.physics?.isEnabled, false)
-        let original = try XCTUnwrap(after.objects[ids[0]])
-        XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(original), label: "Put Back Together")))
-        let back = host.effectsDocument
-        XCTAssertEqual(back.objects[ids[0]], doc.objects[ids[0]])
-        XCTAssertEqual(back.objects.count, 1)
-        XCTAssertTrue(back.shatterGroups.isEmpty)
+    /// Physics that was on, off or not there at all comes back exactly as it was.
+    func testPuttingBackRestoresTheOriginal() async throws {
+        var off = ObjectPhysics(mass: 3)
+        off.isEnabled = false
+        for physics in [ObjectPhysics(mass: 7), off, nil] {
+            let (doc, ids) = try scene(1) { _, object in object.physics = physics }
+            let host = Host(doc), effects = controller()
+            effects.shatter.pieces = 6
+            effects.shatter(ids[0], in: host)
+            try await wait("the pieces") { effects.breaking == nil }
+            XCTAssertNil(effects.failure?.message)
+            let after = host.effectsDocument, group = try XCTUnwrap(after.shatterGroups.first)
+            XCTAssertGreaterThanOrEqual(group.pieces.count, 6)
+            XCTAssertEqual(after.objects.count, group.pieces.count + 1)
+            XCTAssertNotEqual(after.objects[ids[0]]?.physics?.isEnabled, true)
+            XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(try XCTUnwrap(after.objects[ids[0]])), label: "Put Back Together")))
+            let back = host.effectsDocument
+            XCTAssertEqual(back.objects, doc.objects)
+            XCTAssertTrue(back.shatterGroups.isEmpty)
+        }
+    }
+
+    func testTheUsualStrengthIsInTheMiddle() {
+        XCTAssertEqual(ShatterSettings().strength, ShatterGroup.defaultStrength)
+        XCTAssertEqual(EffectsController().shatter.strength, ShatterGroup.defaultStrength)
+        XCTAssertEqual(ShatterFeel.position(of: ShatterGroup.defaultStrength), (ShatterFeel.slider.lowerBound + ShatterFeel.slider.upperBound) / 2, accuracy: 1e-9)
+        XCTAssertEqual(ShatterFeel.matching(ShatterGroup.defaultStrength), .brittle)
     }
 
     func testRepairIsOfferedOnlyWhereItHelps() async throws {
@@ -298,7 +307,7 @@ final class EffectsEditingTests: XCTestCase {
         var doc = DocumentSnapshot.makeEmpty()
         let object = SceneObject(name: "Sheet", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: sheet.meshID)))
         doc = try DocumentReducer.apply(command: .addObject(object: object, mesh: sheet), to: doc, selection: SelectionState()).get().snapshot
-        let host = Host(doc), effects = controller(shatter: EffectsService.live.shatter)
+        let host = Host(doc), effects = controller()
         effects.shatter(object.id, in: host)
         try await wait("the refusal") { effects.breaking == nil }
         XCTAssertEqual(effects.failure(for: object.id)?.isRepairable, true, effects.failure?.message ?? "no refusal")

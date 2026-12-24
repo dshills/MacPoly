@@ -6,7 +6,7 @@ import PolyMetal
 import simd
 import SwiftUI
 
-/// Interface pictures of particles, forces and shattering, with stand-ins for the engines. "effects-check" also drives the real
+/// Interface pictures of particles, forces and shattering, with held progress for the panels and the real engines on the canvas. "effects-check" also drives the real
 /// canvas with made-up events, so it needs no pointer, focus or visible window. A failed check ends the run with an error.
 @MainActor
 extension InterfacePicture {
@@ -15,7 +15,7 @@ extension InterfacePicture {
     private enum Panel { case particles, moreParticles, force, shatter }
 
     private static func service(_ progress: Double? = nil, solving: Bool = true, problem: String? = nil,
-                                shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult = halves) -> EffectsService {
+                                shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult = EffectsService.live.shatter) -> EffectsService {
         EffectsService(shatter: shatter, particles: { _, _, _, _ in ParticleFrame() }, progress: { document in
             guard let progress else { return [] }
             return MainActor.assumeIsolated {
@@ -24,17 +24,6 @@ extension InterfacePicture {
                     .map { .init(emitter: $0, fraction: progress, isSolving: solving, problem: problem) }
             }
         })
-    }
-
-    /// Two halves of a box in place of the cutter.
-    nonisolated private static func halves(_ doc: DocumentSnapshot, _ id: ObjectID, _ settings: ShatterSettings) -> ShatterResult {
-        let place = doc.objects[id]?.transform.translation ?? .zero, meshes = [MeshHandle.cube(size: [0.9, 1.8, 0.9]), .cube(size: [0.9, 1.8, 0.9])]
-        let pieces = meshes.enumerated().map { i, mesh in
-            SceneObject(name: "Vase Piece \(i + 1)", collectionID: doc.rootCollectionID, transform: Transform(translation: place + [Double(i) * 1.1 - 0.55, 0, 0]),
-                        kind: .mesh(.init(meshID: mesh.meshID)), physics: ObjectPhysics())
-        }
-        return ShatterResult(original: id, pieces: pieces, meshes: meshes, group: settings.holds
-            ? ShatterGroup(original: id, bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 1.6)], strength: settings.strength) : nil)
     }
 
     private static func effectsBoard(_ name: String, height: CGFloat = 1000, _ columns: [(Panel, @MainActor (DocumentEditorState) throws -> Void)]) -> [InterfacePicture] {
@@ -113,11 +102,12 @@ extension InterfacePicture {
                 (.shatter, { _ in }),
                 (.shatter, { $0.effects.aim(at: [0.6, 1.2, 0], on: $0.activeObject!.id) }),
                 (.shatter, { state in
-                    state.effects.service = service { _, _, _ in throw PolyCoreError.invalidOperation("Only a closed mesh can shatter, and this one has open or shared edges. Close them with Auto-Repair Mesh, or give the surface a thickness with Solidify.") }
+                    let sheet = MeshHandle.plane(), object = SceneObject(name: "Sheet", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: sheet.meshID)))
+                    try commit(.batch(commands: [.addObject(object: object, mesh: sheet), .selectObjects(ids: [object.id])], label: "Add"), state)
                     state.shatterSelected()
                 }),
                 (.shatter, { state in
-                    try commit(.shatter(halves(state.snapshot, state.activeObject!.id, .init())), state)
+                    try commit(.shatter(Shatter.result(state.snapshot, object: state.activeObject!.id)), state)
                 })
             ]) + [StudioAppearance.dark, .light].flatMap { look -> [InterfacePicture] in
                 let suffix = look == .light ? "-light" : ""
@@ -132,6 +122,10 @@ extension InterfacePicture {
                         state.activeGizmoTool = .rotate
                     }
                 ]
+            } + [StudioAppearance.dark, .light].flatMap { look -> [InterfacePicture] in
+                let suffix = look == .light ? "-light" : ""
+                return [InterfacePicture("effects-shattered-ball" + suffix, appearance: look, settle: 1500) { try shatteredBall($0) },
+                        InterfacePicture("effects-sparks-wind" + suffix, appearance: look, settle: 1500) { try sparksInWind($0) }]
             } + [InterfacePicture("effects-check", settle: 600) { try await checkEffects($0) }]
     }
 
@@ -154,6 +148,62 @@ extension InterfacePicture {
         state.editorCamera.frame(bounds: BoundingBox3d(points: [[-3.6, 0, -0.6], [3.8, 3.8, 0.6]]), marginFraction: 0.1, aspectRatio: state.viewportAspectRatio)
         state.reevaluateScene()
         return ids
+    }
+
+    /// Everything here is real: the cutter, the run and the bonds that break when the ball lands.
+    private static func shatteredBall(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        try addFloor(state)
+        let mesh = MeshHandle.uvSphere(radius: 0.6, segments: 48, rings: 24)
+        let clay = MaterialResource(name: "Clay", baseColorFactor: [0.72, 0.3, 0.18, 1], roughnessFactor: 0.6)
+        let ball = SceneObject(name: "Ball", collectionID: state.snapshot.rootCollectionID, transform: .init(translation: [0, 2.6, 0]),
+                               kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [clay.id])), physics: ObjectPhysics())
+        try commit(.batch(commands: [.createMaterial(material: clay), .addObject(object: ball, mesh: mesh), .selectObjects(ids: [ball.id])], label: "Set Up Picture"), state)
+        var settings = ShatterSettings(pieces: 40)
+        settings.focus = [0, 2.0, 0]
+        try commit(.shatter(Shatter.result(state.snapshot, object: ball.id, settings: settings)), state)
+        state.physics.simulate(in: state)
+        look(at: BoundingBox3d(points: [[-1.7, 0, -1.2], [1.7, 1.5, 1.2]]), state)
+        var isShown = false
+        InterfaceSnapshots.isReady = {
+            guard !state.physics.isRunning, state.snapshot.physics?.result != nil else { return false }
+            if !isShown {
+                isShown = true
+                state.stopPlayback()
+                state.clearSelection()
+                state.currentFrame = 34
+                state.reevaluateScene()
+            }
+            return true
+        }
+    }
+
+    private static func sparksInWind(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        try addFloor(state)
+        state.addEmitter(.embers)
+        state.addForce(.wind)
+        state.setForces(state.forceSelection.changing { $0.strength = 4 })
+        look(at: BoundingBox3d(points: [[-2.4, 0, -0.8], [3.4, 2.6, 0.8]]), state)
+        state.stopPlayback()
+        state.currentFrame = 60
+        state.reevaluateScene()
+        InterfaceSnapshots.isReady = { state.currentPacket?.awaitsParticles == false }
+    }
+
+    private static func addFloor(_ state: DocumentEditorState) throws {
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let mesh = MeshHandle.plane(width: 14, depth: 14), stone = MaterialResource(name: "Stone", baseColorFactor: [0.42, 0.44, 0.48, 1], roughnessFactor: 0.85)
+        let floor = SceneObject(name: "Floor", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [stone.id])))
+        try commit(.batch(commands: [.deleteObjects(objectIDs: old, keepChildren: false), .createMaterial(material: stone), .addObject(object: floor, mesh: mesh),
+                                     .selectObjects(ids: [])], label: "Set Up Picture"), state)
+        state.shadingMode = .materialPreview
+    }
+
+    private static func look(at bounds: BoundingBox3d, _ state: DocumentEditorState) {
+        state.editorCamera.yaw = 0.35
+        state.editorCamera.pitch = 0.28
+        state.editorCamera.frame(bounds: bounds, marginFraction: 0.05, aspectRatio: state.viewportAspectRatio)
     }
 
     private static func checkEffects(_ controller: StudioWindowController) async throws {
@@ -225,10 +275,10 @@ extension InterfacePicture {
         try check(abs(simd_length(SIMD2(focus.x, focus.z)) - 0.6) < 0.05, "on the surface that was clicked")
         try check(!state.effectsCanvas.isChoosingPoint(in: state) && state.selection.selectedObjectIDs == [vase.id] && state.snapshot.revision == revision, "and nothing else")
         state.shatterSelected()
-        for _ in 0..<100 where state.effects.breaking != nil { try await Task.sleep(for: .milliseconds(20)) }
-        try check(state.snapshot.shatterGroups.count == 1 && state.selection.selectedObjectIDs.count == 2, "Shatter selects the pieces")
+        for _ in 0..<1500 where state.effects.breaking != nil { try await Task.sleep(for: .milliseconds(20)) }
+        try check(state.snapshot.shatterGroups.count == 1 && state.selection.selectedObjectIDs.count >= 20, "Shatter selects the pieces: \(state.effects.failure?.message ?? "")")
         state.putBackTogether(state.snapshot.shatterGroups[0])
-        try check(state.snapshot.shatterGroups.isEmpty && state.snapshot.objects[vase.id]?.viewportVisible == true && state.selection.selectedObjectIDs == [vase.id], "and they go back together")
+        try check(state.snapshot.shatterGroups.isEmpty && state.snapshot.objects[vase.id] == vase && state.selection.selectedObjectIDs == [vase.id], "and they go back together, exactly as before")
 
         // The shot shows none of it.
         state.setWorkspace(.render)

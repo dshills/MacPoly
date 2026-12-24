@@ -77,7 +77,7 @@ extension MCPToolRegistry {
                     "focusStrength": S.number("0 is even, 1 puts most pieces at the focus. Default 0.7."),
                     "insideMaterial": S.string("Material name or UUID for the broken faces. By default a new one."),
                     "hold": S.boolean("Pieces stay together until something hits them. Default true."),
-                    "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 1000000 like weak mortar, and 100000000 hardly breaks at all.")
+                    "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all.")
                 ], required: ["action"]))
         ]
     }()
