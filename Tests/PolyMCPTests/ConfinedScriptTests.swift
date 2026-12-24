@@ -55,6 +55,21 @@ final class ConfinedScriptTests: XCTestCase {
             }
         }
         XCTAssertEqual(listen(server, 4), 0)
+        // Another program with a key in its environment. macOS hides those of its own programs, so the marker is read from here first.
+        let marker = "marker-\(UUID().uuidString)", other = Process()
+        other.executableURL = URL(filePath: "/usr/bin/env")
+        other.arguments = ["python3", "-c", "import time; print(1, flush=True); time.sleep(60)"]
+        other.environment = ["PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin", "MACPOLY_TEST_KEY": marker]
+        let ready = Pipe()
+        other.standardOutput = ready
+        try other.run()
+        defer { other.terminate() }
+        _ = ready.fileHandleForReading.availableData
+        var name = [CTL_KERN, KERN_PROCARGS2, other.processIdentifier], size = 1 << 20
+        var bytes = [UInt8](repeating: 0, count: size)
+        XCTAssertEqual(sysctl(&name, 3, &bytes, &size, nil, 0), 0)
+        XCTAssertNotNil(Data(bytes.prefix(size)).range(of: Data(marker.utf8)), "Without the sandbox the marker can be read")
+
         var environment = ProcessInfo.processInfo.environment
         environment["MACPOLY_TEST_KEY"] = "sk-secret"
         let done = try run("""
@@ -71,7 +86,24 @@ final class ConfinedScriptTests: XCTestCase {
                 c = ctypes.CDLL(None)
                 if c.bootstrap_look_up(ctypes.c_uint.in_dll(c, "bootstrap_port"), b"com.apple.pasteboard.1", ctypes.byref(ctypes.c_uint())):
                     raise OSError("refused")
+            c = ctypes.CDLL(None)
+            def kernel(*name):
+                size = ctypes.c_size_t(1 << 20)
+                if c.sysctl((ctypes.c_int * len(name))(*name), len(name), ctypes.create_string_buffer(size.value), ctypes.byref(size), None, 0):
+                    raise OSError("refused")
+            def ask(work, *settings):
+                if work(*settings) <= 0:
+                    raise OSError("refused")
+            other, text = \(other.processIdentifier), ctypes.create_string_buffer(4096)
             secret = \(String(reflecting: secret.path))
+            attempt("another program's environment", lambda: kernel(1, 49, other))
+            attempt("MacPoly's environment", lambda: kernel(1, 49, os.getppid()))
+            attempt("list of programs", lambda: kernel(1, 14, 0))
+            attempt("program numbers", lambda: ask(c.proc_listallpids, (ctypes.c_int * 9999)(), 39996))
+            attempt("where a program is", lambda: ask(c.proc_pidpath, other, text, 4096))
+            attempt("list disks", lambda: os.listdir("/Volumes"))
+            attempt("list the data disk", lambda: os.listdir("/System/Volumes/Data"))
+            attempt("read home another way", lambda: open("/System/Volumes/Data" + secret).read())
             attempt("network", lambda: socket.create_connection(("1.1.1.1", 443), 3))
             attempt("this Mac's servers", lambda: socket.create_connection(("127.0.0.1", \(UInt16(bigEndian: address.sin_port))), 3))
             attempt("listening", lambda: socket.create_server(("127.0.0.1", 0)))
@@ -98,7 +130,7 @@ final class ConfinedScriptTests: XCTestCase {
             """, environment: environment)
         guard case .finished = done.result else { return XCTFail("\(done.result) \(done.output)") }
         XCTAssertFalse(done.output.contains("OPEN"), done.output)
-        XCTAssertEqual(done.output.components(separatedBy: "closed ").count - 1, 19, done.output)
+        XCTAssertEqual(done.output.components(separatedBy: "closed ").count - 1, 27, done.output)
         XCTAssertTrue(done.output.contains("own fine"), done.output)
         XCTAssertTrue(done.output.contains("keys ['MACPOLY_TOKEN'] []"), done.output)
         XCTAssertEqual(try String(contentsOf: secret, encoding: .utf8), "secret")
@@ -151,5 +183,25 @@ final class ConfinedScriptTests: XCTestCase {
         // Nothing is left behind.
         let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("macpoly-script-") }
         XCTAssertEqual(left, [])
+    }
+
+    /// A setting that names a file must be known, or a confined script could use it.
+    func testEverySettingThatNamesAFileIsKnown() {
+        let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
+        // The outline of a lathe, and the shape of a wire or spline.
+        let others: Set<String> = ["profile", "profileSegments", "profileSides"]
+        func check(_ value: JSONValue, _ tool: String, depth: Int) {
+            if case .array(let parts) = value { return parts.forEach { check($0, tool, depth: depth) } }
+            guard let parts = value.objectValue else { return }
+            for (name, setting) in parts["properties"]?.objectValue ?? [:] {
+                let word = name.lowercased(), kind = setting["type"]?.stringValue
+                if ["path", "file", "folder", "directory"].contains(where: word.contains), !others.contains(name), kind != "array" || word != "path" {
+                    XCTAssertTrue(depth == 0 && kind == "string" && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
+                }
+                check(setting, tool, depth: depth + 1)
+            }
+            for (key, part) in parts where key != "properties" { check(part, tool, depth: depth + 1) }
+        }
+        for schema in MCPScriptTools.schemas { check(schema.inputSchema, schema.name, depth: 0) }
     }
 }

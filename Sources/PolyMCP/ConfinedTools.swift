@@ -4,7 +4,7 @@ enum ConfinedTools {
     /// These work only on the project. Some can also save a file, and then the setting that names it is refused.
     static let allowed = Set("""
         add_area_light animation_create_turntable bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_frame_subject
-        clip_action clip_create collection_export_all configure_atmosphere configure_post_process constraint_add
+        clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove environment_set fcurve_apply_easing fcurve_set_extrapolation
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
@@ -62,7 +62,7 @@ enum ConfinedTools {
 
     /// These always read or write a file.
     static let refused = Set("""
-        compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz import_fbx import_stl import_usdz
+        collection_export_all compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz import_fbx import_stl import_usdz
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html
         scene_export_turntable_frames_manifest uv_layout_image

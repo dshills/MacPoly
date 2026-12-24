@@ -403,6 +403,7 @@ private struct Sandbox {
                      environment: environment, folder: folder)
     }
 
+    /// Neither sysctl nor process-info is open, because each shows the environment of other programs, and keys often live there.
     private func rules(_ purpose: Purpose) -> String {
         let installed = roots.indices.map { "(subpath (param \"ROOT\($0)\"))" }.joined(separator: " ")
         let places = (["FOLDER", "LIBRARIES"] + roots.indices.map { "ROOT\($0)" }).map { "(path-ancestors (param \"\($0)\"))" }.joined(separator: " ")
@@ -410,8 +411,12 @@ private struct Sandbox {
             (version 1)
             (deny default)
             (import "dyld-support.sb")
-            (allow sysctl-read)
-            (allow file-read* (literal "/") (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share") (literal "/dev/null") (literal "/dev/urandom")
+            (allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name-prefix "machdep.cpu.") (sysctl-name-prefix "kern.os")
+                (sysctl-name "kern.version" "kern.hostname" "kern.ngroups" "kern.argmax" "kern.maxfilesperproc" "kern.secure_kernel" "kern.usrstack64"
+                    "vm.loadavg" "sysctl.proc_translated" "sysctl.name2oid"))
+            (deny process-info*)
+            (allow process-info* (target self))
+            (allow file-read* (literal "/") (require-all (subpath "/System") (require-not (subpath "/System/Volumes"))) (subpath "/usr/lib") (subpath "/usr/share") (literal "/dev/null") (literal "/dev/urandom")
                 (literal "/dev/random") (subpath "/private/var/db/timezone") (subpath "/private/etc/ssl") (subpath (param "FOLDER")) (subpath (param "LIBRARIES")) \(installed))
             (allow file-read-metadata (literal "/tmp") (literal "/var") (literal "/etc") \(places))
             (allow file-write* (subpath (param "FOLDER")) (literal "/dev/null"))
