@@ -106,6 +106,8 @@ final class AnimationEditingStorageTests: XCTestCase {
             let text = String(describing: rule)
             return text.contains("animation-editing.v1") && text.contains("1.16.0") && !text.contains("1.15")
         })
-        XCTAssertEqual(PolyStorageModule.currentReaderVersion, PackageFeature.animationEditing.minimumReader)
+        XCTAssertEqual(PackageFeature.animationEditing.minimumReader, "1.16.0")
+        XCTAssertNotEqual(PolyStorageModule.currentReaderVersion.compare(PackageFeature.animationEditing.minimumReader, options: .numeric), .orderedAscending,
+                          "This version reads the files it writes.")
     }
 }

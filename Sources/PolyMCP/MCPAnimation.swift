@@ -30,7 +30,7 @@ extension MCPToolRegistry {
                     "bone": S.string("insert with channel: bone name or UUID. object then names the skeleton."),
                     "element": S.string("insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value."),
                     "key": S.string("insert with channel geometryInput, shaderInput or custom: name of the input or property."),
-                    "newValue": .object(["description": .string("insert: a number, or [x, y, z]. Rotation takes three angles in degrees.")]),
+                    "newValue": S.numberOrVec3("insert: a number, or [x, y, z]. Rotation takes three angles in degrees."),
                     "axes": S.array(items: .object(["type": .string("integer")]), description: "move: axes the value applies to, 0 to 2. Default all."),
                     "pivotFrame": S.number("scaleTime: frame that stays in place."),
                     "factor": S.number("scaleTime: above 0. 2 is half the speed."),
@@ -45,7 +45,14 @@ extension MCPToolRegistry {
                     "toTimeFrame": S.number("copy, cut: frame of the first pasted key."),
                     "toObject": S.string("copy, cut: another object name or UUID. Bones and shapes match by name."),
                     "toClip": S.string("copy, cut: another clip name or UUID."),
-                    "modifiers": S.array(items: .object([:]), description: "The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only."),
+                    "modifiers": S.array(items: S.object(properties: [
+                        "type": S.string("Kind", enumValues: ["affine", "limit", "wave", "noise", "stepped"]),
+                        "scale": S.number("affine: factor. Default 1."), "offset": S.number("affine: added amount. Default 0."),
+                        "minimum": S.number("limit: lowest value."), "maximum": S.number("limit: highest value."),
+                        "amplitude": S.number("wave, noise: height."), "hertz": S.number("wave, noise: how often a second."),
+                        "seed": S.integer("noise: another whole number gives another pattern. Default 0."),
+                        "frames": S.number("stepped: frames to hold.")
+                    ], required: ["type"]), description: "The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only."),
                     "extrapolation": S.string("What the curve does outside its keys. Rotation takes constant, cycle and pingPong.", enumValues: TrackExtrapolation.allCases.map(\.rawValue))
                 ], required: ["operation"])),
             MCPToolSchema(name: "animation_markers", description: "List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.",

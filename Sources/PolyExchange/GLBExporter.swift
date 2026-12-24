@@ -705,9 +705,7 @@ public enum GLBExporter {
                             || mat.baseColorFactor.z < 0 || mat.baseColorFactor.z > 1
                             || mat.baseColorFactor.w < 0 || mat.baseColorFactor.w > 1
                         let emissiveOutOfRange = !mat.emissiveFactor.isFinite
-                            || mat.emissiveFactor.x < 0 || mat.emissiveFactor.x > 1
-                            || mat.emissiveFactor.y < 0 || mat.emissiveFactor.y > 1
-                            || mat.emissiveFactor.z < 0 || mat.emissiveFactor.z > 1
+                            || mat.emissiveFactor.min() < 0
                         let pbrOutOfRange = !mat.metallicFactor.isFinite || mat.metallicFactor < 0 || mat.metallicFactor > 1
                             || !mat.roughnessFactor.isFinite || mat.roughnessFactor < 0 || mat.roughnessFactor > 1
                             || !mat.normalScale.isFinite
@@ -802,7 +800,7 @@ public enum GLBExporter {
         if !unsupportedMaterialEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .materials,
-                message: "Core glTF 2.0 requires clamping out-of-range material factors (e.g., HDR emissive/base color or scalar parameters outside [0, 1]).",
+                message: "Core glTF 2.0 requires clamping out-of-range material factors (e.g., base color above 1, negative glow or scalar parameters outside [0, 1]).",
                 affectedEntities: unsupportedMaterialEntities
             ))
         }
@@ -820,6 +818,17 @@ public enum GLBExporter {
         }
 
         informationalNotes += boneNames.notes
+        // A scene with nothing but skeletons and their moves is a motion file.
+        if nodes.isEmpty, options.currentPoseFrame == nil, !snapshot.clips.isEmpty, !snapshot.objects.values.contains(where: { $0.kind.meshData != nil }) {
+            for skeleton in snapshot.skeletons.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) where !skeleton.joints.isEmpty && seenSkeletonIDs.insert(skeleton.id).inserted {
+                do { try skeleton.validateRig() } catch {
+                    errors.append(DiagnosticItem(code: "GLB_INVALID_ARMATURE", severity: .error, message: error.localizedDescription, targetEntity: skeleton.id.uuidString))
+                    continue
+                }
+                referencedSkeletonIDs.append(skeleton.id)
+            }
+            if !referencedSkeletonIDs.isEmpty { informationalNotes.append("The scene has no mesh, so the file holds only bones and their moves.") }
+        }
 
         // 5. Inspect & bake animations (IO-01 / ANIM-01)
         let sortedClips = snapshot.clips.values.sorted { a, b in
@@ -856,7 +865,7 @@ public enum GLBExporter {
                     affectedEntities: controlled.map(\.name)))
             } else if !controlled.isEmpty || driven || sortedClips.contains(where: \.requiresActionBake) {
                 losses.append(ExchangeLossItem(code: .animation,
-                    message: "Actions, IK, constraints and pose correctives are sampled at the clip frame rate. glTF omits editable controls, custom properties and drivers outside TRS and morph channels.",
+                    message: ExchangeLossItem.sampledForGLTF,
                     affectedEntities: controlled.map(\.name)))
             }
         }
@@ -2301,10 +2310,12 @@ public enum GLBExporter {
                 matObj["occlusionTexture"] = occInfo
             }
 
+            // A glow brighter than white keeps its color, and an extension carries how bright it is.
+            let glow = mat.emissiveFactor.isFinite ? mat.emissiveFactor.max() : 0, strength = max(1, glow)
             let em = SIMD3<Double>(
-                clamp01(mat.emissiveFactor.x),
-                clamp01(mat.emissiveFactor.y),
-                clamp01(mat.emissiveFactor.z)
+                clamp01(mat.emissiveFactor.x / strength),
+                clamp01(mat.emissiveFactor.y / strength),
+                clamp01(mat.emissiveFactor.z / strength)
             )
             if let emTex = ensureTexture(mat.emissiveTexture) {
                 matObj["emissiveTexture"] = info(emTex, mat.emissiveTexture)
@@ -2339,6 +2350,10 @@ public enum GLBExporter {
                 }
                 matExtensions["KHR_materials_clearcoat"] = clearcoatExt
                 extensionsUsed.insert("KHR_materials_clearcoat")
+            }
+            if strength > 1 {
+                matExtensions["KHR_materials_emissive_strength"] = ["emissiveStrength": strength]
+                extensionsUsed.insert("KHR_materials_emissive_strength")
             }
             if mat.transmissionFactor.isFinite && mat.transmissionFactor > 0.0 {
                 matExtensions["KHR_materials_transmission"] = [

@@ -103,6 +103,12 @@ struct AddPanel: View {
         }
     ]
 
+    /// Figures with bones and ready moves.
+    private static let characters: [Entry] = CharacterBody.Build.allCases.map { build in
+        Entry(id: "character.\(build.rawValue)", title: build.title, symbol: "figure.walk", keywords: "character person hero game rig walk run animated figure",
+              picture: { try CharacterBody(build).make(name: build.title).mesh }) { $0.addCharacter(build) }
+    }
+
     private static let models: [Entry] = [
         .mesh("Palace", "building.columns", name: "OrientalPalace", lift: 0, keywords: "samarkand") { try SilkRoadFantasyGenerators.orientalPalace() },
         .mesh("Stupa", "building", name: "HimalayanStupa", lift: 0, keywords: "himalayan temple") { try HimalayanAlpineGenerators.himalayanStupa() },
@@ -127,7 +133,7 @@ struct AddPanel: View {
 
     var body: some View {
         StudioPanelFrame("Add to Scene", subtitle: "Click a picture to place it at the center of the scene.", width: 432) {
-            StudioSearchField(prompt: "Search shapes, lights and models", text: $search)
+            StudioSearchField(prompt: "Search shapes, characters and lights", text: $search)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     group("Shapes", matching(Self.shapes), columns: 6, height: 56)
@@ -137,10 +143,11 @@ struct AddPanel: View {
                         }
                     }
                     group("Curves and Text", matching(Self.curves), columns: 6, height: 56)
+                    group("Characters That Move", matching(Self.characters), columns: 5, height: 84)
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.curves, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.curves, Self.characters, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }

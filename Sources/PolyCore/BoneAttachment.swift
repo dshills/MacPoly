@@ -55,7 +55,7 @@ public extension SkeletonResource {
     var followedObjects: [ObjectID] {
         var result = [ObjectID]()
         for goal in ikConstraints where goal.weight != 0 {
-            if let id = goal.targetObjectID, !result.contains(id) { result.append(id) }
+            for id in goal.objectIDs where !result.contains(id) { result.append(id) }
         }
         for relation in relations where relation.isActive {
             if let id = relation.kind.objectID, !result.contains(id) { result.append(id) }
@@ -96,6 +96,9 @@ public extension DocumentSnapshot {
                 func bone(_ id: JointID) -> String { "“\(skeleton.joints.first { $0.id == id }?.name ?? "Missing Bone")”" }
                 if let goal = skeleton.ikConstraints.first(where: { $0.weight != 0 && $0.targetObjectID == b }) {
                     return "\(bone(goal.endEffectorJointID)) reaches for \(name(b))"
+                }
+                if let goal = skeleton.ikConstraints.first(where: { $0.weight != 0 && $0.poleObjectID == b }) {
+                    return "\(bone(goal.endEffectorJointID)) bends toward \(name(b))"
                 }
                 if let relation = skeleton.relations.first(where: { $0.isActive && $0.kind.objectID == b }) {
                     return "\(bone(relation.jointID)) follows \(name(b))"

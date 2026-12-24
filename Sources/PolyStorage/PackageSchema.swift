@@ -2984,7 +2984,7 @@ public enum PackageCodec {
         var ikValues: [CanonicalJSONValue] = []
         ikValues.reserveCapacity(skeleton.ikConstraints.count)
         for c in skeleton.ikConstraints {
-            ikValues.append(.object([
+            var item: [String: CanonicalJSONValue] = [
                 "id": .string(c.id.uuidString.lowercased()),
                 "name": .string(c.name.isEmpty ? "IK" : c.name),
                 "endEffectorJointID": .string(c.endEffectorJointID.uuidString),
@@ -2994,7 +2994,10 @@ public enum PackageCodec {
                 "poleTargetPosition": c.poleTargetPosition.map { .vec3($0) } ?? .null,
                 "weight": .double(c.weight),
                 "maxIterations": .int64(Int64(c.maxIterations))
-            ]))
+            ]
+            // Written only where it is used, so that other rigs keep their bytes.
+            if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            ikValues.append(.object(item))
         }
 
         var obj: [String: CanonicalJSONValue] = [
@@ -3162,7 +3165,8 @@ public enum PackageCodec {
                     targetWorldPosition: targetWorldPosition,
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
-                    maxIterations: maxIterations
+                    maxIterations: maxIterations,
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
                 ))
             }
         }

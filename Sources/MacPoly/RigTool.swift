@@ -476,8 +476,10 @@ final class RigTool {
                 if simd_distance(local.scale, bone.restLocalTransform.scale) > 1e-9 { key(.jointScale(rig.id, bone.id), .vec3(local.scale)) }
             }
             for goal in rig.ikConstraints where bones.contains(goal.endEffectorJointID) {
-                guard let id = goal.targetObjectID, let object = editor.snapshot.objects[id] else { continue }
-                key(.objectTranslation(id), .vec3((pose.objectTransforms[id] ?? object.transform).translation))
+                for id in goal.objectIDs {
+                    guard let object = editor.snapshot.objects[id] else { continue }
+                    key(.objectTranslation(id), .vec3((pose.objectTransforms[id] ?? object.transform).translation))
+                }
             }
             if editor.commit(.batch(commands: commands, label: "Key Pose")) {
                 editor.statusBannerMessage = "Added keys for \(bones.count) \(bones.count == 1 ? "bone" : "bones") at frame \(editor.currentFrame)."
@@ -563,7 +565,7 @@ final class RigTool {
     private func keyedTargets(_ rig: SkeletonResource) -> Set<TrackTarget> {
         let chosen = bones.isEmpty ? Set(rig.joints.map(\.id)) : bones
         return Set(chosen.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
-            + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.compactMap { $0.targetObjectID.map { .objectTranslation($0) } })
+            + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
     }
 
     func inBetween(_ amount: Double, editor: DocumentEditorState) {

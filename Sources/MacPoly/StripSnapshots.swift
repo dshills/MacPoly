@@ -2,6 +2,8 @@
 import AppKit
 import ApplicationServices
 import PolyCore
+import PolyEvaluation
+import simd
 import SwiftUI
 
 /// Interface pictures of the Strips tab and the marker lane. "strips-check" also drives both with made-up events,
@@ -229,7 +231,7 @@ extension InterfacePicture {
         try await pause()
         MarkerEdit.change(new, clip: clip(), editor: state) { $0.name = "Cut"; $0.camera = shot.wide }
         // AppKit places the popover, as it does on a display.
-        InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
+        InterfaceSnapshots.usesStandInScreen = true
         guard let second = start.markers.dropFirst().first else { throw CheckFailure(description: "No second marker") }
         try click(lane, [try flag(second.id)], count: 2)
         try await pause(600)
@@ -244,6 +246,18 @@ extension InterfacePicture {
         MarkerEdit.change(second.id, clip: clip(), editor: state) { $0.tick += 10 * one }
         try await pause(600)
         try check(try isAtFlag(), "the popover follows its marker")
+        MarkerEdit.change(second.id, clip: clip(), editor: state) { $0.tick += 2 * one }
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows a second move")
+        state.performUndo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows an undo")
+        state.performUndo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows back to the start")
+        state.performRedo()
+        try await pause(400)
+        try check(try isAtFlag(), "the popover follows a redo")
         lane.popover?.close()
         let loose = MarkerLaneNSView(editor: state, source: lane.source)
         loose.frame = lane.frame
@@ -252,7 +266,7 @@ extension InterfacePicture {
         try await pause()
         state.performUndo()
         try await pause()
-        InterfaceSnapshots.standInScreen = nil
+        InterfaceSnapshots.usesStandInScreen = false
         try check(state.snapshot.shotCamera(clipID: shot.clip, frame: 60) == shot.wide && state.snapshot.shotCamera(clipID: shot.clip, frame: 59) == shot.close, "a marker switches the camera")
         try await pause()
         state.performUndo()
@@ -261,8 +275,207 @@ extension InterfacePicture {
         try check(clip().action == start, "adding and changing a marker are two undo steps")
     }
 
+    /// While an agent has the project, dragging a strip, a marker or a key changes nothing and says why.
+    /// The same drags work after Take Over, so they do reach their targets.
+    private static func agentHasControl(_ controller: StudioWindowController) async throws {
+        let (state, shot) = try mixed(controller)
+        state.undoManager = nil
+        try await pause(500)
+        let agent = LiveAgent(id: getpid())
+        defer { state.agent = nil }
+        state.agent = agent
+        func tryBothWays(_ what: String, _ drag: () throws -> Void) async throws {
+            agent.handBack()
+            agent.pause()
+            try check(!agent.personMayEdit, "the agent has the project")
+            let before = state.committedSnapshot.clips, steps = state.history.undoCount
+            state.statusBannerMessage = nil
+            try drag()
+            try check(state.committedSnapshot.clips == before && state.snapshot.clips == before && state.history.undoCount == steps && !state.hasActivePreview,
+                      "dragging \(what) changes nothing while an agent builds")
+            try check(state.statusBannerMessage?.contains("Take Over") == true, "dragging \(what) says how to step in, not \(state.statusBannerMessage ?? "nothing")")
+            agent.takeOver()
+            try drag()
+            try check(state.committedSnapshot.clips != before && state.history.undoCount == steps + 1, "dragging \(what) works after Take Over")
+            try await pause()
+            state.performUndo()
+            try await pause()
+            try check(state.committedSnapshot.clips == before, "dragging \(what) is one undo step")
+        }
+        guard let view = find(StripCanvasNSView.self, in: controller.window?.contentView), let lane = find(MarkerLaneNSView.self, in: controller.window?.contentView),
+              let action = state.activeClip?.action, let strip = view.rect(of: action.layers[1].strips[0].id), let flag = lane.rect(of: action.markers[0].id) else {
+            throw CheckFailure(description: "No strips or markers on screen")
+        }
+        func across(_ from: CGPoint) -> [CGPoint] { [from, CGPoint(x: from.x + 15, y: from.y), CGPoint(x: from.x + 40, y: from.y)] }
+        try await tryBothWays("a strip") { try click(view, across(CGPoint(x: strip.midX, y: strip.midY))) }
+        try await tryBothWays("a marker") { try click(lane, across(CGPoint(x: flag.minX + 5, y: flag.midY))) }
+        play(shot.walk.id, state)
+        state.timeline.tab = .keys
+        try await pause(500)
+        guard let canvas = find(KeyCanvasNSView.self, in: controller.window?.contentView), let curve = state.keys.curves.first, let key = curve.keys.last else {
+            throw CheckFailure(description: "No keys on screen")
+        }
+        let at = CGPoint(x: state.keys.x(key.tick), y: state.keys.rowTop(1) + 12)
+        try await tryBothWays("a key") { try click(canvas, across(at)) }
+        agent.handBack()
+        agent.pause()
+        state.statusBannerMessage = nil
+        deleteAll(canvas)
+        try check(state.statusBannerMessage?.contains("Take Over") == true, "Delete says how to step in")
+    }
+
+    /// Selects every key and presses Delete.
+    private static func deleteAll(_ canvas: KeyCanvasNSView) {
+        canvas.selectAllAction(nil)
+        key(canvas, 51)
+    }
+
+    /// The places that VoiceOver and interface tests read, against the places things are drawn at. It keeps the parts it got
+    /// first, as other programs do, while the canvas grows, scrolls and moves with its window.
+    private static func places(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState, keys = state.keys
+        state.undoManager = nil
+        guard let window = controller.window, let box = state.snapshot.defaultInitialSelection.activeObjectID else { throw CheckFailure(description: "No default scene") }
+        let one = TimeClock.frameToTicks(frame: 1, fps: 24)
+        let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, tracks: [.init(target: .objectTranslation(box), keyframes: [
+            .init(tick: 4 * one, value: .vec3(.zero)), .init(tick: 24 * one, value: .vec3([1, 2, 0]))])])
+        try check(state.commit(.createClip(clip: clip)), "a clip")
+        play(clip.id, state)
+        let height = state.preferences.timelineHeight, origin = window.frame.origin
+        defer { state.preferences.timelineHeight = height }
+
+        func compare(_ part: AccessibilityPart, _ view: NSView, _ drawn: () -> CGRect?, _ what: String) throws {
+            guard let r = drawn(), view.window === window else { throw CheckFailure(description: "\(what) is not drawn") }
+            let a = part.accessibilityFrame(), b = window.convertToScreen(view.convert(r.intersection(view.bounds).intersection(view.visibleRect), to: nil))
+            try check(max(abs(a.minX - b.minX), abs(a.minY - b.minY), abs(a.maxX - b.maxX), abs(a.maxY - b.maxY)) < 0.6 && b.width > 1 && b.height > 1, "\(what): reported \(a), drawn \(b)")
+        }
+        func everywhere(_ part: AccessibilityPart, _ view: NSView, _ name: String, _ drawn: () -> CGRect?) async throws {
+            try compare(part, view, drawn, "\(name) at first")
+            for size in [height + 130, height - 20] {
+                state.preferences.timelineHeight = size
+                try await pause(400)
+                try compare(part, view, drawn, "\(name) in a timeline of \(size)")
+            }
+            state.preferences.timelineHeight = height
+            try await pause(400)
+            state.timeline.pan(by: -25)
+            try await pause(200)
+            try compare(part, view, drawn, "\(name) after scrolling")
+            state.timeline.zoom(by: 1.3, around: 40)
+            try await pause(200)
+            try compare(part, view, drawn, "\(name) after zooming")
+            window.setFrameOrigin(NSPoint(x: origin.x + 70, y: origin.y + 45))
+            try await pause(200)
+            try compare(part, view, drawn, "\(name) after moving the window")
+            window.setFrameOrigin(origin)
+            try await pause(200)
+            try compare(part, view, drawn, "\(name) back at the start")
+        }
+        func part(_ view: NSView, _ words: String) throws -> AccessibilityPart {
+            let all = (view.accessibilityChildren() ?? []).compactMap { $0 as? AccessibilityPart }
+            guard let found = all.first(where: { $0.accessibilityLabel()?.contains(words) == true }) else {
+                throw CheckFailure(description: "No part named \(words). There are: \(all.compactMap { $0.accessibilityLabel() })")
+            }
+            return found
+        }
+
+        // The first strip, right after it replaces the empty message.
+        state.timeline.tab = .strips
+        try await pause(400)
+        try check(StripTool().perform(.add(clip.id, layer: nil, at: 0), editor: state), "the first strip")
+        try await pause(400)
+        guard let strips = find(StripCanvasNSView.self, in: window.contentView), let id = state.activeClip?.action?.layers.last?.strips.first?.id else { throw CheckFailure(description: "No strips") }
+        let strip = try part(strips, "Main, ")
+        guard let real = state.activeClip?.action?.layers.flatMap(\.strips).first(where: { strips.rect(of: $0.id).map { r in
+            strip.accessibilityFrame().contains(window.convertToScreen(strips.convert(CGRect(x: r.midX, y: r.midY, width: 1, height: 1), to: nil)).origin) } == true })?.id else {
+            throw CheckFailure(description: "The reported place \(strip.accessibilityFrame()) shows no strip. The new one is at \(String(describing: strips.rect(of: id)))")
+        }
+        try await everywhere(strip, strips, "The strip") { strips.rect(of: real) }
+        // A drag that starts where the strip says it is.
+        func start() -> Int64? { state.activeClip?.action?.layers.flatMap(\.strips).first { $0.id == real }?.start }
+        let place = strip.accessibilityFrame(), before = start()
+        let at = strips.convert(window.convertPoint(fromScreen: NSPoint(x: place.midX, y: place.midY)), from: nil)
+        try click(strips, [at, CGPoint(x: at.x + 20, y: at.y), CGPoint(x: at.x + 60, y: at.y)])
+        try await pause()
+        try check((start() ?? 0) > (before ?? 0), "dragging at the reported place moves the strip")
+
+        guard let marker = MarkerEdit.add(at: 12, clip: state.activeClip ?? clip, editor: state), let lane = find(MarkerLaneNSView.self, in: window.contentView) else { throw CheckFailure(description: "No marker") }
+        try await pause(200)
+        try await everywhere(try part(lane, "Marker "), lane, "The marker") { lane.rect(of: marker) }
+
+        state.performUndo()
+        state.performUndo()
+        state.performUndo()
+        state.timeline.tab = .keys
+        try await pause(400)
+        guard let canvas = find(KeyCanvasNSView.self, in: window.contentView), let curve = keys.curves.first, let r = keys.rows.firstIndex(where: { !$0.isOwner }) else { throw CheckFailure(description: "No keys") }
+        let key = try part(canvas, "frame 24")
+        try await everywhere(key, canvas, "The key") { CGRect(x: keys.x(24 * one) - 8, y: keys.rowTop(r), width: 16, height: KeyEditSession.rowHeight) }
+        state.timeline.tab = .curves
+        keys.choose([curve.id])
+        keys.fitAll()
+        try await pause(400)
+        guard let curves = find(KeyCanvasNSView.self, in: window.contentView) else { throw CheckFailure(description: "No curves") }
+        try await everywhere(try part(curves, "Y, frame 24"), curves, "The point") {
+            CGRect(x: keys.x(24 * one) - 6, y: keys.y(keys.plot(0).shown(1, 1)) - 6, width: 12, height: 12)
+        }
+        print("PLACES CHECK passed")
+    }
+
+    /// A ready character: its walk as a strip that repeats, and an attack fading in and out above it. The pose at the playhead
+    /// has to be the walk before, the attack inside, and something between them while it fades.
+    private static func character(_ controller: StudioWindowController, frame: Int) async throws {
+        let state = controller.macPolyDocument.editorState, old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.addCharacter(.hero)
+        state.stopPlayback()
+        func clip(_ ending: String) throws -> AnimationClip {
+            guard let found = state.snapshot.clips.values.first(where: { $0.name.hasSuffix(ending) }) else { throw CheckFailure(description: "No \(ending) clip") }
+            return found
+        }
+        let walk = try clip("Walk"), attack = try clip("Attack"), shot = AnimationClip(name: "Sneak Attack", fps: 30, startFrame: 0, endFrame: 119)
+        try check(state.commit(.createClip(clip: shot)), "a clip")
+        play(shot.id, state)
+        state.timeline.tab = .strips
+        let tool = StripTool()
+        func strips() -> [ActionStrip] { state.activeClip?.action?.layers.flatMap(\.strips) ?? [] }
+        try check(tool.perform(.add(walk.id, layer: nil, at: 0), editor: state), "the walk as a strip")
+        guard var first = strips().first else { throw CheckFailure(description: "No walk") }
+        let one = first.end - first.start
+        (first.repeats, first.end) = (3, first.start + 3 * one)
+        try check(tool.perform(.update(first), editor: state), "three rounds of the walk")
+        let at = shot.tick(atFrame: 40), fade = shot.tick(atFrame: 6)
+        try check(tool.perform(.add(attack.id, layer: nil, at: at), editor: state), "the attack above it")
+        guard let top = strips().first(where: { $0.clipID == attack.id }) else { throw CheckFailure(description: "No attack") }
+        try check(tool.perform(.fade(top.id, .start, length: fade), editor: state) && tool.perform(.fade(top.id, .end, length: fade), editor: state), "its fades")
+        try check(state.activeClip?.action?.layers.count == 2, "two layers")
+
+        func pose(_ clip: ClipID, _ tick: Int64) -> [JointID: Quatd] { AnimationEvaluator.evaluate(snapshot: state.snapshot, clipID: clip, tick: tick).jointRotations }
+        /// The widest turn of any bone between two poses, in degrees.
+        func apart(_ a: [JointID: Quatd], _ b: [JointID: Quatd]) -> Double {
+            a.map { id, q in
+                guard let other = b[id] else { return 180 }
+                return 2 * acos(min(1, abs(simd_dot(simd_double4(q.x, q.y, q.z, q.w), simd_double4(other.x, other.y, other.z, other.w))))) * 180 / .pi
+            }.max() ?? 180
+        }
+        let before = shot.tick(atFrame: 10), again = before + one, inside = at + 2 * fade, half = at + fade / 2
+        let mixed = pose(shot.id, half), low = pose(walk.id, half.quotientAndRemainder(dividingBy: one).remainder), high = pose(attack.id, half - at)
+        print("CHARACTER walk \(apart(pose(shot.id, before), pose(walk.id, before))) again \(apart(pose(shot.id, again), pose(walk.id, before))) attack \(apart(pose(shot.id, inside), pose(attack.id, inside - at))) half \(apart(mixed, low)) \(apart(mixed, high)) of \(apart(low, high))")
+        try check(apart(pose(shot.id, before), pose(walk.id, before)) < 0.1 && apart(pose(shot.id, again), pose(walk.id, before)) < 0.1, "the walk plays, and again in its second round")
+        try check(apart(pose(shot.id, inside), pose(attack.id, inside - at)) < 0.1, "the attack covers the walk")
+        try check(apart(mixed, low) > 1 && apart(mixed, high) > 1, "halfway the fade mixes both")
+        state.currentFrame = frame
+        _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+        state.frameSelection()
+        try await pause(600)
+    }
+
     static var strips: [InterfacePicture] {
-        [InterfacePicture("strips-check", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: drive)] + [false, true].flatMap { light -> [InterfacePicture] in
+        [InterfacePicture("strips-places", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: places),
+         InterfacePicture("strips-check", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: drive),
+         InterfacePicture("strips-character", size: NSSize(width: 1440, height: 900), settle: 2500, stage: .animate) { try await character($0, frame: 20) },
+         InterfacePicture("strips-character-attack", size: NSSize(width: 1440, height: 900), settle: 2500, stage: .animate) { try await character($0, frame: 54) },
+         InterfacePicture("strips-agent", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: agentHasControl)] + [false, true].flatMap { light -> [InterfacePicture] in
             let tail = light ? "-light" : "", look: StudioAppearance = light ? .light : .dark
             @MainActor func picture(_ name: String, _ prepare: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
                 InterfacePicture(name + tail, size: NSSize(width: 1440, height: 900), appearance: look, stage: .animate, prepare: prepare)
@@ -291,7 +504,7 @@ extension InterfacePicture {
                     try await pause(400)
                     guard let lane = find(MarkerLaneNSView.self, in: controller.window?.contentView), let id = state.activeClip?.action?.markers[1].id,
                           let r = lane.rect(of: id) else { throw CheckFailure(description: "No marker lane") }
-                    InterfaceSnapshots.standInScreen = InterfaceSnapshots.StandInScreen()
+                    InterfaceSnapshots.usesStandInScreen = true
                     try click(lane, [CGPoint(x: r.minX + 5, y: r.midY)], count: 2)
                 }]
         }

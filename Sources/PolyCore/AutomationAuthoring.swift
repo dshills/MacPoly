@@ -8,6 +8,9 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    /// Sets how much an IK chain counts and keeps the bones where they are.
+    public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
+    public var matchIK: IKMatch?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
@@ -15,10 +18,16 @@ public struct AutomationServices: Sendable {
     /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
     public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
 
-    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:],
+    /// Looks at the clips of an armature the way a player would.
+    public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
+    public var checkMotion: MotionReport?
+
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:],
                 settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil) {
         self.settle = settle
         self.bakeModifiers = bakeModifiers
+        self.matchIK = matchIK
+        self.checkMotion = checkMotion
         self.images = images
     }
 }

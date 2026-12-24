@@ -16,16 +16,26 @@ enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
     nonisolated static let origin = NSPoint(x: -30_000, y: -30_000)
-    /// AppKit places a popover on the screen of its window, and off screen there is none. This one surrounds the studio window.
-    static var standInScreen: NSScreen?
-    final class StandInScreen: NSScreen {
+    /// AppKit places a popover on the screen of its window, and off screen there is none. While `usesStandInScreen` is on, the
+    /// main screen of this process claims to surround the studio window. It stays the real object, because AppKit stops the
+    /// app when a screen made by hand lacks something.
+    private(set) static var standInScreen: NSScreen?
+    static var usesStandInScreen = false {
+        didSet {
+            guard usesStandInScreen != oldValue else { return }
+            if usesStandInScreen, let main = NSScreen.main ?? NSScreen.screens.first, object_getClass(main) == NSScreen.self {
+                object_setClass(main, StandInScreen.self)
+                standInScreen = main
+            } else if let used = standInScreen {
+                object_setClass(used, NSScreen.self)
+                standInScreen = nil
+            }
+        }
+    }
+    /// No stored properties: a real screen turns into this class and back.
+    private final class StandInScreen: NSScreen {
         override var frame: NSRect { NSRect(x: InterfaceSnapshots.origin.x - 200, y: InterfaceSnapshots.origin.y - 200, width: 2400, height: 1800) }
         override var visibleFrame: NSRect { frame }
-        override var backingScaleFactor: CGFloat { 2 }
-        override var colorSpace: NSColorSpace? { NSScreen.main?.colorSpace ?? .sRGB }
-        override var deviceDescription: [NSDeviceDescriptionKey: Any] { NSScreen.main?.deviceDescription ?? [:] }
-        /// AppKit asks for this whenever an animation starts, and stops the app when a screen has no display.
-        @objc(_displayIDForDisplayLink) func displayIDForDisplayLink() -> CGDirectDisplayID { CGMainDisplayID() }
     }
     /// `MACPOLY_OFFSCREEN=1` runs the whole app beyond every display, for checks that talk to it over a socket.
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
@@ -90,7 +100,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady, standInScreen) = (nil, nil, nil)
+        (cutout, isReady, usesStandInScreen) = (nil, nil, false)
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -115,6 +125,7 @@ enum InterfaceSnapshots {
         try bitmap.representation(using: .png, properties: [:])?
             .write(to: folder.appendingPathComponent(picture.name + ".png"))
         print("SNAPSHOT \(picture.name) \(image.width)x\(image.height)")
+        usesStandInScreen = false
         for sheet in window.sheets { window.endSheet(sheet) }
         for other in NSApp.windows where other !== window { other.orderOut(nil) }
         window.orderOut(nil)
@@ -140,7 +151,13 @@ enum InterfaceSnapshots {
                     case "takeOver": agent?.takeOver()
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
+                    case "look":
+                        BeautifulView.shared.look = StageLook(rawValue: words[1])
+                        editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "close":
+                        agent?.document?.updateChangeCount(.changeCleared)
+                        agent?.document?.close()
                     case "rename":
                         // An edit by hand, through the same door as every panel.
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
@@ -490,8 +507,8 @@ struct InterfacePicture {
             guard let panel = controller.scriptWindow else { return }
             panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
             if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
+            await panel.desk.findPythons()
             try await until(panel.desk)
-            controller.macPolyDocument.editorState.frameSelection()
         }
     }
 
@@ -515,9 +532,21 @@ struct InterfacePicture {
 
     private static func startNew(_ desk: ScriptDesk) async throws { desk.start(.python) }
 
+    /// Long lines at several depths, typed as a person would.
+    private static func longLines(_ desk: ScriptDesk) async throws {
+        try await Task.sleep(for: .milliseconds(300))
+        guard let field = desk.commands.field else { return }
+        let words = "the seat rests on three legs that lean outward, so the stool stands firmly even on an uneven floor in the workshop"
+        let step = desk.language == .go ? "\t" : "    ", note = desk.language == .go ? "//" : "#"
+        let lines = (0..<4).map { String(repeating: step, count: $0) + "\(note) \($0): \(words)" }
+        field.insertText(lines.joined(separator: "\n") + "\n", replacementRange: NSRange(location: 0, length: 0))
+    }
+
     private static let scripts = [
+        scriptsWindow("wrap", until: longLines), scriptsWindow("wrap-go", light: true, example: "stool.go", until: longLines),
         scriptsWindow("new", until: startNew), scriptsWindow("ask", until: askOnly), scriptsWindow("done", until: run),
-        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
+        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken),
+        scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
     static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
@@ -586,6 +615,8 @@ struct InterfacePicture {
         InterfacePicture("import-fbx-light", appearance: .light, settle: 2500) { $0.importFBXAction(nil) },
         InterfacePicture("import-empty", size: NSSize(width: 1024, height: 700), settle: 1500) { $0.importSceneAction(nil) },
         InterfacePicture("import-character", settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-glb", settle: 5000) { $0.macPolyDocument.editorState.beginImport([sample("glb/walker.glb")]) },
+        InterfacePicture("import-glb-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000) { $0.macPolyDocument.editorState.beginImport([sample("glb/walker.glb")]) },
         InterfacePicture("import-character-small", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
         InterfacePicture("import-several", size: NSSize(width: 1024, height: 700), settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
         InterfacePicture("import-several-light", appearance: .light, settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },

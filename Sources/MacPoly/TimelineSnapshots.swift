@@ -123,6 +123,7 @@ extension InterfacePicture {
         try check(state.activeClip?.openStrip == nil && state.timeline.tab == .strips, "Done plays everything again")
 
         try await panels(controller, state, box)
+        try await escapes(controller, state)
         print("TIMELINE CHECK passed")
     }
 
@@ -180,6 +181,72 @@ extension InterfacePicture {
         try await pause()
         try check(modifiers().last == first[1], "Move Down swaps them")
         window.close()
+    }
+
+    /// Every popover of the timeline closes on the first Escape while the keyboard is in the view behind it. The second one clears
+    /// the selection. The key events go through the app, as they do from a keyboard.
+    private static func escapes(_ controller: StudioWindowController, _ state: DocumentEditorState) async throws {
+        guard let window = controller.window, let clip = state.activeClip else { throw CheckFailure(description: "No window") }
+        let keys = state.keys
+        func shown() -> Int { NSApp.windows.filter { $0.isVisible && $0.className.contains("Popover") }.count }
+        func escape() async throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                               context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) else { throw CheckFailure(description: "No event") }
+            NSApp.postEvent(event, atStart: false)
+            try await pause(700)
+        }
+        InterfaceSnapshots.usesStandInScreen = true
+        defer { InterfaceSnapshots.usesStandInScreen = false }
+        for tab in [TimelineViewState.Tab.keys, .curves] {
+            state.timeline.tab = tab
+            try await pause()
+            guard let curve = keys.curves.first else { throw CheckFailure(description: "No curve") }
+            for name in ["macpoly.timeline.easing", "macpoly.timeline.modifiers", "macpoly.timeline.trails", "New Animation"] {
+                keys.choose([curve.id])
+                keys.select([.init(curve: curve.id, key: curve.keys[0].id)])
+                try await pause()
+                let canvas = try view(KeyCanvasNSView.self, in: window.contentView)
+                try press(name, in: window.contentView)
+                try await pause(600)
+                try check(shown() == 1, "\(name) opens its popover above \(tab)")
+                window.makeFirstResponder(canvas)
+                try await escape()
+                try check(shown() == 0 && !keys.selection.isEmpty, "Escape closes only the popover of \(name)")
+                try await escape()
+                try check(keys.selection.isEmpty, "the second Escape clears the selection after \(name)")
+            }
+        }
+        // The popover of a marker.
+        guard let id = MarkerEdit.add(at: 10, clip: clip, editor: state) else { throw CheckFailure(description: "No marker") }
+        try await pause()
+        let lane = try view(MarkerLaneNSView.self, in: window.contentView)
+        lane.edit(id)
+        try await pause(600)
+        try check(shown() == 1, "the popover of a marker")
+        window.makeFirstResponder(lane)
+        try await escape()
+        try check(shown() == 0, "Escape closes the popover of a marker")
+        // The details of a strip.
+        state.timeline.tab = .strips
+        guard let other = state.snapshot.clips.values.first(where: { $0.id != clip.id && !$0.tracks.isEmpty }) else { throw CheckFailure(description: "No clip") }
+        let mix = ActionSettings(layers: [ActionLayer(name: "Body", strips: [ActionStrip(clip: other)])]), strip = mix.layers[0].strips[0]
+        try check(state.commit(.setAction(clipID: clip.id, settings: mix)), "a strip")
+        try await pause()
+        let strips = try view(StripCanvasNSView.self, in: window.contentView)
+        guard let r = strips.rect(of: strip.id) else { throw CheckFailure(description: "No strip on screen") }
+        try drag(strips, [CGPoint(x: r.midX, y: r.midY)])
+        try await pause()
+        try press("macpoly.strips.details", in: window.contentView)
+        try await pause(600)
+        try check(shown() == 1, "Details opens its popover")
+        window.makeFirstResponder(strips)
+        try await escape()
+        try check(shown() == 0, "Escape closes the details")
+        try press("macpoly.strips.details", in: window.contentView)
+        try await pause(600)
+        try check(shown() == 1, "the strip is still selected")
+        try await escape()
+        print("ESCAPE CHECK passed")
     }
 
     static var timelineChecks: [InterfacePicture] {

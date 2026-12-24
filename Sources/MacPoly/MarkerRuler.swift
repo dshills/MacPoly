@@ -120,8 +120,8 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         }
         parts.start()
         for flag in flags() {
-            let element = parts.part(flag.marker.id, of: self, role: .staticText, label: "Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))")
-            element.setAccessibilityFrameInParentSpace(CGRect(x: flag.rect.minX, y: bounds.height - flag.rect.maxY, width: flag.rect.width, height: flag.rect.height))
+            let id = flag.marker.id
+            _ = parts.part(id, of: self, role: .staticText, label: "Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))") { [weak self] in self?.rect(of: id) }
         }
         setAccessibilityChildren(parts.finish())
         needsDisplay = true
@@ -130,8 +130,10 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
     override func draw(_ dirtyRect: NSRect) {
         let accent = NSColor(colors.accent), ink = NSColor.labelColor, all = flags()
         if all.isEmpty {
+            // Clear of the playhead at the first frame, which would cross out the first letter.
+            let first = axis.x(frame: Double(clip.startFrame)), x = (0...60).contains(first) ? max(14, first + 8) : 14
             NSAttributedString(string: "Double-click to add a marker. Markers name moments and can switch cameras.", attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: CGPoint(x: 14, y: 5))
+                .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: CGPoint(x: x, y: 5))
         }
         // A band under the flags shows how long each camera stays on.
         let cuts = editor.snapshot.cameraCuts(clipID: clip.id)
@@ -302,8 +304,11 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         popover?.close()
         let next = NSPopover()
         next.behavior = .transient
-        next.contentViewController = NSHostingController(rootView: MarkerForm(editor: editor, clipID: clip.id, id: id) { [weak next] in next?.close() }
-            .environment(\.studioColors, colors))
+        let form = NSHostingController(rootView: MarkerForm(editor: editor, clipID: clip.id, id: id) { [weak next] in next?.close() }
+            .environment(\.studioColors, colors).escapeCloses { [weak next] in next?.close() })
+        // The popover has to know the size of the form. Otherwise it is placed for a larger one and floats too high once its marker moves.
+        form.sizingOptions = .preferredContentSize
+        next.contentViewController = form
         // Above the lane (this view is flipped), so that the strips and keys below stay in sight.
         next.show(relativeTo: place, of: self, preferredEdge: .minY)
         popover = next

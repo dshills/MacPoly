@@ -59,8 +59,7 @@ final class CurveUITests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertEqual(undoTitle(app), "Undo Draw Curve")
         XCTAssertTrue(says(app, "3 points"), "Every click must place a point.")
-        app.typeKey(.tab, modifierFlags: [])
-        XCTAssertTrue(element("macpoly.curve.hud.done", in: app).waitForExistence(timeout: 5), "Tab must show the points.")
+        XCTAssertTrue(element("macpoly.curve.hud.done", in: app).waitForExistence(timeout: 5), "A curve drawn point by point must open with its points.")
         return (middle, spots)
     }
 

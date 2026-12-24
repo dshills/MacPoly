@@ -100,7 +100,7 @@ struct StripsPanel: View {
                 button("Details", "slider.horizontal.3", "Exact times, strength, speed and repeats", icons: false) { showsDetails = true }
                     .popover(isPresented: $showsDetails, arrowEdge: .top) {
                         if let strip = tool.strips(in: clip).first {
-                            StripDetails(strip: strip, clip: clip, editor: editor, tool: tool)
+                            StripDetails(strip: strip, clip: clip, editor: editor, tool: tool).escapeCloses($showsDetails)
                         }
                     }
                     .disabled(chosen.count != 1)

@@ -28,6 +28,11 @@ public struct ExchangeLossItem: Sendable, Hashable, Codable {
         self.message = message
         self.affectedEntities = affectedEntities
     }
+
+    static let sampledForGLTF = "Actions, IK, constraints and pose correctives are sampled at the clip frame rate. glTF omits editable controls, custom properties and drivers outside TRS and morph channels."
+    static let sampledForFBX = "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted."
+    /// The motion of IK, constraints and drivers written frame by frame, which is how a game engine plays it.
+    public var isSampledMotion: Bool { code == .animation && [Self.sampledForGLTF, Self.sampledForFBX].contains(message) }
 }
 
 // MARK: - Conversion Report
@@ -154,16 +159,17 @@ public struct GLBExportOptions: Sendable {
 }
 
 public struct GLBImportOptions: Sendable, Hashable, Codable {
-    public var defaultFPS: Int
+    /// glTF keeps time in seconds. Without a rate, the importer finds the one that the keys were made for.
+    public var defaultFPS: Int?
     public var allowPartialPreview: Bool
     public var allowSkinsAndMorphs: Bool
 
     public init(
-        defaultFPS: Int = 24,
+        defaultFPS: Int? = nil,
         allowPartialPreview: Bool = false,
         allowSkinsAndMorphs: Bool = true
     ) {
-        self.defaultFPS = min(max(defaultFPS, TimeClock.minFPS), TimeClock.maxFPS)
+        self.defaultFPS = defaultFPS.map { min(max($0, TimeClock.minFPS), TimeClock.maxFPS) }
         self.allowPartialPreview = allowPartialPreview
         self.allowSkinsAndMorphs = allowSkinsAndMorphs
     }

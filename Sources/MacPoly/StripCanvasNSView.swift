@@ -418,11 +418,9 @@ final class StripCanvasNSView: NSView {
     private func elements() -> [AccessibilityPart] {
         parts.start()
         guard let clip else { return parts.finish() }
-        for (index, layer) in layers.enumerated().reversed() {
+        for layer in layers.reversed() {
             for strip in layer.strips {
-                let element = parts.part(strip.id, of: self, role: .button, label: "\(editor.snapshot.clips[strip.clipID]?.name ?? "Missing clip"), \(layer.name), frame \(clip.nearestFrame(atTick: strip.start)) to \(clip.nearestFrame(atTick: strip.end))")
-                let r = rect(strip, layer: index, in: clip)
-                element.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))
+                let element = parts.part(strip.id, of: self, role: .button, label: "\(editor.snapshot.clips[strip.clipID]?.name ?? "Missing clip"), \(layer.name), frame \(clip.nearestFrame(atTick: strip.start)) to \(clip.nearestFrame(atTick: strip.end))") { [weak self] in self?.rect(of: strip.id) }
                 element.setAccessibilityValue(notes(strip))
                 element.setAccessibilitySelected(tool.selection.contains(strip.id))
                 element.press = { [weak self] in self?.tool.select([strip.id]); self?.refresh() }

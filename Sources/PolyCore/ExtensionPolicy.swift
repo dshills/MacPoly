@@ -284,12 +284,12 @@ enum ExtensionDisclosure {
 
 /// Reads the images a person chose for one run. The script sees their names and
 /// sizes. The bytes go straight from the host into the document.
-enum ExtensionImages {
+public enum ExtensionImages {
     static let limit = 8
     static let maxBytes = 16 << 20
     static let maxSide = 8192
 
-    static func read(_ urls: [URL]) throws -> [ImageResource] {
+    public static func read(_ urls: [URL]) throws -> [ImageResource] {
         guard urls.count <= limit else { throw ExtensionFailure.image }
         return try urls.map { url in
             let bytes: Data
