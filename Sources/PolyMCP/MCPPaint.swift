@@ -311,7 +311,7 @@ extension MCPToolRegistry {
         let size = bounds.max - bounds.min, extent = max(1e-9, size.max())
         if name == "camera" {
             let settings = snapshot.renderSettings
-            guard let camera = settings.activeCameraID, snapshot.objects[camera]?.kind.cameraData != nil else { throw paintError("The scene has no active camera.") }
+            guard let camera = snapshot.shotCamera(clipID: settings.activeClipID, frame: 0), snapshot.objects[camera]?.kind.cameraData != nil else { throw paintError("The scene has no active camera.") }
             let packet = evaluator.evaluate(snapshot: snapshot, frame: 0, cameraObjectID: camera, aspectRatio: settings.aspectRatio)
             guard let view = PaintView(viewProjection: packet.activeCamera.viewProjMatrix, size: [Double(settings.width), Double(settings.height)]) else { throw paintError("The active camera cannot be used.") }
             return (view, extent)

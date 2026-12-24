@@ -1,0 +1,218 @@
+import PolyCore
+import PolyEvaluation
+import simd
+import XCTest
+
+final class AnimationCurveEvaluationTests: XCTestCase {
+    private let second = TimeClock.ticksPerSecond
+
+    private func keys(_ values: [KeyframeValue], _ mode: InterpolationMode = .linear) -> [Keyframe] {
+        values.enumerated().map { Keyframe(tick: Int64($0.offset) * second, value: $0.element, interpolation: mode) }
+    }
+
+    private struct Scene {
+        var doc: DocumentSnapshot
+        var clip: AnimationClip
+        let box: ObjectID
+        func pose(_ seconds: Double) throws -> EvaluatedPose {
+            var doc = doc
+            doc.clips[clip.id] = clip
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(seconds))
+            XCTAssertEqual(result.diagnostics.map(\.message), [])
+            return result.pose
+        }
+        func position(_ seconds: Double) throws -> SIMD3<Double> { try XCTUnwrap(pose(seconds).objectTransforms[box]).translation }
+        func turn(_ seconds: Double) throws -> Double {
+            let q = try XCTUnwrap(pose(seconds).objectTransforms[box]).rotation
+            return (2 * atan2(q.z, q.w) * 180 / .pi).remainder(dividingBy: 360)
+        }
+    }
+
+    private func scene(_ target: (ObjectID) -> TrackTarget, _ keys: [Keyframe]) throws -> Scene {
+        let doc = DocumentSnapshot.makeDefault()
+        let box = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
+        return Scene(doc: doc, clip: AnimationClip(name: "Shot", endFrame: 240, tracks: [.init(target: target(box), keyframes: keys)]), box: box)
+    }
+
+    private func x(_ value: Double) -> KeyframeValue { .vec3([value, 0, 0]) }
+
+    // MARK: ANIM-07
+
+    func testEasesShapeOneSegmentAndKeepItsEnds() throws {
+        for curve in KeyEaseCurve.allCases {
+            XCTAssertEqual(curve.value(at: 0), 0)
+            XCTAssertEqual(curve.value(at: 1), 1)
+            var s = try scene({ .objectTranslation($0) }, keys([x(0), x(10), x(20)]))
+            let track = s.clip.tracks[0]
+            s.clip.action = ActionSettings(channels: [.init(trackID: track.id, eases: [.init(keyID: track.keyframes[0].id, curve: curve)])])
+            XCTAssertEqual(try s.position(0).x, 0)
+            XCTAssertEqual(try s.position(1).x, 10)
+            XCTAssertEqual(try s.position(0.3).x, 10 * curve.value(at: 0.3), accuracy: 1e-6, curve.displayName)
+            XCTAssertEqual(try s.position(1.3).x, 13, accuracy: 1e-6, "The next segment stays even.")
+            // Values stay continuous.
+            var last = 0.0
+            for step in 1...2000 {
+                let value = curve.value(at: Double(step) / 2000)
+                XCTAssertLessThan(abs(value - last), 0.02, curve.displayName)
+                last = value
+            }
+        }
+        let back = KeyEaseCurve(.back, .easeIn), out = KeyEaseCurve(.back, .easeOut)
+        XCTAssertLessThan(back.value(at: 0.3), 0)
+        XCTAssertGreaterThan(out.value(at: 0.7), 1)
+    }
+
+    func testRotationOvershootsItsKey() throws {
+        let from = Quatd.identity, to = Quatd(axis: [0, 0, 1], angleDegrees: 90)
+        for end in [to, to.negated] {
+            var s = try scene({ .objectRotation($0) }, keys([.quat(from), .quat(end)]))
+            let track = s.clip.tracks[0]
+            s.clip.action = ActionSettings(channels: [.init(trackID: track.id, eases: [.init(keyID: track.keyframes[0].id, curve: .init(.back, .easeOut))])])
+            let share = KeyEaseCurve(.back, .easeOut).value(at: 0.7)
+            XCTAssertGreaterThan(share, 1)
+            XCTAssertEqual(try s.turn(0.7), 90 * share, accuracy: 1e-5)
+            XCTAssertEqual(try s.turn(1), 90, accuracy: 1e-9)
+        }
+    }
+
+    // MARK: ANIM-08
+
+    func testExtrapolationOutsideTheKeys() throws {
+        var s = try scene({ .objectTranslation($0) }, [
+            Keyframe(tick: second, value: x(2)), Keyframe(tick: 2 * second, value: x(5)), Keyframe(tick: 3 * second, value: x(6))])
+        func check(_ mode: TrackExtrapolation, _ expected: [(Double, Double)]) throws {
+            s.clip.tracks[0].extrapolation = mode
+            for (time, value) in expected { XCTAssertEqual(try s.position(time).x, value, accuracy: 1e-6, "\(mode) at \(time)") }
+        }
+        try check(.constant, [(0, 2), (4, 6)])
+        try check(.continueSlope, [(0, -1), (0.5, 0.5), (2, 5), (4, 7), (5, 8)])
+        try check(.cycle, [(4, 5), (5.5, 3.5), (0, 5)])
+        try check(.pingPong, [(4, 5), (0, 5)])
+        // Each run starts four higher than the one before, and four lower before the keys.
+        try check(.cycleOffset, [(2, 5), (4, 9), (4.5, 9.5), (6, 13), (0, 1), (-1, -2)])
+        s.clip.tracks[0].extrapolation = .continueSlope
+        let raised = try s.position(4).x
+        s.clip.action = ActionSettings(channels: [.init(trackID: s.clip.tracks[0].id, modifiers: [.affine(scale: 2, offset: 0)])])
+        XCTAssertEqual(try s.position(4).x, raised * 2, accuracy: 1e-6, "Modifiers work on the continued curve.")
+    }
+
+    func testContinueSlopeUsesHandlesStepsAndSingleKeys() throws {
+        var s = try scene({ .objectTranslation($0) }, [
+            Keyframe(tick: 0, value: x(0), interpolation: .cubicHermite, outTangent: [2, 0, 0]),
+            Keyframe(tick: second, value: x(1), interpolation: .cubicHermite, inTangent: [-3, 0, 0])])
+        s.clip.tracks[0].extrapolation = .continueSlope
+        XCTAssertEqual(try s.position(-1).x, -2, accuracy: 1e-9)
+        XCTAssertEqual(try s.position(2).x, -2, accuracy: 1e-9)
+        s.clip.tracks[0].keyframes = keys([x(3), x(7)], .step)
+        XCTAssertEqual(try s.position(5).x, 7)
+        s.clip.tracks[0].keyframes = keys([x(3)])
+        XCTAssertEqual(try s.position(5).x, 3)
+        s.clip.tracks[0].extrapolation = .cycleOffset
+        XCTAssertEqual(try s.position(5).x, 3)
+    }
+
+    func testRotationCyclesAndRefusesTheNewModes() throws {
+        var s = try scene({ .objectRotation($0) }, keys([.quat(.identity), .quat(Quatd(axis: [0, 0, 1], angleDegrees: 80))]))
+        s.clip.tracks[0].extrapolation = .cycle
+        XCTAssertEqual(try s.turn(1.5), 40, accuracy: 1e-6)
+        s.clip.tracks[0].extrapolation = .pingPong
+        XCTAssertEqual(try s.turn(1.25), 60, accuracy: 1e-6)
+        for mode in [TrackExtrapolation.continueSlope, .cycleOffset] {
+            s.clip.tracks[0].extrapolation = mode
+            s.doc.clips[s.clip.id] = s.clip
+            XCTAssertFalse(AnimationEvaluator.validateClip(s.clip).filter { $0.severity == .error }.isEmpty)
+        }
+    }
+
+    func testNoiseRepeatsForASeedAndDiffersPerAxis() throws {
+        var s = try scene({ .objectTranslation($0) }, keys([.vec3(.zero)]))
+        func use(_ seed: Int64) {
+            s.clip.action = ActionSettings(channels: [.init(trackID: s.clip.tracks[0].id, modifiers: [.noise(amplitude: 2, hertz: 3, seed: seed)])])
+        }
+        use(4)
+        let first = try (0..<200).map { try s.position(Double($0) / 24) }
+        XCTAssertEqual(first, try (0..<200).map { try s.position(Double($0) / 24) })
+        XCTAssertTrue(first.allSatisfy { simd_reduce_max(simd_abs($0)) <= 2 })
+        XCTAssertGreaterThan(first.map(\.x).max()! - first.map(\.x).min()!, 1)
+        XCTAssertNotEqual(first.map(\.x), first.map(\.y))
+        for seed in [Int64.min, .max, 5] {
+            use(seed)
+            XCTAssertNotEqual(first, try (0..<200).map { try s.position(Double($0) / 24) })
+        }
+        // Smooth: a thousandth of a second moves it little.
+        XCTAssertLessThan(abs(try s.position(1.0005).x - s.position(1).x), 0.05)
+    }
+
+    func testSteppedTimeHoldsWhatIsAboveIt() throws {
+        var s = try scene({ .objectTranslation($0) }, keys([x(0), x(8)]))
+        let id = s.clip.tracks[0].id, quarter = second / 4
+        s.clip.action = ActionSettings(channels: [.init(trackID: id, modifiers: [.stepped(ticks: quarter)])])
+        XCTAssertEqual(try [0, 0.2, 0.25, 0.49, 0.5, 1].map { try s.position($0).x }, [0, 0, 2, 2, 4, 8])
+        let wave = ActionModifier.wave(amplitude: 1, hertz: 1)
+        s.clip.action = ActionSettings(channels: [.init(trackID: id, modifiers: [wave, .stepped(ticks: quarter)])])
+        XCTAssertEqual(try s.position(0.3).x, 2 + 1, accuracy: 1e-9)
+        s.clip.action = ActionSettings(channels: [.init(trackID: id, modifiers: [.stepped(ticks: quarter), wave])])
+        XCTAssertEqual(try s.position(0.3).x, 2 + sin(2 * .pi * 0.3), accuracy: 1e-6)
+        var turned = try scene({ .objectRotation($0) }, keys([.quat(.identity), .quat(Quatd(axis: [0, 0, 1], angleDegrees: 80))]))
+        turned.clip.action = ActionSettings(channels: [.init(trackID: turned.clip.tracks[0].id, modifiers: [.stepped(ticks: quarter)])])
+        XCTAssertEqual(try turned.turn(0.4), 20, accuracy: 1e-6)
+    }
+
+    func testPropertyCurvesUseTheSameRulesAndStayInRange() throws {
+        var s = try scene({ .objectTranslation($0) }, keys([x(0)]))
+        let material = MaterialResource()
+        s.doc.materials[material.id] = material
+        let path = AnimatedPath(material.id.rawValue, .roughness)
+        var curve = PropertyCurve(clipID: s.clip.id, target: path, keys: keys([.scalar(0.2), .scalar(0.9)]))
+        func value(_ time: Double) throws -> Double {
+            s.doc.propertyAnimation = PropertyAnimation(curves: [curve])
+            return try XCTUnwrap(s.pose(time).propertyValues[path])
+        }
+        curve.channel = .init(trackID: curve.id, eases: [.init(keyID: curve.keys[0].id, curve: .init(.back, .easeOut))])
+        XCTAssertEqual(try value(0.2), 0.2 + 0.7 * KeyEaseCurve(.back, .easeOut).value(at: 0.2), accuracy: 1e-6)
+        XCTAssertLessThanOrEqual(try value(0.6), 1)
+        curve.channel = nil
+        curve.extrapolation = .continueSlope
+        XCTAssertEqual(try value(1.1), 0.97, accuracy: 1e-6)
+        XCTAssertEqual(try value(4), 1)
+        XCTAssertEqual(try value(-4), 0)
+    }
+
+    // MARK: Bake
+
+    func testBakeHoldsTheEvaluatedMotionAndMarkers() throws {
+        var s = try scene({ .objectTranslation($0) }, keys([x(0), x(4)]))
+        let camera = try XCTUnwrap(s.doc.objects.values.first { $0.kind.cameraData != nil }).id
+        let track = s.clip.tracks[0]
+        s.clip.endFrame = 72
+        s.clip.tracks[0].extrapolation = .cycleOffset
+        s.clip.action = ActionSettings(channels: [.init(trackID: track.id, modifiers: [.noise(amplitude: 0.3, hertz: 2, seed: 9)],
+                                                        eases: [.init(keyID: track.keyframes[0].id, curve: .init(.bounce, .easeOut))])],
+                                       markers: [.init(name: "Close", tick: second, camera: camera)])
+        s.doc.clips[s.clip.id] = s.clip
+        XCTAssertTrue(s.clip.requiresActionBake)
+        let baked = try AnimationEvaluator.bakedAction(snapshot: s.doc, clipID: s.clip.id)
+        XCTAssertEqual(baked.action?.markers, s.clip.action?.markers)
+        XCTAssertTrue(baked.usesAnimationKeysOnly)
+        let copy = Scene(doc: s.doc, clip: baked, box: s.box)
+        for frame in 0...72 {
+            let time = Double(frame) / 24
+            XCTAssertEqual(simd_distance(try copy.position(time), try s.position(time)), 0, accuracy: 1e-9)
+        }
+    }
+
+    func testOnlyRepetitionInsideTheRangeNeedsABake() throws {
+        var clip = AnimationClip(name: "Loop", endFrame: 23, terminalKeyFrame: 24,
+                                 tracks: [.init(target: .objectTranslation(ObjectID()), keyframes: keys([x(0), x(1)]), extrapolation: .cycle)])
+        XCTAssertFalse(clip.requiresActionBake)
+        clip.terminalKeyFrame = nil
+        clip.endFrame = 48
+        XCTAssertTrue(clip.requiresActionBake)
+        clip.tracks[0].extrapolation = .constant
+        XCTAssertFalse(clip.requiresActionBake)
+    }
+}
+
+private extension AnimationClip {
+    var usesAnimationKeysOnly: Bool { action?.channels.isEmpty != false && action?.layers.isEmpty != false }
+}

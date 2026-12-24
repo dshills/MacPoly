@@ -47,7 +47,7 @@ enum MCPToolGuide {
         "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
-        "mesh_inspect", "pose_evaluate", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
+        "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
         "game_asset_check", "game_asset_export", "motion_check"
     ]
@@ -113,7 +113,7 @@ enum MCPToolGuide {
                 if name.contains(term) || name.contains(single) { score += 12 }
                 else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
-                else if text.contains(term) { score += 4 }
+                else if text.contains(term) || text.contains(term + "s") { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
                     if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
                 }

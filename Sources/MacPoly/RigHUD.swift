@@ -520,7 +520,7 @@ struct TrailButton: View {
             .fixedSize()
             .help("Show the path of the selection and nearby poses")
             .accessibilityIdentifier("macpoly.timeline.trails")
-            .popover(isPresented: $isOpen, arrowEdge: .bottom) { RigPanel(kind: .trails, editor: editor) }
+            .popover(isPresented: $isOpen, arrowEdge: .bottom) { RigPanel(kind: .trails, editor: editor).escapeCloses($isOpen) }
     }
 }
 

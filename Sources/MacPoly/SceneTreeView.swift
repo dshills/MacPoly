@@ -350,15 +350,17 @@ public struct SceneTreeView: View {
             ReferenceList(editor: editorState)
 
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
-            if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
+            if editorState.selection.mode == .edit, !editorState.curve.owns(editorState), let mesh = editorState.activeMeshHandle {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
                 DisclosureGroup(isExpanded: $showsNumbers) {
                     componentListSection(mesh: mesh)
                 } label: {
                     Text("Find a Point, Edge or Face by Number").font(.system(size: 11.5, weight: .medium))
+                        .contentShape(Rectangle()).onTapGesture { showsNumbers.toggle() }
+                        // On the group it would replace the identifiers of the search field and the count.
+                        .accessibilityIdentifier("macpoly.componentList")
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .accessibilityIdentifier("macpoly.componentList")
             }
         }
         .background(colors.sidebar)

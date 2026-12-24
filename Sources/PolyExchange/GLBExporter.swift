@@ -805,6 +805,18 @@ public enum GLBExporter {
             )
         }
 
+        // A scene with nothing but skeletons and their moves is a motion file.
+        if nodes.isEmpty, options.currentPoseFrame == nil, !snapshot.clips.isEmpty, !snapshot.objects.values.contains(where: { $0.kind.meshData != nil }) {
+            for skeleton in snapshot.skeletons.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) where !skeleton.joints.isEmpty && seenSkeletonIDs.insert(skeleton.id).inserted {
+                do { try skeleton.validateRig() } catch {
+                    errors.append(DiagnosticItem(code: "GLB_INVALID_ARMATURE", severity: .error, message: error.localizedDescription, targetEntity: skeleton.id.uuidString))
+                    continue
+                }
+                referencedSkeletonIDs.append(skeleton.id)
+            }
+            if !referencedSkeletonIDs.isEmpty { informationalNotes.append("The scene has no mesh, so the file holds only bones and their moves.") }
+        }
+
         // 5. Inspect & bake animations (IO-01 / ANIM-01)
         let sortedClips = snapshot.clips.values.sorted { a, b in
             if a.id == snapshot.renderSettings.activeClipID { return true }
@@ -844,6 +856,7 @@ public enum GLBExporter {
                     affectedEntities: controlled.map(\.name)))
             }
         }
+        if options.currentPoseFrame == nil { losses.append(contentsOf: CameraCutLoss.items(snapshot, clips: sortedClips, exporting: includedIDs)) }
         for original in sortedClips {
             let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
             var clip: AnimationClip

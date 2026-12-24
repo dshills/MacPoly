@@ -703,6 +703,8 @@ export interface TextureSettings {
 export interface BevelSettings {
   width: number;
   segments?: number;
+  profile?: number;
+  corner?: "smooth" | "flat" | "point";
 }
 
 /** For mesh.bridge. */
@@ -808,6 +810,83 @@ export interface WeldSettings {
   distance?: number;
 }
 
+/** For mesh.bevelVertices. */
+export interface BevelVerticesSettings {
+  width?: number;
+  segments?: number;
+  profile?: number;
+  corner?: "smooth" | "flat";
+}
+
+/** For mesh.rip. */
+export interface RipSettings {
+  distance?: number;
+  direction?: number;
+  fill?: boolean;
+}
+
+/** For mesh.deleteLoop. */
+export interface DeleteLoopSettings {
+  whole?: boolean;
+}
+
+/** For mesh.dissolveFlat. */
+export interface DissolveFlatSettings {
+  angle?: number;
+  keepBorders?: boolean;
+}
+
+/** For mesh.trianglesToQuads. */
+export interface TrianglesToQuadsSettings {
+  faceAngle?: number;
+  shapeAngle?: number;
+  compareUVs?: boolean;
+  compareColors?: boolean;
+  compareSeams?: boolean;
+  compareSharp?: boolean;
+  compareMaterials?: boolean;
+}
+
+/** For mesh.reduceSubdivision. */
+export interface ReduceSubdivisionSettings {
+  levels?: number;
+}
+
+/** For mesh.pushPull. */
+export interface PushPullSettings {
+  distance?: number;
+}
+
+/** For mesh.shear. */
+export interface ShearSettings {
+  angle?: number;
+  axis?: "x" | "y" | "z";
+  across?: "x" | "y" | "z";
+}
+
+/** For mesh.offsetEdgeLoops. */
+export interface OffsetEdgeLoopsSettings {
+  width?: number;
+}
+
+/** For mesh.solidifyFaces. */
+export interface SolidifyFacesSettings {
+  thickness?: number;
+}
+
+/** For mesh.wireframeFaces. */
+export interface WireframeFacesSettings {
+  width?: number;
+  thickness?: number;
+}
+
+/** For mesh.intersect. */
+export interface IntersectSettings {
+  keep?: "cut" | "combine" | "subtract" | "keep overlap";
+  within?: boolean;
+  separate?: boolean;
+}
+
 /** For object.addArray. Settings that are left out use the values MacPoly starts with. */
 export interface ArrayModifier {
   count?: number;
@@ -820,8 +899,12 @@ export interface ArrayModifier {
 export interface BevelModifier {
   width?: number;
   segments?: number;
-  filter?: "all" | "angle" | "sharp";
+  filter?: "all" | "angle" | "sharp" | "weight";
   angleDegrees?: number;
+  points?: boolean;
+  profile?: number;
+  corner?: "smooth" | "flat" | "point";
+  earlierCorners?: boolean;
 }
 
 /** For object.addBoolean. Settings that are left out use the values MacPoly starts with. */
@@ -1448,7 +1531,7 @@ export class SceneObject {
     return made;
   }
 
-  /** Adds a modifier after the others. Rounds edges. */
+  /** Adds a modifier after the others. Rounds edges or corners. */
   async addBevel(settings: BevelModifier = {}): Promise<Modifier> {
     const made = new Modifier(newID(), this);
     await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "bevel", settings });
@@ -1755,6 +1838,71 @@ export class Mesh {
   /** Merges points that are close together. */
   async weld(parts: Parts, settings: WeldSettings = {}): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "weld", ...parts, settings });
+  }
+
+  /** Cut the points off, or round them. */
+  async bevelVertices(parts: Parts, settings: BevelVerticesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "bevelVertices", ...parts, settings });
+  }
+
+  /** Tear the surface open along the edges, or at the points. */
+  async rip(parts: Parts, settings: RipSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "rip", ...parts, settings });
+  }
+
+  /** Shrink each connected group of edges or faces to one point. */
+  async collapse(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "collapse", ...parts });
+  }
+
+  /** Remove edge loops and join the faces on both sides. */
+  async deleteLoop(parts: Parts, settings: DeleteLoopSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "deleteLoop", ...parts, settings });
+  }
+
+  /** Remove edges and points where the surface is nearly flat. */
+  async dissolveFlat(parts: Parts, settings: DissolveFlatSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "dissolveFlat", ...parts, settings });
+  }
+
+  /** Pair adjoining triangles into quads. */
+  async trianglesToQuads(parts: Parts, settings: TrianglesToQuadsSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "trianglesToQuads", ...parts, settings });
+  }
+
+  /** Undo even subdivision to get a coarser mesh. */
+  async reduceSubdivision(parts: Parts, settings: ReduceSubdivisionSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "reduceSubdivision", ...parts, settings });
+  }
+
+  /** Move the selection the same distance away from its center, or toward it. */
+  async pushPull(parts: Parts, settings: PushPullSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "pushPull", ...parts, settings });
+  }
+
+  /** Slant the selection along one axis. */
+  async shear(parts: Parts, settings: ShearSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "shear", ...parts, settings });
+  }
+
+  /** Add an edge loop on both sides of the edges. */
+  async offsetEdgeLoops(parts: Parts, settings: OffsetEdgeLoopsSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "offsetEdgeLoops", ...parts, settings });
+  }
+
+  /** Turn the faces into a panel with thickness. */
+  async solidifyFaces(parts: Parts, settings: SolidifyFacesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "solidifyFaces", ...parts, settings });
+  }
+
+  /** Turn the faces into bars along their edges. */
+  async wireframeFaces(parts: Parts, settings: WireframeFacesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "wireframeFaces", ...parts, settings });
+  }
+
+  /** Cut the faces where they cross the rest of the mesh, or join the two. */
+  async intersect(parts: Parts, settings: IntersectSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "intersect", ...parts, settings });
   }
 }
 

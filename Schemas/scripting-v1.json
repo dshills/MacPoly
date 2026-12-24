@@ -3908,6 +3908,21 @@
           "name" : "segments",
           "required" : false,
           "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
         }
       ],
       "summary" : "Rounds or cuts off edges."
@@ -4340,6 +4355,263 @@
         }
       ],
       "summary" : "Merges points that are close together."
+    },
+    {
+      "name" : "bevelVertices",
+      "on" : "vertex",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "segments",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat"
+          ]
+        }
+      ],
+      "summary" : "Cut the points off, or round them."
+    },
+    {
+      "name" : "rip",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "fill",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Tear the surface open along the edges, or at the points."
+    },
+    {
+      "name" : "collapse",
+      "on" : "any",
+      "settings" : [
+
+      ],
+      "summary" : "Shrink each connected group of edges or faces to one point."
+    },
+    {
+      "name" : "deleteLoop",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "whole",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edge loops and join the faces on both sides."
+    },
+    {
+      "name" : "dissolveFlat",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "keepBorders",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edges and points where the surface is nearly flat."
+    },
+    {
+      "name" : "trianglesToQuads",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "faceAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shapeAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "compareUVs",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareColors",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSeams",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSharp",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareMaterials",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Pair adjoining triangles into quads."
+    },
+    {
+      "name" : "reduceSubdivision",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "levels",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Undo even subdivision to get a coarser mesh."
+    },
+    {
+      "name" : "pushPull",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Move the selection the same distance away from its center, or toward it."
+    },
+    {
+      "name" : "shear",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "across",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      ],
+      "summary" : "Slant the selection along one axis."
+    },
+    {
+      "name" : "offsetEdgeLoops",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Add an edge loop on both sides of the edges."
+    },
+    {
+      "name" : "solidifyFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into a panel with thickness."
+    },
+    {
+      "name" : "wireframeFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into bars along their edges."
+    },
+    {
+      "name" : "intersect",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "keep",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "cut",
+            "combine",
+            "subtract",
+            "keep overlap"
+          ]
+        },
+        {
+          "name" : "within",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "separate",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Cut the faces where they cross the rest of the mesh, or join the two."
     }
   ],
   "model" : {
@@ -5182,16 +5454,42 @@
           "values" : [
             "all",
             "angle",
-            "sharp"
+            "sharp",
+            "weight"
           ]
         },
         {
           "name" : "angleDegrees",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "points",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
+        },
+        {
+          "name" : "earlierCorners",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Rounds edges."
+      "summary" : "Rounds edges or corners."
     },
     {
       "name" : "boolean",

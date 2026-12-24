@@ -1351,8 +1351,14 @@ public enum PackageCodec {
                 ))
             }
 
-            let extrapStr = cObj["extrapolation"]?.stringValue
-            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            var extrap = TrackExtrapolation.constant
+            if let stored = cObj["extrapolation"], !stored.isNull {
+                guard let known = stored.stringValue.flatMap(TrackExtrapolation.init(rawValue:)),
+                      known.worksOnRotation || target.expectedComponentCount != 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported extrapolation in channel \(trackID.uuidString).")
+                }
+                extrap = known
+            }
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
@@ -2597,12 +2603,15 @@ public enum PackageCodec {
             obj["offset"] = .vec3(offset)
             obj["rotationRadians"] = .vec3(rotationDegrees * degToRad)
             obj["scale"] = .vec3(scale)
-        case .bevel(let width, let segments, let filter, let angleDegrees):
+        case .bevel(let width, let segments, let filter, let angleDegrees, let shape):
             obj["type"] = .string("bevel")
             obj["width"] = .double(width)
             obj["segments"] = .int64(Int64(segments))
             obj["filter"] = .string(filter.rawValue)
             obj["angleDegrees"] = .double(angleDegrees)
+            if shape != .earlier {
+                obj["shape"] = .object(["points": .bool(shape.points), "profile": .double(shape.profile), "corner": .string(shape.corner.rawValue)])
+            }
         case .solidify(let thickness, let offset, let createRim):
             obj["type"] = .string("solidify")
             obj["thickness"] = .double(thickness)
@@ -2736,12 +2745,23 @@ public enum PackageCodec {
             kind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
         case "bevel":
             guard let width = obj["width"]?.doubleValue, width > 0,
-                  let segs = obj["segments"]?.intValue, (1...8).contains(segs),
+                  let segs = obj["segments"]?.intValue, BevelShape.segmentRange.contains(segs),
                   let filterStr = obj["filter"]?.stringValue, let filter = BevelFilter(rawValue: filterStr) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel modifier \(id.uuidString).")
             }
             let angle = obj["angleDegrees"]?.doubleValue ?? 30.0
-            kind = .bevel(width: width, segments: segs, filter: filter, angleDegrees: angle)
+            var shape = BevelShape.earlier
+            if let stored = obj["shape"] {
+                guard let points = stored.objectValue?["points"]?.boolValue, let profile = stored.objectValue?["profile"]?.doubleValue,
+                      let corner = stored.objectValue?["corner"]?.stringValue.flatMap(MeshBevelCorner.init(rawValue:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel shape in modifier \(id.uuidString).")
+                }
+                shape = BevelShape(points: points, profile: profile, corner: corner)
+                guard shape.isValid else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Bevel profile outside 0 to 1 in modifier \(id.uuidString).")
+                }
+            }
+            kind = .bevel(width: width, segments: segs, filter: filter, angleDegrees: angle, shape: shape)
         case "solidify":
             guard let thickness = obj["thickness"]?.doubleValue,
                   let createRim = obj["createRim"]?.boolValue else {
