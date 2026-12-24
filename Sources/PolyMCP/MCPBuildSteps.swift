@@ -40,9 +40,45 @@ struct BuildSteps {
         var names = BuildSteps(scene: scene)
         return try steps.enumerated().map { index, step in
             do { return try names.resolve(step) } catch let error as MCPToolError {
-                throw MCPToolError(code: error.code, message: "Step \(index + 1): \(error.message) Nothing was changed.", suggestedAction: error.suggestedAction)
+                throw MCPToolError(code: error.code, message: "\(place(index, steps, in: scene)): \(error.message) Nothing was changed.", suggestedAction: error.suggestedAction)
             }
         }
+    }
+
+    /// Which step it is and what it is about, such as "Step 3, object.transform of 'Top'".
+    static func place(_ index: Int, _ steps: [[String: JSONValue]], in scene: DocumentSnapshot) -> String {
+        let step = steps[index]
+        /// The name behind an ID, from the project or from an earlier step that chose the ID itself.
+        func called(_ text: String) -> String {
+            if let name = steps[..<index].first(where: { $0["id"]?.stringValue == text && $0["op"]?.stringValue?.hasSuffix(".add") == true })?["name"]?.stringValue { return name }
+            guard let id = UUID(uuidString: text) else { return text }
+            if let object = scene.objects.values.first(where: { $0.id.uuidString == id.uuidString }) { return object.name }
+            if let material = scene.materials.values.first(where: { $0.id.uuidString == id.uuidString }) { return material.name }
+            return text
+        }
+        let subject = ["id", "ownerID", "materialID", "skeletonID", "collectionID"].lazy.compactMap { step[$0]?.stringValue }.first.map(called) ?? step["name"]?.stringValue
+        let several = (step["ids"]?.arrayValue ?? []).compactMap(\.stringValue).map(called)
+        let names = subject.map { [$0] } ?? several
+        let shown = names.prefix(3).map { "'\($0.prefix(64))'" }.joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        return "Step \(index + 1), \(step["op"]?.stringValue.map { String($0.prefix(64)) } ?? "without an op")" + (names.isEmpty ? "" : " of \(shown)")
+    }
+
+    /// Commands say their name and number first, counted from 0. The step in front says both already, counted from 1.
+    static func withoutNumber(_ message: String) -> String {
+        message.replacingOccurrences(of: #"^[A-Za-z]+\.[A-Za-z]+( \(command \d+\))?: "#, with: "", options: .regularExpression)
+    }
+
+    /// Commands that may have been meant: a small slip, the same last word, or the same kind of thing.
+    static func near(_ name: String, in known: Set<String>) -> [String] {
+        if let slip = MCPToolRegistry.closest(to: name, in: known) { return [slip] }
+        func words(_ text: String) -> [String] { text.lowercased().split { !$0.isLetter }.map(String.init) }
+        let wanted = words(name)
+        let ranked = known.compactMap { command -> (String, Int)? in
+            let parts = words(command), last = parts.last.map(wanted.contains) == true ? 2 : 0
+            let score = last + parts.filter(wanted.contains).count
+            return score == 0 ? nil : (command, score)
+        }
+        return ranked.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.prefix(4).map(\.0)
     }
 
     private mutating func resolve(_ step: [String: JSONValue]) throws -> [String: JSONValue] {
@@ -212,8 +248,8 @@ extension MCPToolRegistry {
                                              services: .evaluated(), cancelled: { Task.isCancelled })
             }
         } catch let error as ScriptError {
-            let place = error.command.map { $0 < steps.count ? "Step \($0 + 1), \(steps[$0]["op"]?.stringValue ?? "without an op"): " : "" } ?? ""
-            throw MCPToolError(code: error.code.rawValue.uppercased(), message: "\(place)\(error.message) Nothing was changed.",
+            let place = error.command.map { $0 < steps.count ? BuildSteps.place($0, steps, in: scene) + ": " : "" } ?? ""
+            throw MCPToolError(code: error.code.rawValue.uppercased(), message: "\(place)\(BuildSteps.withoutNumber(error.message)) Nothing was changed.",
                                suggestedAction: "Look up the command with build_commands, correct the step and send all steps again.")
         }
         if let outcome = step.outcome {
@@ -249,9 +285,16 @@ extension MCPToolRegistry {
             if !found.isEmpty { reply[title] = .array(found.map { .object($0.value.filter { $0.key != "input" }) }) }
         }
         let missing = names.filter { !known.contains($0) }
-        guard missing.isEmpty else {
-            throw MCPToolError(code: "UNKNOWN_COMMAND", message: "There is no command named \(missing.map { "'\($0.prefix(64))'" }.joined(separator: ", ")).",
-                               suggestedAction: "Call build_commands without names to list them all.")
+        if !missing.isEmpty {
+            let all = Set(groups.flatMap { BuildSteps.list($0.0).map(\.name) })
+            let near = missing.map { (name: $0, near: BuildSteps.near($0, in: all)) }
+            let hints = near.filter { !$0.near.isEmpty }.map { "Instead of '\($0.name.prefix(64))', look at \($0.near.joined(separator: ", "))." }
+            // One wrong name must not hide the others.
+            guard !known.isEmpty else {
+                throw MCPToolError(code: "UNKNOWN_COMMAND", message: "There is no command named \(missing.map { "'\($0.prefix(64))'" }.joined(separator: ", ")).",
+                                   suggestedAction: (hints + ["Call build_commands without names to list them all."]).joined(separator: " "))
+            }
+            reply["unknown"] = .array(near.map { .object(["name": .string(String($0.name.prefix(64))), "closest": .array($0.near.map { .string($0) })]) })
         }
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }

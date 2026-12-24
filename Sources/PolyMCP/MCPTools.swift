@@ -249,14 +249,14 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
                     "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
-                    "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
+                    "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
                 ],
                 required: ["object"]
             )
@@ -4567,6 +4567,7 @@ internal struct MCPToolRegistry: Sendable {
             case "selection_region": return try await handleSelectionRegion(arguments)
             case "history_go": return try await handleHistoryGo(arguments)
             case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "objects_join": return try await handleObjectsJoin(arguments)
             case "objects_edit": return try await handleObjectsEdit(arguments)
             case "scene_arrange": return try await handleSceneArrange(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)
@@ -5785,6 +5786,9 @@ internal struct MCPToolRegistry: Sendable {
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
         ]
+        if offset == .zero {
+            result["note"] = .string("The copy stands exactly on ‘\(obj.name)’, so a picture shows only one. Pass offset to put it beside it, or move it with object_transform.")
+        }
         if let id = created?.kind.meshData?.skinBinding?.skeletonID, snapshot.skeletons[id] == nil, let rig = finalSnap.skeletons[id] {
             // A copied character has bones and moves of its own.
             let moves = finalSnap.clips.values.filter { clip in

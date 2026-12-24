@@ -655,7 +655,12 @@ public extension MeshEditOperation {
         for rig in snapshot.skeletons.values where !deleting.isDisjoint(with: rig.ikConstraints.compactMap(\.targetObjectID) + rig.relations.compactMap(\.kind.objectID)) {
             throw PolyCoreError.invalidOperation("Reassign inverse kinematics and bone constraint targets before joining these objects.")
         }
-        let (_, data, base) = try snapshot.partitionSource(active)
+        func source(_ id: ObjectID) throws -> (SceneObject, MeshObjectData, MeshHandle) {
+            do { return try snapshot.partitionSource(id) } catch PolyCoreError.invalidOperation(let reason) {
+                throw PolyCoreError.invalidOperation("“\(snapshot.objects[id]?.name ?? "An object")” can’t be joined. \(reason)")
+            }
+        }
+        let (_, data, base) = try source(active)
         guard snapshot.objectsUsingMesh(data.meshID).allSatisfy({ $0 == active || deleting.contains($0) }) else {
             throw PolyCoreError.invalidOperation("Make the active mesh unique before joining it to another object.")
         }
@@ -667,9 +672,9 @@ public extension MeshEditOperation {
             throw PolyCoreError.invalidOperation("Resolve missing materials on the active mesh before joining.")
         }
         for id in other {
-            let (_, secondary, mesh) = try snapshot.partitionSource(id)
+            let (part, secondary, mesh) = try source(id)
             guard secondary.modifiers.isEmpty else {
-                throw PolyCoreError.invalidOperation("Apply or remove modifiers from secondary objects before joining.")
+                throw PolyCoreError.invalidOperation("Apply or remove the modifiers of “\(part.name)” before joining.")
             }
             let added = secondary.materialSlots.isEmpty ? [nil] : secondary.materialSlots
             guard slots + added.count <= Int(UInt32.max), mesh.faces.allSatisfy({ Int($0.materialSlot) < added.count }) else {
