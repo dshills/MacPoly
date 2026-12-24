@@ -20,7 +20,7 @@ NOTE = "Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json.
 
 def words(name):
     """meshID -> mesh, id   iridescenceThicknessNM -> iridescence, thickness, nm"""
-    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+", name)]
+    return [w.lower() for w in re.findall(r"UVs|[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+", name)]
 
 
 def snake(name):

@@ -607,8 +607,10 @@ func (s *Scene) GraphClear(fields GraphClearFields) error {
 
 // Bevel is a mesh operation for Object.Edit. Rounds or cuts off edges.
 type Bevel struct {
-	Width    float64 `json:"width"`
-	Segments *int    `json:"segments,omitempty"`
+	Width    float64  `json:"width"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat, point
 }
 
 func (Bevel) operation() string { return "bevel" }
@@ -840,6 +842,113 @@ type Weld struct {
 
 func (Weld) operation() string { return "weld" }
 
+// BevelVertices is a mesh operation for Object.Edit. Cut the points off, or round them.
+type BevelVertices struct {
+	Width    *float64 `json:"width,omitempty"`
+	Segments *int     `json:"segments,omitempty"`
+	Profile  *float64 `json:"profile,omitempty"`
+	Corner   *string  `json:"corner,omitempty"` // smooth, flat
+}
+
+func (BevelVertices) operation() string { return "bevelVertices" }
+
+// Rip is a mesh operation for Object.Edit. Tear the surface open along the edges, or at the points.
+type Rip struct {
+	Distance  *float64 `json:"distance,omitempty"`
+	Direction *int     `json:"direction,omitempty"`
+	Fill      *bool    `json:"fill,omitempty"`
+}
+
+func (Rip) operation() string { return "rip" }
+
+// Collapse is a mesh operation for Object.Edit. Shrink each connected group of edges or faces to one point.
+type Collapse struct {
+}
+
+func (Collapse) operation() string { return "collapse" }
+
+// DeleteLoop is a mesh operation for Object.Edit. Remove edge loops and join the faces on both sides.
+type DeleteLoop struct {
+	Whole *bool `json:"whole,omitempty"`
+}
+
+func (DeleteLoop) operation() string { return "deleteLoop" }
+
+// DissolveFlat is a mesh operation for Object.Edit. Remove edges and points where the surface is nearly flat.
+type DissolveFlat struct {
+	Angle       *float64 `json:"angle,omitempty"`
+	KeepBorders *bool    `json:"keepBorders,omitempty"`
+}
+
+func (DissolveFlat) operation() string { return "dissolveFlat" }
+
+// TrianglesToQuads is a mesh operation for Object.Edit. Pair adjoining triangles into quads.
+type TrianglesToQuads struct {
+	FaceAngle        *float64 `json:"faceAngle,omitempty"`
+	ShapeAngle       *float64 `json:"shapeAngle,omitempty"`
+	CompareUVs       *bool    `json:"compareUVs,omitempty"`
+	CompareColors    *bool    `json:"compareColors,omitempty"`
+	CompareSeams     *bool    `json:"compareSeams,omitempty"`
+	CompareSharp     *bool    `json:"compareSharp,omitempty"`
+	CompareMaterials *bool    `json:"compareMaterials,omitempty"`
+}
+
+func (TrianglesToQuads) operation() string { return "trianglesToQuads" }
+
+// ReduceSubdivision is a mesh operation for Object.Edit. Undo even subdivision to get a coarser mesh.
+type ReduceSubdivision struct {
+	Levels *int `json:"levels,omitempty"`
+}
+
+func (ReduceSubdivision) operation() string { return "reduceSubdivision" }
+
+// PushPull is a mesh operation for Object.Edit. Move the selection the same distance away from its center, or toward it.
+type PushPull struct {
+	Distance *float64 `json:"distance,omitempty"`
+}
+
+func (PushPull) operation() string { return "pushPull" }
+
+// Shear is a mesh operation for Object.Edit. Slant the selection along one axis.
+type Shear struct {
+	Angle  *float64 `json:"angle,omitempty"`
+	Axis   *string  `json:"axis,omitempty"`   // x, y, z
+	Across *string  `json:"across,omitempty"` // x, y, z
+}
+
+func (Shear) operation() string { return "shear" }
+
+// OffsetEdgeLoops is a mesh operation for Object.Edit. Add an edge loop on both sides of the edges.
+type OffsetEdgeLoops struct {
+	Width *float64 `json:"width,omitempty"`
+}
+
+func (OffsetEdgeLoops) operation() string { return "offsetEdgeLoops" }
+
+// SolidifyFaces is a mesh operation for Object.Edit. Turn the faces into a panel with thickness.
+type SolidifyFaces struct {
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+func (SolidifyFaces) operation() string { return "solidifyFaces" }
+
+// WireframeFaces is a mesh operation for Object.Edit. Turn the faces into bars along their edges.
+type WireframeFaces struct {
+	Width     *float64 `json:"width,omitempty"`
+	Thickness *float64 `json:"thickness,omitempty"`
+}
+
+func (WireframeFaces) operation() string { return "wireframeFaces" }
+
+// Intersect is a mesh operation for Object.Edit. Cut the faces where they cross the rest of the mesh, or join the two.
+type Intersect struct {
+	Keep     *string `json:"keep,omitempty"` // cut, combine, subtract, keep overlap
+	Within   *bool   `json:"within,omitempty"`
+	Separate *bool   `json:"separate,omitempty"`
+}
+
+func (Intersect) operation() string { return "intersect" }
+
 // ArrayModifier is for Object.AddModifier. Repeats the object.
 type ArrayModifier struct {
 	Count           *int    `json:"count,omitempty"`
@@ -850,12 +959,15 @@ type ArrayModifier struct {
 
 func (ArrayModifier) modifier() string { return "array" }
 
-// BevelModifier is for Object.AddModifier. Rounds edges.
+// BevelModifier is for Object.AddModifier. Rounds edges or corners.
 type BevelModifier struct {
 	Width        *float64 `json:"width,omitempty"`
 	Segments     *int     `json:"segments,omitempty"`
-	Filter       *string  `json:"filter,omitempty"` // all, angle, sharp
+	Filter       *string  `json:"filter,omitempty"` // all, angle, sharp, weight
 	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
+	Points       *bool    `json:"points,omitempty"`
+	Profile      *float64 `json:"profile,omitempty"`
+	Corner       *string  `json:"corner,omitempty"` // smooth, flat, point
 }
 
 func (BevelModifier) modifier() string { return "bevel" }
