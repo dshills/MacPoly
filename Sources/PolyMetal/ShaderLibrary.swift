@@ -114,6 +114,8 @@ public final class PipelineCatalog: @unchecked Sendable {
     /// For alpha-masked materials, which discard pixels.
     let pbrCutoutPipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
+    /// The same three for the stage, with its soft shadows.
+    let stagePipelines: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
     // Accumulation pass (RGBA32Float additive)
@@ -164,10 +166,11 @@ public final class PipelineCatalog: @unchecked Sendable {
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
         let meshV = try requireFunction("mesh_vertex_instanced")
-        func surfaceFunction(cutout: Bool) throws -> any MTLFunction {
+        func surfaceFunction(cutout: Bool, stage: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout
+            var cutout = cutout, stage = stage
             constants.setConstantValue(&cutout, type: .bool, index: 0)
+            constants.setConstantValue(&stage, type: .bool, index: 1)
             return try loaded.library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
         }
         let pbrF = try surfaceFunction(cutout: true)
@@ -234,35 +237,32 @@ public final class PipelineCatalog: @unchecked Sendable {
             desc.depthAttachmentPixelFormat = .depth32Float
         }
 
-        // 2. PBR opaque linear HDR pipeline
-        self.pbrOpaquePipeline = try buildPipeline("MacPoly.PBR.Opaque") { desc in
-            desc.vertexFunction = meshV
-            desc.fragmentFunction = pbrOpaqueF
-            desc.colorAttachments[0].pixelFormat = .rgba16Float
-            desc.depthAttachmentPixelFormat = .depth32Float
+        // 2. PBR linear HDR pipelines: opaque, cut-out, and blended for X-ray and see-through materials
+        func surfacePipeline(_ label: String, _ fragment: any MTLFunction, blended: Bool = false) throws -> any MTLRenderPipelineState {
+            try buildPipeline(label) { desc in
+                desc.vertexFunction = meshV
+                desc.fragmentFunction = fragment
+                let att = desc.colorAttachments[0]!
+                att.pixelFormat = .rgba16Float
+                if blended {
+                    att.isBlendingEnabled = true
+                    att.rgbBlendOperation = .add
+                    att.alphaBlendOperation = .add
+                    att.sourceRGBBlendFactor = .one
+                    att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    att.sourceAlphaBlendFactor = .one
+                    att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                }
+                desc.depthAttachmentPixelFormat = .depth32Float
+            }
         }
-        self.pbrCutoutPipeline = try buildPipeline("MacPoly.PBR.Cutout") { desc in
-            desc.vertexFunction = meshV
-            desc.fragmentFunction = pbrF
-            desc.colorAttachments[0].pixelFormat = .rgba16Float
-            desc.depthAttachmentPixelFormat = .depth32Float
-        }
-
-        // 3. PBR X-ray alpha-blended linear HDR pipeline
-        self.pbrXRayPipeline = try buildPipeline("MacPoly.PBR.XRay") { desc in
-            desc.vertexFunction = meshV
-            desc.fragmentFunction = pbrF
-            let att = desc.colorAttachments[0]!
-            att.pixelFormat = .rgba16Float
-            att.isBlendingEnabled = true
-            att.rgbBlendOperation = .add
-            att.alphaBlendOperation = .add
-            att.sourceRGBBlendFactor = .one
-            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
-            att.sourceAlphaBlendFactor = .one
-            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            desc.depthAttachmentPixelFormat = .depth32Float
-        }
+        self.pbrOpaquePipeline = try surfacePipeline("MacPoly.PBR.Opaque", pbrOpaqueF)
+        self.pbrCutoutPipeline = try surfacePipeline("MacPoly.PBR.Cutout", pbrF)
+        self.pbrXRayPipeline = try surfacePipeline("MacPoly.PBR.XRay", pbrF, blended: true)
+        let stageF = try surfaceFunction(cutout: true, stage: true)
+        self.stagePipelines = (try surfacePipeline("MacPoly.Stage.Opaque", surfaceFunction(cutout: false, stage: true)),
+                               try surfacePipeline("MacPoly.Stage.Cutout", stageF),
+                               try surfacePipeline("MacPoly.Stage.Blended", stageF, blended: true))
 
         // 4. Wireframe on HDR target
         self.wireframeHDRPipeline = try buildPipeline("MacPoly.Wireframe.HDR") { desc in

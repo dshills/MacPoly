@@ -1392,7 +1392,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches",
+        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1709,6 +1709,10 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if !snapshot.assets.isEmpty {
+            try snapshot.validateAssets()
+            sceneObj["assets"] = encodeAssets(snapshot)
+        }
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshCaches.isEmpty { sceneObj["meshCaches"] = try encodeMeshCaches(snapshot.meshCaches, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
@@ -1770,6 +1774,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
+        let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
@@ -2550,6 +2555,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
+            assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,

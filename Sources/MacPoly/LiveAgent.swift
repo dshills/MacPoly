@@ -1,0 +1,367 @@
+import AppKit
+import Observation
+import simd
+import PolyCore
+import PolyMCP
+import PolyStorage
+
+/// One connected agent. It stays with one project, whichever window is in front.
+@MainActor
+@Observable
+final class LiveAgent: Identifiable, AgentAwareHost {
+    nonisolated let id: Int32
+    private(set) var session: AgentSession
+    private(set) weak var document: MacPolyDocument?
+    /// The agent asked for something and waits until the person lets it build.
+    private(set) var isWaiting = false
+    private(set) var isConnected = true
+    private(set) var lastActive = Date.now
+    /// Whether the view glides along with the work.
+    var follows = true
+    @ObservationIgnored private var glide: Task<Void, Never>?
+    @ObservationIgnored private var server: MacPolyMCPServer?
+    @ObservationIgnored private var callsRunning = 0
+
+    /// How long a request waits for the person before the agent is told to use session_wait. Agents give up on slower tools.
+    private static let patience: Double = 20
+
+    init(id: Int32) {
+        self.id = id
+        session = AgentSession(name: "Your agent", control: .together)
+    }
+
+    func answer(_ message: String) async -> String? {
+        let server = self.server ?? MacPolyMCPServer(host: self)
+        self.server = server
+        return await server.handleJSONRPCMessage(message)
+    }
+
+    // MARK: What the person decides
+
+    func pause() { session.pause(); refresh() }
+    func takeOver() { session.takeOver(); refresh() }
+    func handBack() { session.handBack(); refresh() }
+    func buildTogether() { session.buildTogether(); refresh() }
+
+    /// Only the canvas and the caption. Panels return as soon as the person edits.
+    var isQuiet: Bool { isConnected && (session.control == .watching || session.control == .paused && session.returnsTo == .watching) }
+    var personMayEdit: Bool { !isConnected || session.control.personMayBuild }
+
+    func disconnect() {
+        isConnected = false
+        isWaiting = false
+        glide?.cancel()
+        if document?.editorState.agent === self { document?.editorState.agent = nil }
+    }
+
+    private func refresh() {
+        if !session.control.agentMayBuild { glide?.cancel() }
+        document?.editorState.onRequestViewportRedraw?()
+    }
+
+    // MARK: The project it works in
+
+    private func project() throws -> MacPolyDocument {
+        if let document {
+            guard NSDocumentController.shared.documents.contains(document) else {
+                self.document = nil
+                session.forgetProject()
+                throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
+                                   suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
+            }
+            document.editorState.agent = self
+            return document
+        }
+        if let front = NSApp.orderedWindows.lazy.compactMap({ $0.windowController?.document as? MacPolyDocument }).first {
+            // A window the person already works in keeps its panels.
+            join(front, control: front.isUntouchedStarter ? .watching : .together)
+            return front
+        }
+        let fresh = MacPolyDocument(template: .defaultScene)
+        present(fresh)
+        join(fresh, control: .watching)
+        return fresh
+    }
+
+    private func join(_ project: MacPolyDocument, control: AgentControl) {
+        if let old = document, old !== project, old.editorState.agent === self { old.editorState.agent = nil }
+        if document !== project {
+            session.forgetProject()
+            session.start(control)
+        }
+        document = project
+        project.editorState.agent = self
+        if control == .watching { project.editorState.showLitLook() }
+    }
+
+    /// Shows the window without taking the keyboard from the program the person is using.
+    private func present(_ project: MacPolyDocument) {
+        guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+        controller.addDocument(project)
+        controller.presentDocument(project, forceNewWindow: true, behind: true)
+    }
+
+    // MARK: AgentAwareHost
+
+    func identify(_ name: String) { session.rename(AgentSession.friendlyName(name)) }
+
+    func begin(_ call: AgentCall) async throws {
+        lastActive = .now
+        if call.tool != "scene_new", call.tool != "scene_open" {
+            let project = try project()
+            if call.changesProject {
+                if let other = LiveAgents.shared.builder(in: project, besides: self) {
+                    throw MCPToolError(code: "ANOTHER_AGENT_IS_BUILDING", message: "\(other.session.name) is building in this project.",
+                                       suggestedAction: "You can look at the scene. To build, start your own project with scene_new.")
+                }
+                guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
+            }
+        }
+        callsRunning += 1
+        session.begin(call.text)
+    }
+
+    func end(failed: Bool) -> [String] {
+        callsRunning -= 1
+        lastActive = .now
+        let made = session.steps.count
+        let news = session.end(failed: failed)
+        if session.steps.count != made, !failed { followWork() }
+        return news
+    }
+
+    func say(_ text: String) {
+        lastActive = .now
+        session.say(text)
+    }
+
+    func status() -> AgentStatus {
+        guard let project = try? project() else { return AgentStatus(mayBuild: true, control: session.control, project: nil) }
+        // Asking counts as looking, so the changes are told once.
+        session.begin("Looking over the scene")
+        session.didRead(project.editorState.committedSnapshot)
+        return AgentStatus(mayBuild: session.control.agentMayBuild, control: session.control, project: project.displayName,
+                           personChanged: session.end(failed: false))
+    }
+
+    func waitForControl(seconds: Double) async -> AgentStatus {
+        _ = await mayBuild(within: seconds)
+        lastActive = .now
+        return status()
+    }
+
+    /// True as soon as the agent may build and the person is not in the middle of a drag.
+    private func mayBuild(within seconds: Double) async -> Bool {
+        let limit = ContinuousClock.now + .seconds(seconds)
+        defer { isWaiting = false }
+        while !(session.control.agentMayBuild && document?.editorState.hasActivePreview != true) {
+            guard ContinuousClock.now < limit, !Task.isCancelled else { return false }
+            isWaiting = true
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return true
+    }
+
+    // MARK: MCPDocumentHost
+
+    func readSnapshot() -> DocumentSnapshot {
+        guard let project = try? project() else { return .makeEmpty() }
+        let scene = project.editorState.committedSnapshot
+        session.didRead(scene)
+        return scene
+    }
+
+    func readSelection() -> SelectionState { document?.editorState.selection ?? SelectionState() }
+    func readFileURL() -> URL? { document?.fileURL }
+
+    func readHistorySummary() -> MCPHistorySummary {
+        guard let editor = document?.editorState else {
+            return MCPHistorySummary(canUndo: false, canRedo: false, undoActionName: nil, redoActionName: nil, undoCount: 0, redoCount: 0, isDirty: false)
+        }
+        return MCPHistorySummary(canUndo: editor.canUndo, canRedo: editor.canRedo, undoActionName: editor.undoLabel, redoActionName: editor.redoLabel,
+                                 undoCount: editor.history.undoCount, redoCount: editor.history.redoCount, isDirty: editor.isDirty)
+    }
+
+    func applyCommand(_ command: DocumentCommand, label: String?) async throws
+        -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        let editor = try project().editorState
+        if editor.hasActivePreview { _ = await mayBuild(within: Self.patience) }
+        let before = editor.committedSnapshot, chosen = editor.selection
+        var name = label ?? ""
+        try session.check(before) {
+            switch DocumentReducer.apply(command: command, to: before, selection: chosen) {
+            case .success(let outcome): return outcome.snapshot
+            case .failure(let error): throw error
+            }
+        }
+        if name.isEmpty { name = session.current?.text ?? "Edit" }
+        let result = try editor.executeCommand(command, label: "\(session.name): \(name)", author: session.name,
+                                               joiningPrevious: session.joinsLastStep)
+        session.didApply(result.snapshot)
+        // The person keeps what they had selected while both build.
+        if session.control == .together, chosen.mode == .object, chosen.selectedObjectIDs.allSatisfy({ result.snapshot.objects[$0] != nil }) {
+            editor.setSelectionDirectly(chosen)
+        }
+        return result
+    }
+
+    func undo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        let editor = try project().editorState
+        try mayStep(editor.history.undoAuthor, editor.canUndo, "undo")
+        let result = try editor.performUndoThrowing()
+        session.didStep(to: result.snapshot)
+        return result
+    }
+
+    func redo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        let editor = try project().editorState
+        try mayStep(editor.history.redoAuthor, editor.canRedo, "redo")
+        let result = try editor.performRedoThrowing()
+        session.didStep(to: result.snapshot)
+        return result
+    }
+
+    private func mayStep(_ author: String?, _ exists: Bool, _ word: String) throws {
+        guard session.control.agentMayBuild else { throw AgentSession.personInControl }
+        guard !exists || author == session.name else {
+            throw MCPToolError(code: "NOT_YOUR_STEP", message: "The last step is the person's, so you can't \(word) it.",
+                               suggestedAction: "Ask the person, or make a new edit instead.")
+        }
+    }
+
+    /// A new or saved project gets a window of its own. The one the person has open stays as it is.
+    func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) throws {
+        guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+        if let file = fileURL?.standardizedFileURL {
+            if let open = controller.documents.lazy.compactMap({ $0 as? MacPolyDocument }).first(where: { $0.fileURL?.standardizedFileURL == file }) {
+                open.windowControllers.first?.window?.orderFrontRegardless()
+                return join(open, control: .together)
+            }
+            guard let opened = try controller.makeDocument(withContentsOf: file, ofType: MacPolyDocument.sceneTypeIdentifier) as? MacPolyDocument else { return }
+            present(opened)
+            return join(opened, control: .watching)
+        }
+        let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController?.document as? MacPolyDocument }.first
+        if let front, front.isUntouchedStarter, front.editorState.agent == nil || front.editorState.agent === self {
+            front.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: nil)
+            session.forgetProject()
+            return join(front, control: .watching)
+        }
+        let fresh = MacPolyDocument()
+        fresh.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: nil)
+        present(fresh)
+        join(fresh, control: .watching)
+    }
+
+    func setSelection(_ selection: SelectionState) {
+        guard session.control.agentMayBuild else { return }
+        document?.editorState.setSelectionDirectly(selection)
+    }
+
+    func recordSave(_ result: PackageWriteResult) {
+        NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }
+            .first { $0.editorState.committedSnapshot.documentID == result.documentID }?
+            .recordMCPSave(result)
+    }
+
+    // MARK: Following the work
+
+    /// Glides to keep the whole scene in view as it grows. New work moves the goal, not the start.
+    func followWork() {
+        guard follows, isQuiet, glide == nil, let editor = document?.editorState else { return }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || editor.preferences.effectiveReduceMotion
+        glide = Task { [weak self, weak editor] in
+            defer { self?.glide = nil }
+            var last = Date.now, settled = 0
+            var seen: UUID?, bounds = BoundingBox3d.empty
+            // Stays a little after arriving, because shapes appear a moment after their step.
+            while settled < 60 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let self, self.follows, self.isQuiet, let editor else { return }
+                let now = Date.now, part = still ? 1 : 1 - exp(-now.timeIntervalSince(last) * 2.6)
+                last = now
+                if let packet = editor.currentPacket, packet.packetIdentity != seen {
+                    seen = packet.packetIdentity
+                    bounds = .subject(of: packet.instances.filter(\.viewportVisible).map(\.worldBounds))
+                }
+                guard bounds.isValid else { settled += 1; continue }
+                var camera = editor.editorCamera
+                let goal = camera.watching(bounds, aspectRatio: editor.viewportAspectRatio)
+                let away = simd_distance(camera.target, goal.target) + abs(camera.distance - goal.distance)
+                guard away > goal.distance * 0.002 || camera.activeSceneCameraID != nil else { settled += 1; continue }
+                settled = 0
+                camera.activeSceneCameraID = nil
+                camera.target += (goal.target - camera.target) * part
+                camera.distance += (goal.distance - camera.distance) * part
+                camera.orthoWidth += (goal.orthoWidth - camera.orthoWidth) * part
+                editor.editorCamera = camera
+                editor.onRequestViewportRedraw?()
+            }
+        }
+    }
+
+    /// The person looks around, so the view is theirs until they ask to follow again.
+    func personMovedView() {
+        guard isQuiet else { return }
+        follows = false
+    }
+}
+
+extension EditorCameraState {
+    /// Looks from the same side and fits every corner of the box closely, above the caption at the bottom.
+    func watching(_ bounds: BoundingBox3d, aspectRatio: Double) -> EditorCameraState {
+        var camera = self
+        camera.frame(bounds: bounds, aspectRatio: aspectRatio)
+        guard !isOrthographic else { return camera }
+        let aspect = max(aspectRatio, 0.2)
+        let across = tan(CameraMath.horizontalFOVRadians(focalLengthMM: focalLengthMM) / 2)
+        let upward = tan(CameraMath.verticalFOVRadians(focalLengthMM: focalLengthMM, aspectRatio: aspect) / 2)
+        let toward = SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+        let right = SIMD3(cos(yaw), 0, -sin(yaw)), up = simd_cross(toward, right)
+        let half = simd_max((bounds.max - bounds.min) / 2, SIMD3(repeating: 0.2))
+        var distance = 0.5
+        for index in 0..<8 {
+            let side = SIMD3<Double>(index & 1 == 0 ? -1 : 1, index & 2 == 0 ? -1 : 1, index & 4 == 0 ? -1 : 1)
+            let corner = half * side, near = simd_dot(corner, toward)
+            // The caption covers about a fifth of the height.
+            distance = max(distance, near + 1.12 * abs(simd_dot(corner, right)) / across, near + 1.12 * abs(simd_dot(corner, up)) / (upward * 0.8))
+        }
+        camera.distance = min(max(distance, Self.minDistance), Self.maxDistance)
+        camera.target = bounds.center - up * (camera.distance * upward * 0.16)
+        return camera
+    }
+}
+
+/// Every agent connected to the app.
+@MainActor
+@Observable
+final class LiveAgents {
+    static let shared = LiveAgents()
+    private(set) var all: [LiveAgent] = []
+    @ObservationIgnored private var exits: [Int32: any DispatchSourceProcess] = [:]
+
+    /// One agent for each connected program, gone when that program ends.
+    func agent(for process: Int32) -> LiveAgent {
+        if let known = all.first(where: { $0.id == process }) { return known }
+        let agent = LiveAgent(id: process)
+        all.append(agent)
+        let exit = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: .main)
+        exit.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.remove(process) } }
+        exit.activate()
+        exits[process] = exit
+        return agent
+    }
+
+    private func remove(_ process: Int32) {
+        exits.removeValue(forKey: process)?.cancel()
+        all.first { $0.id == process }?.disconnect()
+        all.removeAll { $0.id == process }
+    }
+
+    func disconnectAll() { for agent in all { remove(agent.id) } }
+
+    /// Another agent that changed this project lately.
+    func builder(in project: MacPolyDocument, besides agent: LiveAgent) -> LiveAgent? {
+        all.first { $0 !== agent && $0.document === project && $0.session.hasBuilt && $0.lastActive > .now - 120 }
+    }
+}

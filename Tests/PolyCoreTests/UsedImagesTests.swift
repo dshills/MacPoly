@@ -27,4 +27,23 @@ final class UsedImagesTests: XCTestCase {
             XCTAssertEqual(f.doc.images[map] != nil, shown)
         }
     }
+
+    /// The picture of an asset may also be the background of a camera.
+    func testRemovingAnAssetKeepsAPictureThatACameraShows() throws {
+        for shown in [false, true] {
+            var doc = DocumentSnapshot.makeDefault()
+            let picture = PolyCore.ImageResource(name: "Board.png", format: .png, width: 1, height: 1, encodedBytes: Data([1, 2, 3]))
+            doc.images[picture.id] = picture
+            let object = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+            doc.assets = [AssetMark(target: .object(object.id), previewID: picture.id)]
+            if shown {
+                var data = CameraData()
+                data.viewfinder.backdrops = [CameraBackdrop(name: "Board", source: .picture(picture.id))]
+                let camera = SceneObject(name: "Camera", collectionID: doc.rootCollectionID, kind: .camera(data))
+                doc.objects[camera.id] = camera
+            }
+            doc.replaceAssets(with: [])
+            XCTAssertEqual(doc.images[picture.id] != nil, shown)
+        }
+    }
 }

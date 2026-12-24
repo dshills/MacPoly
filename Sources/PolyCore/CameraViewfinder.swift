@@ -151,6 +151,7 @@ public extension DocumentSnapshot {
     /// Every picture that something still shows. Cleanup must keep these.
     var usedImageIDs: Set<ImageID> {
         referencedImages().union(referencePictureImageIDs).union(paintImageIDs).union(cameraBackdropImageIDs)
+            .union(assetPreviewIDs)
     }
 }
 

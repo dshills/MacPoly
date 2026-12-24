@@ -116,6 +116,7 @@ public indirect enum DocumentCommand: Sendable {
     case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
     case setReferencePictures([ReferencePicture])
+    case setAssets([AssetMark])
     case setDrawing(DrawingProject?)
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
@@ -264,6 +265,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
         case .setReferencePictures: return "Edit Reference Pictures"
+        case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
@@ -1088,6 +1090,9 @@ public enum DocumentReducer {
                     try ReferencePicture.validate(change: old, to: pictures, images: next.images)
                     next.referencePictures = pictures
                     next.releaseImages(of: old)
+                case .setAssets(let marks):
+                    try AssetMark.validate(marks, in: next)
+                    next.replaceAssets(with: marks)
 
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
@@ -1383,7 +1388,7 @@ public enum DocumentReducer {
                         next.sculpts.removeValue(forKey: mid)
                         next.geometrySources.removeValue(forKey: mid)
                     }
-                    let usedMats = next.referencedMaterials()
+                    let usedMats = next.referencedMaterials().union(next.assets.filter { $0.target.kind == .material }.map { MaterialID($0.target.id) })
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
@@ -2042,7 +2047,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2209,6 +2214,7 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.pruneAssets()
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
@@ -2564,7 +2570,7 @@ public enum DocumentReducer {
         return items.filter { seen.insert($0).inserted }
     }
 
-    private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+    static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
         if before.sequenceTimeline != after.sequenceTimeline {
@@ -2588,6 +2594,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
             bytes += (try? after.drawing?.encoded().count) ?? 0

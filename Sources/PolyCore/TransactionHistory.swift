@@ -24,12 +24,14 @@ public struct OversizedEditWarning: Sendable, Equatable {
 }
 
 public struct HistoryEntry: Sendable {
-    public let label: String
+    public fileprivate(set) var label: String
     public let changes: DocumentChangeSet
     fileprivate let delta: HistoryDelta
     public let beforeSelection: SelectionState
     public let afterSelection: SelectionState
     public let estimatedBytes: Int
+    /// The agent that made this step, or nil for the person.
+    public fileprivate(set) var author: String?
 }
 
 /// Common transforms and linked mesh edits retain just the changed values.
@@ -45,7 +47,7 @@ fileprivate enum HistoryDelta: Sendable {
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
         guard before.textBlocks == after.textBlocks,
-              before.referencePictures == after.referencePictures, before.drawing == after.drawing, before.grooms == after.grooms,
+              before.referencePictures == after.referencePictures, before.assets == after.assets, before.drawing == after.drawing, before.grooms == after.grooms,
               before.paintStacks == after.paintStacks, before.physics == after.physics, before.meshMotions == after.meshMotions, before.meshCaches == after.meshCaches, changes.domains.isSubset(of: simple),
               changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
               changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
@@ -194,6 +196,8 @@ public final class TransactionHistory: @unchecked Sendable {
     public var redoCount: Int { redoStack.count }
     public var undoLabel: String? { undoStack.last?.label }
     public var redoLabel: String? { redoStack.last?.label }
+    public var undoAuthor: String? { undoStack.last?.author }
+    public var redoAuthor: String? { redoStack.last?.author }
 
     public var totalHistoryBytes: Int {
         undoStack.reduce(0) { $0 + $1.estimatedBytes }
@@ -249,6 +253,35 @@ public final class TransactionHistory: @unchecked Sendable {
             return recorded(finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
                                            policy: policy, delta: delta))
         }
+    }
+
+    /// Takes over a scene that was edited apart from this history, as one undo step.
+    /// Every edit in it went through the reducer there. `revision` is the one it started from.
+    @discardableResult
+    public func adopt(_ scene: DocumentSnapshot, selection: SelectionState, from revision: UInt64, label: String,
+                      policy: OversizedEditPolicy = .warn) -> HistoryCommitResult {
+        let base = currentSnapshot
+        func recorded(_ result: HistoryCommitResult) -> HistoryCommitResult {
+            reports?.completed(result, revision: base.revision, title: label)
+            return result
+        }
+        guard previewSession == nil else {
+            return recorded(.failed(.invalidPreviewState("Apply or cancel the active preview before running a conflicting edit.")))
+        }
+        guard !base.isReadOnly else { return recorded(.failed(.readOnlyDocument)) }
+        guard scene.documentID == base.documentID, revision == base.revision else {
+            return recorded(.failed(.staleRevision(expected: revision, actual: base.revision)))
+        }
+        var next = scene
+        next.revision = nextRevisionCounter
+        next.generation = base.generation
+        let ids = Set(base.objects.keys).union(next.objects.keys)
+        let inverse = InversePatch(label: label, previousSnapshot: base, previousSelection: currentSelection,
+                                   affectedObjectIDs: ids.filter { base.objects[$0] != next.objects[$0] }.sorted { $0.uuidString < $1.uuidString })
+        let outcome = TransactionOutcome(snapshot: next, selection: selection, inversePatch: inverse, label: label,
+                                         estimatedDeltaBytes: DocumentReducer.estimateDeltaBytes(from: base, to: next),
+                                         createdObjectIDs: next.objectOrder.filter { base.objects[$0] == nil })
+        return recorded(finalizeCommit(outcome: outcome, baseSnapshot: base, baseSelection: currentSelection, policy: policy))
     }
 
     // MARK: - Live Preview Lifecycle (EDIT-01)
@@ -395,6 +428,25 @@ public final class TransactionHistory: @unchecked Sendable {
         currentSelection = entry.afterSelection
         reports?.moved(undo:false,from:prior.revision,to:currentSnapshot.revision)
         return .success(entry.label)
+    }
+
+    // MARK: - Steps Made by Agents
+
+    /// Says who made the last step and what it is called. Several edits of one tool call become one step.
+    public func creditLastStep(to author: String, label: String, joiningPrevious: Bool) {
+        guard var last = undoStack.popLast() else { return }
+        if joiningPrevious, let previous = undoStack.last,
+           let middle = try? last.delta.applying(to: currentSnapshot, forward: false, revision: last.changes.fromRevision),
+           let start = try? previous.delta.applying(to: middle, forward: false, revision: previous.changes.fromRevision) {
+            undoStack.removeLast()
+            let bytes = previous.estimatedBytes + last.estimatedBytes
+            let changes = DocumentChangeSet(from: start, to: currentSnapshot, bytes: bytes)
+            last = HistoryEntry(label: label, changes: changes, delta: HistoryDelta(before: start, after: currentSnapshot, changes: changes),
+                                beforeSelection: previous.beforeSelection, afterSelection: last.afterSelection, estimatedBytes: bytes)
+        }
+        last.label = label
+        last.author = author
+        undoStack.append(last)
     }
 
     // MARK: - Internal Budget Enforcement

@@ -7,7 +7,7 @@ Quaternion = Tuple[float, float, float, float]
 Color = Tuple[float, float, float, float]
 
 PROTOCOL = 1
-PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit')
+PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
 BATCH = 512
 
 # The buffer fields of each command, which travel as base64.
@@ -57,9 +57,29 @@ class Commands:
         """Shows or hides objects in the view."""
         return self.command('object.visibility', **{"ids": ids, "visible": visible})
 
+    def object_lock(self, *, ids: Sequence[str], locked: bool) -> dict:
+        """Locks objects so that they cannot be changed, or unlocks them."""
+        return self.command('object.lock', **{"ids": ids, "locked": locked})
+
+    def object_collection(self, *, ids: Sequence[str], collection_id: str) -> dict:
+        """Moves objects into a collection."""
+        return self.command('object.collection', **{"ids": ids, "collectionID": collection_id})
+
     def object_remove(self, *, ids: Sequence[str]) -> dict:
         """Deletes objects and keeps their children."""
         return self.command('object.remove', **{"ids": ids})
+
+    def collections_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the collections in the project, one page at a time."""
+        return self.command('collections.list', **{"offset": offset, "count": count})
+
+    def collection_add(self, *, collection_id: str, name: str, parent_collection_id: str | None = None) -> dict:
+        """Adds a collection, inside another one if you name it."""
+        return self.command('collection.add', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id})
+
+    def collection_set(self, *, collection_id: str, name: str | None = None, parent_collection_id: str | None = None, visible: bool | None = None, render_visible: bool | None = None, locked: bool | None = None) -> dict:
+        """Renames, moves, shows, hides or locks a collection."""
+        return self.command('collection.set', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id, "visible": visible, "renderVisible": render_visible, "locked": locked})
 
     def selection_get(self) -> dict:
         """Lists the selected objects. The last one is active."""
@@ -116,6 +136,18 @@ class Commands:
     def material_set(self, *, material_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Renames a material or changes its settings."""
         return self.command('material.set', **{"materialID": material_id, "name": name, "settings": settings})
+
+    def material_copy(self, *, material_id: str, new_material_id: str, name: str | None = None) -> dict:
+        """Makes a copy of a material."""
+        return self.command('material.copy', **{"materialID": material_id, "newMaterialID": new_material_id, "name": name})
+
+    def material_remove(self, *, material_id: str) -> dict:
+        """Deletes a material that no object uses."""
+        return self.command('material.remove', **{"materialID": material_id})
+
+    def materials_remove_unused(self) -> dict:
+        """Deletes every material that no object uses."""
+        return self.command('materials.removeUnused', **{})
 
     def material_assign(self, *, id: str, material_id: str, slot: int | None = None) -> dict:
         """Puts a material on an object."""
