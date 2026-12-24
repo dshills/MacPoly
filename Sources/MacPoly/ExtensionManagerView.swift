@@ -206,6 +206,7 @@ struct ExtensionManagerView: View {
         case .modifierEdit: "Propose adding, changing, applying or removing modifiers for your review"
         case .image: "Use PNG or JPEG images you choose on each run, and read their file names and sizes"
         case .export: "Ask to export this document. You choose a new folder each time"
+        case .tools: "Only scripts can use MacPoly's tools"
         }
     }
 

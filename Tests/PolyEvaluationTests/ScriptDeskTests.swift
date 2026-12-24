@@ -7,9 +7,8 @@ extension DocumentEditorState {
     var canUndo: Bool { history.canUndo }
     func performUndo() { _ = history.undo() }
     func setSelectionDirectly(_ selection: SelectionState) { history.updateSelection(selection) }
-    func executeCommand(_ command: DocumentCommand) throws -> DocumentSnapshot {
-        if case .failed(let error) = history.commit(command: command) { throw error }
-        return history.committedSnapshot
+    func execute(_ outcome: ScriptOutcome) throws {
+        if case .failed(let error)? = outcome.apply(to: history) { throw error }
     }
 }
 
@@ -80,7 +79,9 @@ extension DocumentEditorState {
 
     func testEveryLanguageStartsWithAScriptThatRuns() async throws {
         let desk = desk()
+        let ready = Set(ScriptRunner.languages().filter(\.isReady).map(\.language.rawValue))
         for language in ScriptDesk.Language.allCases {
+            guard ready.contains(language.rawValue) else { print("\(language.title) is not on this Mac."); continue }
             let count = editor.committedSnapshot.objects.count
             desk.start(language)
             XCTAssertFalse(desk.isEdited)

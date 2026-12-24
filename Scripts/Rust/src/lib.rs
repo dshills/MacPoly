@@ -16,8 +16,10 @@
 
 mod commands;
 mod json;
+mod tools;
 
 pub use commands::*;
+pub use tools::*;
 pub use json::{Buffer, Fields, FromJson, Json, Write, Writer};
 use json::{maybe, needed};
 
@@ -87,6 +89,35 @@ impl Fields for NoFields {
     fn write(&self, _: &mut Writer) {}
 }
 
+struct Call<'a> {
+    name: &'a str,
+    settings: &'a dyn Fields,
+}
+impl Fields for Call<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("tool", &self.name);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// An image a tool made. `kind` is a name such as "image/png".
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub kind: String,
+    pub data: Vec<u8>,
+}
+
+/// What a tool answers.
+#[derive(Clone, Debug)]
+pub struct ToolReply {
+    /// The tool's own result.
+    pub result: Json,
+    pub notes: Vec<String>,
+    pub pictures: Vec<Picture>,
+    /// The IDs of the selected objects.
+    pub selection: Vec<String>,
+}
+
 /// The project's scene, on a copy that belongs to this script.
 pub struct Scene {
     connection: RefCell<BufReader<UnixStream>>,
@@ -145,6 +176,29 @@ impl Scene {
             Some(Json::List(results)) if results.len() == steps.len() => Ok(results.clone()),
             _ => Err(incomplete()),
         }
+    }
+
+    /// Every tool that agents have, by name.
+    pub fn tools(&self) -> Tools<'_> {
+        Tools(self)
+    }
+
+    /// Runs one tool by its own name and waits until it is done. The methods of `Tools` call it.
+    pub fn tool(&self, name: &str, settings: &dyn Fields) -> Result<ToolReply> {
+        let mut out = Writer::default();
+        out.record(None, &Call { name, settings });
+        if out.endless {
+            return Err(Error::new("invalid_command", "Numbers must be finite."));
+        }
+        let reply = self.call("session.tool", &out.text)?;
+        let pictures = reply.get("pictures").and_then(Json::list).unwrap_or_default().iter();
+        let pictures = pictures.map(|item| Some(Picture { kind: needed(item, "type")?, data: json::unpack(item.get("data")?.text()?)? }));
+        Ok(ToolReply {
+            result: reply.get("result").cloned().unwrap_or(Json::Null),
+            notes: needed(&reply, "notes").ok_or_else(incomplete)?,
+            pictures: pictures.collect::<Option<_>>().ok_or_else(incomplete)?,
+            selection: needed(&reply, "selection").ok_or_else(incomplete)?,
+        })
     }
 
     /// Adds a cube, plane, sphere, cylinder, cone or torus.
