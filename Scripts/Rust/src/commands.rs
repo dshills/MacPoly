@@ -1258,12 +1258,18 @@ pub struct CharacterAddFields<'a> {
     pub head: Option<f64>,
     pub legs: Option<f64>,
     pub width: Option<f64>,
+    /// lowPoly, medium, high, highest
+    pub detail: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
     pub bottom: Option<Color>,
     pub shoes: Option<Color>,
     pub eyes: Option<Color>,
+    pub lips: Option<Color>,
+    pub belt: Option<Color>,
+    pub eye_whites: Option<Color>,
+    pub pupils: Option<Color>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -1283,12 +1289,17 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("head", &self.head);
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
+        out.optional("detail", &self.detail);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
         out.optional("bottom", &self.bottom);
         out.optional("shoes", &self.shoes);
         out.optional("eyes", &self.eyes);
+        out.optional("lips", &self.lips);
+        out.optional("belt", &self.belt);
+        out.optional("eyeWhites", &self.eye_whites);
+        out.optional("pupils", &self.pupils);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -1314,57 +1325,6 @@ impl FromJson for CharacterAddResult {
             skeleton_id: needed(json, "skeletonID")?,
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
-        })
-    }
-}
-
-/// The fields of character.hair.
-#[derive(Clone, Copy, Default)]
-pub struct CharacterHairFields<'a> {
-    pub id: &'a str,
-    pub skeleton_id: &'a str,
-    pub style: Option<&'a str>,
-    /// locks, cards, strands
-    pub finish: Option<&'a str>,
-    pub length: Option<f64>,
-    pub volume: Option<f64>,
-    pub parting: Option<f64>,
-    pub curl: Option<f64>,
-    pub mess: Option<f64>,
-    pub density: Option<f64>,
-    pub seed: Option<i64>,
-    pub color: Option<Color>,
-}
-
-impl Fields for CharacterHairFields<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("id", &self.id);
-        out.field("skeletonID", &self.skeleton_id);
-        out.optional("style", &self.style);
-        out.optional("finish", &self.finish);
-        out.optional("length", &self.length);
-        out.optional("volume", &self.volume);
-        out.optional("parting", &self.parting);
-        out.optional("curl", &self.curl);
-        out.optional("mess", &self.mess);
-        out.optional("density", &self.density);
-        out.optional("seed", &self.seed);
-        out.optional("color", &self.color);
-    }
-}
-
-/// What character.hair returns.
-#[derive(Clone, Debug)]
-pub struct CharacterHairResult {
-    pub id: String,
-    pub triangles: i64,
-}
-
-impl FromJson for CharacterHairResult {
-    fn from_json(json: &Json) -> Option<Self> {
-        Some(CharacterHairResult {
-            id: needed(json, "id")?,
-            triangles: needed(json, "triangles")?,
         })
     }
 }
@@ -2438,17 +2398,12 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
-    pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
-        self.command("character.hair", &fields)
-    }
-
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
     }

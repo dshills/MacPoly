@@ -68,12 +68,14 @@ public struct HairHead: Sendable {
     private let radii: [Double]
     /// How low hair starts around the head, in degrees. Where hair is painted on the forehead, it starts at the edge of the paint.
     private let line: [Double]
+    /// How far down a fringe goes: just above the eyes.
+    let brow: Double
     private static let turns = 48, tilts = 25
     private let body: MeshSurfaceIndex
     private let inverse: simd_double4x4
 
-    /// `isHead` picks the vertices that follow the head alone, and `isPainted` the material slots with the color of hair. The axes are those of the mesh.
-    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
+    /// `isHead` picks the vertices that follow the head alone, `isPainted` the material slots with the color of hair, and `isEye` those of the eyes. The axes are those of the mesh.
+    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, isEye: (UInt32) -> Bool = { _ in false }, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
         let vertices = mesh.vertices, points = vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, chosen = vertices.map { isHead($0.id) }
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         for (point, isIn) in zip(points, chosen) where isIn {
@@ -97,7 +99,7 @@ public struct HairHead: Sendable {
         inverse = place.inverse
 
         let all = mesh.corners
-        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool]()
+        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool](), eyes = -Double.infinity
         for (i, vertex) in vertices.enumerated() where chosen[i] { numbers[vertex.id] = UInt32(own.count); own.append(points[i]) }
         for face in mesh.faces {
             let ids = all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
@@ -105,8 +107,10 @@ public struct HairHead: Sendable {
             guard mine.count == ids.count else { continue }
             counts.append(UInt32(mine.count))
             painted.append(isPainted(face.materialSlot))
+            if isEye(face.materialSlot) { for i in mine { eyes = max(eyes, simd_dot(own[Int(i)] - center, up) / height) } }
             corners += mine
         }
+        brow = eyes.isFinite ? min(max(eyes + 0.015, -0.12), 0.12) : -0.085
         guard !counts.isEmpty else { throw PolyCoreError.invalidOperation("The head has no faces of its own.") }
         let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
         let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))

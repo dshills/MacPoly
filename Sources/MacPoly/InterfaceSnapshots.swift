@@ -254,6 +254,15 @@ enum InterfaceSnapshots {
                         try? JSONSerialization.data(withJSONObject: ["typed": typed, "undone": undone, "steps": steps != nil,
                             "untouched": project.editorState.committedSnapshot.revision == scene] as [String: Any])
                             .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "drag":
+                        // Three metres up, by way of many smaller moves.
+                        guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
+                        editor.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+                        editor.beginModalTransform(.move)
+                        for part in 1...12 {
+                            editor.updateModalTransformFromDrag(worldDelta: [0, Double(part) / 4, 0], scalarDelta: 0, cursorScreen: nil, viewportSize: CGSize(width: 800, height: 600))
+                        }
+                        _ = editor.commitModalSession()
                     case "previewAndClose":
                         // Command-W with a move still open, and Apply Preview in the question about it.
                         guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
@@ -885,7 +894,7 @@ struct InterfacePicture {
         InterfacePicture("texture-set-patterns-before-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
         InterfacePicture("texture-set-patterns-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
-        panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
+        panel(.add), panel(.add, name: "panel-add-light", light: true), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),

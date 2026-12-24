@@ -271,14 +271,11 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 typedef struct {
     const char *action; /* Required. Operation One of: empty, bind, append, plant, inspect, stroke, configure, rebind, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
-    mp_number braid; /* 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
-    const char *brush; /* What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius. */
+    const char *brush; /* Guide operation One of: comb, grow, trim, smooth, density, radius. */
     mp_integer children; /* Interpolated children per guide, 0 to 16. */
     mp_number clump; /* Child attraction to parent tips, 0 to 1. */
     mp_integer count; /* Guide count, 1 to 100000. */
-    mp_number curl; /* 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
-    mp_number frizz; /* 0 smooth to 1 wild single hairs. */
-    mp_flag invert; /* Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
+    mp_flag invert; /* Reverse density, size or comb. */
     mp_number length; /* Initial guide length. */
     mp_integer material_slot; /* Zero-based emitter material slot. */
     mp_number max_distance; /* Maximum local projection distance. Required for rebind and plant. */
@@ -296,13 +293,10 @@ static inline mp_tool_reply mp_tool_mesh_groom(mp_scene *scene, mp_tool_mesh_gro
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "object", settings.object);
-    mp_set_number(&w, "braid", settings.braid);
     mp_set_text(&w, "brush", settings.brush);
     mp_set_integer(&w, "children", settings.children);
     mp_set_number(&w, "clump", settings.clump);
     mp_set_integer(&w, "count", settings.count);
-    mp_set_number(&w, "curl", settings.curl);
-    mp_set_number(&w, "frizz", settings.frizz);
     mp_set_flag(&w, "invert", settings.invert);
     mp_set_number(&w, "length", settings.length);
     mp_set_integer(&w, "materialSlot", settings.material_slot);
@@ -1264,23 +1258,25 @@ typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
+    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "detail", settings.detail);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1297,7 +1293,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1328,36 +1324,6 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_number(&w, "speed", settings.speed);
     return mp_tool(scene, "motion_check", mp_end(&w));
-}
-
-typedef struct {
-    const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
-    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
-    mp_number curl; /* 0 straight to 1 curly. */
-    mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
-    const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
-    mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
-    mp_number mess; /* 0 tidy to 1 wild. */
-    mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
-    mp_integer seed; /* Another number lays the locks a little differently. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
-    mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
-} mp_tool_character_hair_settings;
-/* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
-static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_character_hair_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "character", settings.character);
-    mp_set_text(&w, "color", settings.color);
-    mp_set_number(&w, "curl", settings.curl);
-    mp_set_number(&w, "density", settings.density);
-    mp_set_text(&w, "finish", settings.finish);
-    mp_set_number(&w, "length", settings.length);
-    mp_set_number(&w, "mess", settings.mess);
-    mp_set_number(&w, "part", settings.part);
-    mp_set_integer(&w, "seed", settings.seed);
-    mp_set_text(&w, "style", settings.style);
-    mp_set_number(&w, "volume", settings.volume);
-    return mp_tool(scene, "character_hair", mp_end(&w));
 }
 
 typedef struct {
@@ -2591,7 +2557,7 @@ typedef struct {
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

@@ -46,7 +46,8 @@ final class HairStyleTests: XCTestCase {
     func testFollowsTheHeadAndLongHairFollowsTheChest() throws {
         let (scene, hero, hair) = try dressed(HairStyle(.long), turn: 90), data = try XCTUnwrap(scene.objects[hair]?.kind.meshData), binding = try XCTUnwrap(data.skinBinding)
         XCTAssertEqual(binding.skeletonID, scene.objects[hero]?.kind.meshData?.skinBinding?.skeletonID)
-        XCTAssertEqual(scene.objects[hair]?.transform, scene.objects[hero]?.transform)
+        XCTAssertEqual(scene.objects[hair]?.parentID, hero)
+        XCTAssertEqual(scene.worldMatrix(objectID: hair), scene.worldMatrix(objectID: hero))
         let rig = try XCTUnwrap(scene.skeletons[binding.skeletonID]), bones = try HumanBones(rig)
         let head = rig.joints.firstIndex { $0.id == bones.head }, chest = rig.joints.firstIndex { $0.id == bones.chest }
         for vertex in try mesh(hair, scene).vertices {
@@ -58,6 +59,43 @@ final class HairStyleTests: XCTestCase {
         XCTAssertTrue(binding.vertexWeights.values.contains { $0.weights.y > 0.5 })
         XCTAssertEqual(scene.wearer(ofHair: hair), hero)
         XCTAssertEqual(scene.hair(on: hero), [hair])
+    }
+
+    func testGoesAlongWhenTheFigureIsMovedCopiedAndDeleted() throws {
+        var (scene, hero, hair) = try dressed(HairStyle(.bob))
+        scene = try run(.setTransform(objectID: hero, transform: Transform(translation: [4, 1, -3], scale: SIMD3(repeating: 1.5))), scene)
+        XCTAssertEqual(scene.worldMatrix(objectID: hair), scene.worldMatrix(objectID: hero))
+        // The same hair again on the moved figure has the same shape.
+        let again = try run(scene.hairCommand(HairStyle(.bob), on: hero, replacing: hair).command, scene)
+        for (a, b) in zip(try mesh(hair, scene).vertices, try mesh(hair, again).vertices) { XCTAssertLessThan(simd_distance(SIMD3<Double>(pgVec3d: a.position), SIMD3<Double>(pgVec3d: b.position)), 1e-6) }
+
+        let two = try run(.duplicateObjects(objectIDs: [hero], linked: false, offset: [2, 0, 0]), scene)
+        let twin = try XCTUnwrap(two.objects.values.first { $0.id != hero && $0.hair == nil && two.hair(on: $0.id).count == 1 }), copy = try XCTUnwrap(two.hair(on: twin.id).first)
+        XCTAssertNotEqual(copy, hair)
+        XCTAssertEqual(two.objects[copy]?.parentID, twin.id)
+        XCTAssertEqual(two.hair(on: hero), [hair])
+        XCTAssertEqual(two.worldMatrix(objectID: copy), two.worldMatrix(objectID: twin.id))
+        let gone = try run(.deleteObjects(objectIDs: [twin.id], keepChildren: false), two)
+        XCTAssertNil(gone.objects[copy])
+        XCTAssertNotNil(gone.objects[hair])
+    }
+
+    func testFitsDetailedBodies() throws {
+        for detail in [CharacterBody.Detail.medium, .high] {
+            var body = CharacterBody(.realistic)
+            body.detail = detail
+            let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+            let scene = try run(empty.characterCommand(body, name: "Hero", objectID: hero, moves: .init(moves: [.idle])).command, empty), top = try mesh(hero, scene).bounds.max.y
+            let head = try scene.hairHead(of: hero), back = head.place.inverse
+            for cut in [HairStyle.Cut.short, .bob, .long, .bun] {
+                let made = try scene.hairCommand(HairStyle(cut), on: hero), next = try run(made.command, scene), locks = try mesh(made.objectID, next)
+                XCTAssertTrue(locks.validate().isValid, "\(cut) on \(detail)")
+                XCTAssertLessThan(made.triangles, 2_700, "\(cut) on \(detail)")
+                XCTAssertGreaterThan(locks.bounds.max.y, top, "covers the crown: \(cut) on \(detail)")
+                let lowest = locks.vertices.map { back.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }.filter { abs($0.x) < 0.2 && $0.z > 0.3 }.map(\.y).min() ?? 1
+                XCTAssertGreaterThan(lowest, head.brow - 0.05, "keeps the eyes free: \(cut) on \(detail)")
+            }
+        }
     }
 
     func testChangesInPlaceAndTheColorReachesTheScalp() throws {

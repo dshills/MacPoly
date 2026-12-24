@@ -134,8 +134,9 @@ struct HairGrowth {
             let floor: Double? = style.cut == .bob ? -0.60 * style.length : style.cut == .long ? -1.55 * style.length : nil
             if let floor { length = max(0.25, point.y - floor + 0.25 * root.height) * (1 + next() * 0.06 * style.mess) }
             // A fringe ends above the eyes.
-            if isFringe { length = max(0.12, point.y + 0.085) * (1 + next() * 0.05 * style.mess) }
+            if isFringe { length = max(0.06, point.y - head.brow) * (1 + next() * 0.05 * style.mess) }
             if style.cut == .short || style.cut == .curly { length *= 1 - 0.45 * max(0, cos(root.turn)) * (1 - root.height) }
+            if style.cut == .short || style.cut == .curly, cos(root.turn) > 0.74, root.height < 0.45 { length = min(length, max(0.08, (point.y - head.brow) * 1.2)) }
             let step = length / Double(habit.steps), phase = next(0...(2 * .pi))
             for i in 1...habit.steps {
                 let share = Double(i) / Double(habit.steps), out = simd_normalize(point)

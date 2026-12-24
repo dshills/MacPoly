@@ -26,18 +26,21 @@ public extension DocumentSnapshot {
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
         }
-        let bones = try HumanBones(rig), world = worldMatrix(objectID: id)
+        let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
         // Everything that hangs from the head bone counts as head, such as a jaw.
         var all = Set([bones.head])
         for _ in 0..<8 { for bone in rig.joints { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
         let head = Set(rig.joints.indices.filter { all.contains(rig.joints[$0].id) })
         let back = world.inverse
         func axis(_ v: SIMD3<Double>) -> SIMD3<Double> { simd_normalize(back.transformDirection(v)) }
-        let painted = Set(data.materialSlots.indices.filter { data.materialSlots[$0].flatMap { materials[$0] }?.name.lowercased().hasSuffix("hair") == true }.map(UInt32.init))
+        func slots(_ endings: String...) -> Set<UInt32> {
+            Set(data.materialSlots.indices.filter { i in data.materialSlots[i].flatMap { materials[$0]?.name.lowercased() }.map { name in endings.contains { name.hasSuffix($0) } } ?? false }.map(UInt32.init))
+        }
+        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils")
         return try HairHead(mesh, isHead: { vertex in
             guard let pull = binding.vertexWeights[vertex] else { return false }
             return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
-        }, isPainted: { painted.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
+        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
     }
 
     /// Gives a figure hair, or changes the hair it has, in one undo step.
@@ -97,7 +100,8 @@ public extension DocumentSnapshot {
             guard objects[id] == nil else { throw PolyCoreError.invalidOperation("This ID is already in use.") }
             let title = "\(figure.name) Hair", names = Set(objects.values.map { $0.name.lowercased() })
             let name = names.contains(title.lowercased()) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0.lowercased()) } ?? title : title
-            let object = SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: figure.parentID, transform: figure.transform, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
+            // It hangs from the figure, so that it goes along when the figure is moved, copied or deleted.
+            let object = SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, transform: .identity, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
             commands.append(.addObject(object: object, mesh: made.mesh, meshName: name))
         }
         commands += [.bindMeshToSkeleton(objectID: id, binding: weights), .setHairStyle(objectID: id, style)]

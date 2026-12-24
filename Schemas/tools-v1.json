@@ -600,21 +600,13 @@
             ],
             "type" : "string"
           },
-          "braid" : {
-            "description" : "0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.",
-            "type" : "number"
-          },
           "brush" : {
-            "description" : "What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it.",
+            "description" : "Guide operation",
             "enum" : [
               "comb",
-              "grab",
-              "slide",
-              "pinch",
-              "puff",
-              "smooth",
               "grow",
               "trim",
+              "smooth",
               "density",
               "radius"
             ],
@@ -632,16 +624,8 @@
             "description" : "Guide count, 1 to 100000.",
             "type" : "integer"
           },
-          "curl" : {
-            "description" : "0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.",
-            "type" : "number"
-          },
-          "frizz" : {
-            "description" : "0 smooth to 1 wild single hairs.",
-            "type" : "number"
-          },
           "invert" : {
-            "description" : "Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.",
+            "description" : "Reverse density, size or comb.",
             "type" : "boolean"
           },
           "length" : {
@@ -3665,8 +3649,16 @@
           },
           "colors" : {
             "properties" : {
+              "belt" : {
+                "description" : "Color of the belt, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "bottom" : {
                 "description" : "Color of the bottom, such as #c98a5e.",
+                "type" : "string"
+              },
+              "eyeWhites" : {
+                "description" : "Color of the eye whites, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "eyes" : {
@@ -3675,6 +3667,14 @@
               },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "lips" : {
+                "description" : "Color of the lips, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "pupils" : {
+                "description" : "Color of the pupils, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "shoes" : {
@@ -3691,6 +3691,16 @@
               }
             },
             "type" : "object"
+          },
+          "detail" : {
+            "description" : "lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
+            "enum" : [
+              "lowPoly",
+              "medium",
+              "high",
+              "highest"
+            ],
+            "type" : "string"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -3709,7 +3719,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -3724,7 +3734,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
@@ -3770,7 +3784,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
+      "summary" : "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
     },
     {
       "changes" : true,
@@ -3782,7 +3796,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -3797,7 +3811,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
@@ -3861,79 +3879,6 @@
         "type" : "object"
       },
       "summary" : "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps."
-    },
-    {
-      "changes" : true,
-      "name" : "character_hair",
-      "settings" : {
-        "properties" : {
-          "character" : {
-            "description" : "Name or UUID of the character, its armature or its hair.",
-            "type" : "string"
-          },
-          "color" : {
-            "description" : "Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.",
-            "type" : "string"
-          },
-          "curl" : {
-            "description" : "0 straight to 1 curly.",
-            "type" : "number"
-          },
-          "density" : {
-            "description" : "0.3 to 4, where 1 is usual. More locks need more triangles.",
-            "type" : "number"
-          },
-          "finish" : {
-            "description" : "Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.",
-            "enum" : [
-              "locks",
-              "cards",
-              "strands"
-            ],
-            "type" : "string"
-          },
-          "length" : {
-            "description" : "0.3 to 3, where 1 is usual for the style.",
-            "type" : "number"
-          },
-          "mess" : {
-            "description" : "0 tidy to 1 wild.",
-            "type" : "number"
-          },
-          "part" : {
-            "description" : "Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.",
-            "type" : "number"
-          },
-          "seed" : {
-            "description" : "Another number lays the locks a little differently.",
-            "type" : "integer"
-          },
-          "style" : {
-            "description" : "The cut. Default short. Another style brings its own curl, mess and part.",
-            "enum" : [
-              "short",
-              "swept",
-              "spiky",
-              "curly",
-              "bob",
-              "long",
-              "ponytail",
-              "bun",
-              "braid"
-            ],
-            "type" : "string"
-          },
-          "volume" : {
-            "description" : "0.3 to 2.5, where 1 is usual for the style.",
-            "type" : "number"
-          }
-        },
-        "required" : [
-          "character"
-        ],
-        "type" : "object"
-      },
-      "summary" : "Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step."
     },
     {
       "changes" : true,
@@ -7504,7 +7449,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting)."
+      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own."
     },
     {
       "changes" : true,

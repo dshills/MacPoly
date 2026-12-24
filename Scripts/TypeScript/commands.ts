@@ -525,12 +525,17 @@ export interface CharacterAddFields {
   head?: number;
   legs?: number;
   width?: number;
+  detail?: "lowPoly" | "medium" | "high" | "highest";
   skin?: Color;
   hair?: Color;
   top?: Color;
   bottom?: Color;
   shoes?: Color;
   eyes?: Color;
+  lips?: Color;
+  belt?: Color;
+  eyeWhites?: Color;
+  pupils?: Color;
   translation?: Vector;
   turnDegrees?: number;
   moves?: readonly string[];
@@ -545,28 +550,6 @@ export interface CharacterAddResult {
   skeletonID: string;
   clips: Json[];
   grip?: Json;
-}
-
-/** The fields of character.hair. */
-export interface CharacterHairFields {
-  id: string;
-  skeletonID: string;
-  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
-  finish?: "locks" | "cards" | "strands";
-  length?: number;
-  volume?: number;
-  parting?: number;
-  curl?: number;
-  mess?: number;
-  density?: number;
-  seed?: number;
-  color?: Color;
-}
-
-/** What character.hair returns. */
-export interface CharacterHairResult {
-  id: string;
-  triangles: number;
 }
 
 /** The fields of character.moves. */
@@ -1624,17 +1607,12 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
-  async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
-    return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
-  }
-
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
   }

@@ -102,7 +102,8 @@ public enum AutomationRegistry {
         // Characters
         let build, style: String?
         let height, head, legs, width, turnDegrees, speed: Double?
-        let skin, hair, top, bottom, shoes, eyes: [Double]?
+        let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
+        let detail: String?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?

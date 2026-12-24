@@ -21,7 +21,8 @@ struct RenameField: View {
         TextField(title, text: $text)
             .textFieldStyle(.roundedBorder)
             .focused($isFocused)
-            .onAppear { isFocused = true }
+            // A row that the list is just making is not in the window yet, and a request made now would be lost.
+            .onAppear { Task { isFocused = true } }
             .onSubmit { end(text) }
             .onExitCommand { end(nil) }
             .onChange(of: isFocused) { before, now in if before, !now { end(text) } }
