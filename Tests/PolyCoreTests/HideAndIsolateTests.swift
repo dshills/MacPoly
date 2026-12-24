@@ -39,19 +39,26 @@ final class HideAndIsolateTests: XCTestCase {
             try run(.hide, history)
             let start = history.currentSnapshot, mesh = start.meshes[id]!, shown = try XCTUnwrap(mesh.visibleComponents())
             let hidden = mesh.hiddenComponents(in: .face), fixed = mesh.hiddenComponents(in: .vertex), before = positions(mesh)
+            // A tool may start the corners of a face at another one, but not turn the face over.
             func corners(_ mesh: MeshHandle) -> [UInt64: [UInt64]] {
                 let all = mesh.corners
                 return Dictionary(uniqueKeysWithValues: mesh.faces.filter { hidden.contains($0.id) }.map { face in
-                    (face.id, all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID).filter(fixed.contains))
+                    let loop = all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID).filter(fixed.contains)
+                    let first = loop.firstIndex(of: loop.min()!)!
+                    return (face.id, Array(loop[first...] + loop[..<first]))
                 })
             }
             for ids in [shown[domain], Set(shown[domain].sorted().prefix(1))] {
-                guard let output = try? MeshEditOperation.tool(tool).prepare(label: tool.title, snapshot: start, selection: editing(object, domain, ids)) else { continue }
+                guard let output = try? MeshEditOperation.tool(tool, start.startingValues(tool, for: editing(object, domain, ids)))
+                    .prepare(label: tool.title, snapshot: start, selection: editing(object, domain, ids)) else { continue }
                 history.updateSelection(editing(object, domain, ids))
                 guard history.commit(command: output.command).isCommitted else { continue }
                 worked.insert(tool)
                 let after = history.currentSnapshot.meshes[id]!, now = positions(after)
-                XCTAssertEqual(after.hiddenComponents(in: .face), hidden, "\(tool) \(domain)")
+                if tool == .collapse, after.faceCount == hidden.count {
+                    XCTAssertEqual(after.hiddenFaceCount, 0, "Nothing else is left, so the rest comes back instead of an empty view.")
+                } else { XCTAssertEqual(after.hiddenComponents(in: .face), hidden, "\(tool) \(domain)") }
+                for face in hidden { XCTAssertGreaterThan(simd_dot(after.faceNormal(faceID: face), mesh.faceNormal(faceID: face)), 0.999, "\(tool) \(domain)") }
                 XCTAssertEqual(corners(after), corners(mesh), "\(tool) \(domain)")
                 for vertex in fixed { XCTAssertEqual(now[vertex], before[vertex], "\(tool) \(domain)") }
                 _ = history.undo()
