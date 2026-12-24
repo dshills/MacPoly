@@ -560,8 +560,159 @@ def rust():
     return subprocess.run(["rustfmt", "--edition", "2021", "--config", "max_width=140"], input=text, capture_output=True, text=True, check=True).stdout
 
 
+# TypeScript
+
+TS = {"id": "string", "ids": "readonly string[]", "text": "string", "texts": "readonly string[]", "number": "number", "integer": "number",
+      "integers": "readonly number[]", "flag": "boolean", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color",
+      "points": "readonly number[]", "settings": "object", "record": "Json", "records": "Json[]", "f64x3": "Float64Array", "f32x2": "Float32Array",
+      "f32x4": "Float32Array", "u32": "Uint32Array", "u32x2": "Uint32Array"}
+
+
+def camel(name):
+    return name[0].lower() + name[1:]
+
+
+def ts_type(field):
+    return " | ".join(json.dumps(v) for v in field["values"]) if field["type"] == "choice" else TS[field["type"]]
+
+
+def ts_interface(name, comment, fields, result=False):
+    # A script never changes a result in place, and lists it reads are its own.
+    kinds = [(f["name"], ts_type(f).replace("readonly ", "") if result else ts_type(f), f["required"]) for f in fields]
+    return [f"/** {comment} */", f"export interface {name} {{", *[f"  {n}{'' if r else '?'}: {k};" for n, k, r in kinds], "}", ""]
+
+
+def ts_command(command):
+    name = "".join(pascal(p) for p in command["name"].split("."))
+    return camel(name), name + "Fields" if command["fields"] else None, name + "Result" if command["result"] else None
+
+
+TS_SELF = {"scene": ("this", None, None), "object": ("this.scene", "this.id", None), "mesh": ("this.object.scene", None, "this.object.id"),
+           "modifier": ("this.object.scene", "this.id", "this.object.id"), "material": ("this.scene", "this.id", None)}
+TS_CLASS = {"object": "SceneObject"}
+
+
+def ts_class(concept):
+    return TS_CLASS.get(concept, pascal(concept))
+
+
+def ts_method(concept, method):
+    scene, own, owner = TS_SELF[concept]
+    command, fields = COMMANDS[method["command"]], fields_of(method["command"])
+    reply = method.get("returns", {"kind": "none"})
+    literal, required, optional = [], [], []
+    for b in method["bindings"]:
+        if b["from"] == "value":
+            required.append(f"{b['field']}: {pascal(b['field'])}")
+            literal += [f"{field}: place.{name}" for name, field in PLACE.items()] if b["field"] == "place" else ["...pack(geometry)"]
+            continue
+        field = fields[b["field"]]
+        if b["from"] == "argument":
+            name, kind, needed = b["argument"], b.get("type"), field["required"] or b.get("required") or b.get("type") in CONCEPTS
+            shape = (f"readonly {ts_class(kind)}[]" if b.get("list") else ts_class(kind)) if kind in CONCEPTS else pascal(kind) if kind else ts_type(field)
+            value = name if kind not in CONCEPTS else f"{name}.map((item) => item.id)" if b.get("list") else f"{name}.id"
+            (required if needed else optional).append(f"{name}{'' if needed else '?'}: {shape}")
+        else:
+            value = {"self": own, "owner": owner, "new": "newID()"}[b["from"]]
+            value = f"[{value}]" if b.get("list") else value
+        literal.append(field["name"] if value == field["name"] else f"{field['name']}: {value}")
+    call = f"{scene}.{ts_command(command)[0]}"
+    passed = "{ " + ", ".join(literal) + " }" if literal else ""
+
+    def make(kind, id):
+        return f"new {ts_class(kind)}({id}, {scene if CONCEPTS[kind]['owner'] == 'scene' else 'this'})"
+
+    kind, result = reply["kind"], "void"
+    if kind == "none":
+        body = [f"await {call}({passed});"]
+    elif kind == "result":
+        result, body = ts_command(command)[2], [f"return {call}({passed});"]
+    elif kind == "new":
+        result = ts_class(reply["type"])
+        body = [f"const made = {make(reply['type'], 'newID()')};", f"await {call}({passed.replace('newID()', 'made.id', 1)});", "return made;"]
+    elif kind == "ids":
+        result, body = ts_class(reply["type"]) + "[]", [f"return (await {call}({passed})).{reply['field']}.map((id) => {make(reply['type'], 'id')});"]
+    elif kind == "value":
+        result, body = "Geometry", [f"return unpack(await {call}({passed}));"]
+    else:
+        many = f"(await {call}({passed})).{reply['field']}"
+        if kind != "list":
+            many = f"await pages(async (page) => {call}(page).then((found) => ({{ total: found.total, records: found.{reply['field']} }})))"
+        if kind == "named":
+            required.append("name: string")
+            result, body = ts_class(reply["type"]), [f"const id = only({many}, {json.dumps(reply['type'])}, name);", f"return {make(reply['type'], 'id')};"]
+        else:
+            result, body = f"Named<{ts_class(reply['type'])}>[]", [f"return named({many}, (id) => {make(reply['type'], 'id')});"]
+    return [f"  /** {method['summary']} */", f"  async {method['name']}({', '.join(required + optional)}): Promise<{result}> {{", *["    " + line for line in body], "  }", ""]
+
+
+def ts():
+    out = [f"// {NOTE}", 'import { type Color, decode, type Geometry, type Json, named, newID, only, pack, pages, type Parts, type Place, type Quaternion, Session, unpack, type Vector } from "./connection.ts";', "",
+           f"export const protocol = {API['protocol']};", "/** What a script can ask for. Ask only for what it needs. */",
+           "export type Permission = " + " | ".join(json.dumps(p) for p in API["permissions"]) + ";", "",
+           "export type ErrorCode = " + " | ".join(json.dumps(e) for e in API["errors"]) + ";", "",
+           "/** One from a list, with its name. */", "export type Named<T> = T & { readonly name: string };", ""]
+    for command in API["commands"]:
+        _, fields, result = ts_command(command)
+        out += ts_interface(fields, f"The fields of {command['name']}.", command["fields"]) if fields else []
+        out += ts_interface(result, f"What {command['name']} returns.", command["result"], True) if result else []
+    for name, fields in SETTINGS.items():
+        out += ts_interface(pascal(name), "Settings that are left out keep their values.", fields)
+    for operation in API["meshOperations"]:
+        if operation["settings"]:
+            out += ts_interface(pascal(operation["name"]) + "Settings", f"For mesh.{camel(operation['name'])}.", operation["settings"])
+    for kind in API["modifiers"]:
+        out += ts_interface(pascal(kind["name"]) + "Modifier", f"For object.add{pascal(kind['name'])}. Settings that are left out use the values MacPoly starts with.", kind["settings"])
+    out += ["/** Every command by its own name. */", "export class Commands extends Session {"]
+    for command in API["commands"]:
+        name, fields, result = ts_command(command)
+        empty = " = {}" if fields and not any(f["required"] for f in command["fields"]) else ""
+        parameter, passed = (f"fields: {fields}{empty}", ", fields") if fields else ("", "")
+        buffers = [f for f in command["result"] if re.match(r"[fu]\d", f["type"])]
+        call = f'this.command("{command["name"]}"{passed})'
+        if not result:
+            body = [f"await {call};"]
+        elif buffers:
+            body = [f"const result = await {call};", "return {", "  ...result,", *[f'  {f["name"]}: decode(result.{f["name"]}, "{f["type"][:3]}"),' for f in buffers], f"}} as unknown as {result};"]
+        else:
+            body = [f"return (await {call}) as unknown as {result};"]
+        out += [f"  /** {command['summary']} */", f"  async {name}({parameter}): Promise<{result or 'void'}> {{", *["    " + b for b in body], "  }", ""]
+    out[-1] = "}"
+    out.append("")
+    for name, concept in CONCEPTS.items():
+        methods = [line for method in concept["methods"] for line in ts_method(name, method)]
+        out += [f"/** {concept['summary']} */"]
+        if name == "scene":
+            out += ["export class Scene extends Commands {", *methods[:-1], "}", ""]
+            continue
+        parts = ([("id", "string")] if concept["hasID"] else []) + [("scene", "Scene") if concept["owner"] == "scene" else ("object", "SceneObject")]
+        out += [f"export class {ts_class(name)} {{", *[f"  readonly {n}: {k};" for n, k in parts], f"  constructor({', '.join(f'{n}: {k}' for n, k in parts)}) {{",
+                *[f"    this.{n} = {n};" for n, _ in parts], "  }", ""]
+        for part, other in CONCEPTS.items():
+            if other.get("owner") == name and not other["hasID"]:
+                out += [f"  /** {other['summary']} */", f"  get {part}(): {ts_class(part)} {{", f"    return new {ts_class(part)}(this);", "  }", ""]
+        out += methods
+        if name == "mesh":
+            for operation in API["meshOperations"]:
+                whole, settings = operation["on"] == "all", operation["settings"]
+                optional = " = {}" if settings and not any(f["required"] for f in settings) else ""
+                parameters = ([] if whole else ["parts: Parts"]) + ([f"settings: {pascal(operation['name'])}Settings{optional}"] if settings else [])
+                literal = ["id: this.object.id", f'operation: "{operation["name"]}"'] + ([] if whole else ["...parts"]) + (["settings"] if settings else [])
+                out += [f"  /** {operation['summary']} */", f"  async {operation['name']}({', '.join(parameters)}): Promise<void> {{",
+                        f"    await this.object.scene.meshEdit({{ {', '.join(literal)} }});", "  }", ""]
+        if name == "object":
+            for kind in API["modifiers"]:
+                optional = "" if any(f["required"] for f in kind["settings"]) else " = {}"
+                out += [f"  /** Adds a modifier after the others. {kind['summary']} */",
+                        f"  async add{pascal(kind['name'])}(settings: {pascal(kind['name'])}Modifier{optional}): Promise<Modifier> {{", "    const made = new Modifier(newID(), this);",
+                        f'    await this.scene.modifierAdd({{ id: this.id, modifierID: made.id, kind: "{kind["name"]}", settings }});', "    return made;", "  }", ""]
+        out[-1] = "}"
+        out.append("")
+    return "\n".join(out)
+
+
 FILES = {"Scripts/Python/macpoly/_commands.py": python, "Scripts/Go/commands.go": go, "Scripts/C/macpoly_commands.h": c_header,
-         "Scripts/C/macpoly_commands.c": c_source, "Scripts/Cpp/macpoly_commands.hpp": cpp, "Scripts/Rust/src/commands.rs": rust}
+         "Scripts/C/macpoly_commands.c": c_source, "Scripts/Cpp/macpoly_commands.hpp": cpp, "Scripts/Rust/src/commands.rs": rust, "Scripts/TypeScript/commands.ts": ts}
 
 
 def main():
