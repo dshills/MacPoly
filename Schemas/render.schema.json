@@ -92,6 +92,20 @@
       "type": "integer",
       "const": 8,
       "default": 8
+    },
+    "realistic": {
+      "description": "Settings of the Realistic renderer. Needs camera-optics.v1.",
+      "type": "object",
+      "required": ["samples", "bounces", "denoise", "fStop", "focusDistance", "passes", "shutter"],
+      "properties": {
+        "samples": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "bounces": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "denoise": { "type": "boolean" },
+        "fStop": { "type": "number", "minimum": 0 },
+        "focusDistance": { "type": "number", "minimum": 0.05 },
+        "passes": { "type": "boolean" },
+        "shutter": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
     }
   },
   "not": {

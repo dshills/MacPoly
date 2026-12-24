@@ -41,6 +41,8 @@ struct StudioGuide: Equatable {
         /// Set while the canvas draws a curve or shows its points.
         var curve: Curve?
         var viewingCamera: String?
+        /// Orbiting and panning move that camera.
+        var movesCamera = false
         /// Set while a brush paints color onto the object.
         var isPainting = false
         var isUnwrapping = false
@@ -77,7 +79,8 @@ struct StudioGuide: Equatable {
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
-            steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+            steps = [Step(now.movesCamera ? "Drag the view to move \(camera). Turn off Shot View to look around without moving it"
+                                          : "You are looking through \(camera). Turn off Shot View, or drag the view, to look around freely")]
         } else if now.workspace == .animate, let run = now.physicsRun, now.hasPhysics || now.subject == .nothing {
             steps = [Step(run == "Update" ? "The physics motion is out of date" : "Physics is set up. Work out the motion to see it"),
                      command(run, "physics.simulate")]

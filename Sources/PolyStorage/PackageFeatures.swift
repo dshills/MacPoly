@@ -54,14 +54,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case materialNodes = "material-nodes.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
+    case cameraOptics = "camera-optics.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
-        case .assetMarks: return "1.17.0"
-        case .meshCaches: return "1.17.0"
         case .volumes: return "1.16.0"
-        case .movingPoles: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
         case .modelingTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
@@ -93,6 +92,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
@@ -290,6 +290,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if layers { features.append(.surfaceLayers) }
+        for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
+        if snapshot.usesCameraOptics {
+            for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }
+            features.append(.cameraOptics)
+        }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false

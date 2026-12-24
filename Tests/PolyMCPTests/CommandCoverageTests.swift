@@ -190,6 +190,7 @@ final class CommandCoverageTests: XCTestCase {
             case .applyModifiersThrough: .shared("modifier.apply")
             case .setMultires: .toolOnly("mesh_multires")
             case .replaceMesh: .shared("mesh.replace")
+            case .updateCamera: .toolOnly("camera_edit")
             case .updateEnvironment: .toolOnly("environment_set")
             case .createClip: .toolOnly("clip_create")
             case .setAction: .toolOnly("clip_action")
@@ -226,22 +227,23 @@ final class CommandCoverageTests: XCTestCase {
             case .selectObjects: .shared("selection.set")
             case .requireRevision: .inside("Guards other edits against an older project.")
             case .batch: .inside("Holds other edits.")
-            // Only a few tools touch a camera or light, and none takes exact values.
+            // Only a few tools touch a light, and none takes exact values.
             case .reviseGeometry, .convertGeometry, .setOrigin, .setSceneLayout, .setTextBlocks,
                  .setDrawing, .setFilmColor, .setCalibratedLighting, .setCompositeGraph, .setPropertyAnimation,
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
-                 .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
+                 .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .removeShapeKey, .setRenderIncluded, .applyLibrary: .missing
             }
         }
     }
 
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
-    private let mayBeMissing = 23
+    private let mayBeMissing = 22
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
+    /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Raise it only for an edit that has a tool, and say why here.
-    /// Smoke adds one to 37, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
-    private let mayNeedATool = 38
+    /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
+    private let mayNeedATool = 39
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

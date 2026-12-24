@@ -1133,7 +1133,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -1551,6 +1551,44 @@ static inline mp_tool_reply mp_tool_volume_bake(mp_scene *scene, mp_tool_volume_
     mp_set_text(&w, "object", settings.object);
     mp_set_flag(&w, "wait", settings.wait);
     return mp_tool(scene, "volume_bake", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. set changes the camera. inspect only reports it. One of: set, inspect. */
+    const char *camera; /* Required. Camera name or UUID. */
+    mp_flag blur; /* Blur what is out of focus. Shows in Realistic pictures. */
+    mp_number f_stop; /* 0.1 to 1024. Smaller blurs more. Portraits use about 1.8. */
+    mp_number focal_length; /* Lens in millimeters. Switches a camera without perspective to one with perspective. */
+    mp_number focus_distance; /* Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint. */
+    const char *focus_object; /* JSON. Object name or UUID that stays sharp as it moves. null keeps the present distance. null clears it. */
+    mp_vector focus_point; /* A world position to keep sharp. With focusObject the point moves with that object. */
+    mp_texts guides; /* Lines in the camera view. Replaces the present ones. They never show in renders. */
+    mp_flag move_with_view; /* The camera follows orbiting and panning while the app looks through it. */
+    const char *sensor_fit; /* The side of the picture that the sensor spans. automatic is the longer side. One of: automatic, horizontal, vertical. */
+    mp_number sensor_height; /* Sensor height in millimeters, 1 to 1000. Full frame is 24. */
+    mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
+    mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
+    mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+} mp_tool_camera_edit_settings;
+/* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
+static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_flag(&w, "blur", settings.blur);
+    mp_set_number(&w, "fStop", settings.f_stop);
+    mp_set_number(&w, "focalLength", settings.focal_length);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_json(&w, "focusObject", settings.focus_object);
+    mp_set_vector(&w, "focusPoint", settings.focus_point);
+    mp_set_texts(&w, "guides", settings.guides);
+    mp_set_flag(&w, "moveWithView", settings.move_with_view);
+    mp_set_text(&w, "sensorFit", settings.sensor_fit);
+    mp_set_number(&w, "sensorHeight", settings.sensor_height);
+    mp_set_number(&w, "sensorWidth", settings.sensor_width);
+    mp_set_number(&w, "shiftRight", settings.shift_right);
+    mp_set_number(&w, "shiftUp", settings.shift_up);
+    return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 
 typedef struct {
@@ -2696,20 +2734,21 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 
 typedef struct {
     const char *aov_dir; /* Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
-    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
     mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Optional clip name or UUID. */
     mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
     const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
-    mp_number focus_distance; /* Thin-lens focus distance in meters (default 6.0). */
+    mp_number focus_distance; /* Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
     mp_integer height; /* Render height in pixels (16-4096, default 512). */
     mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
+    const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
-    mp_integer spp; /* Path tracer samples per pixel (1-4096, default 32). */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent alpha background (default false). */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
@@ -2728,6 +2767,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_integer(&w, "spp", settings.spp);

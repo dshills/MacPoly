@@ -107,11 +107,7 @@ struct AddPanel: View {
         .object("Bulb", "lightbulb", name: "PointLight", keywords: "point light warm",
                 transform: Transform(translation: SIMD3(0, 3, 2)),
                 kind: .light(LightData(kind: .point, color: SIMD3(1, 0.82, 0.55), intensity: 10, range: 16))),
-        .object("Camera", "video", name: "Camera", keywords: "shot cinema",
-                transform: Transform(translation: SIMD3(6, 4, 8),
-                                     // Looks at the center of the scene.
-                                     rotation: Quatd(xyzw: SIMD4<Double>(-0.1794, 0.3105, 0.0598, 0.9316)).normalized() ?? .identity),
-                kind: .camera(CameraData()))
+        Entry(id: "Camera", title: "Camera", symbol: "video", keywords: "shot cinema lens focus") { $0.addCameraHere() }
     ]
 
     private static let volumes: [Entry] = SceneVolume.Kind.allCases.map { kind in
