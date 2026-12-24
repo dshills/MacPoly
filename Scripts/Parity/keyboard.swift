@@ -212,7 +212,7 @@ struct KeyboardSmoke {
         try keyboard(passes, code: 36, text: "\r", shortcut: true)
         try wait("Shader pass did not reach the document and reports") {
             editor.snapshot.shaderAOVs == [ShaderAOV(name: "Paint", kind: .color, source: .baseColor)] &&
-            editor.sessionReports.entries.contains { $0.title == "Edit Shader Passes" }
+            editor.sessionReports.entries.contains { $0.title == "Change Separate Layers" }
         }
         _ = try editor.performUndoThrowing()
         try require(editor.snapshot.shaderAOVs.isEmpty && !editor.canUndo, "Shader pass undo failed")

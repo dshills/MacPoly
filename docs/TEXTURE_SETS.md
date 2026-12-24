@@ -8,13 +8,21 @@ Both run in the background, can be cancelled, and are one undo step. The old mat
 
 Select the objects and choose **Combine**. MacPoly packs their UV maps into a new shared one and draws what they show into it. They keep their look. When other objects use the same mesh as a selected one, a button adds them too.
 
-* **Image size** is the width and height of every shared image.
+* **Image size** is the width of every shared image. None of them is higher than that.
+* **Cut off the empty part** makes the images flatter, such as 2048 × 256, when one long piece takes the whole width and little else is there. Every surface stays as sharp. Turn it off for a tool that only accepts square images.
+* **Cut rings and curves open** gives rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty. The mesh and its look stay as they are. A game stores a few more points along the seams.
 * **Even Detail** makes every surface equally sharp. **Detail as Before** gives more room to pieces that had larger images.
 * **Equal parts share a place** lets copies with the same material use the same part of the image. Turn it off for baked light.
 
-The set has a color image with opacity, one image for occlusion, roughness and metal, and a normal and a glow image when an object needs them. Normal maps are turned along with the pieces. Images that repeat across a surface are drawn out, so a floor with many small tiles needs a large image to stay sharp. An object without a usable UV map is unwrapped first, and a message says so.
+The set has a color image with opacity, one image for occlusion, roughness and metal, and a normal and a glow image when an object needs them. Normal maps are turned along with the pieces. Images that repeat across a surface are drawn out, so a floor with many small tiles needs a large image to stay sharp. An object without a usable UV map is unwrapped first, and a message says so. A [material that keeps its real size](REAL_MATERIALS.md) does not follow the UV map, so it has to have **Keep the true size** turned off first.
 
 Combining the same objects again updates the material. It draws from the shared images, so undo first if you want a larger size at full quality.
+
+### Several sets in one step
+
+One material has one clear coat, sheen, transmission, index of refraction, iridescence, subsurface, anisotropy and volume density, and is either see-through or solid. When the selected objects differ in these, MacPoly makes one set for each group, in the same undo step. The panel says how many there will be and why. The size you choose is for the fullest set. The others are as sharp and get smaller images when that is enough.
+
+Combining all of them again updates the same materials.
 
 ## From Detail
 
@@ -26,10 +34,10 @@ Choose what to take from the detailed models: color, roughness, metal, glow, nor
 
 ## What cannot be combined
 
-The panel lists every object that does not fit, with the reason, and **Leave Out** takes them out of the selection. The largest group that fits together stays. Tools and scripts get the same list as an error before anything is drawn. These do not fit:
+The panel lists every object that cannot join a set, with the reason, and **Leave Out** takes them out of the selection. Tools and scripts get the same list as an error before anything is drawn. These do not fit:
 
-* Materials with a different clear coat, sheen, transmission, index of refraction, iridescence, subsurface, anisotropy or volume density. One material has one value for each.
-* See-through materials together with solid ones. Cut-out materials are fine, and different cutoffs are matched.
+* One object whose own materials differ in clear coat, transparency and the like. Separate its parts into objects first. Cut-out materials are fine, and different cutoffs are matched.
+* For **From Detail** with fewer than all maps, light models whose own materials differ in that way. A bake makes one set.
 * Materials with an HDR image.
 * Hair, objects with geometry nodes, and curves or text that are not a mesh yet.
 * Some of the objects that use one mesh. Choose all of them, or make the mesh unique. Copies with different materials are fine: each look gets a mesh of its own.
@@ -42,3 +50,7 @@ Animated materials are drawn with the values they have at rest.
 
 * MCP: `texture_set` and `detail_bake`. The older `bake_maps` bakes one map for one pair. It no longer puts curvature or height into the color unless `assignToMaterial` is true.
 * Scripts and `build_steps`: `textures.combine` with `ids`, and `textures.bake` with `pairs` such as `{"low": id, "high": [id]}`. Both accept `name` and `settings`.
+
+## Painted point colors
+
+A set leaves colors painted on points and faces on their objects, and they go on tinting the shared material. From Detail draws the painted colors of the detailed model into the image. If the low-poly object has painted colors too, they turn white, so that no color counts twice.

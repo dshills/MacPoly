@@ -57,7 +57,7 @@ struct DrawingStudioView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Drawing Studio").font(.title2.bold())
+                Text("Drawing").font(.title2.bold())
                 Spacer()
                 Menu("Open") {
                     Button("Drawing…") { openDrawing() }
@@ -520,7 +520,7 @@ struct DrawingStudioButton: View {
 
     var body: some View {
         HStack {
-            Button("Drawing Studio…") { showing = true }
+            Button("Draw a Picture…") { showing = true }
                 .accessibilityIdentifier("macpoly.drawing.studio")
                 .sheet(isPresented: $showing) { DrawingStudioView(frame: editor.currentFrame, editor: editor) }
             if let project = editor.snapshot.drawing {

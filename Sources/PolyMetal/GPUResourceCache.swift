@@ -1046,14 +1046,15 @@ public final class GPUResourceCache: @unchecked Sendable {
 
     /// Arrays are keyed by ordered decoded-image identities, independent of
     /// view, material factors, placement count, selection or UV layer.
-    func mapArray(_ images: [ImageResource], srgb: Bool) throws -> any MTLTexture {
+    /// `smaller` adds half, quarter and smaller copies, which only materials with a real size read.
+    func mapArray(_ images: [ImageResource], srgb: Bool, smaller: Bool = false) throws -> any MTLTexture {
         if images.isEmpty { return emptyMapArray }
         let width = images.map(\.width).max() ?? 0
         let height = images.map(\.height).max() ?? 0
         guard (1...8192).contains(width), (1...8192).contains(height) else {
             throw PolyMetalError.unsupportedFeature("Texture array dimensions must be within 1...8192.")
         }
-        let key = TextureCacheKey(sha256: "tiles:" + images.map(\.sha256).joined(separator: ","), isSRGB: srgb)
+        let key = TextureCacheKey(sha256: (smaller ? "sized:" : "tiles:") + images.map(\.sha256).joined(separator: ","), isSRGB: srgb)
         if let found = lock.withLock({ state -> TextureEntry? in
             if var value = state.textureCache[key] {
                 state.accessClock &+= 1
@@ -1066,7 +1067,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             return nil
         }) { return found.texture }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
-                                                           width: width, height: height, mipmapped: false)
+                                                           width: width, height: height, mipmapped: smaller)
         desc.textureType = .type2DArray
         desc.arrayLength = images.count
         desc.usage = .shaderRead
@@ -1087,8 +1088,20 @@ public final class GPUResourceCache: @unchecked Sendable {
                 }
             }
         }
+        if smaller {
+            guard let commands = device.makeCommandQueue()?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else {
+                throw PolyMetalError.commandExecutionFailed("Cannot prepare material pictures for the distance.")
+            }
+            blit.generateMipmaps(for: array)
+            blit.endEncoding()
+            commands.commit()
+            commands.waitUntilCompleted()
+            guard commands.status == .completed else {
+                throw PolyMetalError.commandExecutionFailed("Cannot prepare material pictures for the distance.")
+            }
+        }
         let box = TextureBox(texture: array)
-        let bytes = width * height * 4 * images.count
+        let bytes = width * height * 4 * images.count * (smaller ? 4 : 3) / 3
         lock.withLock { state in
             state.accessClock &+= 1
             state.textureUploadBytes &+= UInt64(bytes)

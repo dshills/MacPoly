@@ -390,6 +390,7 @@ struct PGMeshOpaque {
     uint64_t nextID{1};
     bool readOnlyPreview{false};
     std::atomic<bool> validated{false};
+    uint64_t lineEnd{0}; // edges from this id on are not drawn as lines. 0 draws them all. Only moved copies keep it.
     bool folded{false}; // a detail level with folded quads, see pg_folds.hpp. Never validated.
     std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 

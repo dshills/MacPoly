@@ -24,11 +24,11 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     void object_transform(mp_object_transform_fields fields) const { mp_cmd_object_transform(raw, fields); check(raw); }
     /// Puts an object under a parent, or takes it out when there is no parent.
     void object_parent(mp_object_parent_fields fields) const { mp_cmd_object_parent(raw, fields); check(raw); }
@@ -72,6 +72,8 @@ public:
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    mp_mesh_reduce_result mesh_reduce(mp_mesh_reduce_fields fields) const { auto result = mp_cmd_mesh_reduce(raw, fields); check(raw); return result; }
     /// Lists the UV maps and color layers of a mesh.
     mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
     /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
@@ -86,6 +88,16 @@ public:
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    mp_light_add_result light_add(mp_light_add_fields fields) const { auto result = mp_cmd_light_add(raw, fields); check(raw); return result; }
+    /// Changes a light. Settings that are left out stay as they are.
+    void light_set(mp_light_set_fields fields) const { mp_cmd_light_set(raw, fields); check(raw); }
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    mp_camera_add_result camera_add(mp_camera_add_fields fields) const { auto result = mp_cmd_camera_add(raw, fields); check(raw); return result; }
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    void camera_set(mp_camera_set_fields fields) const { mp_cmd_camera_set(raw, fields); check(raw); }
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    void object_look_at(mp_object_look_at_fields fields) const { mp_cmd_object_look_at(raw, fields); check(raw); }
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
     mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
     /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
@@ -98,6 +110,14 @@ public:
     void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    mp_object_attach_to_bone_result object_attach_to_bone(mp_object_attach_to_bone_fields fields) const { auto result = mp_cmd_object_attach_to_bone(raw, fields); check(raw); return result; }
+    /// Lets a bone take objects from a frame on.
+    mp_object_pick_up_result object_pick_up(mp_object_pick_up_fields fields) const { auto result = mp_cmd_object_pick_up(raw, fields); check(raw); return result; }
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.
@@ -162,7 +182,7 @@ public:
     void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
     /// Removes a texture from a material.
     void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
@@ -186,11 +206,18 @@ public:
     void graph_clear(mp_graph_clear_fields fields) const { mp_cmd_graph_clear(raw, fields); check(raw); }
 };
 
+/// A live change to an object's shape.
 struct Modifier {
     mp_modifier raw;
     std::string id() const { return raw.id; }
+    void rename(const std::string &name) const { mp_rename_modifier(raw, name.c_str()); check(raw.object.scene); }
+    /// Turns it on or off.
+    void enable(bool enabled = true) const { mp_enable_modifier(raw, enabled); check(raw.object.scene); }
+    /// Moves it to another place in the list, from 0.
+    void move(int index) const { mp_move_modifier(raw, index); check(raw.object.scene); }
     /// Makes it, and those above it, part of the mesh.
-    void apply() const { mp_apply(raw); check(raw.object.scene); }
+    void apply() const { mp_apply_modifier(raw); check(raw.object.scene); }
+    void remove() const { mp_remove_modifier(raw); check(raw.object.scene); }
 };
 
 // Mesh operations and modifiers.
@@ -220,7 +247,7 @@ public:
     void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
     /// Turns faces inside out.
     void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
-    /// Makes smaller faces inside faces.
+    /// Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
     void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
     /// Adds rings of edges across a strip of faces.
     void loop_cut(mp_parts parts, mp_loop_cut_settings settings = {}) const { mp_loop_cut(raw, parts, settings); check(raw.scene); }

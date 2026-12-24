@@ -74,6 +74,8 @@ public struct MultiresSculpt: Sendable, Equatable {
         corners.withUnsafeBytes { hash.update(bufferPointer: $0) }
         return Data(hash.finalize()).base64EncodedString()
     }
+    /// Detail is stored on the faces of the shape below it, so those have to stay as they are.
+    public static let keepsFaces = "This would change the faces that the sculpted detail is stored on. In Sculpt, choose Make a Detail Copy and edit the copy."
     private static func invalid(_ message: String) -> PolyCoreError {
         .invalidOperation("Multiresolution. " + message)
     }
@@ -104,7 +106,7 @@ public struct MultiresSculpt: Sendable, Equatable {
     private init(cage: MeshHandle, record: Record, extending prefix: Self?) throws {
         guard !cage.isReadOnlyPreview, cage.faceCount > 0, cage.faces.allSatisfy({ $0.cornerCount == 4 }),
               Self.topology(cage) == record.topology else {
-            throw Self.invalid("Quad connectivity changed. Duplicate the sculpt or reproject onto a replacement cage.")
+            throw PolyCoreError.invalidOperation(Self.keepsFaces)
         }
         let count = record.levels.count
         guard (1...6).contains(count), (0...count).contains(record.activeLevel),
@@ -563,8 +565,8 @@ public extension DocumentSnapshot {
             }
             for owner in objectsUsingMesh(id) {
                 guard let data = objects[owner]?.kind.meshData, data.geometryGraph == nil,
-                      data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
-                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, shape keys or a procedural graph.")
+                      data.modifiers.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier or a procedural graph.")
                 }
             }
         }

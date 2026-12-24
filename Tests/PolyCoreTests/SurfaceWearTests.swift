@@ -244,4 +244,83 @@ final class SurfaceWearTests: XCTestCase {
         XCTAssertNotEqual(start, try source(cube, changed))
         XCTAssertNotEqual(start, try source(cube, nil))
     }
+
+    // MARK: - Dust, drips, fingerprints and wetness
+
+    /// A table: a wide top on a narrow block, so that something lies in shelter.
+    private func table() throws -> MeshHandle {
+        var positions = [SIMD3<Double>](), counts = [UInt32](), indices = [UInt32]()
+        for (size, y) in [(SIMD3(0.4, 1.0, 0.4), 0.5), (SIMD3(1.6, 0.2, 1.6), 1.1)] {
+            let cube = MeshHandle.cube(size: size), first = UInt32(positions.count)
+            let index = Dictionary(uniqueKeysWithValues: cube.vertices.enumerated().map { ($1.id, first + UInt32($0)) })
+            positions += cube.vertices.map { SIMD3($0.position.x, $0.position.y + y, $0.position.z) }
+            counts += cube.faces.map(\.cornerCount)
+            indices += cube.corners.compactMap { index[$0.vertexID] }
+        }
+        return try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices).get().mesh.uvSmartUnwrap().get().mesh
+    }
+
+    private func mean(_ all: [PGWearTexel], _ value: KeyPath<PGWearTexel, Float>, where keep: (PGWearTexel) -> Bool) -> Double {
+        let chosen = all.filter { $0.corner.0 != .max && keep($0) }
+        return chosen.isEmpty ? .nan : chosen.reduce(0) { $0 + Double($1[keyPath: value]) } / Double(chosen.count)
+    }
+
+    func testDustSettlesOnTopAndNotInShelter() throws {
+        let mesh = try table()
+        let up = try texels(mesh) { $0.dust = 0.8; $0.size = 1.6 }
+        let top = mean(up, \.dust) { $0.normal.y > 0.9 && $0.position.y > 1.15 }
+        XCTAssertGreaterThan(top, 0.5)
+        XCTAssertLessThan(mean(up, \.dust) { $0.normal.y < -0.9 }, 0.01)
+        XCTAssertLessThan(mean(up, \.dust) { abs($0.normal.y) < 0.1 }, top * 0.3)
+        // Turned on its head, the other side gathers it.
+        let down = try texels(mesh) { $0.dust = 0.8; $0.size = 1.6; $0.up = [0, -1, 0] }
+        XCTAssertGreaterThan(mean(down, \.dust) { $0.normal.y < -0.9 && $0.position.y > 0.5 }, 0.3)
+        XCTAssertLessThan(mean(down, \.dust) { $0.normal.y > 0.9 && $0.position.y > 1.15 }, 0.01)
+    }
+
+    func testDripsStartAtLedgesAndFadeOnTheWayDown() throws {
+        let mesh = try MeshHandle.cube(size: [1, 1, 1]).uvSmartUnwrap().get().mesh
+        let all = try texels(mesh, size: 512) { $0.drips = 0.7; $0.size = 1 }
+        let high = mean(all, \.drips) { abs($0.normal.y) < 0.1 && $0.position.y > 0.35 }, low = mean(all, \.drips) { abs($0.normal.y) < 0.1 && $0.position.y < -0.1 }
+        XCTAssertGreaterThan(high, 0.1)
+        XCTAssertLessThan(low, high * 0.1)
+        XCTAssertEqual(mean(all, \.drips) { abs($0.normal.y) > 0.9 }, 0)
+        let light = try texels(mesh, size: 512) { $0.drips = 0.2; $0.size = 1 }
+        XCTAssertLessThan(mean(light, \.drips) { abs($0.normal.y) < 0.1 }, mean(all, \.drips) { abs($0.normal.y) < 0.1 } * 0.6)
+    }
+
+    func testFingerprintsKeepTheirSizeAndWaterGrowsToCoverEverythingOpen() throws {
+        let mesh = try MeshHandle.cube(size: [0.2, 0.2, 0.2]).uvSmartUnwrap().get().mesh
+        let prints = try texels(mesh, size: 512) { $0.fingerprints = 1; $0.size = 0.2; $0.fingertip = 0.017 }
+        let marked = mean(prints, \.prints) { _ in true }
+        XCTAssertGreaterThan(marked, 0.02)
+        XCTAssertLessThan(marked, 0.5)
+        XCTAssertTrue(prints.contains { $0.prints > 0.6 })
+        var before = -1.0
+        for amount in [0.2, 0.5, 0.8, 1] {
+            let wet = try texels(mesh) { $0.wetness = amount; $0.size = 0.2 }, all = mean(wet, \.wetness) { _ in true }
+            XCTAssertGreaterThan(all, before)
+            XCTAssertGreaterThanOrEqual(mean(wet, \.wetness) { $0.normal.y > 0.9 }, all)
+            before = all
+        }
+        XCTAssertGreaterThan(before, 0.95)
+    }
+
+    func testWeatherIsTheSameInAnyBandsAndRefusesImpossibleSettings() throws {
+        let mesh = try table()
+        func read(_ bands: Int) throws -> [Float] {
+            try texels(mesh, size: 128, bands: bands) { $0.dust = 0.5; $0.drips = 0.5; $0.fingerprints = 0.5; $0.wetness = 0.5; $0.size = 1.6 }
+                .flatMap { [$0.dust, $0.drips, $0.prints, $0.wetness] }
+        }
+        XCTAssertEqual(try read(1), try read(4))
+        for change: (inout SurfaceWearSampler.Settings) -> Void in [{ $0.dust = 2 }, { $0.drips = -.infinity }, { $0.wetness = .nan },
+                                                                     { $0.dust = 1; $0.up = .zero }, { $0.fingerprints = 1; $0.fingertip = 0 }, { $0.drips = 1; $0.size = .nan }] {
+            XCTAssertThrowsError(try texels(mesh, size: 64, change))
+        }
+        XCTAssertThrowsError(try SurfaceWear.Recipe(dust: 0).validate())
+        XCTAssertThrowsError(try SurfaceWear.Recipe(dust: 1.5).validate())
+        XCTAssertNoThrow(try SurfaceWear.Recipe(wetness: 0.4).validate())
+        let plain = String(decoding: try JSONEncoder().encode(SurfaceWearPreset.wood.recipe(size: 1)), as: UTF8.self)
+        XCTAssertFalse(plain.contains("dust") || plain.contains("wetness"), "Older recipes are written as before.")
+    }
 }

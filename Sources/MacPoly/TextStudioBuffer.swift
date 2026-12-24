@@ -71,6 +71,9 @@ struct TextStudioBuffer: NSViewRepresentable {
     /// Return keeps the indentation of the line, and Tab indents as the language does.
     /// The rest of a long line starts further in than the line itself.
     var indents = false
+    var isEditable = true
+    /// Parts to look at twice, with a dotted line below them.
+    var marks: [NSRange] = []
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -143,6 +146,10 @@ struct TextStudioBuffer: NSViewRepresentable {
                 }
                 layout.addTemporaryAttribute(.foregroundColor,value:color,forCharacterRange:range)
             }
+            for range in owner.marks where NSMaxRange(range) <= map.length {
+                layout.addTemporaryAttributes([.underlineStyle:NSUnderlineStyle([.thick,.patternDot]).rawValue,.underlineColor:NSColor.systemOrange],
+                                              forCharacterRange:range)
+            }
         }
 
         /// Without this, the rest of a long line starts at the left edge and looks like a new line of the script.
@@ -195,6 +202,7 @@ struct TextStudioBuffer: NSViewRepresentable {
         field.setAccessibilityHelp(help)
         field.setAccessibilityLabel(label)
         field.setAccessibilityIdentifier(identifier)
+        field.isEditable = isEditable
         field.string = text
         field.delegate = context.coordinator
         commands.field = field

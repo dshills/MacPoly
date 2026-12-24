@@ -15,6 +15,9 @@ private func runCLI() -> CLIExitCode {
     if CommandLine.arguments.dropFirst().first == "blend" {
         return BlendCommand.run(Array(CommandLine.arguments.dropFirst(2)))
     }
+    if CommandLine.arguments.dropFirst().first == "make-materials" {
+        return MaterialsCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+    }
     let parsed: ParsedCLICommand
     do {
         parsed = try CLIArgumentParser.parse(CommandLine.arguments)

@@ -8,6 +8,7 @@ enum MCPToolGuide {
 
     static let everyday: [String] = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands",
+        "script_run", "script_wait", "script_guide",
         "scene_new", "scene_open", "scene_save", "scene_inspect", "scene_undo",
         "render_frame", "render_multiview_contact_sheet",
         "object_add_primitive", "object_add_rounded_box", "object_add_light", "object_add_camera", "object_add_empty",
@@ -43,7 +44,7 @@ enum MCPToolGuide {
     // MARK: Looking or changing
 
     private static let looks: Set<String> = [
-        "session_status", "session_wait", "session_say", "tools_find", "build_commands",
+        "session_status", "session_wait", "session_say", "tools_find", "build_commands", "script_wait", "script_guide",
         "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
@@ -84,7 +85,7 @@ enum MCPToolGuide {
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
         ["fog", "mist", "haze", "atmosphere"], ["smoke", "fire", "flame", "flames", "steam", "campfire", "volume"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
-        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["attach", "hold", "carry", "wear", "grab"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
         ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
     ]
 
@@ -100,6 +101,7 @@ enum MCPToolGuide {
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
@@ -184,6 +186,12 @@ enum MCPToolGuide {
         case "object_duplicate": return with("Copying", "an object")
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
+        case "object_attach_to_bone":
+            switch settings["action"]?.stringValue {
+            case "list": return "Looking at the bones"
+            case "detach", "let_go": return with("Letting go of", "an object")
+            default: return with("Handing over", "an object")
+            }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
@@ -216,6 +224,7 @@ enum MCPToolGuide {
         case "scene_save": return "Saving"
         case "visibility_change": return "Hiding and showing parts"
         case "clipboard_use": return "Copying and pasting"
+        case "objects_join": return "Joining \(name ?? "objects")"
         case "objects_edit": return "Changing several objects"
         case "scene_arrange": return "Tidying the scene list"
         case "action_adjust": return "Correcting the last step"

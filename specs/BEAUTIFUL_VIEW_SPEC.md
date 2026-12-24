@@ -17,7 +17,7 @@ Item A of docs/BLENDER_BACKLOG.md. Davin: "I want it to go, wow, look at that...
 
 - **V-01 Beautiful is the normal view.** Real materials, a key light with a soft shadow, light from all around, a ground, and smooth edges.
 - **V-02 The stage is only a view.** It is never saved in a project, exported, or in a final picture. It is an app preference. Davin picked Golden Hour on 2026-12-23, so that is the default, in dark and light. Isolated sessions such as tests start without a look.
-- **V-03 A project's own light wins.** With its own lights or sky, the project is shown in them. Otherwise it stands on the stage.
+- **V-03 A project's own light wins.** With its own lights, fog or sky picture, the project is shown in them. Otherwise it stands on the stage. Choosing a built-in sky keeps the stage and lights it with that sky's sun, shade and ground, for agents and in the app. The untouched key light of a new project becomes that sun, so final pictures match. A project saved with a sky before this opens in Scene Light as it always has.
 - **V-04 Ground.** At height 0, or at the scene's lowest point if that is lower. It receives shadow, fades into the background, and cannot be picked. From below it is not drawn.
 - **V-05 One switch.** Beautiful or Working, one click or key, there and back to the same view. Working is today's Solid, grid and full outlines. The five shading modes stay.
 - **V-06 Quiet grid.** Fine lines on the ground that fade with distance. Full strength in Working.

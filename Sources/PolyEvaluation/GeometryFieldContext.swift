@@ -12,6 +12,8 @@ final class GeometryFieldContext {
     /// One tangent and one parameter per point, when the points lie on a curve.
     var tangents: [SIMD3<Double>]?
     var parameters: [Double]?
+    /// Set when the rows are points of curves.
+    var curveSpots: [CurveSpot]?
     var lookups: GeometrySurfaceLookups?
     private var idsByDomain: [Domain: [UInt64]] = [:]
     private var remaining = 128_000_000

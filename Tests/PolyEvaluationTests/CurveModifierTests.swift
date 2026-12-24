@@ -95,8 +95,9 @@ final class CurveModifierTests: XCTestCase {
         try check(good.scene, nil, "Choose a curve")
         try check(good.scene, ObjectID(), "was deleted")
         try check(good.scene, good.host, "this object itself")
+        // Deleting the curve takes the modifier along.
         let deleted = try DocumentReducer.apply(command: .deleteObjects(objectIDs: [good.curve], keepChildren: true), to: good.scene, selection: .init()).get().snapshot
-        try check(deleted, good.curve, "was deleted")
+        XCTAssertEqual(deleted.objects[good.host]?.kind.meshData?.modifiers, [])
         let converted = try DocumentReducer.apply(command: .convertGeometry(objectID: good.curve, duplicate: false), to: good.scene, selection: .init()).get().snapshot
         try check(converted, good.curve, "not an editable curve")
         var flat = good.scene

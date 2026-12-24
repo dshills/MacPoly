@@ -28,6 +28,28 @@ final class VolumeUITests: XCTestCase {
     }
 
     @MainActor
+    func testTheAddPanelLeadsToSmoke() throws {
+        let app = launch()
+        defer { app.terminate() }
+        app.descendants(matching: .any)["macpoly.toolbar.quickAddButton"].firstMatch.click()
+        let smoke = app.descendants(matching: .any)["macpoly.add.smoke"].firstMatch
+        let effects = app.buttons["macpoly.add.part.effects"].firstMatch
+        XCTAssertTrue(effects.waitForExistence(timeout: 5))
+        effects.click()
+        sleep(1)
+        XCTAssertTrue(smoke.isHittable, "Effects scrolls to it")
+        app.buttons["macpoly.add.part.shapes"].firstMatch.click()
+        sleep(1)
+        let search = app.textFields["Search shapes, characters, lights and effects"].firstMatch
+        search.click()
+        for word in ["smoke", "fire", "fog", "fog smoke"] {
+            search.typeKey("a", modifierFlags: .command)
+            search.typeText(word)
+            XCTAssertTrue(smoke.waitForExistence(timeout: 3) && smoke.isHittable, "\(word) finds it")
+        }
+    }
+
+    @MainActor
     func testAHandleResizesTheBoxInOneUndoStep() throws {
         let app = launch()
         defer { app.terminate() }

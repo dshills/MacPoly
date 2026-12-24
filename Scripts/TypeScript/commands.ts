@@ -44,6 +44,7 @@ export interface ObjectGetResult {
   name: string;
   translation: Vector;
   rotation: Quaternion;
+  degrees: Vector;
   scale: Vector;
   visible: boolean;
   meshID?: string;
@@ -56,12 +57,14 @@ export interface ObjectAddFields {
   meshID: string;
   name: string;
   primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere";
+  size?: Vector;
 }
 
 /** What object.add returns. */
 export interface ObjectAddResult {
   id: string;
   meshID: string;
+  name: string;
 }
 
 /** The fields of object.rename. */
@@ -74,7 +77,8 @@ export interface ObjectRenameFields {
 export interface ObjectTransformFields {
   id: string;
   translation?: Vector;
-  rotation?: Quaternion;
+  rotation?: Vector | Quaternion;
+  degrees?: Vector;
   scale?: Vector;
 }
 
@@ -184,6 +188,7 @@ export interface CollectionAddFields {
 /** What collection.add returns. */
 export interface CollectionAddResult {
   collectionID: string;
+  name: string;
 }
 
 /** The fields of collection.set. */
@@ -270,6 +275,7 @@ export interface MeshAddFields {
 export interface MeshAddResult {
   id: string;
   meshID: string;
+  name: string;
 }
 
 /** The fields of mesh.replace. */
@@ -313,6 +319,25 @@ export interface MeshEditResult {
   edgeCount: number;
   faceCount: number;
   resultCount: number;
+}
+
+/** The fields of mesh.reduce. */
+export interface MeshReduceFields {
+  id: string;
+  triangles: number;
+  protect?: readonly string[];
+  protection?: number;
+  symmetric?: boolean;
+}
+
+/** What mesh.reduce returns. */
+export interface MeshReduceResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  triangles: number;
+  before: number;
+  notes: string[];
 }
 
 /** The fields of mesh.layers. */
@@ -392,6 +417,57 @@ export interface PhysicsRefineResult {
   faces: number;
 }
 
+/** The fields of light.add. */
+export interface LightAddFields {
+  id: string;
+  name: string;
+  kind: "directional" | "point" | "spot" | "area";
+  translation?: Vector;
+  lookAt?: Vector;
+  settings?: object;
+}
+
+/** What light.add returns. */
+export interface LightAddResult {
+  id: string;
+  name: string;
+}
+
+/** The fields of light.set. */
+export interface LightSetFields {
+  id: string;
+  settings: object;
+}
+
+/** The fields of camera.add. */
+export interface CameraAddFields {
+  id: string;
+  name: string;
+  translation?: Vector;
+  lookAt?: Vector;
+  active?: boolean;
+  settings?: object;
+}
+
+/** What camera.add returns. */
+export interface CameraAddResult {
+  id: string;
+  name: string;
+}
+
+/** The fields of camera.set. */
+export interface CameraSetFields {
+  id: string;
+  active?: boolean;
+  settings?: object;
+}
+
+/** The fields of object.lookAt. */
+export interface ObjectLookAtFields {
+  id: string;
+  lookAt: Vector;
+}
+
 /** The fields of volume.add. */
 export interface VolumeAddFields {
   id: string;
@@ -404,6 +480,7 @@ export interface VolumeAddFields {
 /** What volume.add returns. */
 export interface VolumeAddResult {
   id: string;
+  name: string;
 }
 
 /** The fields of volume.set. */
@@ -438,6 +515,60 @@ export interface VolumeRemoveSourceFields {
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
+}
+
+/** The fields of object.attachToBone. */
+export interface ObjectAttachToBoneFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.attachToBone returns. */
+export interface ObjectAttachToBoneResult {
+  notes: string[];
+}
+
+/** The fields of object.pickUp. */
+export interface ObjectPickUpFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.pickUp returns. */
+export interface ObjectPickUpResult {
+  notes: string[];
+}
+
+/** The fields of object.letGo. */
+export interface ObjectLetGoFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.letGo returns. */
+export interface ObjectLetGoResult {
+  notes: string[];
+}
+
+/** The fields of object.detachFromBone. */
+export interface ObjectDetachFromBoneFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.detachFromBone returns. */
+export interface ObjectDetachFromBoneResult {
+  notes: string[];
 }
 
 /** The fields of rig.get. */
@@ -547,6 +678,7 @@ export interface CharacterAddFields {
 /** What character.add returns. */
 export interface CharacterAddResult {
   id: string;
+  name: string;
   skeletonID: string;
   clips: Json[];
   grip?: Json;
@@ -677,7 +809,7 @@ export interface CurveEditFields {
   frame?: number;
   value?: number;
   vector?: Vector;
-  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
+  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "faceControlX" | "faceControlY" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   boneID?: string;
   elementID?: string;
   key?: string;
@@ -761,6 +893,7 @@ export interface MaterialAddFields {
 /** What material.add returns. */
 export interface MaterialAddResult {
   materialID: string;
+  name: string;
 }
 
 /** The fields of material.set. */
@@ -780,6 +913,7 @@ export interface MaterialCopyFields {
 /** What material.copy returns. */
 export interface MaterialCopyResult {
   materialID: string;
+  name: string;
 }
 
 /** The fields of material.remove. */
@@ -831,6 +965,7 @@ export interface TexturesCombineResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of textures.bake. */
@@ -846,6 +981,7 @@ export interface TexturesBakeResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of modifiers.list. */
@@ -963,6 +1099,31 @@ export interface TextureSettings {
   filter?: "nearest" | "linear";
 }
 
+/** Settings that are left out keep their values. */
+export interface LightSettings {
+  color?: Vector;
+  intensity?: number;
+  range?: number;
+  castsShadows?: boolean;
+  innerCone?: number;
+  outerCone?: number;
+  width?: number;
+  height?: number;
+}
+
+/** Settings that are left out keep their values. */
+export interface CameraSettings {
+  focalLength?: number;
+  orthographicWidth?: number;
+  sensorWidth?: number;
+  sensorHeight?: number;
+  shiftRight?: number;
+  shiftUp?: number;
+  squeeze?: number;
+  blur?: boolean;
+  fStop?: number;
+}
+
 /** For mesh.bevel. */
 export interface BevelSettings {
   width: number;
@@ -995,6 +1156,7 @@ export interface ExtrudeSettings {
 export interface InsetSettings {
   thickness: number;
   depth?: number;
+  individual?: boolean;
 }
 
 /** For mesh.loopCut. */
@@ -1400,7 +1562,7 @@ export class Commands extends Session {
     return (await this.command("object.get", fields)) as unknown as ObjectGetResult;
   }
 
-  /** Adds a basic shape. */
+  /** Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
   async objectAdd(fields: ObjectAddFields): Promise<ObjectAddResult> {
     return (await this.command("object.add", fields)) as unknown as ObjectAddResult;
   }
@@ -1410,7 +1572,7 @@ export class Commands extends Session {
     await this.command("object.rename", fields);
   }
 
-  /** Moves, turns or scales an object. Values replace the current ones. */
+  /** Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them. */
   async objectTransform(fields: ObjectTransformFields): Promise<void> {
     await this.command("object.transform", fields);
   }
@@ -1531,6 +1693,11 @@ export class Commands extends Session {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
   }
 
+  /** Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+  async meshReduce(fields: MeshReduceFields): Promise<MeshReduceResult> {
+    return (await this.command("mesh.reduce", fields)) as unknown as MeshReduceResult;
+  }
+
   /** Lists the UV maps and color layers of a mesh. */
   async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
     return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
@@ -1566,6 +1733,31 @@ export class Commands extends Session {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
   }
 
+  /** Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m. */
+  async lightAdd(fields: LightAddFields): Promise<LightAddResult> {
+    return (await this.command("light.add", fields)) as unknown as LightAddResult;
+  }
+
+  /** Changes a light. Settings that are left out stay as they are. */
+  async lightSet(fields: LightSetFields): Promise<void> {
+    await this.command("light.set", fields);
+  }
+
+  /** Adds a camera. Pictures use it from then on, unless active is false. */
+  async cameraAdd(fields: CameraAddFields): Promise<CameraAddResult> {
+    return (await this.command("camera.add", fields)) as unknown as CameraAddResult;
+  }
+
+  /** Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are. */
+  async cameraSet(fields: CameraSetFields): Promise<void> {
+    await this.command("camera.set", fields);
+  }
+
+  /** Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view. */
+  async objectLookAt(fields: ObjectLookAtFields): Promise<void> {
+    await this.command("object.lookAt", fields);
+  }
+
   /** Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
   async volumeAdd(fields: VolumeAddFields): Promise<VolumeAddResult> {
     return (await this.command("volume.add", fields)) as unknown as VolumeAddResult;
@@ -1594,6 +1786,26 @@ export class Commands extends Session {
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
+  }
+
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
+    return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
+  }
+
+  /** Lets a bone take objects from a frame on. */
+  async objectPickUp(fields: ObjectPickUpFields): Promise<ObjectPickUpResult> {
+    return (await this.command("object.pickUp", fields)) as unknown as ObjectPickUpResult;
+  }
+
+  /** Lets go of objects from a frame on. They stay where they are at that frame. */
+  async objectLetGo(fields: ObjectLetGoFields): Promise<ObjectLetGoResult> {
+    return (await this.command("object.letGo", fields)) as unknown as ObjectLetGoResult;
+  }
+
+  /** Takes objects off their bone for the whole animation, and leaves them where they are at the frame. */
+  async objectDetachFromBone(fields: ObjectDetachFromBoneFields): Promise<ObjectDetachFromBoneResult> {
+    return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
   /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
@@ -1756,7 +1968,7 @@ export class Commands extends Session {
     await this.command("material.clearTexture", fields);
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }
@@ -1814,10 +2026,11 @@ export class Commands extends Session {
 
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
-  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. */
-  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere"): Promise<SceneObject> {
+  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide. */
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place & { size?: Vector }): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
-    await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
+    await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape, size: place?.size });
+    if (place && (place.position || place.rotation || place.degrees || place.scale)) await made.place(place);
     return made;
   }
 
@@ -1832,6 +2045,22 @@ export class Scene extends Commands {
   async addMaterial(name: string, settings?: MaterialSettings): Promise<Material> {
     const made = new Material(newID(), this);
     await this.materialAdd({ materialID: made.id, name, settings });
+    return made;
+  }
+
+  /** Adds a light: directional, point, spot or area. It looks at the middle of the scene. */
+  async addLight(name: string, kind: "directional" | "point" | "spot" | "area", options: LightSettings & { position?: Vector; lookAt?: Vector } = {}): Promise<SceneObject> {
+    const { position, lookAt, ...settings } = options;
+    const made = new SceneObject(newID(), this);
+    await this.lightAdd({ id: made.id, name, kind, settings, translation: position, lookAt });
+    return made;
+  }
+
+  /** Adds a camera that pictures use from then on. It looks at the middle of the scene. */
+  async addCamera(name: string, options: CameraSettings & { position?: Vector; lookAt?: Vector } = {}): Promise<SceneObject> {
+    const { position, lookAt, ...settings } = options;
+    const made = new SceneObject(newID(), this);
+    await this.cameraAdd({ id: made.id, name, settings, translation: position, lookAt });
     return made;
   }
 
@@ -1912,7 +2141,22 @@ export class SceneObject {
 
   /** Moves, turns or scales it. Parts that are left out stay as they are. */
   async place(place: Place): Promise<void> {
-    await this.scene.objectTransform({ id: this.id, translation: place.position, rotation: place.rotation, scale: place.scale });
+    await this.scene.objectTransform({ id: this.id, degrees: place.degrees, translation: place.position, rotation: place.rotation, scale: place.scale });
+  }
+
+  /** Points it at a place. Lights and cameras shine and look there. */
+  async lookAt(point: Vector): Promise<void> {
+    await this.scene.objectLookAt({ id: this.id, lookAt: point });
+  }
+
+  /** Changes a light. Settings that are left out stay as they are. */
+  async changeLight(settings: LightSettings): Promise<void> {
+    await this.scene.lightSet({ id: this.id, settings });
+  }
+
+  /** Changes a camera. Settings that are left out stay as they are. */
+  async changeCamera(settings: CameraSettings): Promise<void> {
+    await this.scene.cameraSet({ id: this.id, settings });
   }
 
   /** Changes its name. */
@@ -2179,6 +2423,11 @@ export class Mesh {
     await this.object.scene.meshReplace({ id: this.object.id, ...pack(geometry) });
   }
 
+  /** Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail. */
+  async reduce(triangles: number, protect?: readonly string[], protection?: number, symmetric?: boolean): Promise<void> {
+    await this.object.scene.meshReduce({ id: this.object.id, triangles, protect, protection, symmetric });
+  }
+
   /** Rounds or cuts off edges. */
   async bevel(parts: Parts, settings: BevelSettings): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "bevel", ...parts, settings });
@@ -2234,7 +2483,7 @@ export class Mesh {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "flipNormals", ...parts });
   }
 
-  /** Makes smaller faces inside faces. */
+  /** Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual. */
   async inset(parts: Parts, settings: InsetSettings): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "inset", ...parts, settings });
   }

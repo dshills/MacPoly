@@ -96,8 +96,7 @@ extension MCPToolRegistry {
                 place = value
             }
             let slot = try args["material"].map { try resolveMaterial($0.stringValue ?? "", in: snapshot).id } ?? snapshot.materials.keys.sorted().first
-            let taken = Set(snapshot.objects.values.map(\.name)), base = args["name"]?.stringValue ?? "Surface"
-            let name = taken.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !taken.contains($0) }! : base
+            let name = makeUniqueName(base: args["name"]?.stringValue ?? "Surface", in: snapshot)
             let object = SceneObject(name: name, collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
                                      transform: Transform(translation: place), kind: .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [slot])))
             let (after, _, _) = try await host.applyCommand(.addGeometry(object: object, source: .surface(surface)), label: "Add Surface")
