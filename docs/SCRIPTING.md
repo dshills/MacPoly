@@ -50,6 +50,17 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
 
 The **light** example does the same work in all six.
 
+## Scripts that an AI agent writes
+
+A script you run yourself is a normal program with your own rights. A script that an agent writes runs in a sandbox instead. It can work on the project, and that is all:
+
+- It has no network, and it cannot see your home folder, other programs or their keys.
+- It writes only in a temporary folder of its own, which is gone when the script ends. It cannot start other programs.
+- MacPoly's tools work on the project. Tools and settings that use files are refused. `render_frame` still answers with its picture.
+- It ends after two minutes, 4 GB of memory or 2 GB of files, and you can stop it at any time.
+
+It can read the language it is written in, the parts of macOS that every program needs, and the name of this Mac.
+
 ## Python
 
 Scripts use a Python on your Mac, version 3.9 or later. MacPoly finds the one from Apple and newer ones, such as Homebrew's. Pick one from the **Python** menu at the top of the window, or choose **Other…** for one in a virtual environment. **Automatic** prefers one you installed over Apple's.
