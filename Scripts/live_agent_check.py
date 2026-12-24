@@ -73,13 +73,17 @@ def cabin_at_sunset(agent, folder):
                               ("Door", [0.16, 0.06, 0.03], {}), ("Pine", [0.03, 0.09, 0.04], {}),
                               ("Lamplight", [1, 0.6, 0.25], {"emissive": [4, 1.9, 0.6]})]:
         agent.call("material_create", name=name, baseColor=color, roughness=0.8, **more)
-    agent.call("object_add_primitive", kind="cylinder", name="Clearing", radius=7, height=0.2, segments=96, translation=[0, -0.1, 0], material="Grass")
+    agent.call("object_add_primitive", kind="cylinder", name="Clearing", radius=30, height=0.2, segments=96, translation=[0, -0.1, 0], material="Grass")
     agent.call("object_add_light", kind="directional", name="Low Sun", intensity=3, color=[1, 0.62, 0.36], position=[-8, 3.5, 7])
     agent.call("session_say", text="Now the walls")
     box("Foundation", [4.4, 0.3, 3.4], [0, 0.15, 0], "Stone")
     box("Walls", [4, 2.2, 3], [0, 1.4, 0], "Logs")
     folder.action("building", "picture")
 
+    # Watching means that nothing the person clicks changes the project.
+    folder.action("poke1", "rename Walls Poked")
+    folder.action("poke2", "panel Walls Poked")
+    assert "Walls" in names(agent), "a hand edit went through while the agent was building"
     folder.action("stop", "pause")
     waiting = agent.call("session_wait", seconds=1)
     assert not waiting["mayBuild"], waiting

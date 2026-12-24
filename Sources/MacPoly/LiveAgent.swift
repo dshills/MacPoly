@@ -273,13 +273,18 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
             var last = Date.now, settled = 0
+            var seen: UUID?, bounds = BoundingBox3d.empty
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled, let self, self.follows, self.isQuiet, let editor else { return }
                 let now = Date.now, part = still ? 1 : 1 - exp(-now.timeIntervalSince(last) * 2.6)
                 last = now
-                guard let bounds = editor.currentPacket?.sceneBounds, bounds.isValid else { settled += 1; continue }
+                if let packet = editor.currentPacket, packet.packetIdentity != seen {
+                    seen = packet.packetIdentity
+                    bounds = .subject(of: packet.instances.filter(\.viewportVisible).map(\.worldBounds))
+                }
+                guard bounds.isValid else { settled += 1; continue }
                 var camera = editor.editorCamera
                 let goal = camera.watching(bounds, aspectRatio: editor.viewportAspectRatio)
                 let away = simd_distance(camera.target, goal.target) + abs(camera.distance - goal.distance)

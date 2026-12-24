@@ -134,6 +134,11 @@ enum InterfaceSnapshots {
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
                             editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
                         }
+                    case "panel":
+                        // The same edit through the door that the library, text and script windows use.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            _ = try? editor?.executeCommand(.renameObject(objectID: object.id, newName: words[2]))
+                        }
                     case "settings":
                         let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
                         let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
