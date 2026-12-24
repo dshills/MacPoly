@@ -133,6 +133,7 @@ public enum AutomationRegistry {
         // The palette of the project
         let swatches: [PaletteEdit.Color]?
         let looks: [PaletteEdit.Look]?
+        /// Also the ready look of the compositing.
         let look: String?
         let links: [PaletteEdit.Link]?
         let fills: [PaletteEdit.Fill]?
@@ -166,7 +167,7 @@ public enum AutomationRegistry {
         let materialIDs: [MaterialID]?
         let sceneID: SceneID?
         let viewLayerID: ViewLayerID?
-        let look, input: String?
+        let input: String?
         let distance, x, y: Double?
         let imageID: ImageID?
         let operation, target, channel, kind: String?

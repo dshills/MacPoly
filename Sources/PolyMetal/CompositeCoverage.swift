@@ -20,6 +20,7 @@ extension MetalPathTracer {
             // Slots of the tracer are the sorted materials, counted from 1.
             let slots = packet.materials.keys.sorted()
             var chosen = masks.map { _ in [UInt32: Bool]() }
+            let shown = masks.map { packet.materials(showing: $0.materials) }
             // Identities belong to the first sample of a run. Each run starts at another sample, which moves the ray inside the pixel.
             let plan = PathTraceTilePlan(width: width, height: height, tileSize: 512, cropX: area.x, cropY: area.y, cropWidth: area.width, cropHeight: area.height,
                                          sampleStart: sample, transparentBackground: true, memoryLimitBytes: 1 << 30)
@@ -31,7 +32,7 @@ extension MetalPathTracer {
                         let id = ids[i].x.bitPattern
                         guard id != 0 else { continue }
                         let hit = chosen[m][id] ?? {
-                            let hit = mask.objects.isEmpty ? Int(id) <= slots.count && mask.materials.contains(slots[Int(id) - 1])
+                            let hit = mask.objects.isEmpty ? Int(id) <= slots.count && shown[m].contains(slots[Int(id) - 1])
                                 : packet.objectID(forPickID: id).map(mask.objects.contains) ?? false
                             chosen[m][id] = hit
                             return hit
