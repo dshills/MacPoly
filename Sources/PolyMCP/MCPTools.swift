@@ -19,12 +19,16 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
+    private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
         self.renderEngine = renderEngine
+        volumes = .live
+        volumeJobs = VolumeBakeJobs(host: host, service: .live)
     }
 
     // MARK: - Tool Schemas (`tools/list`)
@@ -95,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4664,6 +4668,8 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_export": return try await handleGameAssetExport(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "scene_volume": return try await handleSceneVolume(arguments)
+            case "volume_bake": return try await handleVolumeBake(arguments)
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
@@ -10313,7 +10319,7 @@ internal struct MCPToolRegistry: Sendable {
         try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
     }
 
-    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+    func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
         let pose = try commandPose(snapshot)
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
         guard !packet.hasBlockingErrors else {

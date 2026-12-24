@@ -2023,6 +2023,138 @@ impl Fields for PhysicsSimulateTool<'_> {
     }
 }
 
+/// The settings of `Tools::scene_volume`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneVolumeTool<'a> {
+    /// Operation One of: add, update, remove, inspect.
+    pub action: &'a str,
+    /// Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+    pub anisotropy: Option<f64>,
+    /// How fast the hottest gas speeds up, meters per second squared.
+    pub buoyancy: Option<f64>,
+    /// Fuel burnt per second.
+    pub burn: Option<f64>,
+    /// Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+    pub cells: Option<i64>,
+    /// Linear red, green and blue from 0 to 1. The share of light that scatters on.
+    pub color: Option<Vector>,
+    /// Share of heat lost per second.
+    pub cooling: Option<f64>,
+    /// Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+    pub density: Option<f64>,
+    /// Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. One of: draft, normal, fine, finest.
+    pub detail: Option<&'a str>,
+    /// Fog: how the noise moves, meters per second.
+    pub drift: Option<Vector>,
+    /// Fog: share of the box over which it fades in from its sides, 0 to 1.
+    pub edge: Option<f64>,
+    /// Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub emitters: Option<&'a Json>,
+    /// Last baked frame. Default 119. At most 2000 frames.
+    pub end_frame: Option<i64>,
+    /// Share of smoke that disappears per second.
+    pub fade: Option<f64>,
+    /// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
+    pub falloff: Option<&'a str>,
+    /// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+    pub fit: Option<bool>,
+    /// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+    pub flame_detail: Option<f64>,
+    /// Brightness of flames. 0 is dark.
+    pub glow: Option<f64>,
+    /// Fog with height falloff: meters over which it thins to about a third.
+    pub height: Option<f64>,
+    /// update with size: sides that stay where they are, such as \[bottom\], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+    pub keep: Option<&'a [&'a str]>,
+    /// Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. One of: smoke, fire, fog.
+    pub kind: Option<&'a str>,
+    /// add: name of the new object. By default the kind, numbered when taken.
+    pub name: Option<&'a str>,
+    /// Fog: how much noise thins it, 0 to 1.
+    pub noise: Option<f64>,
+    /// Fog: size of its patches in meters.
+    pub noise_size: Option<f64>,
+    /// Volume object name or UUID. Required for update and remove.
+    pub object: Option<&'a str>,
+    /// Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub obstacles: Option<&'a Json>,
+    /// Sides of the box that gas leaves through.
+    pub open_sides: Option<&'a [&'a str]>,
+    /// Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+    pub position: Option<Vector>,
+    /// Another number gives other whirls or patches.
+    pub seed: Option<i64>,
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    pub size: Option<Vector>,
+    /// First baked frame. Default 0.
+    pub start_frame: Option<i64>,
+    /// Keeps small whirls alive, 0 to 10.
+    pub swirl: Option<f64>,
+    /// Color of the hottest flames in kelvin, 500 to 20000.
+    pub temperature: Option<f64>,
+    /// Strength of random pushes, meters per second squared.
+    pub turbulence: Option<f64>,
+    /// How fast smoke of density 1 pulls itself down, meters per second squared.
+    pub weight: Option<f64>,
+}
+impl Fields for SceneVolumeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("anisotropy", &self.anisotropy);
+        out.optional("buoyancy", &self.buoyancy);
+        out.optional("burn", &self.burn);
+        out.optional("cells", &self.cells);
+        out.optional("color", &self.color);
+        out.optional("cooling", &self.cooling);
+        out.optional("density", &self.density);
+        out.optional("detail", &self.detail);
+        out.optional("drift", &self.drift);
+        out.optional("edge", &self.edge);
+        out.optional("emitters", &self.emitters);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fade", &self.fade);
+        out.optional("falloff", &self.falloff);
+        out.optional("fit", &self.fit);
+        out.optional("flameDetail", &self.flame_detail);
+        out.optional("glow", &self.glow);
+        out.optional("height", &self.height);
+        out.optional("keep", &self.keep);
+        out.optional("kind", &self.kind);
+        out.optional("name", &self.name);
+        out.optional("noise", &self.noise);
+        out.optional("noiseSize", &self.noise_size);
+        out.optional("object", &self.object);
+        out.optional("obstacles", &self.obstacles);
+        out.optional("openSides", &self.open_sides);
+        out.optional("position", &self.position);
+        out.optional("seed", &self.seed);
+        out.optional("size", &self.size);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("swirl", &self.swirl);
+        out.optional("temperature", &self.temperature);
+        out.optional("turbulence", &self.turbulence);
+        out.optional("weight", &self.weight);
+    }
+}
+
+/// The settings of `Tools::volume_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeBakeTool<'a> {
+    /// Operation One of: run, cancel, clear, status.
+    pub action: &'a str,
+    /// Smoke or fire object, by name or UUID.
+    pub object: &'a str,
+    /// run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
+    pub wait: Option<bool>,
+}
+impl Fields for VolumeBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("wait", &self.wait);
+    }
+}
+
 /// The settings of `Tools::camera_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct CameraEditTool<'a> {
@@ -11384,6 +11516,16 @@ impl Tools<'_> {
     /// Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
     pub fn physics_simulate(&self, settings: PhysicsSimulateTool) -> Result<ToolReply> {
         self.0.tool("physics_simulate", &settings)
+    }
+
+    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+    pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
+        self.0.tool("scene_volume", &settings)
+    }
+
+    /// Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+    pub fn volume_bake(&self, settings: VolumeBakeTool) -> Result<ToolReply> {
+        self.0.tool("volume_bake", &settings)
     }
 
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
