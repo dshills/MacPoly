@@ -212,6 +212,8 @@ public final class DocumentEditorState {
     public var hasCustomOrientation: Bool { customBasis != nil }
     public var pivotMode: PivotMode = .median
     public var editorCamera: EditorCameraState
+    /// The camera that the shot view shows, while it follows the camera markers.
+    @ObservationIgnored private var followedShotCamera: ObjectID?
     public var viewportAspectRatio: Double = 16.0 / 9.0
     public var viewportSizePoints: CGSize = CGSize(width: 800, height: 600)
     public var viewportOnly: Bool = false
@@ -271,6 +273,8 @@ public final class DocumentEditorState {
     let curves = CurveDesk()
     let lattice = LatticeTool()
     let paint = PaintTool()
+    let keys = KeyEditSession()
+    @ObservationIgnored var keyStamp: KeyStamp?
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
@@ -299,9 +303,6 @@ public final class DocumentEditorState {
     public private(set) var isPlaying: Bool = false
     public private(set) var actualFPS: Double = 0.0
     public var autoKeyEnabled: Bool = false
-    public var selectedTrackID: TrackID?
-    public var selectedKeyIDs: Set<KeyID> = []
-    public var copiedKeyframes: [(target: TrackTarget, relativeTick: Int64, keyframe: Keyframe)] = []
     public var pendingTemporaryPoseWarning: String?
     public var isTextFieldFocused: Bool = false
 
@@ -611,7 +612,7 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && rig.isChangingPose && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -649,6 +650,7 @@ public final class DocumentEditorState {
             evalSnapshot.meshes[id] = visible
         }
 
+        followCameraCuts(in: evalSnapshot)
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
         let aspect = shot ? evalSnapshot.renderSettings.aspectRatio : viewportAspectRatio
@@ -657,7 +659,7 @@ public final class DocumentEditorState {
         let camObjectID: ObjectID?
         if shot {
             camOverride = nil
-            camObjectID = evalSnapshot.renderSettings.activeCameraID
+            camObjectID = nil // the shot camera of this frame
         } else if let sceneCamID = editorCamera.activeSceneCameraID,
            evalSnapshot.objects[sceneCamID]?.kind.cameraData != nil {
             camOverride = nil
@@ -1944,9 +1946,10 @@ public final class DocumentEditorState {
     public func toggleActiveSceneCameraView() {
         if editorCamera.activeSceneCameraID != nil {
             editorCamera.activeSceneCameraID = nil
-        } else if let activeCam = snapshot.renderSettings.activeCameraID,
+        } else if let activeCam = snapshot.shotCamera(clipID: activeClip?.id, frame: currentFrame),
                   snapshot.objects[activeCam]?.kind.cameraData != nil {
             editorCamera.activeSceneCameraID = activeCam
+            followedShotCamera = activeCam
         } else if let firstCam = snapshot.objectOrder.first(where: { snapshot.objects[$0]?.kind.cameraData != nil }) {
             editorCamera.activeSceneCameraID = firstCam
         } else {
@@ -1954,6 +1957,17 @@ public final class DocumentEditorState {
             return
         }
         reevaluateScene()
+    }
+
+    /// The shot view changes camera where the clip's markers do. A camera that was picked by itself stays.
+    private func followCameraCuts(in scene: DocumentSnapshot) {
+        guard let followed = followedShotCamera else { return }
+        guard editorCamera.activeSceneCameraID == followed else { followedShotCamera = nil; return }
+        let clip = activeClip?.id
+        guard !scene.cameraCuts(clipID: clip).isEmpty, let next = scene.shotCamera(clipID: clip, frame: currentFrame),
+              next != followed, scene.objects[next]?.kind.cameraData != nil else { return }
+        followedShotCamera = next
+        editorCamera.activeSceneCameraID = next
     }
 
     public func createCameraFromView() {

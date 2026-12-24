@@ -507,6 +507,7 @@ struct FBXExporter {
         if options.selection == nil, source.environment.preset != .transparent { lights.append("Environment") }
         lose(.lighting, "Lighting and environment omitted. GLB carries punctual lights.", lights)
         lose(.optics, "Cameras omitted.", cameras)
+        if options.frame == nil { report.losses += CameraCutLoss.items(source, clips: Array(source.clips.values), exporting: Set(order)) }
         lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
              (lossy["Materials"] ?? []).sorted())
         lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())

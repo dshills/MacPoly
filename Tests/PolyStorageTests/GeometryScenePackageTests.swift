@@ -99,5 +99,6 @@ final class GeometryScenePackageTests: XCTestCase {
         for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"], feature.rawValue) }
         XCTAssertEqual(allowed[PackageFeature.curveTools.rawValue], ["1.16", "1.16.0"])
         XCTAssertEqual(allowed[PackageFeature.physics.rawValue], ["1.15", "1.15.0", "1.16", "1.16.0"])
+        XCTAssertEqual(allowed[PackageFeature.animationEditing.rawValue], ["1.16", "1.16.0"])
     }
 }

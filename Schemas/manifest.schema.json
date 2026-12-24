@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "const": "curve-tools.v1" } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1", "curve-tools.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.16", "1.16.0"] } } }
     },
     {

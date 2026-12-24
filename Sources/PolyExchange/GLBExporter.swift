@@ -846,6 +846,7 @@ public enum GLBExporter {
                     affectedEntities: controlled.map(\.name)))
             }
         }
+        if options.currentPoseFrame == nil { losses.append(contentsOf: CameraCutLoss.items(snapshot, clips: sortedClips, exporting: includedIDs)) }
         for original in sortedClips {
             let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
             var clip: AnimationClip
