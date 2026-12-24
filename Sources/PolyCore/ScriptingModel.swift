@@ -201,7 +201,7 @@ enum ScriptingModel {
                                      "graph.get", "graph.mute", "graph.clear",
                                      "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "physics.refine", "rigs.list", "rig.get",
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
-                                     "rig.driveShape"]
+                                     "rig.driveShape", "character.add", "character.moves", "motion.check"]
 
     static var json: [String: Any] {
         ["concepts": concepts.map(\.json), "values": values, "byKind": byKind, "plain": plain.sorted()]
