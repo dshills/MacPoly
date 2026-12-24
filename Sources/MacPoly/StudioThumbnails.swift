@@ -89,7 +89,13 @@ final class StudioThumbnails {
             subject = .material(material, images: scene.images)
         } else if target.kind == .world {
             subject = .world(scene.environment, images: scene.images)
-        } else { subject = .scene { try AssetExtract(target, from: scene).snapshot } }
+        } else {
+            subject = .scene {
+                var shown = try AssetExtract(target, from: scene).snapshot
+                if target.kind == .pose, shown.objects.isEmpty { try shown.showBones() }
+                return shown
+            }
+        }
         guard let image = try await artist.draw(subject, side: 384) else { throw LibraryError("There is nothing to see.") }
         return try .assetPicture(image)
     }
@@ -267,5 +273,32 @@ struct StudioTile: View {
         .help(help.isEmpty ? title : help)
         .accessibilityLabel(title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+extension DocumentSnapshot {
+    /// Solid bones for the picture of an armature that no mesh wears yet.
+    mutating func showBones() throws {
+        guard let rig = skeletons.values.first else { return }
+        let worlds = SkinningEvaluator.evaluateSkeleton(rig).jointWorldMatrices
+        let material = MaterialResource(name: "Bones", baseColorFactor: SIMD4(0.86, 0.74, 0.55, 1), metallicFactor: 0, roughnessFactor: 0.45)
+        var points = [SIMD3<Double>](), corners = [UInt32]()
+        for bone in rig.joints {
+            guard let world = worlds[bone.id] else { continue }
+            let length = max(bone.boneLength, 0.01), width = length * 0.12, base = UInt32(points.count)
+            let shape: [SIMD3<Double>] = [.zero, SIMD3(width, length * 0.16, 0), SIMD3(0, length * 0.16, width), SIMD3(-width, length * 0.16, 0),
+                                         SIMD3(0, length * 0.16, -width), SIMD3(0, length, 0)]
+            points += shape.map { let p = world * SIMD4($0, 1); return SIMD3(p.x, p.y, p.z) }
+            for side in 0..<UInt32(4) {
+                let a = base + 1 + side, b = base + 1 + (side + 1) % 4
+                corners += [base, a, b, base + 5, b, a]
+            }
+        }
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 3, count: corners.count / 3), faceVertexIndices: corners).get().mesh
+        let object = SceneObject(name: "Bones", collectionID: rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+        meshes[mesh.meshID] = mesh
+        materials[material.id] = material
+        objects[object.id] = object
+        objectOrder.append(object.id)
     }
 }

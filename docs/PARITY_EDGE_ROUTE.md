@@ -10,7 +10,7 @@ The replacement edge inherits the seam, sharp and crease flags. The edit records
 
 ## Cut through a surface
 
-In Vertex Domain, select two endpoints per mesh and choose **Connect Vertex Path**. For three or more selected points, review the waypoint order before applying. Use the arrows to change that order. The initial order uses stable vertex IDs. The sheet displays mesh-local positions and checks the edit session and selection again on apply.
+Choose **Points**, select two endpoints per mesh and choose **Connect Vertex Path**. For three or more selected points, review the waypoint order before applying. Use the arrows to change that order. The initial order uses stable vertex IDs. The sheet displays mesh-local positions and checks the edit session and selection again on apply.
 
 A leg follows the unique forward section cut by the chord and the average of its endpoint normals. The cut follows existing edges or passes through intermediate vertices when possible. At a crossing it splits the edge once, keeps its flags on both children and interpolates the mask and both sides of each corner chart independently. Outgoing edges, face IDs, split-normal data and all UV and color layers remain attached to the corresponding pieces. The first child retains its face ID.
 

@@ -246,6 +246,6 @@ public enum StudioStageBuilder {
         cmds.append(.addObject(object: plan.heroCamera, mesh: nil, meshName: nil))
         cmds.append(.setActiveCamera(plan.heroCamera.id))
         cmds.append(.updateEnvironment(plan.environment))
-        return (.batch(commands: cmds, label: "Auto Studio Stage (\(style.rawValue))"), plan)
+        return (.batch(commands: cmds, label: "Set Up Photo Studio"), plan)
     }
 }

@@ -305,7 +305,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setReferencePictures: return "Edit Reference Pictures"
         case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
-        case .setShaderAOVs: return "Edit Shader Passes"
+        case .setShaderAOVs: return "Change Separate Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"
@@ -978,7 +978,7 @@ public enum DocumentReducer {
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
                         try requireMeshConversion(id, in: next)
                         if next.sculpts[id] != nil {
-                            throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                            throw PolyCoreError.invalidOperation(MultiresSculpt.keepsFaces)
                         }
                     }
                     guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
@@ -1600,7 +1600,7 @@ public enum DocumentReducer {
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
                         try requireMeshConversion(id, in: next)
                         if next.sculpts[id] != nil {
-                            throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                            throw PolyCoreError.invalidOperation(MultiresSculpt.keepsFaces)
                         }
                     }
                     guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }

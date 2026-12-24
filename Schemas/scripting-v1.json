@@ -24,6 +24,16 @@
       "name" : "pack",
       "required" : false,
       "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
+      "required" : false,
+      "type" : "flag"
     }
   ],
   "cameraSettings" : [
@@ -105,6 +115,16 @@
     },
     {
       "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
       "required" : false,
       "type" : "flag"
     }
@@ -5670,9 +5690,14 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."
     },
     {
       "changes" : true,
@@ -5742,6 +5767,11 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."

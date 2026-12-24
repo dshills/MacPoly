@@ -23,8 +23,7 @@ struct LibraryBrowserView: View {
     }
 
     private var matches: [LibraryCatalogEntry] {
-        entries.filter { query.isEmpty || ([$0.name,$0.url.lastPathComponent] + $0.tags)
-            .joined(separator:" ").localizedCaseInsensitiveContains(query) }
+        entries.filter { ([$0.name,$0.url.lastPathComponent] + $0.tags).joined(separator:" ").hasWords(of: query) }
     }
 
     var body: some View {
