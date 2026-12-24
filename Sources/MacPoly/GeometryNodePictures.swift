@@ -66,6 +66,38 @@ extension InterfacePicture {
         }
     }
 
+    /// Six buildings from the same ready graph, each with other values on its sliders.
+    static let street: [InterfacePicture] = [false, true].map { light in
+        InterfacePicture("building-street" + (light ? "-light" : ""), size: NSSize(width: 1728, height: 1080), appearance: light ? .light : .dark, settle: 4000) { controller in
+            let state = controller.macPolyDocument.editorState
+            let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+            _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false))
+            func color(_ r: Double, _ g: Double, _ b: Double) -> NodeValue { .color(SIMD4(r, g, b, 1)) }
+            let homes: [(Double, Double, [String: NodeValue])] = [
+                (12, 8, ["floors": .int(5), "seed": .int(4)]),
+                (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0)]),
+                (14, 9, ["floors": .int(6), "front": .int(6), "seed": .int(12), "wallColor": color(0.62, 0.36, 0.09), "balconies": .float(0.6)]),
+                (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2)]),
+                (11, 8, ["floors": .int(7), "front": .int(4), "seed": .int(33), "wallColor": color(0.36, 0.07, 0.06), "lights": .float(0.6)]),
+                (10, 8, ["floors": .int(4), "front": .int(4), "seed": .int(41), "wallColor": color(0.42, 0.42, 0.40), "simple": .bool(true)])
+            ]
+            var x = -40.0
+            for (width, depth, values) in homes {
+                guard let made = try? state.snapshot.addingBuilding(at: [x + width / 2, 0, -depth / 2],
+                                                                    values: values.merging(["width": .float(width), "depth": .float(depth)]) { $1 }) else { continue }
+                _ = state.commit(made.command)
+                x += width + 3
+            }
+            state.shadingMode = .materialPreview
+            _ = state.commit(.selectObjects(ids: []))
+            state.editorCamera.yaw = 0.42
+            state.editorCamera.pitch = 0.3
+            state.frameVisibleScene()
+            state.editorCamera.distance *= 0.8
+            state.reevaluateScene()
+        }
+    }
+
     /// The choice of parts on a group, on its card and in its list.
     static let parts: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         [alone("parts-card", NSSize(width: 250, height: 330), light: false || light, starter: .building) { state, object in

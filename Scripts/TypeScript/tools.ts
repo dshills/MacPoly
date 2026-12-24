@@ -182,7 +182,7 @@ export interface BuildingAddTool {
   readonly floors?: number;
   /** Windows in a row on the front and back. By default 5. */
   readonly front?: number;
-  /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1]. */
+  /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
   readonly groundColor?: readonly [number, number, number, number];
   /** Height of one floor in meters. By default 3.2. */
   readonly height?: number;
@@ -202,9 +202,9 @@ export interface BuildingAddTool {
   readonly side?: number;
   /** True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
   readonly simple?: boolean;
-  /** Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1]. */
+  /** Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1]. */
   readonly trimColor?: readonly [number, number, number, number];
-  /** Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1]. */
+  /** Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1]. */
   readonly wallColor?: readonly [number, number, number, number];
   /** Width of the front in meters. By default 12. */
   readonly width?: number;

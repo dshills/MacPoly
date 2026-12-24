@@ -290,7 +290,7 @@ type BuildingAddTool struct {
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
-	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1].
+	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
@@ -310,9 +310,9 @@ type BuildingAddTool struct {
 	Side *int `json:"side,omitempty"`
 	// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
 	Simple *bool `json:"simple,omitempty"`
-	// Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1].
+	// Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].
 	TrimColor *[4]float64 `json:"trimColor,omitempty"`
-	// Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1].
+	// Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].
 	WallColor *[4]float64 `json:"wallColor,omitempty"`
 	// Width of the front in meters. By default 12.
 	Width *float64 `json:"width,omitempty"`

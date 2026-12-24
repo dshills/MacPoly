@@ -273,7 +273,7 @@ typedef struct {
     mp_number depth; /* Depth in meters. By default 8. */
     mp_integer floors; /* Number of floors. By default 5. */
     mp_integer front; /* Windows in a row on the front and back. By default 5. */
-    mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1]. */
+    mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
     mp_number height; /* Height of one floor in meters. By default 3.2. */
     mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
     const char *name; /* Name of the new object. By default Building. */
@@ -283,8 +283,8 @@ typedef struct {
     mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
     mp_integer side; /* Windows in a row on each side. By default 3. */
     mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
-    mp_doubles trim_color; /* Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1]. */
-    mp_doubles wall_color; /* Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1]. */
+    mp_doubles trim_color; /* Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1]. */
+    mp_doubles wall_color; /* Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1]. */
     mp_number width; /* Width of the front in meters. By default 12. */
     mp_number window_height; /* Height of a window in meters. By default 1.7. */
     mp_number window_width; /* Width of a window in meters. By default 1.2. */
