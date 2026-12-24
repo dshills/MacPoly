@@ -124,7 +124,8 @@ struct InspectorTransformFields {
     func commit(to editor: DocumentEditorState) throws -> Bool {
         guard editor.activeObject?.id == objectID, editor.snapshot.revision == revision,
               editor.snapshot.displayUnit == unit, let transform = try editedTransform() else { return false }
-        return editor.commit(.setTransform(objectID: objectID, transform: transform))
+        guard editor.autoKeyEnabled else { return editor.commit(.setTransform(objectID: objectID, transform: transform)) }
+        return editor.commit(try editor.moveCommand([objectID: transform], label: "Transform Object"))
     }
 }
 
@@ -332,6 +333,8 @@ public struct InspectorView: View {
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled && !editorState.isPlaying ? editorState.currentFrame : nil) { _, _ in syncTransformFields() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
@@ -791,7 +794,9 @@ public struct InspectorView: View {
             return
         }
         do {
-            transformFields = try InspectorTransformFields(snapshot: editorState.snapshot, object: object,
+            // While recording, the fields show the pose at the playhead, because an edit keys all of it.
+            let scene = editorState.autoKeyEnabled && !editorState.hasActivePreview ? editorState.sceneToMove : editorState.snapshot
+            transformFields = try InspectorTransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
                                                            world: useWorldTransformFields)
             transformIssue = nil
         } catch TransformError.unrepresentableShear {
@@ -818,12 +823,10 @@ public struct InspectorView: View {
         }
 
         // ANIM-02: if object has transform animation tracks and Auto Key is OFF, notify user to insert key or revert
-        if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
-            if editorState.autoKeyEnabled {
-                editorState.insertKeyframeForActiveSelection()
-            } else {
-                editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
-            }
+        if editorState.autoKeyEnabled {
+            editorState.pendingTemporaryPoseWarning = nil // the move has its keys
+        } else if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
+            editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
         }
     }
 

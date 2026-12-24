@@ -229,6 +229,10 @@ public final class DocumentEditorState {
 
     // Gizmo drag preview capture
     private var gizmoBaseTransforms: [ObjectID: Transform] = [:]
+    /// Where the objects of the current move started.
+    @ObservationIgnored private var moveStart: DocumentSnapshot?
+    /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
+    @ObservationIgnored private let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
@@ -1596,8 +1600,9 @@ public final class DocumentEditorState {
                 }
             }
             var captured: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = history.committedSnapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     captured[oid] = obj.transform
                 }
             }
@@ -1605,6 +1610,7 @@ public final class DocumentEditorState {
             guard case .success = history.beginPreview(label: label) else { return false }
 
             gizmoBaseTransforms = captured
+            moveStart = start
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
@@ -1661,7 +1667,7 @@ public final class DocumentEditorState {
         let label = gizmoActionLabel(for: session.tool)
 
         if selection.mode == .object {
-            let baseSnap = history.committedSnapshot
+            let baseSnap = moveStart ?? history.committedSnapshot
             var updated: [ObjectID: Transform] = [:]
 
             for (oid, baseT) in gizmoBaseTransforms {
@@ -1779,13 +1785,10 @@ public final class DocumentEditorState {
         }
 
         if committed && !transformedObjectIDs.isEmpty {
-            let hasKeyed = transformedObjectIDs.contains { snapshot.hasTransformAnimationTracks(for: $0) }
-            if hasKeyed {
-                if autoKeyEnabled {
-                    insertKeyframeForActiveSelection()
-                } else {
-                    pendingTemporaryPoseWarning = "Transformed keyed object(s) with Auto Key OFF. Press K to keyframe."
-                }
+            if autoKeyEnabled {
+                pendingTemporaryPoseWarning = nil // the move has its keys
+            } else if transformedObjectIDs.contains(where: { snapshot.hasTransformAnimationTracks(for: $0) }) {
+                pendingTemporaryPoseWarning = "Transformed keyed object(s) with Auto Key OFF. Press K to keyframe."
             }
         }
         return committed
@@ -1808,6 +1811,7 @@ public final class DocumentEditorState {
         activeGizmoReadout = nil
         activeSnapMarker = nil
         gizmoBaseTransforms = [:]
+        moveStart = nil
     }
 
     private func gizmoActionLabel(for tool: GizmoToolKind) -> String {
@@ -1957,6 +1961,7 @@ public final class DocumentEditorState {
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
 
     private func resetEditInput() {
+        moveStart = nil
         bevelInput = ""
         editPreviewError = nil
         snapScene = nil
@@ -1966,11 +1971,11 @@ public final class DocumentEditorState {
 
     private func previewObjectTransforms(_ transforms: [ObjectID: Transform], label: String) {
         guard !transforms.isEmpty else { return }
-        switch history.updatePreview(command: .transformObjects(transforms: transforms, label: label)) {
-        case .success:
+        do {
+            _ = try history.updatePreview(command: moveCommand(transforms, label: label)).get()
             editPreviewError = nil
             statusBannerMessage = nil
-        case .failure(let error):
+        } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
         }
@@ -2092,13 +2097,15 @@ public final class DocumentEditorState {
                 }
             }
             var baseTransforms: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = snapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     baseTransforms[oid] = obj.transform
                 }
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
             guard case .success = history.beginPreview(label: kind.rawValue) else { return }
+            moveStart = start
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
                 kind: kind,
@@ -2274,7 +2281,7 @@ public final class DocumentEditorState {
 
         if selection.mode == .object {
             var updated: [ObjectID: Transform] = [:]
-            let baseSnap = history.committedSnapshot
+            let baseSnap = moveStart ?? history.committedSnapshot
             for (oid, baseT) in baseTransforms {
                 var t = baseT
                 switch kind {
@@ -4026,34 +4033,37 @@ public final class DocumentEditorState {
             reportTransientError("Select an object to insert a keyframe.")
             return
         }
-        let clip: AnimationClip
-        if let existing = activeClip {
-            clip = existing
-        } else {
-            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-            guard commit(.createClip(clip: newClip)) else { return }
-            clip = newClip
+        let pose = currentPacket?.evaluatedPose
+        var transforms: [ObjectID: Transform] = [:]
+        for id in selection.selectedObjectIDs {
+            if let object = snapshot.objects[id] { transforms[id] = pose?.objectTransforms[id] ?? object.transform }
         }
-
-        let tick = clip.tick(atFrame: currentFrame)
-        let tweak = clip.action?.tweakStripID == nil ? nil : clip.actionSamples(at: tick).first
-        if clip.action?.tweakStripID != nil && tweak == nil {
-            reportTransientError("Move the playhead inside the strip before editing its source.")
+        do {
+            let keys = try snapshot.keyCommands(transforms, frame: currentFrame, newClip: firstClip)
+            guard !keys.isEmpty, commit(.batch(commands: keys, label: "Insert Keyframe")) else { return }
+        } catch {
+            reportTransientError(error.localizedDescription)
             return
         }
-        let keyClip = tweak?.clipID ?? clip.id
-        let keyTick = tweak?.tick ?? tick
-        for oid in selection.selectedObjectIDs {
-            if let slot = tweak?.slot, slot.target != oid { continue }
-            let targetID = tweak?.slot?.source ?? oid
-            guard let obj = snapshot.objects[oid] else { continue }
-            let pose = currentPacket?.evaluatedPose
-            let t = pose?.objectTransforms[oid] ?? obj.transform
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectTranslation(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.translation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectRotation(targetID), keyframe: Keyframe(tick: keyTick, value: .quat(t.rotation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectScale(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.scale), interpolation: .linear), replaceExisting: true))
-        }
         pendingTemporaryPoseWarning = nil
+    }
+
+    // MARK: - Recording
+
+    /// The scene that a move starts from. While recording, that is the pose at the playhead, because it is what the canvas
+    /// shows and what the new keys have to continue.
+    var sceneToMove: DocumentSnapshot {
+        var scene = history.committedSnapshot
+        guard autoKeyEnabled, let clip = scene.playingClip else { return scene }
+        let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: currentFrame).pose
+        for (id, transform) in pose.objectTransforms where scene.objects[id]?.transform != transform { scene.objects[id]?.transform = transform }
+        return scene
+    }
+
+    /// Moves objects, and keys them at the playhead while recording. Both are one step.
+    func moveCommand(_ transforms: [ObjectID: Transform], label: String) throws -> DocumentCommand {
+        guard autoKeyEnabled else { return .transformObjects(transforms: transforms, label: label) }
+        return try history.committedSnapshot.recordedMove(transforms, label: label, frame: currentFrame, newClip: firstClip)
     }
 
     // MARK: - Command Dispatch (Command Palette & Shortcuts, UI-02)
