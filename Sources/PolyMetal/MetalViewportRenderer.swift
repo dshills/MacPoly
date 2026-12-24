@@ -119,13 +119,35 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var physicsRenderer: PhysicsOverlayRenderer?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
-        if tracer == nil, !tracerUnavailable, let device, let resourceCache {
-            tracer = MetalPathTracer.isSupported(device: device)
-                ? try? MetalPathTracer(device: device, resourceCache: resourceCache) : nil
-            tracerUnavailable = tracer == nil
+        if tracer == nil, !tracerUnavailable, traceRetry.mayTrace(at: CACurrentMediaTime()), let device, let resourceCache {
+            do {
+                tracer = try MetalPathTracer(device: device, resourceCache: resourceCache, library: nil, recovery: nil,
+                                             simulatedFailure: simulatedTraceFailure)
+            } catch let failure as TraceBatchFailure where failure.isReset {
+                traceLater(after: failure)
+            } catch { tracerUnavailable = true }
         }
         return tracer
     }
+
+    /// Asks for one more frame after a pause. The main thread goes on meanwhile.
+    private func traceLater(after error: any Error) {
+        let reset = (error as? TraceBatchFailure)?.isReset == true
+        guard let pause = traceRetry.lost(at: CACurrentMediaTime(), reset: reset) else {
+            Self.log.error("The live view stopped tracing after \(self.traceRetry.losses) losses: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        Self.log.warning("The live view traces again in \(pause) s: \(error.localizedDescription, privacy: .public)")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(pause))
+            self?.requestRedraw()
+        }
+    }
+
+    private static let log = Logger(subsystem: "com.macpoly", category: "Render")
+    private(set) var traceRetry = LiveTraceRetry()
+    /// Tests fail finished command buffers of the tracer here.
+    var simulatedTraceFailure: ((any MTLCommandBuffer) -> NSError?)?
     private var tracer: MetalPathTracer?
     private var tracerUnavailable = false
     private(set) var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
@@ -233,6 +255,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 sceneEncoder?.discardOverlays()
                 resourceCache?.clearAll()
             }
+            traceRetry.sceneChanged()
             // A fresh evaluator can reuse a serial and camera with different geometry.
             pathTraceViewportState.invalidateScene()
             pathTraceSampleCount = 0
@@ -258,6 +281,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var shadingMode: ShadingMode = .solid {
         didSet {
             if shadingMode != oldValue {
+                traceRetry = LiveTraceRetry()
                 invalidateRenderMode()
                 pathTraceViewportState.resetAccumulation()
                 pathTraceSampleCount = 0
@@ -352,6 +376,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.sceneEncoder = encoder
             self.tracer = nil
             self.tracerUnavailable = false
+            self.traceRetry = LiveTraceRetry()
             self.isDeviceAvailable = true
             self.deviceFailureMessage = nil
             if let view = attachedView {
@@ -596,6 +621,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let usePathTracing = (shadingMode == .pathTraced) && drawing?.paintMaps == nil &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
+            traceRetry.mayTrace(at: CACurrentMediaTime()) &&
             (pathTracer != nil)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
@@ -616,16 +642,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         var resolvedLinearSource: any MTLTexture = hdrTex
         var shadowUpdate: ShadowScene?
 
-        if usePathTracing, let tracer = pathTracer,
-           let ptResult = try? tracer.encodeProgressiveViewportStep(
-               commandBuffer: cmdBuf,
-               state: pathTraceViewportState,
-               packet: packet,
-               width: drawableW,
-               height: drawableH,
-               depthTarget: depthTex,
-               forRender: isShotPreview
-           ) {
+        var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
+        if usePathTracing, let tracer = pathTracer {
+            do {
+                traced = try tracer.encodeProgressiveViewportStep(
+                    commandBuffer: cmdBuf,
+                    state: pathTraceViewportState,
+                    packet: packet,
+                    width: drawableW,
+                    height: drawableH,
+                    depthTarget: depthTex,
+                    forRender: isShotPreview
+                )
+            } catch { traceLater(after: error) }
+        }
+        if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
             pathTraceSampleCount = ptResult.sampleCount
             metrics.drawCalls = 1
@@ -691,7 +722,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
-        let useFXAA = !usePathTracing &&
+        let useFXAA = traced == nil &&
             diagnosticMode == .none &&
             (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
             packet.environment.postProcess.fxaaEnabled &&
@@ -789,7 +820,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         )
 
         // Continue progressive viewport accumulation while refining below target SPP
-        if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
+        if traced != nil && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
             Task { @MainActor [weak self] in
                 guard let self, self.shadingMode == .pathTraced else { return }
                 self.requestRedraw()
