@@ -62,6 +62,7 @@ public struct RenderCompareSheetView: View {
     @State private var angleTiles: [AngleTile] = []
 
     @State private var errorMessage: String? = nil
+    @State private var resetNotice = GraphicsResetNotice()
     @State private var statusBanner: String? = nil
 
     private let compareWidth: Int = 1080
@@ -160,7 +161,11 @@ public struct RenderCompareSheetView: View {
                             .foregroundStyle(.orange)
                         Text(err)
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: 460)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(20)
                     .studioGlassPanel(cornerRadius: 14)
@@ -173,6 +178,7 @@ public struct RenderCompareSheetView: View {
                         Text(renderingStatusText)
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.white)
+                        GraphicsResetLine(notice: resetNotice).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 16)
@@ -180,6 +186,7 @@ public struct RenderCompareSheetView: View {
                 }
             }
             .frame(minHeight: 480)
+            .environment(\.colorScheme, .dark) // The canvas is black in every look.
 
             Divider()
 
@@ -495,7 +502,7 @@ public struct RenderCompareSheetView: View {
 
         Task {
             do {
-                let result = try await Task.detached(priority: .userInitiated) {
+                let result = try await resetNotice.rendering {
                     var rastSettings = envRender
                     rastSettings.width = w
                     rastSettings.height = h
@@ -510,7 +517,7 @@ public struct RenderCompareSheetView: View {
                         settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
                     )
                     return (rastOut, ptOut)
-                }.value
+                }
                 await MainActor.run {
                     rasterImage = NSImage(data: result.0.pngData)
                     pathTracedImage = NSImage(data: result.1.pngData)
@@ -544,7 +551,7 @@ public struct RenderCompareSheetView: View {
 
         Task {
             do {
-                let rawTiles = try await Task.detached(priority: .userInitiated) {
+                let rawTiles = try await resetNotice.rendering {
                     let tracer = try MetalPathTracer()
                     let eval = SceneEvaluator()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
@@ -558,7 +565,7 @@ public struct RenderCompareSheetView: View {
                         outList.append((title, sub, look, out.pngData, out.rgba8SRGBBytes, out.renderTimeMilliseconds))
                     }
                     return outList
-                }.value
+                }
 
                 await MainActor.run {
                     lookboardTiles = rawTiles.compactMap { item in
@@ -610,7 +617,7 @@ public struct RenderCompareSheetView: View {
 
         Task {
             do {
-                let rawTiles = try await Task.detached(priority: .userInitiated) {
+                let rawTiles = try await resetNotice.rendering {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
@@ -625,7 +632,7 @@ public struct RenderCompareSheetView: View {
                         outList.append((title, yawDelta * 180.0 / .pi, pitch * 180.0 / .pi, out.pngData, out.rgba8SRGBBytes, out.renderTimeMilliseconds, camPos, target))
                     }
                     return outList
-                }.value
+                }
 
                 await MainActor.run {
                     angleTiles = rawTiles.compactMap { item in

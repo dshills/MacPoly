@@ -4518,7 +4518,14 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Dispatch
 
+    /// Every picture a tool makes says when the graphics chip was reset meanwhile, whatever the tool.
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
+        let count = GraphicsResetCount()
+        let result = await GraphicsResetReport.listening({ count.hear($0) }) { await runTool(name: name, arguments: arguments) }
+        return count.summary(of: "this").map { result.adding(note: $0) } ?? result
+    }
+
+    private func runTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
             try Self.checkSettings(of: name, in: arguments)
             switch name {

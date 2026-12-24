@@ -25,6 +25,8 @@ public struct CompositorStudioSheetView: View {
     @State private var pipeline: CompositorPipeline = .studioDefault
     @State private var renderSPP: Int = 32
     @State private var isRendering: Bool = false
+    @State private var renderFailure: String?
+    @State private var resetNotice = GraphicsResetNotice()
     @State private var statusMessage: String = "Click Render Passes to capture Beauty + Albedo + Normal + Depth AOVs."
     @State private var renderMs: Double = 0
     @State private var compositeMs: Double = 0
@@ -124,6 +126,21 @@ public struct CompositorStudioSheetView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    if resetNotice.isShown || renderFailure != nil {
+                        Group {
+                            // Beside a picture that is already there, or it would never be seen.
+                            if let renderFailure {
+                                Label(renderFailure, systemImage: "exclamationmark.triangle").font(.system(size: 11.5))
+                                    .foregroundStyle(.primary)
+                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 460)
+                            } else { GraphicsResetLine(notice: resetNotice) }
+                        }
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .padding(12)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 10) {
                         Text(selectedChannel.rawValue)
@@ -144,6 +161,7 @@ public struct CompositorStudioSheetView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                     .padding(12)
                 }
+                .environment(\.colorScheme, .dark) // The canvas is black in every look.
 
                 Divider()
 
@@ -342,11 +360,12 @@ public struct CompositorStudioSheetView: View {
     private func renderAllPasses() async {
         guard !isRendering else { return }
         isRendering = true
+        renderFailure = nil
         let snap = editorState.snapshot
         let frame = editorState.currentFrame
         let spp = renderSPP
         do {
-            let out: PathTraceOutput = try await Task.detached(priority: .userInitiated) {
+            let out: PathTraceOutput = try await resetNotice.rendering {
                 let eval = SceneEvaluator()
                 let packet = eval.evaluate(snapshot: snap, frame: frame, quality: .full)
                 let tracer = try MetalPathTracer()
@@ -356,7 +375,7 @@ public struct CompositorStudioSheetView: View {
                     height: 450,
                     settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true, enableAOVExport: true)
                 )
-            }.value
+            }
             beautyPNG = out.pngData
             beautyImage = NSImage(data: out.pngData)
             albedoPNG = out.aovs?.albedoPNG
@@ -368,8 +387,10 @@ public struct CompositorStudioSheetView: View {
             renderMs = out.renderTimeMilliseconds
             statusMessage = "Captured Beauty + Albedo + Normal + Depth AOVs."
             recomposite()
+        } catch is CancellationError {
+            // Nobody waits for this picture any more.
         } catch {
-            statusMessage = error.localizedDescription
+            renderFailure = error.localizedDescription
         }
         isRendering = false
     }

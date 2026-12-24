@@ -187,7 +187,9 @@ public final class DocumentEditorState {
     public var isTurntableActive: Bool = false
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
-    public var shadingMode: ShadingMode = .solid
+    public var shadingMode: ShadingMode = .solid {
+        didSet { if shadingMode == .pathTraced, oldValue == .pathTraced, tracingStopped { onRetryTracing?() } }
+    }
     @ObservationIgnored var viewSwitch = ViewSwitch()
     /// Whether the scene stood on the stage when it was last shown. Nil before the first time.
     @ObservationIgnored var stoodOnStage: Bool?
@@ -207,11 +209,18 @@ public final class DocumentEditorState {
     public var pathTraceSampleCount: Int = 0
     /// The view shows its normal picture because ray tracing failed again and again.
     public var tracingStopped = false
+    /// It stopped because the graphics chip was reset again and again.
+    var tracingStoppedByResets = false
+    let tracingReset = GraphicsResetNotice(GraphicsResetNotice.liveView, isLive: true)
     // Keep the export default independent of the automatic preview choice.
     private(set) var chosenRenderEngine: RenderEngineKind?
     public var renderEngine: RenderEngineKind {
         get { chosenRenderEngine ?? .raster }
-        set { chosenRenderEngine = newValue }
+        set {
+            let isAgain = chosenRenderEngine == newValue
+            chosenRenderEngine = newValue
+            if isAgain, newValue == .pathTracer, tracingStopped { onRetryTracing?() }
+        }
     }
     var hasTransientRenderChanges: Bool {
         hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
