@@ -72,7 +72,7 @@ final class StageRenderer {
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
-    func prepare(_ stage: ViewStage, packet: RenderPacket,
+    func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0,
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
         guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = StageLight.values(stage.look, dark: stage.isDark)
@@ -85,27 +85,31 @@ final class StageRenderer {
         // The shadow of a tall object leaves the scene's own bounds, but its caster never does.
         setup.frame.lightViewProjMatrix = SceneRenderEncoder.computeDirectionalShadowMatrix(
             lightDirection: SIMD3<Double>(travel), sceneBounds: bounds, cameraPositionWorld: eye)
-        setup.frame.shadowParams.x = 1
+        // 2 and more asks for edges that soften with distance. The rest turns their pattern.
+        setup.frame.shadowParams.x = 2 + turn
         setup.hasShadowLight = true
         setup.lights = [LightUniform(direction: travel, color: light.keyColor, intensity: light.keyIntensity, castsShadows: true)]
         setup.frame.lightCount = 1
         while setup.lights.count < ShaderConstants.maxLights { setup.lights.append(LightUniform()) }
-        setup.frame.hdriParams = SIMD4(0, 0, 0, light.ambient)
-
+        
         // Same size as in `computeDirectionalShadowMatrix`.
         let radius = bounds.isValid ? max(bounds.diagonal * 0.55, 2.5) : 5
+        let softness = light.shadowSoftness / Float(radius * 2.4), depthRange = Float(radius * 5 + 1.9)
+        setup.frame.hdriParams = SIMD4(0, softness * depthRange, 0, light.ambient)
         func wrapped(_ value: Double) -> Float { Float(value - (value / 10).rounded(.down) * 10) }
         let grid = light.ground * (stage.isDark ? 2.4 : 0.45)
+        var unshift = matrix_identity_float4x4
+        unshift.columns.3 = SIMD4(-setup.frame.viewportParams.z, -setup.frame.viewportParams.w, 0, 1)
         return StageFrame(
             light: light, finish: .palette(stage.look), panorama: panorama, pipeline: pipeline, depthSampler: depthSampler,
             uniforms: StageUniforms(
-                invViewProj: setup.frame.invViewProjMatrix, lightViewProj: setup.frame.lightViewProjMatrix,
+                invViewProj: setup.frame.invViewProjMatrix * unshift, lightViewProj: setup.frame.lightViewProjMatrix,
                 zenith: SIMD4(light.zenith, light.pool), horizon: SIMD4(light.horizon, light.sheen),
-                glow: SIMD4(light.glow, light.shadowSoftness / Float(radius * 2.4)),
+                glow: SIMD4(light.glow, softness),
                 ground: SIMD4(light.ground, Float(floor - eye.y)), toKey: SIMD4(light.toKey, 1),
                 shadowTint: SIMD4(light.shadowTint, stage.grid),
                 center: SIMD4(SIMD3<Float>(center - eye), Float(max(bounds.isValid ? bounds.diagonal * 0.5 : 2, 1))),
-                cameraWorld: SIMD4(wrapped(eye.x), 0, wrapped(eye.z), Float(radius * 5 + 1.9)),
+                cameraWorld: SIMD4(wrapped(eye.x), turn, wrapped(eye.z), depthRange),
                 gridColor: SIMD4(grid, 1 / Float(ShaderConstants.shadowMapSize))))
     }
 

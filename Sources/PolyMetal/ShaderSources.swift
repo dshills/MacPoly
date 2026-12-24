@@ -434,7 +434,24 @@ inline float sampleShadowPCF(
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
 
+    // Only the working stage asks for this: the edge gets softer the farther the caster is.
+    if (frame.shadowParams.x > 1.5f) {
+        constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
+        float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
+        float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
+        for (int k = 0; k < 12; ++k) {
+            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+            float depth = shadowMap.sample(plain, uv + float2(cos(a), sin(a)) * (r * search));
+            if (depth < compareDepth - tanSlope * r * search * 0.5f) { blockers += depth; found += 1.0f; }
+        }
+        if (found < 0.5f) { return 1.0f; }
+        filterRadius = clamp(max(compareDepth - blockers / found, 0.0f) * softness, filterRadius, search);
+        // A wide filter on a slanted face would find the face itself.
+        compareDepth -= tanSlope * filterRadius * 0.35f;
+    }
+
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
+    if (frame.shadowParams.x > 1.5f) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
@@ -3475,7 +3492,7 @@ kernel void post_ssao_kernel(
     float viewDist = max(abs(centerPos.z), 0.1f);
     float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
 
-    float rotAngle = postHash21(gid) * 2.0f * kPI;
+    float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
     const uint kSamples = 12u;
     const float kGoldenAngle = 2.39996323f;

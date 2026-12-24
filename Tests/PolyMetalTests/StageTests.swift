@@ -74,6 +74,22 @@ final class StageTests: XCTestCase {
         XCTAssertTrue(Set(StageLook.gallery.starterMaterials().map(\.id)).isDisjoint(with: StageLook.gallery.starterMaterials().map(\.id)))
     }
 
+    @MainActor
+    private func pixels(of target: any MTLTexture, _ renderer: MetalViewportRenderer) throws -> [UInt8] {
+        let device = target.device
+        let queue = try XCTUnwrap(renderer.commandQueue), row = (target.width * 4 + 255) / 256 * 256
+        let buffer = try XCTUnwrap(device.makeBuffer(length: row * target.height, options: .storageModeShared))
+        let commands = try XCTUnwrap(queue.makeCommandBuffer()), copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1), to: buffer, destinationOffset: 0,
+                  destinationBytesPerRow: row, destinationBytesPerImage: row * target.height)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
+        return (0..<target.height).flatMap { y in (0..<target.width * 4).map { bytes[y * row + $0] } }
+    }
+
     /// Draws a canvas of the default scene and returns its pixels.
     @MainActor
     private func draw(_ stage: ViewStage?, selected: Bool = false) throws -> [UInt8] {
@@ -92,17 +108,96 @@ final class StageTests: XCTestCase {
         view.draw()
         XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 1)
         XCTAssertEqual(renderer.diagnostics().cacheStats.uploadFailures, 0)
-        let queue = try XCTUnwrap(renderer.commandQueue), row = (target.width * 4 + 255) / 256 * 256
-        let buffer = try XCTUnwrap(device.makeBuffer(length: row * target.height, options: .storageModeShared))
-        let commands = try XCTUnwrap(queue.makeCommandBuffer()), copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
-        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1), to: buffer, destinationOffset: 0,
-                  destinationBytesPerRow: row, destinationBytesPerImage: row * target.height)
-        copy.endEncoding()
+        return try pixels(of: target, renderer)
+    }
+
+    @MainActor
+    func testRefinementLooksAllOverThePixelAndEndsInItsMiddle() {
+        let shifts = (0..<StageRefiner.frames).map(StageRefiner.shift)
+        XCTAssertEqual(shifts.first, .zero)
+        XCTAssertEqual(shifts.last, .zero)
+        XCTAssertTrue(shifts.allSatisfy { abs($0.x) <= 0.5 && abs($0.y) <= 0.5 })
+        XCTAssertLessThan(simd_length(shifts.reduce(.zero, +)) / Float(shifts.count), 0.05, "The picture does not drift")
+    }
+
+    /// Draws one scene again and again, as a view that stands still does.
+    @MainActor
+    func testStillViewSettlesAndThenStaysTheSame() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+        renderer.currentPacket = packet()
+        func settle(_ frames: Int) throws -> [UInt8] {
+            var last: (any MTLTexture)?
+            for _ in 0..<frames {
+                last = view.currentDrawable?.texture
+                view.draw()
+                try wait(for: renderer)
+            }
+            return try pixels(of: XCTUnwrap(last), renderer)
+        }
+        let first = try settle(1), settled = try settle(StageRefiner.frames + 2), later = try settle(3)
+        XCTAssertNotEqual(first, settled, "Refining changes edges")
+        XCTAssertEqual(settled, later, "A settled picture stays as it is")
+        let mean = zip(first, settled).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(first.count)
+        XCTAssertLessThan(mean, 4, "Refining does not change the look")
+        renderer.currentPacket = packet { $0.environment.exposureStops = 1 }
+        XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
+    }
+
+    @MainActor
+    private func wait(for renderer: MetalViewportRenderer) throws {
+        let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer())
         commands.commit()
         commands.waitUntilCompleted()
-        let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
-        return (0..<target.height).flatMap { y in (0..<target.width * 4).map { bytes[y * row + $0] } }
+    }
+
+    /// Prints how long a frame takes with and without the stage while the camera moves. Runs only when asked for.
+    @MainActor
+    func testFrameTimes() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        for (name, count) in [("1 shape", 1), ("400 shapes", 400)] {
+            var scene = DocumentSnapshot.makeDefault()
+            let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+            let mesh = MeshID()
+            scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
+            scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
+            for index in 1..<max(count, 2) where count > 1 {
+                var copy = try XCTUnwrap(scene.objects[cube.id])
+                copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
+                copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
+                scene.objects[copy.id] = copy
+                scene.objectOrder.append(copy.id)
+                scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
+            }
+            let still = SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 16.0 / 9)
+            for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
+                let renderer = MetalViewportRenderer(device: device)
+                let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
+                view.autoResizeDrawable = false
+                view.drawableSize = CGSize(width: 2560, height: 1440)
+                renderer.attach(to: view)
+                renderer.shadingMode = .materialPreview
+                renderer.stage = stage
+                renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+                renderer.currentPacket = still
+                var times: [Double] = []
+                for _ in 0..<40 {
+                    renderer.backingPropertiesChanged() // Starts the refinement over, as a moving camera does.
+                    let start = CACurrentMediaTime()
+                    view.draw()
+                    try wait(for: renderer)
+                    times.append((CACurrentMediaTime() - start) * 1000)
+                }
+                let sorted = times.dropFirst(5).sorted()
+                print("STAGE \(name), \(label): \(Int(view.drawableSize.width))x\(Int(view.drawableSize.height)), median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])) ms, frames \(renderer.diagnostics().renderedFrameCount)")
+            }
+        }
     }
 
     @MainActor

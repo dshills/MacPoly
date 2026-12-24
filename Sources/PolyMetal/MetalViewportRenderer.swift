@@ -119,6 +119,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
     private var selectionRim: SelectionRim?
+    private var stageRefiner: StageRefiner?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, let device, let resourceCache {
@@ -401,6 +402,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         physicsRenderer = nil
         stageRenderer = nil
         selectionRim = nil
+        stageRefiner = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -610,6 +612,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             (pathTracer != nil)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
+        let refiner = refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
             width: drawableW,
@@ -618,7 +622,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             diagnosticMode: diagnosticMode,
             transparentBackground: false,
             xRay: xRay,
-            jitterPixels: .zero,
+            jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
             highContrast: !isShotPreview && overlayContext.highContrast
         )
@@ -626,7 +630,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let stageFrame = shownStage(for: packet, shading: effectiveRasterMode).flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -647,6 +651,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             pathTraceSampleCount = ptResult.sampleCount
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
+        } else if stageFrame != nil, let settled = refiner?.finished {
+            resolvedLinearSource = settled
         } else {
             if shadingMode != .pathTraced {
                 pathTraceSampleCount = 0
@@ -704,16 +710,18 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     bloomHalfA: bA,
                     bloomHalfB: bB,
                     packet: packet,
-                    effects: pp
+                    effects: pp,
+                    turn: refiner?.turn ?? 0
                 )
             }
+            if stageFrame != nil, let refiner { resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf) }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
         let useFXAA = !usePathTracing &&
             diagnosticMode == .none &&
             (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
-            (packet.environment.postProcess.fxaaEnabled || stageFrame != nil) &&
+            (packet.environment.postProcess.fxaaEnabled || (stageFrame != nil && (refiner?.count ?? 0) < 6)) &&
             drawable.texture.usage.contains(.shaderWrite) &&
             ensurePostProcessTargets(width: drawableW, height: drawableH)
         if useFXAA, let preFXAA = postPreFXAATexture {
@@ -762,6 +770,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                        width: 2 * Float(viewportMetrics.backingScaleY))
         }
         if !isShotPreview {
+            // Lines stay where they are while the picture below them is refined.
+            if refiner != nil { (setup.frame.viewportParams.z, setup.frame.viewportParams.w) = (0, 0) }
             encoder.encodeOverlaysPass(
                 commandBuffer: cmdBuf,
                 packet: packet,
@@ -814,6 +824,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             milliseconds: frameMs
         )
 
+        if stageFrame != nil, let refiner, !refiner.isFinished {
+            Task { @MainActor [weak self] in self?.requestRedraw() }
+        }
+
         // Continue progressive viewport accumulation while refining below target SPP
         if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
             Task { @MainActor [weak self] in
@@ -826,6 +840,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     public func showsStage(for packet: RenderPacket) -> Bool { shownStage(for: packet, shading: shadingMode) != nil }
+
+    /// Refines what stands still. Playback, painting and navigation bring a new packet or stroke each time and start over.
+    private func refiner(for packet: RenderPacket, shading: ShadingMode, width: Int, height: Int, cache: GPUResourceCache) -> StageRefiner? {
+        guard paintStroke == nil, let stage = shownStage(for: packet, shading: shading) else { stageRefiner?.reset(); return nil }
+        let refiner = stageRefiner.flatMap { $0.cache === cache ? $0 : nil } ?? StageRefiner(cache: cache)
+        stageRefiner = refiner
+        refiner.begin(.init(packet: packet.packetIdentity, stage: stage, generation: renderGeneration, width: width, height: height))
+        return refiner
+    }
 
     /// The stage never enters a shot, a diagnostic picture, or a view other than Material.
     func shownStage(for packet: RenderPacket, shading: ShadingMode) -> ViewStage? {

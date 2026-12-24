@@ -263,6 +263,7 @@
 		437E79113AAE6300A2CF79A3 /* MaterialNodeBakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73910638E0DF23FC33DDD577 /* MaterialNodeBakeTests.swift */; };
 		439724BB812F491B81CE1FA5 /* BlendRemapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8388B454540F7D0911760F2 /* BlendRemapTests.swift */; };
 		43EE5C59008FC20C0847D9BD /* MaterialNodeStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7194B14B11F3BD4866B869CA /* MaterialNodeStarter.swift */; };
+		440F476AB7F940DAC1335672 /* StageRefiner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DD1A7A0F6321FB6F6420FB6 /* StageRefiner.swift */; };
 		44A038ED6FBAE0D2FA6C56B4 /* BinaryFBX.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A5FA65BD25F649B201BC11 /* BinaryFBX.swift */; };
 		44BDD3789FE20CCEAED320BF /* FluidSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89EE48DCF668C8AD00BFDBDE /* FluidSimulationTests.swift */; };
 		44CF96704404051BE4125516 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
@@ -1796,6 +1797,7 @@
 		2C7F6A734DA6E2C00A677DE0 /* GroomBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroomBinding.swift; sourceTree = "<group>"; };
 		2CE9BBE1035403174AD7F706 /* AssetLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetLibraryView.swift; sourceTree = "<group>"; };
 		2D6CFBA33FD31A342FDADF15 /* OpticalEquipmentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalEquipmentGenerators.swift; sourceTree = "<group>"; };
+		2DD1A7A0F6321FB6F6420FB6 /* StageRefiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageRefiner.swift; sourceTree = "<group>"; };
 		2DDF749EC39D43E0D6FD2BA1 /* CLITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLITypes.swift; sourceTree = "<group>"; };
 		2E02A32C957A87EF17B2BEAB /* RoyalPavilionGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyalPavilionGenerators.swift; sourceTree = "<group>"; };
 		2E1ABCCFA2415EA8E9DBC07B /* BoneExtrusionStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneExtrusionStorageTests.swift; sourceTree = "<group>"; };
@@ -3764,6 +3766,7 @@
 				CAFE4338BF2332F14F8603B7 /* SharedShaders.swift */,
 				B96BE9E3BCEF1051542C3B51 /* StageFinish.swift */,
 				09E658BEAD953DD5C2979FD8 /* StageLook.swift */,
+				2DD1A7A0F6321FB6F6420FB6 /* StageRefiner.swift */,
 				33C6BFFECDC282B3F5414C00 /* StageRenderer.swift */,
 				F5AAAD7BCE5F2F1F94ED313E /* StageShaderSource.swift */,
 				1959285C56A0544FD708D4B8 /* SurfaceMaps.swift */,
@@ -5467,6 +5470,7 @@
 				F3DB37450C6D3E0132DD1BDE /* SharedShaders.swift in Sources */,
 				D9AB79C7085D49F539C94ED5 /* StageFinish.swift in Sources */,
 				3EAC9CCACEE5AD53CB408188 /* StageLook.swift in Sources */,
+				440F476AB7F940DAC1335672 /* StageRefiner.swift in Sources */,
 				A885864E470B9512B03441D2 /* StageRenderer.swift in Sources */,
 				AD59AEAB118EAE27D1656C13 /* StageShaderSource.swift in Sources */,
 				E440409AFF62355D72D139A0 /* SurfaceMaps.swift in Sources */,

@@ -18,7 +18,7 @@ struct StageUniforms {
     var shadowTint: SIMD4<Float>
     /// xyz = middle of the scene relative to the camera, w = its radius.
     var center: SIMD4<Float>
-    /// xyz = camera position modulo 10 m, w = depth range of the shadow map in meters.
+    /// x and z = camera position modulo 10 m, y = turn of the shadow's pattern, w = depth range of the shadow map in meters.
     var cameraWorld: SIMD4<Float>
     /// w = size of one shadow map pixel.
     var gridColor: SIMD4<Float>
@@ -42,7 +42,7 @@ enum StageShaderSource {
         float4 toKey;       // w = 1 when the shadow map is valid
         float4 shadowTint;  // w = grid strength
         float4 center;      // xyz = middle of the scene, w = its radius
-        float4 cameraWorld; // xyz = camera position modulo 10 m for the grid, w = depth range of the shadow map in meters
+        float4 cameraWorld; // xz = camera position modulo 10 m for the grid, y = turn of the shadow's pattern, w = depth range of the shadow map in meters
         float4 gridColor;   // w = size of one shadow map pixel
     };
 
@@ -70,7 +70,7 @@ enum StageShaderSource {
         float3 ndc = clip.xyz / clip.w;
         float2 uv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
         if (any(uv < 0.0f) || any(uv > 1.0f) || ndc.z < 0.0f || ndc.z > 1.0f) return 1.0f;
-        float turn = stageNoise(pixel) * 2.0f * M_PI_F, here = ndc.z - 0.0012f;
+        float turn = (stageNoise(pixel) + s.cameraWorld.y) * 2.0f * M_PI_F, here = ndc.z - 0.0012f;
         float search = max(s.glow.w * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f);
         float blockers = 0.0f, total = 0.0f;
         for (int i = 0; i < 12; ++i) {

@@ -5,11 +5,11 @@ import PolyEvaluation
 import PolyMetal
 
 /// Which stage the canvas shows. Kept with the app's preferences, never in a project.
-/// Nothing is chosen yet, so every canvas keeps the plain view.
+/// Golden Hour is the default. Isolated sessions, such as tests, start plain unless they ask for a look.
 @MainActor
 @Observable
 final class BeautifulView {
-    static let shared = BeautifulView(defaults: UserPreferences.shared.defaults)
+    static let shared = BeautifulView(defaults: UserPreferences.shared.defaults, isPlain: UserPreferences.shared.isIsolated)
     private static let key = "macpoly.viewport.stageLook"
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -17,9 +17,9 @@ final class BeautifulView {
         didSet { defaults.set(look?.rawValue, forKey: Self.key) }
     }
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, isPlain: Bool) {
         self.defaults = defaults
-        look = defaults.string(forKey: Self.key).flatMap(StageLook.init(rawValue:))
+        look = defaults.string(forKey: Self.key).flatMap(StageLook.init(rawValue:)) ?? (isPlain ? nil : .goldenHour)
     }
 
     /// Sets the stage for one canvas and quiets the marks that would spoil it.

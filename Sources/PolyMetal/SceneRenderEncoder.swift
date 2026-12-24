@@ -1017,7 +1017,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         passDesc.colorAttachments[0].storeAction = .store
         passDesc.depthAttachment.texture = depthTarget
         passDesc.depthAttachment.loadAction = .load
-        passDesc.depthAttachment.storeAction = .dontCare
+        // A settled picture is not drawn again, and its depth is needed under the next overlays.
+        passDesc.depthAttachment.storeAction = stage == nil ? .dontCare : .store
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
         encoder.label = "MacPoly.OverlaysPass"
@@ -2093,7 +2094,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         bloomHalfA: any MTLTexture,
         bloomHalfB: any MTLTexture,
         packet: RenderPacket,
-        effects: PostProcessSettings? = nil
+        effects: PostProcessSettings? = nil,
+        turn: Float = 0
     ) -> any MTLTexture {
         let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
@@ -2125,7 +2127,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             bloomIntensity: Float(pp.bloomIntensity),
             vignetteIntensity: Float(pp.vignetteIntensity),
             exposureLinear: exposureLinear,
-            blurDir: SIMD2<Float>(1, 0),
+            // Contact shading has no use for the second number but the turn of its pattern.
+            blurDir: SIMD2<Float>(1, turn),
             width: UInt32(width),
             height: UInt32(height),
             flags: flags
