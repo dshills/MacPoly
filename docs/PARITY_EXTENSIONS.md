@@ -84,6 +84,10 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `modifier.set` | `id`, `modifierID`, [`name`, `enabled`, `settings`] |
 | `modifier.move` | `id`, `modifierID`, `index` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
+| `key.move`, `key.scale`, `key.handle`, `key.remove` | Keys by [`clipID`, `ownerID`, `curves`, `keys`, `fromFrame`, `toFrame`], and [`frames`, `value`, `axes`] to move, `pivotFrame` and `factor` to scale, or `side`, `slope`, [`axis`, `weight`, `aligned`] to turn a handle |
+| `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
+| `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
+| `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.
