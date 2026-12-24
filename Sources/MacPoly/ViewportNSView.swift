@@ -1330,6 +1330,7 @@ private final class VolumeHandleElement: NSAccessibilityElement {
     }
 
     override func accessibilityFrame() -> NSRect {
-        MainActor.assumeIsolated { canvas?.volumeHandleFrame(side) ?? .zero }
+        let (canvas, side) = (canvas, side)
+        return MainActor.assumeIsolated { canvas?.volumeHandleFrame(side) ?? .zero }
     }
 }
