@@ -1,0 +1,90 @@
+#if DEBUG
+import AppKit
+import PolyCore
+
+/// The mesh tools at work: a preview while dragging, and the panel over a small window.
+extension InterfacePicture {
+    static let meshTools: [InterfacePicture] = {
+        let small = NSSize(width: 1024, height: 700), full = NSSize(width: 1728, height: 1080)
+        return [(small, StudioAppearance.dark), (small, .light), (full, .dark), (full, .light)].flatMap { size, look -> [InterfacePicture] in
+            let suffix = (size == small ? "-small" : "") + (look == .light ? "-light" : "")
+            return [
+                InterfacePicture("tool-rip" + suffix, size: size, appearance: look) { try tool($0, .rip, .edge, drag: 90) },
+                InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
+                InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
+                InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
+                InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
+                InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) }
+            ]
+        }
+    }()
+
+    private static func bevelModifier(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.3, segments: 8, filter: .angle, angleDegrees: 30, shape: .init(profile: 0.6)))))
+    }
+
+    /// Shapes as they look right after adding them, with the settings of the last one.
+    private static func newShapes(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
+        for (index, kind) in [PrimitiveKind.plane(segX: 10, segZ: 10), .cone(capEnds: false), .circle(), .cylinder(capEnds: false), .geoSphere()].enumerated() {
+            guard state.addShape(kind), let id = state.snapshot.objectOrder.last, let made = state.snapshot.objects[id] else { return }
+            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: made.transform.translation + [Double(index % 3) * 2.6 - 2.6, 0, Double(index / 3) * 2.6])))
+            state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
+        }
+    }
+
+    /// Edges of one cube with different weights, and the modifier that uses them.
+    private static func edgeValues(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let mesh = state.snapshot.meshes[cube.kind.meshData!.meshID] else { return }
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.35, segments: 6, filter: .weight, angleDegrees: 30))))
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.edge)
+        func pick(_ ids: [UInt64]) { state.updateSelection { var parts = MeshComponentSelection(); parts.edges = Set(ids); $0.setComponents(parts, for: cube.id) } }
+        let ids = mesh.edges.map(\.id)
+        for (index, weight) in [1.0, 0.25, 0.6].enumerated() {
+            pick(Array(ids[(index * 4)..<(index * 4 + 4)]))
+            state.applyMeshOperation(.edgeValues(.init(bevelWeight: weight)), label: "Set Bevel Weight")
+        }
+    }
+
+    private static func tool(_ controller: StudioWindowController, _ tool: MeshTool, _ domain: ComponentDomain, drag: Double,
+                             values: [String: Double] = [:]) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let data = cube.kind.meshData else { return }
+        // Enough faces for the tool to have something to work on.
+        guard let mesh = try? state.snapshot.meshes[data.meshID]?.subdivideFaces(faceIDs: nil, cuts: 3).get() else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Divide"))
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(domain)
+        let high = mesh.bounds.max.y
+        func isInside(_ id: UInt64) -> Bool {
+            mesh.findVertex(id: id).map { $0.position.y > high - 1e-6 && abs($0.position.x) < high * 0.6 && abs($0.position.z) < high * 0.6 } ?? false
+        }
+        let ids: [UInt64]
+        switch domain {
+        case .vertex: ids = mesh.vertices.filter { $0.position.y > high - 1e-6 && abs($0.position.x) > high * 0.9 && abs($0.position.z) > high * 0.9 }.map(\.id)
+        case .edge: ids = mesh.edges.filter { isInside($0.v0) && isInside($0.v1) && [$0.v0, $0.v1].allSatisfy { abs(mesh.findVertex(id: $0)?.position.z ?? 1) < 1e-6 } }.map(\.id)
+        case .face: ids = mesh.faces.filter { mesh.faceNormal(faceID: $0.id).y > 0.9 }.map(\.id)
+        }
+        state.updateSelection {
+            var parts = MeshComponentSelection()
+            parts[domain] = Set(ids)
+            $0.setComponents(parts, for: cube.id)
+        }
+        state.frameSelection()
+        var start = MeshToolValues()
+        for (id, value) in values { if let parameter = tool.parameter(id) { start[parameter] = value } }
+        state.beginMeshTool(tool, values: start)
+        guard state.modalSession != nil else { throw CocoaError(.featureUnsupported) }
+        state.dragMeshTool(from: start, pixels: drag, fine: false)
+        state.toolPointer = CGPoint(x: state.viewportSizePoints.width * 0.6, y: state.viewportSizePoints.height * 0.45)
+    }
+}
+#endif

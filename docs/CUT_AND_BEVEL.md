@@ -51,6 +51,16 @@ Bevel accepts corners where any number of selected edges meet, and selected edge
 
 Edges that are not selected keep their sharp mark, seam and crease when a bevel moves their ends.
 
+The tool and the modifier share these choices:
+
+| Choice | What it does |
+| --- | --- |
+| **Segments** | Faces across the curve, from 1 to 32 |
+| **Profile** | The curve from edge to edge. 0 is hollow, 0.25 straight, 0.5 round and 1 square |
+| **Corner** | How strips meet where edges come together. Smooth makes a rounded patch, Flat closes the corner with one face, and Point rises to the old corner |
+
+To round corners instead of edges, use **More > Bevel Points**, or set the modifier to **Corners**. The modifier leaves places alone where an edge only runs straight through, unless it works **Everywhere**. A bevel with these choices keeps textures in place.
+
 When a width does not fit, nothing changes. The message names the place and a width that works there, found by trying smaller ones.
 
 Some selections cannot be beveled at any width. This happens at very sharp angles between neighboring edges, such as next to the pole of a sphere or at the slivers a Boolean can leave. The message names the place to leave out.

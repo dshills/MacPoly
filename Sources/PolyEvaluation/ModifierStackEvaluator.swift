@@ -264,12 +264,18 @@ public struct ModifierStackEvaluator: Sendable {
                 feedVec3(rotationDegrees)
                 feedVec3(scale)
 
-            case .bevel(let width, let segments, let filter, let angleDegrees):
+            case .bevel(let width, let segments, let filter, let angleDegrees, let shape):
                 feedTag("bevel")
                 feedDouble(width)
                 feedInt64(Int64(segments))
                 feedTag(filter.rawValue)
                 feedDouble(angleDegrees)
+                if shape != BevelShape() {
+                    feedTag("shape")
+                    feedBool(shape.points)
+                    feedDouble(shape.profile)
+                    feedTag(shape.corner.rawValue)
+                }
 
             case .solidify(let thickness, let offset, let createRim):
                 feedTag("solidify")
@@ -697,8 +703,8 @@ public struct ModifierStackEvaluator: Sendable {
         guard case .success(let moved, let diagnostics) = full else { return full }
         let limited: MeshHandle.ReachResult
         switch (style, modifier.kind) {
-        case (.bevel, .bevel(let width, let segments, let filter, let angle)):
-            limited = mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, within: weights)
+        case (.bevel, .bevel(let width, let segments, let filter, let angle, let shape)):
+            limited = mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape, within: weights)
         case (.solidify, .solidify(let thickness, let offset, let rim)):
             limited = mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
         default:
@@ -853,7 +859,7 @@ public struct ModifierStackEvaluator: Sendable {
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }
 
-        case .bevel(let width, let segments, let filter, let angleDegrees):
+        case .bevel(let width, let segments, let filter, let angleDegrees, let shape):
             guard width.isFinite && width > 0.0 else {
                 return .failure(makeDiagnostic(
                     modifier: modifier,
@@ -862,12 +868,12 @@ public struct ModifierStackEvaluator: Sendable {
                     suggestedAction: "Set a positive bevel width smaller than the shortest adjacent edge."
                 ))
             }
-            guard segments >= 1 && segments <= 8 else {
+            guard BevelShape.segmentRange.contains(segments) else {
                 return .failure(makeDiagnostic(
                     modifier: modifier,
                     code: "MOD_BEVEL_INVALID_SEGMENTS",
-                    message: "Bevel modifier '\(modifier.name)' segments must be between 1 and 8 (got \(segments)).",
-                    suggestedAction: "Choose a segment count between 1 and 8."
+                    message: "Bevel modifier '\(modifier.name)' segments must be between 1 and 32 (got \(segments)).",
+                    suggestedAction: "Choose a segment count between 1 and 32."
                 ))
             }
             guard angleDegrees.isFinite else {
@@ -882,6 +888,7 @@ public struct ModifierStackEvaluator: Sendable {
                 segments: UInt32(segments),
                 filter: filter,
                 angleDegrees: angleDegrees,
+                shape: shape,
                 maxTriangles: maxTriangles
             )
             guard preflight.isAcceptable else {
@@ -898,6 +905,7 @@ public struct ModifierStackEvaluator: Sendable {
                 segments: UInt32(segments),
                 filter: filter,
                 angleDegrees: angleDegrees,
+                shape: shape,
                 maxTriangles: maxTriangles
             ) {
             case .success(let output):

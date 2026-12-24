@@ -12,20 +12,22 @@ struct StudioCanvasControls<Notices: View>: View {
 
     var body: some View {
         GeometryReader { area in
+            // Edit mode has one more bar in the top row.
+            let tight = area.size.width < 520 && editor.selection.mode == .edit
             let wide = area.size.width >= 800 && area.size.height >= 560
             ZStack {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .top, spacing: tight ? 4 : 8) {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                modePicker(compact: area.size.width < 560)
-                                if editor.selection.mode == .edit { domainPicker(compact: area.size.width < 900) }
+                            HStack(spacing: tight ? 4 : 8) {
+                                modePicker(compact: area.size.width < 560, tight: tight)
+                                if editor.selection.mode == .edit { domainPicker(compact: area.size.width < 900, tight: tight) }
                             }
                             notices
                         }
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
-                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
+                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420), tight: tight)
                             ViewControls(editor: editor, chrome: chrome, labels: wide)
                         }
                     }
@@ -58,7 +60,7 @@ struct StudioCanvasControls<Notices: View>: View {
         }
     }
 
-    private func modePicker(compact: Bool) -> some View {
+    private func modePicker(compact: Bool, tight: Bool) -> some View {
         StudioSegments(items: [
             .init(value: InteractionMode.object, title: "Object", systemImage: "cube",
                   help: "Move, turn and resize whole objects", label: "Object Mode", identifier: "macpoly.mode.object"),
@@ -66,13 +68,13 @@ struct StudioCanvasControls<Notices: View>: View {
                   help: tip("Change the shape of the selected object", editor.shortcut("mode.toggleEdit")), label: "Edit Mode", identifier: "macpoly.mode.edit"),
             .init(value: .sculpt, title: "Sculpt", systemImage: "hand.draw",
                   help: "Shape the surface with brushes", label: "Sculpt Mode", identifier: "macpoly.mode.sculpt")
-        ], selection: editor.selection.mode, compact: compact) { editor.setInteractionMode($0) }
+        ], selection: editor.selection.mode, compact: compact, tight: tight) { editor.setInteractionMode($0) }
         .studioGlassPanel(cornerRadius: 11)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What to Change")
     }
 
-    private func domainPicker(compact: Bool) -> some View {
+    private func domainPicker(compact: Bool, tight: Bool) -> some View {
         StudioSegments(items: [
             .init(value: ComponentDomain.vertex, title: "Points", systemImage: "smallcircle.filled.circle",
                   help: tip("Select points", editor.shortcut("edit.domain.vertex")), label: "Points"),
@@ -80,7 +82,7 @@ struct StudioCanvasControls<Notices: View>: View {
                   help: tip("Select edges", editor.shortcut("edit.domain.edge")), label: "Edges"),
             .init(value: .face, title: "Faces", systemImage: "square.fill",
                   help: tip("Select faces", editor.shortcut("edit.domain.face")), label: "Faces")
-        ], selection: editor.selection.domain, compact: compact) { editor.setComponentDomain($0) }
+        ], selection: editor.selection.domain, compact: compact, tight: tight) { editor.setComponentDomain($0) }
         .studioGlassPanel(cornerRadius: 11)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What to Select")
@@ -191,6 +193,7 @@ private struct ShadingControl: View {
     @Bindable var editor: DocumentEditorState
     @Bindable var chrome: StudioChrome
     let room: CGFloat
+    let tight: Bool
 
     static let modes: [(mode: ShadingMode, title: String, symbol: String, help: String)] = [
         (.wireframe, "Wireframe", "circle.grid.cross", "Only the edges"),
@@ -213,7 +216,9 @@ private struct ShadingControl: View {
                         let mode = Self.modes[index]
                         Button(mode.title, systemImage: mode.symbol) { choose(mode.mode) }
                     }
-                } label: { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
+                } label: {
+                    Group { if tight { Text(now.title) } else { Label(now.title, systemImage: now.symbol) } }.font(.system(size: 12, weight: .medium))
+                }
                 .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 8).frame(height: 32)
                 .help("How objects are drawn")
             }

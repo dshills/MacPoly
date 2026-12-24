@@ -1,4 +1,5 @@
 import Foundation
+import PolyGeometry
 import simd
 
 // MARK: - Primitives & Commands
@@ -10,6 +11,10 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
     case cylinder(radius: Double = 1.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
     case cone(radiusBottom: Double = 1.0, radiusTop: Double = 0.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
     case torus(majorRadius: Double = 1.0, minorRadius: Double = 0.25, majorSegments: UInt32 = 32, minorSegments: UInt32 = 16)
+    /// A flat disc of one face, or of triangles around its center.
+    case circle(radius: Double = 1.0, segments: UInt32 = 32, fan: Bool = false)
+    /// A ball of nearly equal triangles.
+    case geoSphere(radius: Double = 1.0, divisions: UInt32 = 4)
 
     public var defaultName: String {
         switch self {
@@ -19,6 +24,8 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         case .cylinder: return "Cylinder"
         case .cone: return "Cone"
         case .torus: return "Torus"
+        case .circle: return "Circle"
+        case .geoSphere: return "Geo Sphere"
         }
     }
 
@@ -30,6 +37,8 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         case .uvSphere(_, let segments, let rings): 2 * Double(segments) * Double(rings)
         case .cylinder(_, _, let segments, _), .cone(_, _, _, let segments, _): 4 * Double(segments)
         case .torus(_, _, let major, let minor): 2 * Double(major) * Double(minor)
+        case .circle(_, let segments, _): Double(segments)
+        case .geoSphere(_, let divisions): 20 * Double(divisions) * Double(divisions)
         }
     }
 
@@ -64,10 +73,20 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
             }
             return MeshHandle.cone(id: id, radiusBottom: rb, radiusTop: rt, height: height, segments: segments, capEnds: capEnds)
         case .torus(let major, let minor, let majorSeg, let minorSeg):
-            guard major.isFinite, minor.isFinite, major > 1e-6, minor > 1e-6, majorSeg >= 3, minorSeg >= 3 else {
-                throw PolyCoreError.invalidOperation("Torus requires positive radii and segments >= 3.")
+            guard major.isFinite, minor.isFinite, minor > 1e-6, major > minor + 1e-6, majorSeg >= 3, minorSeg >= 3 else {
+                throw PolyCoreError.invalidOperation("Torus requires a radius larger than its thickness, and segments >= 3.")
             }
             return MeshHandle.torus(id: id, majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        case .circle(let radius, let segments, let fan):
+            guard radius.isFinite, radius > 1e-6, segments >= 3, segments <= 4096, let ref = id.withUUIDBytes({ pg_mesh_create_circle($0, radius, segments, fan) }) else {
+                throw PolyCoreError.invalidOperation("Circle requires a positive radius and 3 to 4096 segments.")
+            }
+            return MeshHandle(takingOwnership: ref)
+        case .geoSphere(let radius, let divisions):
+            guard radius.isFinite, radius > 1e-6, (1...256).contains(divisions), let ref = id.withUUIDBytes({ pg_mesh_create_geo_sphere($0, radius, divisions) }) else {
+                throw PolyCoreError.invalidOperation("Geo Sphere requires a positive radius and 1 to 256 divisions.")
+            }
+            return MeshHandle(takingOwnership: ref)
         }
     }
 }
@@ -1982,7 +2001,9 @@ public enum DocumentReducer {
                     guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                         throw PolyCoreError.objectNotFound(objectID)
                     }
-                    mData.shapeKeys.append(shapeKey)
+                    // A known ID takes the place of its key, so that an edit can update it.
+                    if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
+                    else { mData.shapeKeys.append(shapeKey) }
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2304,9 +2325,9 @@ public enum DocumentReducer {
             else {
                 throw PolyCoreError.invalidOperation("Array modifier transform values must be finite with non-zero scale.")
             }
-        case .bevel(let width, let segments, _, let angleDegrees):
-            guard width.isFinite, width > 0.0, (1...8).contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees) else {
-                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...8, and angle in 0...180°.")
+        case .bevel(let width, let segments, _, let angleDegrees, let shape):
+            guard width.isFinite, width > 0.0, BevelShape.segmentRange.contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees), shape.isValid else {
+                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...32, a profile in 0...1, and angle in 0...180°.")
             }
         case .solidify(let thickness, let offset, _):
             guard thickness.isFinite, offset.isFinite else {

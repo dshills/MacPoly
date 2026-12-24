@@ -98,13 +98,25 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                if let pointer = editorState.toolPointer, let session = editorState.modalSession {
+                    ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
+                }
+
                 if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
-                    if let session = editorState.modalSession { modalHUDView(session) }
+                    if let session = editorState.modalSession {
+                        // Beside the view controls and above the tool rail, without pushing either.
+                        ViewThatFits(in: .horizontal) {
+                            modalHUDView(session, details: true)
+                            modalHUDView(session, details: false)
+                        }
+                        .frame(width: geo.size.width - (geo.size.width >= 800 ? 170 : 120), alignment: .leading)
+                        .frame(width: 0, alignment: .topLeading)
+                    }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
                     if editorState.rig.owns(editorState) || editorState.rig.job != nil {
@@ -217,16 +229,18 @@ struct ViewportContainerView: View {
 
     // MARK: - Modal Tool HUD (UI-01 / UI-02)
 
-    private func modalHUDView(_ session: ModalToolSession) -> some View {
+    private func modalHUDView(_ session: ModalToolSession, details: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "slider.horizontal.3")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title)
                     .font(.caption.weight(.bold))
-                Text(modalDetailSummary(session))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                if details {
+                    Text(modalDetailSummary(session))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
             Button("Apply") {
                 _ = editorState.commitModalSession()
@@ -246,6 +260,8 @@ struct ViewportContainerView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .lineLimit(1)
+        .fixedSize()
         .studioGlassPanel(cornerRadius: 11)
         .accessibilityIdentifier("macpoly.viewport.modalHUD")
     }
@@ -280,6 +296,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f · Neighbor %d of %d · [ ] to switch", factor, neighbor + 1, count)
         case .slide(let factor):
             return String(format: "Slide %.3f", factor)
+        case .tool(let tool, let values, _):
+            return editorState.meshToolSummary(tool, values)
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

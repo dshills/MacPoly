@@ -75,6 +75,20 @@ final class VertexGroupTests: XCTestCase {
         XCTAssertTrue(try result.mesh.inspect().get().isWatertight)
     }
 
+    func testLimitedBevelFadesWithTheWeights() throws {
+        let cube = MeshHandle.cube()
+        // The top edges at x = 1 get the full width and those at x = -1 half of it.
+        let weights = VertexWeights(Dictionary(uniqueKeysWithValues: cube.vertices.filter { $0.position.y > 0 }.map { ($0.id, $0.position.x > 0 ? Float(1) : 0.5) }))
+        let group = VertexGroup(name: "Top", weights: weights)
+        let kind = ModifierKind.bevel(width: 0.2, segments: 1, filter: .all, angleDegrees: 30)
+        let result = try evaluate(cube, [group], [ModifierSpec(kind: kind, reach: .init(.group(group.id)))])
+        XCTAssertTrue(result.isValid, "\(result.allDiagnostics)")
+        XCTAssertTrue(try result.mesh.inspect().get().isWatertight)
+        let size = cube.bounds.max.x, roof = result.mesh.vertices.filter { $0.position.y > size - 1e-6 }
+        XCTAssertEqual(roof.map(\.position.x).max()!, size - 0.2, accuracy: 1e-6)
+        XCTAssertEqual(roof.map(\.position.x).min()!, -size + 0.1, accuracy: 1e-6)
+    }
+
     func testLimitedSolidifyThickensOnlyTheArea() throws {
         let mesh = try grid(), group = VertexGroup(name: "Right", weights: right(mesh))
         let kind = ModifierKind.solidify(thickness: 0.2, offset: 0, createRim: true)

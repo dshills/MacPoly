@@ -33,9 +33,12 @@ public extension MeshHandle {
         return MeshHandle(takingOwnership: out)
     }
 
-    func applyBevel(width: Double, segments: UInt32, filter: BevelFilter, angleDegrees: Double, within weights: [Float]) -> ReachResult {
-        run("Bevel modifier failed") {
-            pg_modifier_bevel_within(rawRef, width, segments, filter.pgFilter, angleDegrees * .pi / 180, weights, weights.count, $0, $1)
+    func applyBevel(width: Double, segments: UInt32, filter: BevelFilter, angleDegrees: Double, shape: BevelShape,
+                    within weights: [Float]) -> ReachResult {
+        let options = PGBevelOptions(width: width, segments: segments, profile: shape.profile, corner: shape.corner.pgCorner)
+        return run("Bevel modifier failed") {
+            pg_modifier_bevel_within(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, options, filter.pgFilter,
+                                     angleDegrees * .pi / 180, weights, weights.count, $0, $1)
         }
     }
 

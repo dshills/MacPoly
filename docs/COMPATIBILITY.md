@@ -101,6 +101,10 @@ A project with physics settings, joints or a solved motion has the required feat
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
+### 2.6 Modeling choices need reader 1.17.0
+
+A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. A project with only plain bevels is written as before and keeps its exact result. Exports carry the finished shape.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

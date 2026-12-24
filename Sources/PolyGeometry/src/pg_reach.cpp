@@ -23,25 +23,46 @@ PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PG
     return PG_OK;
 }
 
-PGStatus pg_modifier_bevel_within(PGMeshRef mesh, double width, uint32_t segments, PGBevelFilter filter, double angleRadians,
+PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
                                   const float* weights, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
     if (outMesh) *outMesh = nullptr;
     if (!outMesh || !validWeights(mesh, weights, count) || mesh->readOnlyPreview) return PG_ERR_INVALID_ARGUMENT;
     try {
         PGIDList list{};
-        const PGStatus status = pg_modifier_bevel_edge_ids(mesh, filter, angleRadians, &list);
+        const PGStatus status = pg_modifier_bevel_ids(mesh, domain, filter, angleRadians, &list);
         if (status != PG_OK) return status;
+        const bool points = domain == PG_DOMAIN_VERTEX;
         std::vector<uint64_t> chosen;
+        std::unordered_map<uint64_t, float> shares;
         for (size_t i = 0; i < list.count; ++i) {
-            const auto& edge = mesh->edges[mesh->edgeIndex.at(list.ids[i])];
-            if (std::min(weights[mesh->vertIndex.at(edge.v0)], weights[mesh->vertIndex.at(edge.v1)]) >= 0.5f) chosen.push_back(edge.id);
+            const uint64_t id = list.ids[i];
+            if (points) {
+                if (weights[mesh->vertIndex.at(id)] >= 0.5f) chosen.push_back(id);
+                continue;
+            }
+            const auto& edge = mesh->edges[mesh->edgeIndex.at(id)];
+            float share = std::min(weights[mesh->vertIndex.at(edge.v0)], weights[mesh->vertIndex.at(edge.v1)]);
+            if (filter == PG_BEVEL_FILTER_WEIGHT) share *= pg_edge_bevel_weight(edge.flags);
+            if (share < 0.02f) continue; // too thin to see, and it would leave slivers
+            shares[id] = share;
+            chosen.push_back(id);
         }
         pg_id_list_free(&list);
         if (chosen.empty()) {
             *outMesh = pg_mesh_clone(mesh);
             return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
         }
-        return bevelMeshEdges(mesh, chosen.data(), chosen.size(), width, segments, false, outMesh, nullptr, outDiagnostics);
+        BevelShape shape;
+        shape.profile = points ? std::min(options.profile, kSquarestPointProfile) : options.profile;
+        shape.corner = options.corner;
+        shape.vertices = points;
+        const bool strict = shape.custom(options.segments);
+        shape.carry = true;
+        if (!points) {
+            shape.weighted = std::any_of(shares.begin(), shares.end(), [](const auto& s) { return s.second < 1; });
+            if (shape.weighted) shape.shares = &shares;
+        }
+        return bevelMeshEdges(mesh, chosen.data(), chosen.size(), options.width, options.segments, strict, outMesh, nullptr, outDiagnostics, shape);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
