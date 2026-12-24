@@ -234,7 +234,7 @@ public enum ScriptingAPI {
     static let modifiers: [Variant] = [
         .init("array", "Repeats the object.", "count:integer offset:vector3 rotationDegrees:vector3 scale:vector3"),
         .init("bevel", "Rounds edges or corners.",
-              "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number points:flag profile:number corner:\(choice(MeshBevelCorner.self))"),
+              "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number points:flag profile:number corner:\(choice(MeshBevelCorner.self)) earlierCorners:flag"),
         .init("boolean", "Adds, cuts out or keeps the overlap with another object.", "targetObject:id! booleanOp:union|difference|intersection"),
         .init("curve", "Bends the object along a curve.", "targetObject:id! \(axis) curveOffset:number rollDegrees:number stretch:flag"),
         .init("curveArray", "Repeats the object along a curve.",
@@ -286,7 +286,7 @@ public enum ScriptingAPI {
 
     /// Permissions a script can ask for.
     public static let permissions: [ExtensionPermission] = [.read, .edit, .meshRead, .meshEdit, .materialRead, .materialEdit,
-                                                            .modifierRead, .modifierEdit]
+                                                            .modifierRead, .modifierEdit, .tools]
 
     static let permissionByCommand = Dictionary(uniqueKeysWithValues: commands.map { ($0.name, $0.permission) })
 
@@ -295,6 +295,7 @@ public enum ScriptingAPI {
         let value: [String: Any] = [
             "protocol": protocolVersion,
             "commands": commands.map(\.json),
+            "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),

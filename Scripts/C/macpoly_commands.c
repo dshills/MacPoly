@@ -1,8 +1,8 @@
 /* Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit. */
 #include "macpoly_private.h"
 
-const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit"};
-const size_t mp_permission_count = 8;
+const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit", "tools.run"};
+const size_t mp_permission_count = 9;
 
 mp_capabilities_result mp_cmd_capabilities(mp_scene *scene) {
     mp_capabilities_result result = {0};
@@ -890,6 +890,7 @@ mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings) {
     if (settings.points.set) mp_put_bool(&w, "points", settings.points.value);
     if (settings.profile.set) mp_put_double(&w, "profile", settings.profile.value);
     mp_put_text(&w, "corner", settings.corner, false);
+    if (settings.earlier_corners.set) mp_put_bool(&w, "earlierCorners", settings.earlier_corners.value);
     return modifier(object, "bevel", mp_end(&w));
 }
 

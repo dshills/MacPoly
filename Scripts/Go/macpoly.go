@@ -6,7 +6,7 @@
 //			if err != nil {
 //				return err
 //			}
-//			return post.Edit(macpoly.All, macpoly.Bevel{Width: 0.02})
+//			return post.Mesh().Bevel(macpoly.All, macpoly.BevelSettings{Width: 0.02})
 //		}, macpoly.EditDocument, macpoly.EditMesh)
 //	}
 //
@@ -187,6 +187,9 @@ func (s *Scene) Batch(steps ...Step) ([]json.RawMessage, error) {
 	commands := make([]map[string]json.RawMessage, len(steps))
 	for i, step := range steps {
 		data, err := json.Marshal(step.Fields)
+		if endless := new(json.UnsupportedValueError); errors.As(err, &endless) {
+			return nil, &Error{Code: "invalid_command", Message: "Numbers must be finite.", Command: i}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -206,6 +209,49 @@ func (s *Scene) Batch(steps ...Step) ([]json.RawMessage, error) {
 		return nil, errors.New("macpoly: incomplete reply")
 	}
 	return reply.Results, nil
+}
+
+// Null clears a tool's setting that can be empty. Nil leaves it as it is.
+var Null = json.RawMessage("null")
+
+// Picture is an image a tool made.
+type Picture struct {
+	// Type is its kind, such as "image/png".
+	Type string
+	Data []byte
+}
+
+// ToolReply is what a tool answers.
+type ToolReply struct {
+	// Result is the tool's own JSON. Read puts it in a value of yours.
+	Result   json.RawMessage
+	Notes    []string
+	Pictures []Picture
+	// Selection holds the IDs of the selected objects.
+	Selection []string
+}
+
+// Read puts the result in a struct or map.
+func (r *ToolReply) Read(value any) error { return json.Unmarshal(r.Result, value) }
+
+// Tools gives every tool that agents have, by name.
+func (s *Scene) Tools() Tools { return Tools{s} }
+
+// Tool runs one tool by its own name and waits until it is done. The methods
+// of Tools call it.
+func (s *Scene) Tool(name string, settings any) (*ToolReply, error) {
+	if settings == nil {
+		settings = struct{}{}
+	}
+	reply := new(ToolReply)
+	err := s.call("session.tool", map[string]any{"tool": name, "settings": settings}, reply)
+	if endless := new(json.UnsupportedValueError); errors.As(err, &endless) {
+		err = &Error{Code: "invalid_command", Message: "Numbers must be finite.", Command: -1}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return reply, nil
 }
 
 // Run opens the project MacPoly started this program for and calls work. The

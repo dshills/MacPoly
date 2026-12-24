@@ -8,10 +8,11 @@ import PolyEvaluation
 @Observable
 final class ScriptDesk {
     enum Language: String, CaseIterable, Codable {
-        case python = "py", go, rust = "rs", cpp, c
+        case python = "py", typescript = "ts", go, rust = "rs", cpp, c
         var title: String {
             switch self {
             case .python: "Python"
+            case .typescript: "TypeScript"
             case .go: "Go"
             case .rust: "Rust"
             case .cpp: "C++"
@@ -21,6 +22,7 @@ final class ScriptDesk {
         var coloring: TextLineMap.Language {
             switch self {
             case .python: .python
+            case .typescript: .typescript
             case .go: .go
             case .rust: .rust
             case .cpp: .cpp
@@ -38,6 +40,8 @@ final class ScriptDesk {
         /// The file came from outside this window.
         case trust
         case permissions([ExtensionPermission])
+        /// A tool wants to use files in this folder.
+        case folder(URL)
     }
 
     enum Result: Equatable {
@@ -69,6 +73,7 @@ final class ScriptDesk {
     @ObservationIgnored private var run: ScriptRun?
     /// What this script may do in each project. Opening another script clears it.
     @ObservationIgnored private var allowed = [DocumentID: Set<ExtensionPermission>]()
+    @ObservationIgnored private var folders = [URL]()
     /// False for a file from outside until the person agrees to run it.
     @ObservationIgnored private var isTrusted: Bool
     @ObservationIgnored private var keeping: Task<Void, Never>?
@@ -83,9 +88,13 @@ final class ScriptDesk {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let libraries: URL?
     @ObservationIgnored private let isSafeMode: @MainActor () -> Bool
+    /// The tools for one run. Short paths in it start in the given folder.
+    @ObservationIgnored private let tools: (URL?) -> (any ScriptTools)?
 
     init(editor: DocumentEditorState, defaults: UserDefaults, libraries: URL? = Bundle.main.resourceURL?.appending(path: "Scripting"),
-         isSafeMode: @escaping @MainActor () -> Bool = { ExtensionHost.shared.safeMode }) {
+         isSafeMode: @escaping @MainActor () -> Bool = { ExtensionHost.shared.safeMode },
+         tools: @escaping (URL?) -> (any ScriptTools)? = { _ in nil }) {
+        self.tools = tools
         self.editor = editor
         self.defaults = defaults
         self.libraries = libraries
@@ -136,6 +145,16 @@ final class ScriptDesk {
                 print("Added a sphere")
 
             """
+        case .typescript: """
+            import { run } from "macpoly";
+
+            await run("Add a sphere", ["document.edit"], async (scene) => {
+              const ball = await scene.add("Sphere", "sphere");
+              await ball.place({ position: [0, 1, 0] });
+              console.log("Added a sphere");
+            });
+
+            """
         case .go: """
             package main
 
@@ -155,7 +174,7 @@ final class ScriptDesk {
             \t\treturn err
             \t}
             \tfmt.Println("Added a sphere")
-            \treturn ball.Move(macpoly.Place{Position: &macpoly.Vector{0, 1, 0}})
+            \treturn ball.Place(macpoly.Place{Position: &macpoly.Vector{0, 1, 0}})
             }
 
             """
@@ -252,6 +271,7 @@ final class ScriptDesk {
         result = nil
         isTrusted = file == nil
         allowed = [:]
+        folders = []
         keep()
     }
 
@@ -316,6 +336,9 @@ final class ScriptDesk {
         case .permissions(let permissions):
             if yes, let run { allowed[run.project, default: []].formUnion(permissions) }
             run?.answer(yes)
+        case .folder(let folder):
+            if yes { folders.append(folder) }
+            run?.answer(yes)
         }
     }
 
@@ -342,8 +365,12 @@ final class ScriptDesk {
         }
         run.ask = { [weak self, weak run] wanted in
             guard let self, let run, self.run === run else { return }
-            if Set(wanted).isSubset(of: self.allowed[run.project] ?? []) { run.answer(true) }
-            else { self.question = .permissions(wanted) }
+            switch wanted {
+            case .permissions(let names):
+                if Set(names).isSubset(of: self.allowed[run.project] ?? []) { run.answer(true) } else { self.question = .permissions(names) }
+            case .folder(let folder):
+                if self.folders.contains(where: { ScriptSession.holds($0, folder) }) { run.answer(true) } else { self.question = .folder(folder) }
+            }
         }
         run.ended = { [weak self, weak run] ending in
             guard let self, let run, self.run === run else { return }
@@ -356,13 +383,13 @@ final class ScriptDesk {
         self.run = run
         isRunning = true
         run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries,
-                  python: python?.program)
+                  python: python?.program, tools: tools(file?.deletingLastPathComponent()))
     }
 
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
         do {
             switch try ending.get() {
-            case .stopped: result = .unchanged("Stopped. Nothing in the project changed.")
+            case .stopped, .outOfTime, .outOfMemory, .outOfSpace: result = .unchanged("Stopped. Nothing in the project changed.")
             case .nothing: result = .unchanged("The script ended without changing the project.")
             case .failed(let status):
                 let printed = output.filter(\.isError).map(\.text).joined()
@@ -374,7 +401,7 @@ final class ScriptDesk {
                 let before = editor.committedSnapshot
                 try editor.applyScript(outcome)
                 let summary = ScriptReport.changes(from: before, to: editor.committedSnapshot)
-                result = outcome.command == nil ? .unchanged(summary) : .changed(summary, revision: editor.committedSnapshot.revision)
+                result = !outcome.changesProject ? .unchanged(summary) : .changed(summary, revision: editor.committedSnapshot.revision)
             }
         } catch { fail(error) }
     }
@@ -403,8 +430,8 @@ extension DocumentEditorState {
         guard !hasActivePreview, outcome.documentID == committedSnapshot.documentID, outcome.revision == committedSnapshot.revision else {
             throw ScriptError(.projectChanged, "The project changed while the script was running, so its changes were left out. Run it again.")
         }
-        if let command = outcome.command {
-            _ = try executeCommand(command)
+        if outcome.changesProject {
+            try execute(outcome)
         } else if selection != outcome.selection {
             setSelectionDirectly(outcome.selection)
         }
@@ -418,7 +445,7 @@ private final class ScriptRun: @unchecked Sendable {
 
     let project: DocumentID
     @MainActor var changed: () -> Void = {}
-    @MainActor var ask: ([ExtensionPermission]) -> Void = { _ in }
+    @MainActor var ask: (ScriptRequest) -> Void = { _ in }
     @MainActor var ended: (Result<ScriptResult, any Error>) -> Void = { _ in }
 
     private let lock = NSCondition()
@@ -437,9 +464,9 @@ private final class ScriptRun: @unchecked Sendable {
 
     @MainActor
     func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-               libraries: URL?, python: URL?) {
+               libraries: URL?, python: URL?, tools: (any ScriptTools)?) {
         let thread = Thread { [self] in
-            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python) }
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python, tools: tools) }
             DispatchQueue.main.async { self.ended(ending) }
         }
         thread.name = "MacPoly script"
@@ -449,7 +476,7 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-                      libraries: URL?, python: URL?) throws -> ScriptResult {
+                      libraries: URL?, python: URL?, tools: (any ScriptTools)?) throws -> ScriptResult {
         let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var script = file
@@ -460,14 +487,14 @@ private final class ScriptRun: @unchecked Sendable {
         }
         let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
-                                    label: (name as NSString).deletingPathExtension, services: .evaluated(),
+                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools,
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
     }
 
-    private func approve(_ permissions: [ExtensionPermission]) -> Bool {
+    private func approve(_ request: ScriptRequest) -> Bool {
         // An earlier answer never counts for a new question.
         lock.withLock { reply = nil }
-        DispatchQueue.main.async { self.ask(permissions) }
+        DispatchQueue.main.async { self.ask(request) }
         return lock.withLock {
             while reply == nil, !stopped { lock.wait() }
             return reply == true && !stopped

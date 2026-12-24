@@ -7,7 +7,7 @@ Quaternion = Tuple[float, float, float, float]
 Color = Tuple[float, float, float, float]
 
 PROTOCOL = 1
-PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit')
+PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
 BATCH = 512
 
 # The buffer fields of each command, which travel as base64.
@@ -405,9 +405,9 @@ class ModifierKinds:
         """Repeats the object."""
         return self.add('array', {"count": count, "offset": offset, "rotationDegrees": rotation_degrees, "scale": scale}, name)
 
-    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, angle_degrees: float | None = None, points: bool | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, name: str | None = None) -> Any:
+    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, angle_degrees: float | None = None, points: bool | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, earlier_corners: bool | None = None, name: str | None = None) -> Any:
         """Rounds edges or corners."""
-        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees, "points": points, "profile": profile, "corner": corner}, name)
+        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees, "points": points, "profile": profile, "corner": corner, "earlierCorners": earlier_corners}, name)
 
     def boolean(self, target_object: str, *, boolean_op: Literal["union", "difference", "intersection"] | None = None, name: str | None = None) -> Any:
         """Adds, cuts out or keeps the overlap with another object."""

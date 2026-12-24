@@ -19,6 +19,7 @@ enum {
     MP_EDIT_MATERIAL = 1 << 5,
     MP_READ_MODIFIER = 1 << 6,
     MP_EDIT_MODIFIER = 1 << 7,
+    MP_RUN_TOOLS = 1 << 8,
 };
 
 /* Mesh operations. */
@@ -308,6 +309,7 @@ typedef struct {
     mp_flag points; /* optional */
     mp_number profile; /* optional */
     const char *corner; /* smooth, flat, point, optional */
+    mp_flag earlier_corners; /* optional */
 } mp_bevel_modifier;
 /* Rounds edges or corners. */
 mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings);

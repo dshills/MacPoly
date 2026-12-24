@@ -58,7 +58,7 @@ New edges should run exactly where the two cubes cross. No face should be missin
 | --- | --- | --- | --- | --- |
 | Delete Loop | divided | one edge of the line across the top | Return | The whole line around the cube is gone and the surface stays closed |
 | Wireframe Faces | divided | everything | drag right | The faces become bars, and the bars get wider |
-| Intersect | two joined cubes, see above | the six faces of one cube | set **Keep** to Combine, then Subtract, then Keep Overlap | One closed shape each time: both, the first without the second, only the shared part |
+| Intersect | two joined cubes, see above | the six faces of one cube | set **Result** to Combine, then Subtract, then Keep Overlap | One closed shape each time: both, the first without the second, only the shared part |
 
 ## Shapes and exact edges
 

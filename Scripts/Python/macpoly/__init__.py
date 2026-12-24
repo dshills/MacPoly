@@ -172,4 +172,4 @@ class Client:
         return Mesh.from_reply(reply.results[0])
 
 
-from .script import Material, Object, Scene, ScriptError, script  # noqa: E402
+from .script import NULL, Material, Object, Picture, Scene, ScriptError, ToolReply, script  # noqa: E402
