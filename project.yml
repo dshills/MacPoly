@@ -424,6 +424,7 @@ targets:
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/CanvasClick.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift
