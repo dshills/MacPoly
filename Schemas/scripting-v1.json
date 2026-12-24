@@ -4891,6 +4891,8 @@
     ],
     "plain" : [
       "capabilities",
+      "character.add",
+      "character.moves",
       "graph.clear",
       "graph.get",
       "graph.mute",
@@ -4901,6 +4903,7 @@
       "mesh.positions",
       "mesh.removeLayer",
       "mesh.setLayer",
+      "motion.check",
       "physics.refine",
       "property.get",
       "property.set",
