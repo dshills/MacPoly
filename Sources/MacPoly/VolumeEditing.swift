@@ -133,6 +133,27 @@ enum VolumeBakeState: Equatable {
     }
 }
 
+/// What the card says while the finished bake of an agent waits for the person.
+struct VolumeOfferText: Equatable {
+    let title: String, line: String
+
+    init(_ offer: VolumeController.Offer, of id: ObjectID, in snapshot: DocumentSnapshot) {
+        let name = (snapshot.objects[id]?.volume?.kind ?? .smoke).title.lowercased()
+        title = "\(offer.agentName) finished this \(name)"
+        if offer.isOutOfDate {
+            line = "Something changed since, so it no longer fits the settings. Keep it or throw it away."
+        } else if snapshot.volumeBakes[id] != nil {
+            line = "Keep it in place of the \(name) you have, or throw it away."
+        } else {
+            line = "Keep it or throw it away."
+        }
+    }
+}
+
+extension VolumeBake {
+    var cellText: String { "\(dimensions.x) × \(dimensions.y) × \(dimensions.z) cells, \(frameCount.formatted()) \(frameCount == 1 ? "frame" : "frames")" }
+}
+
 extension VolumeRun.Estimate {
     static func bytes(_ count: Int) -> String { count.formatted(.byteCount(style: .memory).locale(Locale(identifier: "en_US"))) }
 

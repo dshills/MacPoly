@@ -165,27 +165,27 @@ struct VolumeBakeCard: View {
 
     var body: some View {
         let state = editor.volumes.state(of: id, in: editor.snapshot) ?? .neverBaked
+        // Its own bake comes first. The bake of another volume only makes the person wait.
+        let offer = editor.volumes.running == id ? nil : editor.volumes.offer(of: id, in: editor.snapshot)
         let notes = editor.volumes.notes(of: id)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: state.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(state.tint(colors)).frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.title).font(.system(size: 12.5, weight: .semibold))
-                    StudioHint(state.detail(volume.kind))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("macpoly.volume.status")
-            if !editor.volumes.isRunning, let offer = editor.volumes.offer(of: id, in: editor.snapshot) {
-                self.offer(offer)
+            if let offer {
+                self.offer(offer, state)
             } else {
+                heading(state.symbol, state.tint(colors), state.title, state.detail(volume.kind)).accessibilityIdentifier("macpoly.volume.status")
                 HStack(spacing: 8) { buttons(state) }
             }
             if case .running = state, let name = editor.volumes.starter.agentName {
                 StudioHint(editor.volumes.isHeld ? "Finished. \(name) keeps it when you let it go on." : "Started by \(name)")
                     .accessibilityIdentifier("macpoly.volume.starter")
             }
-            size(state)
+            if let offer {
+                StudioHint("\(offer.bake.cellText). Takes \(VolumeRun.Estimate.bytes(offer.bake.byteCount)) when you keep it.")
+                    .accessibilityIdentifier("macpoly.volume.offer.size")
+            } else {
+                size(state)
+                if editor.volumes.needsLargerBox(id, in: editor.snapshot) { largerBox }
+            }
             ForEach(Array(notes.prefix(3).enumerated()), id: \.offset) { _, note in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: note.isWarning ? "exclamationmark.triangle" : "exclamationmark.circle.fill")
@@ -198,21 +198,49 @@ struct VolumeBakeCard: View {
         .controlSize(.small)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(state.isAlert ? state.tint(colors).opacity(0.13) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(state.isAlert && offer == nil ? state.tint(colors).opacity(0.13) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .task(id: editor.snapshot.revision) { editor.volumes.refresh(from: editor) }
     }
 
-    @ViewBuilder private func offer(_ offer: VolumeController.Offer) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(offer.agentName) finished this \(volume.kind.title.lowercased()).").font(.system(size: 12.5, weight: .semibold))
-            if offer.isOutOfDate { StudioHint("Something it depends on changed since, so it will show as out of date.") }
+    private func heading(_ symbol: String, _ tint: Color, _ title: String, _ line: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12.5, weight: .semibold))
+                StudioHint(line)
+            }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("macpoly.volume.offer")
+    }
+
+    /// The gas is cut off at the sides of its box.
+    @ViewBuilder private var largerBox: some View {
+        let isLocked = editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id)
+        Divider()
+        heading("arrow.up.left.and.arrow.down.right", .orange, "The \(volume.kind.title.lowercased()) reaches the edge of its box",
+                "It is cut off there. A larger box needs a new bake.")
+            .accessibilityIdentifier("macpoly.volume.edge")
+        Button("Make Box Larger") { editor.volumes.makeBoxLarger(id, in: editor) }
+            .disabled(isLocked || editor.volumes.isRunning)
+            .help("Gives it a quarter more room where it can leave the box. Then press Update to bake it again.")
+            .accessibilityIdentifier("macpoly.volume.edge.larger")
+    }
+
+    @ViewBuilder private func offer(_ offer: VolumeController.Offer, _ state: VolumeBakeState) -> some View {
+        let text = VolumeOfferText(offer, of: id, in: editor.snapshot)
+        heading("checkmark.circle.fill", offer.isOutOfDate ? .orange : .green, text.title, text.line)
+            .accessibilityIdentifier("macpoly.volume.offer")
+        // Why it could not be kept just now.
+        if case .failed(let failure) = state {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(.red).frame(width: 18)
+                StudioHint(failure.message)
+            }
+        }
         HStack(spacing: 8) {
             Button("Use It") { editor.volumes.useOffer(of: id, in: editor) }
                 .buttonStyle(.studioPrimary)
-                .disabled(editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id))
+                .disabled(editor.volumes.isRunning || editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id))
                 .help("Keeps the baked frames. One Undo takes them out again.")
                 .accessibilityIdentifier("macpoly.volume.offer.use")
             Button("Discard") { editor.volumes.discardOffer(of: id) }
@@ -258,7 +286,7 @@ struct VolumeBakeCard: View {
     /// What is stored now, or what a bake would take.
     @ViewBuilder private func size(_ state: VolumeBakeState) -> some View {
         if state == .current, let bake = editor.snapshot.volumeBakes[id] {
-            StudioHint("\(bake.dimensions.x) × \(bake.dimensions.y) × \(bake.dimensions.z) cells, \(bake.frameCount.formatted()) \(bake.frameCount == 1 ? "frame" : "frames"). Takes \(VolumeRun.Estimate.bytes(bake.byteCount)) in the project.")
+            StudioHint("\(bake.cellText). Takes \(VolumeRun.Estimate.bytes(bake.byteCount)) in the project.")
                 .accessibilityIdentifier("macpoly.volume.stored")
         } else if let estimate = VolumeRun.estimate(of: id, in: editor.snapshot) {
             VStack(alignment: .leading, spacing: 2) {

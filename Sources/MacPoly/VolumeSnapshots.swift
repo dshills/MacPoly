@@ -167,6 +167,12 @@ extension InterfacePicture {
                 state.editVolume(id) { $0.simulation?.endFrame = 23 }
                 try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
             },
+            volumeWindow("edge", look, .fire) { state, id in
+                // The solver does not measure the edge yet, so the picture brings a number of its own.
+                state.volumes.engine.atEdge = { _ in [0, 0.1] }
+                try store(state, id)
+                state.currentFrame = 20
+            },
             volumeWindow("pick", look, .smoke) { state, id in state.volumeCanvas.startPicking(.obstacles, for: id) },
             addPanel("add", look), addPanel("add-smoke", look, scrolled: true)
         ] } + styles + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) }]

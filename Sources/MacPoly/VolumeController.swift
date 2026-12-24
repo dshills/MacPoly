@@ -60,6 +60,8 @@ final class VolumeController {
     private var offers = [ObjectID: Offer]()
     private var statuses = [ObjectID: VolumeRun.Status]()
     private var problems = [ObjectID: [PhysicsProblem]]()
+    /// Bakes whose gas reaches the open sides of their box.
+    private var crowded = [ObjectID: Crowded]()
 
     @MainActor
     enum Starter {
@@ -90,6 +92,11 @@ final class VolumeController {
     fileprivate struct Checked: Equatable {
         let document: DocumentID, revision: UInt64
         init(_ snapshot: DocumentSnapshot) { (document, revision) = (snapshot.documentID, snapshot.revision) }
+    }
+
+    /// The hint is about this bake in this box, and goes away with either.
+    private struct Crowded: Equatable {
+        let digest: String, size: SIMD3<Double>
     }
 
     /// A message stays until the document changes.
@@ -150,6 +157,20 @@ final class VolumeController {
         return statuses[id] == .outOfDate ? .outOfDate : .current
     }
 
+    /// The gas is cut off at the sides of its box. Said only about a bake that matches its settings, because any other needs a new one anyway.
+    func needsLargerBox(_ id: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
+        guard let found = crowded[id], state(of: id, in: snapshot) == .current, VolumeResize.larger(id, in: snapshot) != nil else { return false }
+        return found.digest == snapshot.volumeBakes[id]?.digest && found.size == snapshot.objects[id]?.volume?.size
+    }
+
+    /// One undo step. The bake stays and says that it is out of date.
+    func makeBoxLarger(_ id: ObjectID, in host: some VolumeHost) {
+        guard !isRunning, needsLargerBox(id, in: host.volumeDocument), let command = VolumeResize.larger(id, in: host.volumeDocument) else { return }
+        if let reason = refusal(of: id, in: host) { return fail(.init(message: reason), id, in: host) }
+        guard host.applyVolume(command) else { return fail(.init(message: "The box could not be made larger."), id, in: host) }
+        refresh(from: host, after: .zero)
+    }
+
     /// What the engine would say about a volume right now, warnings included.
     func notes(of id: ObjectID) -> [PhysicsProblem] {
         running == id ? [] : (problems[id] ?? []).filter { $0.message != failures[id]?.reason.message }
@@ -161,13 +182,13 @@ final class VolumeController {
         guard checked != now || looksAgain else { return }
         looksAgain = false
         let isFirst = checked?.document != now.document
-        if isFirst { (statuses, problems) = ([:], [:]) }
+        if isFirst { (statuses, problems, crowded) = ([:], [:], [:]) }
         checked = now
         if !failures.isEmpty { failures = failures.filter { $0.value.at == now } }
         check?.cancel()
         let ids = document.objects.values.filter { $0.volume?.needsBake == true }.map(\.id)
         guard !ids.isEmpty else {
-            if !statuses.isEmpty || !problems.isEmpty { (statuses, problems) = ([:], [:]) }
+            if !statuses.isEmpty || !problems.isEmpty { (statuses, problems, crowded) = ([:], [:], [:]) }
             return
         }
         let engine = engine, offers = offers.filter { $0.value.at.document == now.document }.mapValues(\.bake)
@@ -176,11 +197,15 @@ final class VolumeController {
             if !isFirst { try? await Task.sleep(for: pause) }
             guard !Task.isCancelled else { return }
             let look = Task.detached(priority: .utility) {
-                var statuses = [ObjectID: VolumeRun.Status](), problems = [ObjectID: [PhysicsProblem]]()
+                var statuses = [ObjectID: VolumeRun.Status](), problems = [ObjectID: [PhysicsProblem]](), crowded = [ObjectID: Crowded]()
                 for id in ids {
                     guard !Task.isCancelled else { break }
                     statuses[id] = engine.status(id, document)
                     problems[id] = engine.problems(id, document)
+                    if statuses[id] == .current, let bake = document.volumeBakes[id], let size = document.objects[id]?.volume?.size,
+                       engine.atEdge(bake).contains(where: { $0 > VolumeService.mostAtEdge }) {
+                        crowded[id] = Crowded(digest: bake.digest, size: size)
+                    }
                 }
                 var old = Set<ObjectID>()
                 for (id, bake) in offers where document.objects[id]?.volume?.needsBake == true && !Task.isCancelled {
@@ -188,11 +213,11 @@ final class VolumeController {
                     other.volumeBakes[id] = bake
                     if engine.status(id, other) == .outOfDate { old.insert(id) }
                 }
-                return (statuses, problems, old)
+                return (statuses, problems, old, crowded)
             }
             let found = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
             guard let self, !Task.isCancelled, self.checked == now else { return }
-            (self.statuses, self.problems) = (found.0, found.1)
+            (self.statuses, self.problems, self.crowded) = (found.0, found.1, found.3)
             for id in offers.keys { self.offers[id]?.isOutOfDate = found.2.contains(id) }
         }
     }
