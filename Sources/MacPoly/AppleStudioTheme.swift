@@ -278,8 +278,6 @@ struct StudioSegments<Value: Hashable>: View {
     var height: CGFloat = 26
     /// Shows the name of the chosen item only.
     var compact = false
-    /// Narrower still, for the smallest window.
-    var tight = false
     var fill = false
     let choose: (Value) -> Void
 
@@ -297,7 +295,7 @@ struct StudioSegments<Value: Hashable>: View {
                         }
                     }
                     .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.82))
-                    .padding(.horizontal, (compact && !chosen ? 7 : 10) - (tight ? 2 : 0))
+                    .padding(.horizontal, compact && !chosen ? 7 : 10)
                     .frame(maxWidth: fill ? .infinity : nil)
                     .frame(height: height)
                     .background(chosen ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
