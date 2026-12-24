@@ -51,7 +51,7 @@ struct FaceExpressions {
 
     // MARK: Detailed faces
 
-    private static let lipLine = 0.2215, corner = 0.086
+    static let lipLine = 0.2215, corner = 0.086
 
     private func fine(_ expression: FaceExpression, _ q: V, _ region: Region) -> V {
         switch expression {
@@ -86,8 +86,10 @@ struct FaceExpressions {
 
     /// Everything below the lip line turns about the joint in front of the ears.
     private func jaw(_ q: V) -> V {
-        let x = abs(q.x) / Self.corner, soft = 0.0012 + 0.055 * ease(0.55, 1.25, x)
-        let low = 1 - ease(-soft, soft, q.y - Self.lipLine), neck = ease(-0.09, 0.03, q.y) * ease(-0.02, 0.16, q.z)
+        let x = abs(q.x) / Self.corner, off = q.y - Self.lipLine, soft = 0.0003 + 0.055 * ease(0.85, 1.3, x)
+        // The lips part less and less toward the corners, which gives a round opening.
+        let round = exp(-off * off / (0.03 * 0.03)) * pow(min(1, x), 3.5)
+        let low = 0.5 + (0.5 - ease(-soft, soft, off)) * (1 - round), neck = ease(-0.09, 0.03, q.y) * ease(-0.02, 0.16, q.z)
         let share = low * neck * (1 - ease(0.17, 0.30, abs(q.x)))
         guard share > 0 else { return .zero }
         let hinge = SIMD2(0.40, -0.02), turn = 11.5 * Double.pi / 180, y = q.y - hinge.x, z = q.z - hinge.y

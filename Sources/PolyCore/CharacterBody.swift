@@ -254,7 +254,7 @@ public struct CharacterBody: Sendable, Equatable {
         func onFace(_ x: Double, _ y: Double, _ off: Double) -> Int { add([x * hh, chin + y * hh, (front(x, y) + off) * hh], only) }
         let browStart = points.count
         for sign in [1.0, -1.0] {
-            let ends = [(0.088, 0.505, 0.011), (0.222, 0.500, 0.006)].map { x, y, half in
+            let ends = [(0.088, 0.500, 0.011), (0.222, 0.505, 0.007)].map { x, y, half in
                 [(-half, -0.02), (half, -0.02), (half, 0.012), (-half, 0.012)].map { onFace(sign * x, y + $0.0, $0.1) }
             }
             wall(ends[0], ends[1]) { _ in .brows }
@@ -262,7 +262,7 @@ public struct CharacterBody: Sendable, Equatable {
         }
         let mouthStart = points.count
         func lips(_ wide: Double, _ low: Double, _ high: Double, _ off: Double) -> [Int] {
-            [(-1.0, 0.25), (-0.5, -0.85), (0, -1), (0.5, -0.85), (1, 0.25), (0.5, 0.9), (0, 0.75), (-0.5, 0.9)].map { x, y in
+            [(-1.0, 0.75), (-0.5, -0.8), (0, -1), (0.5, -0.8), (1, 0.75), (0.5, 0.9), (0, 0.75), (-0.5, 0.9)].map { x, y in
                 onFace(FaceExpressions.simpleMouth.y * wide * x, FaceExpressions.simpleMouth.x + (y < 0 ? low : high) * y, off)
             }
         }

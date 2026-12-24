@@ -30,6 +30,7 @@ extension CharacterBody {
             figure.roundHairline(level == 0 ? 20 : 12)
         }
         try figure.settle(on: shape)
+        figure.closeLips(shape)
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
         var brows = [Range<Int>]()
@@ -205,6 +206,15 @@ extension DetailedBody {
                 for _ in 0...(round / 10) { for i in near { near.formUnion(all[i]) } }
                 let from = points
                 for i in near { points[i] += (mean(all[i], from) - from[i]) * 0.6 }
+            }
+        }
+
+        /// Smoothing leaves a gap between the lips. This presses them together, most at the line where they meet.
+        mutating func closeLips(_ shape: Shape) {
+            let u = shape.s.hh, line = shape.s.chin + u * FaceExpressions.lipLine
+            for i in points.indices where abs(points[i].x) < u * 0.1 && points[i].z > u * 0.2 && abs(points[i].y - line) < u * 0.016 {
+                let off = points[i].y - line
+                points[i].y = line + off * mixd(1, 0.08 + 0.92 * ease(0.003, 0.016, abs(off) / u), ease(0.1, 0.085, abs(points[i].x) / u))
             }
         }
 
