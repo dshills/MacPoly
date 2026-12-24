@@ -98,6 +98,8 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
 | `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
+| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`] |
+| `mesh.fillColors` | `id`, `color` (linear), [`faces`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.

@@ -52,6 +52,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
+    case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case cameraOptics = "camera-optics.v1"
@@ -64,6 +65,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .volumes: return "1.16.0"
         case .hairStyles, .groomShape, .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
+        case .vertexGroups: return "1.17.0"
         case .modelingTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -104,6 +106,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
@@ -185,6 +188,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateMeshCaches()
         if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if snapshot.usesVolumes {
@@ -323,7 +327,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if extended { features.append(.extendedModifiers) }
         if snapshot.objects.values.contains(where: { object in
             guard let data = object.kind.meshData else { return false }
-            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier && !$0.kind.isCurveModifier })
+            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier && !$0.kind.isCurveModifier && $0.kind.shaping == nil })
         }) {
             features.append(.surfaceModifiers)
         }

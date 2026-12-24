@@ -150,6 +150,64 @@ final class ObjectClipTests: XCTestCase {
         XCTAssertEqual(home.objects.values.filter { $0.volume?.sourceIDs == [s.child] }.count, 2)
     }
 
+    /// Groups, areas and the shaping modifiers point at groups, bones, objects and pictures. Every copy needs its own, or ones that are there.
+    func testVertexGroupsAndShapingModifiersComeAlong() throws {
+        var s = try makeScene()
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+        let picture = ImageResource(id: ImageID(), name: "Bark", format: .png, width: 1, height: 1, encodedBytes: png)
+        s.document.images[picture.id] = picture
+        let shape = try XCTUnwrap(s.document.meshes[XCTUnwrap(s.document.objects[s.body]?.kind.meshData).meshID])
+        let moss = VertexGroup(name: "Moss", weights: .init(Dictionary(uniqueKeysWithValues: shape.vertices.enumerated().map { ($1.id, Float($0 + 1) / 8) })))
+        let kinds: [ShapingModifier] = [
+            .relief(.init(image: picture.id)), .waves(.init(center: s.cutter)), .hide, .triangulate, .span(.init(from: s.parent, to: s.cutter)),
+            .build(.init()), .follow(.init(target: s.cutter)), .body(.init()), .project(.init(source: s.cutter))
+        ]
+        let areas: [ModifierReach] = [.init(.group(moss.id)), .init(.bone(s.joint), inverted: true), .init(.mask), .init(.near(.init(object: s.cutter, full: 0.2, end: 1))),
+                                      .init(.picture(.init(image: picture.id, uvLayer: nil)))]
+        var data = try XCTUnwrap(s.document.objects[s.body]?.kind.meshData)
+        data.vertexGroups = [moss]
+        data.modifiers = kinds.enumerated().map { i, kind in
+            var modifier = ModifierSpec(name: "\(i)", kind: .shape(kind))
+            modifier.reach = areas[i % areas.count]
+            modifier.hiddenIn = i == 2 ? .finalRender : nil
+            return modifier
+        }
+        s.document.objects[s.body]?.kind = .mesh(data)
+        try s.document.validateLibraryClosure()
+
+        for (home, target) in [(true, s.document), (false, DocumentSnapshot.makeEmpty())] {
+            let paste = try target.paste(s.document.copyObjects([s.body])), (after, _) = try apply(paste, to: target)
+            try after.validateLibraryClosure()
+            let object = try XCTUnwrap(paste.objects.compactMap { after.objects[$0] }.first { $0.name.hasPrefix("Body") }), copy = try XCTUnwrap(object.kind.meshData)
+            let mesh = try XCTUnwrap(after.meshes[copy.meshID]), rig = try XCTUnwrap(copy.skinBinding.flatMap { after.skeletons[$0.skeletonID] })
+            XCTAssertEqual(copy.vertexGroups.map(\.name), ["Moss"])
+            XCTAssertEqual(copy.vertexGroups[0].weights.dense(on: mesh), moss.weights.dense(on: shape))
+            XCTAssertEqual(copy.modifiers.map(\.name), data.modifiers.map(\.name))
+            XCTAssertEqual(copy.modifiers[2].hiddenIn, .finalRender)
+            func name(_ id: ObjectID?) -> String? { id.flatMap { after.objects[$0]?.name } }
+            for (modifier, original) in zip(copy.modifiers, kinds) {
+                guard let kind = modifier.kind.shaping else { XCTFail("\(modifier.name) is gone"); continue }
+                XCTAssertEqual(kind.name, original.name)
+                switch kind {
+                case .relief(let v): XCTAssertNotNil(v.image.flatMap { after.images[$0] })
+                case .waves(let v): XCTAssertEqual(name(v.center), "Cutter")
+                case .span(let v): XCTAssertEqual([name(v.from), name(v.to)], ["Parent", "Cutter"])
+                case .follow(let v): XCTAssertEqual(name(v.target), "Cutter")
+                case .project(let v): XCTAssertEqual(name(v.source), "Cutter")
+                default: XCTAssertEqual(kind, original)
+                }
+                switch modifier.reach?.source {
+                case .group(let id): XCTAssertEqual(copy.vertexGroups.first { $0.id == id }?.name, "Moss")
+                case .bone(let id): XCTAssertTrue(rig.joints.contains { $0.id == id } && modifier.reach?.inverted == true, "home \(home)")
+                case .near(let v): XCTAssertEqual(name(v.object), "Cutter")
+                case .picture(let v): XCTAssertNotNil(after.images[v.image])
+                case .mask: break
+                default: XCTFail("\(modifier.name) lost its area")
+                }
+            }
+        }
+    }
+
     func testCutAndPasteIsWholeAndUndoes() throws {
         let s = try makeScene()
         let clip = try s.document.copyObjects([s.body, s.cutter])

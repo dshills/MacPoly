@@ -1,4 +1,4 @@
-import PolyCore
+@testable import PolyCore
 import simd
 import XCTest
 
@@ -298,6 +298,26 @@ final class AnimationCurveEditingTests: XCTestCase {
         XCTAssertThrowsError(try scene.edit(.paste(weight, at: 0, onto: scene.light))) {
             XCTAssertTrue($0.localizedDescription.contains("Smile"), $0.localizedDescription)
         }
+    }
+
+    func testModifierSettingsAreNamedAndPasteByName() throws {
+        let scene = try CurveScene()
+        var doc = scene.doc
+        func add(_ id: ObjectID) throws -> ModifierSpec {
+            let made = ModifierSpec(name: "Ripple", kind: .shape(.waves(.init())))
+            var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+            data.modifiers.append(made)
+            doc.objects[id]?.kind = .mesh(data)
+            return made
+        }
+        let first = try add(scene.box), second = try add(scene.other)
+        func target(_ id: ObjectID, _ modifier: ModifierSpec) -> CurveTarget {
+            .property(.init(id.rawValue, .modifierNumber, element: modifier.id.rawValue, key: "height"))
+        }
+        let label = try XCTUnwrap(first.numbers.first { $0.key == "height" }?.label)
+        XCTAssertEqual(doc.curveLabel(target(scene.box, first)), "Ripple · \(label)")
+        let channel = KeyClipboard.Channel(target: target(scene.box, first), name: "", element: "Ripple", keys: [.init(tick: 0, value: .scalar(1))], handles: [], eases: [])
+        XCTAssertEqual(try doc.pasteTarget(channel, onto: scene.other).get(), target(scene.other, second))
     }
 
     func testClipboardLimitsAndDamage() throws {
