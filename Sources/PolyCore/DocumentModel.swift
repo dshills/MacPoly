@@ -48,7 +48,11 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     /// Set when the face blinks by itself.
     public var blinking: Blinking?
     /// Optional procedural geometry node graph (V1.6 / Track C).
-    public var geometryGraph: GeometryNodeGraph?
+    public var geometryGraph: GeometryNodeGraph? {
+        get { graphApart.value }
+        set { graphApart = Apart(newValue) }
+    }
+    private var graphApart: Apart<GeometryNodeGraph>
     /// Named areas that modifiers and other tools can work on.
     public var vertexGroups: [VertexGroup]
 
@@ -71,7 +75,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.shapeKeys = shapeKeys
         self.faceControls = faceControls
         self.blinking = blinking
-        self.geometryGraph = geometryGraph
+        self.graphApart = Apart(geometryGraph)
     }
 
     public static let maxMaterialSlots = 4096
@@ -99,7 +103,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
         blinking = try c.decodeIfPresent(Blinking.self, forKey: .blinking)
-        geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+        graphApart = Apart(try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph))
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
 
@@ -159,26 +163,21 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var collectionID: CollectionID
     public var parentID: ObjectID?
-    // A transform starts at a multiple of 32 bytes. These small ones before it fill what would be gaps.
+    public var childOrder: Int
+    public var transform: Transform
     public var viewportVisible: Bool
     public var renderVisible: Bool
     public var locked: Bool
-    public var childOrder: Int
-    private var gameAssetApart: Apart<GameAssetSpec>
-    private var wearApart: Apart<SurfaceWear>
-    public var transform: Transform
     public var kind: ObjectKind
     public var constraints: [ObjectConstraint]
     /// Detail levels and collision for game engines. Nil on ordinary objects.
-    public var gameAsset: GameAssetSpec? {
-        get { gameAssetApart.value }
-        set { gameAssetApart = Apart(newValue) }
-    }
+    public var gameAsset: GameAssetSpec?
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
     public var surfaceWear: SurfaceWear? {
         get { wearApart.value }
         set { wearApart = Apart(newValue) }
     }
+    private var wearApart: Apart<SurfaceWear>
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics? {
         get { physicsApart.value }
@@ -241,7 +240,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = locked
         self.kind = kind
         self.constraints = constraints
-        self.gameAssetApart = Apart(gameAsset)
+        self.gameAsset = gameAsset
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
@@ -269,7 +268,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
-        self.gameAssetApart = Apart(try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset))
+        self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
