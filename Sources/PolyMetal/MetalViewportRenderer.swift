@@ -858,7 +858,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// The stage never enters a shot, a diagnostic picture, or a view other than Material.
     func shownStage(for packet: RenderPacket, shading: ShadingMode) -> ViewStage? {
-        guard !isShotPreview, shading == .materialPreview, diagnosticMode == .none, !xRayEnabled, ViewStage.suits(packet) else { return nil }
+        guard !isShotPreview, shading == .materialPreview, diagnosticMode == .none, !xRayEnabled, ViewStage.suits(packet), var stage else { return nil }
+        stage.sky = ViewStage.sky(of: packet.environment)
         return stage
     }
 

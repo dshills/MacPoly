@@ -1,4 +1,5 @@
 import Foundation
+import PolyCore
 import simd
 
 /// How the canvas is lit and framed while working. Never saved in a project or used for a finished picture.
@@ -34,6 +35,10 @@ public struct StageLight: Sendable, Equatable {
     /// How much of the background shows as a sheen on the ground at a flat angle.
     public var sheen: Float
     public var panels: [Panel]
+    /// A sky with more in it than a gradient.
+    var dome: ViewStage.Sky?
+    /// Keeps a bright sky from burning out over darker ground.
+    var domeGain: Float = 1
 
     public static func values(_ look: StageLook, dark: Bool) -> StageLight {
         func unit(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> { simd_normalize(SIMD3(x, y, z)) }
@@ -89,8 +94,41 @@ public struct StageLight: Sendable, Equatable {
         }
     }
 
-    /// The background in one direction. The stage shader has the same formula.
+    /// The light of a project's own sky: its sun, its ground, and shade in the color of the sky.
+    static func under(_ sky: ViewStage.Sky) -> StageLight? {
+        guard let sun = sky.preset.light else { return nil }
+        let lamps: [SIMD3<Float>] = (0..<48).map { index in
+            let up = (Float(index) + 0.5) / 48, turn = Float(index) * 2.3999632, flat = (1 - up * up).squareRoot()
+            let color = HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))
+            // The sun itself is the key light and does not color the shade.
+            return color * min(1, 1.5 / max(color.max(), 1e-4))
+        }
+        func brightness(_ color: SIMD3<Float>) -> Float { max(simd_dot(color, SIMD3(0.2126, 0.7152, 0.0722)), 1e-3) }
+        // The part of the sky behind the scene decides, because that is what people see.
+        let edge = (0..<48).map { index -> Float in
+            let up = 0.04 + 0.26 * Float(index % 4) / 3, turn = Float(index / 4) * .pi / 6, flat = (1 - up * up).squareRoot()
+            return min(brightness(HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))), 1.5)
+        }.reduce(0, +) / 48
+        let gain = min(1, min(max(brightness(SIMD3<Float>(sun.ground)) * 1.6, 0.16), 0.60) / edge)
+        let average = lamps.reduce(.zero, +) / Float(lamps.count) * gain
+        var light = StageLight(
+            zenith: average, horizon: average, glow: .zero, ground: SIMD3<Float>(sun.ground),
+            toKey: SIMD3<Float>(sun.direction(rotation: sky.rotation)), keyColor: SIMD3<Float>(sun.color), keyIntensity: Float(sun.intensity),
+            ambient: min(max(0.17 / brightness(average), 0.25), 1.2), shadowSoftness: 0.09,
+            shadowTint: SIMD3(repeating: 0.20) + 0.28 * average / max(average.max(), 1e-3),
+            pool: 0.20, sheen: 0.10, panels: [], dome: sky)
+        light.domeGain = gain
+        return light
+    }
+
+    /// The background in one direction. The stage shader has the same formula, and takes a dome from the panorama.
     public func sky(_ direction: SIMD3<Float>) -> SIMD3<Float> {
+        if let dome {
+            let turn = Float(dome.rotation * .pi / 180), c = cos(turn), s = sin(turn)
+            let color = HDRILoader.dome(dome.preset, SIMD3(direction.x * c - direction.z * s, max(direction.y, 0), direction.x * s + direction.z * c))
+            // A tiny disc as bright as the sun would leave spots on rough shapes.
+            return color * (domeGain * min(1, 8 / max(color.max(), 1e-4)))
+        }
         let up = max(direction.y, 0)
         let low = powf(1 - up, 5)
         let flat = SIMD3(direction.x, 0, direction.z), key = SIMD3(toKey.x, 0, toKey.z)
@@ -132,5 +170,33 @@ public struct StageLight: Sendable, Equatable {
             }
         }
         return pixels
+    }
+
+    /// The panorama as shapes see it. Single stars and sparks would leave spots on a rough roof.
+    static func softened(_ sharp: [Float], width: Int, height: Int) -> (pixels: [Float], width: Int, height: Int) {
+        let w = width / 4, h = height / 4
+        var soft = [SIMD4<Float>](repeating: .zero, count: w * h)
+        for y in 0..<h * 4 {
+            for x in 0..<w * 4 {
+                let at = (y * width + x) * 4
+                soft[y / 4 * w + x / 4] += SIMD4(sharp[at], sharp[at + 1], sharp[at + 2], sharp[at + 3]) / 16
+            }
+        }
+        let weights: [Float] = [1, 4, 6, 4, 1]
+        for _ in 0..<2 {
+            for across in [true, false] {
+                let from = soft
+                for y in 0..<h {
+                    for x in 0..<w {
+                        var sum = SIMD4<Float>.zero
+                        for (step, weight) in zip(-2...2, weights) {
+                            sum += weight * (across ? from[y * w + (x + step + w) % w] : from[min(max(y + step, 0), h - 1) * w + x])
+                        }
+                        soft[y * w + x] = sum / 16
+                    }
+                }
+            }
+        }
+        return (soft.flatMap { [$0.x, $0.y, $0.z, $0.w] }, w, h)
     }
 }

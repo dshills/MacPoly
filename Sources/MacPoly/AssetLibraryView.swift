@@ -291,9 +291,8 @@ struct AssetLibraryView: View {
                         StudioTile(title: sky.title, key: "sky.\(sky.preset.rawValue)", symbol: "sun.horizon", height: 84, fills: true,
                                    chosen: editorState.snapshot.environment.preset == sky.preset) { .sky(sky.preset) } action: {
                             var env = editorState.snapshot.environment
-                            env.preset = sky.preset
-                            env.hdriVisibleInBackground = true
-                            _ = editorState.commit(.updateEnvironment(env))
+                            env.choose(sky.preset)
+                            _ = editorState.commit(editorState.snapshot.settingEnvironment(env))
                             close()
                         }
                     }
