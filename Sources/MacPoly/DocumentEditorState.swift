@@ -900,6 +900,7 @@ public final class DocumentEditorState {
             highContrast: preferences.effectiveHighContrast
         )
         context.sculptTint = sculptTool.tint(in: self)
+        context.hidesSelectionWire = !shapes.shown(self).isEmpty
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? references.marks(in: self)
         rig.trails.add(to: &context.sketch, editor: self)

@@ -173,6 +173,10 @@ extension InterfacePicture {
         try expect(lift() < 1e-9 && base() == rest, "the first key is the base shape")
         state.performUndo()
         try expect(!state.committedSnapshot.isFaceControlKeyed(tool.shown(state)[0].id, of: id, clip: state.activeClip!.id, tick: state.activeClip!.tick(atFrame: 24)), "one undo takes back one keyed drag")
+        try expect(FaceSliderRow.rows(state, state.activeClip).map(\.ticks.count) == [1], "the timeline shows the key that is left")
+        let left = tool.shown(state)[0]
+        tool.removeKey(of: left.id, on: id, clip: state.activeClip!.id, tick: state.activeClip!.tick(atFrame: 0), editor: state)
+        try expect(FaceSliderRow.rows(state, state.activeClip).isEmpty, "a key can be deleted in the timeline")
         print("SHAPES CHECK passed")
     }
 

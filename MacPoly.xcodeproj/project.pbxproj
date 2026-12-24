@@ -700,6 +700,7 @@
 		98391E76CAE4C4BF27C053C8 /* RenderCompareSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA17A071DD0E786471888970 /* RenderCompareSheetView.swift */; };
 		9871B42C52274C916B38200F /* ModifierStackEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E432CABBF274F1341FB452EA /* ModifierStackEvaluator.swift */; };
 		98E565A6FECF40B080C0DDAE /* AdditionalExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E5E2E7B5DEF3164A706D9E /* AdditionalExchangeTests.swift */; };
+		9910CA7CA1C7ECA349BC7E8C /* FaceSliderRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7572BD6894825CD0C7920D24 /* FaceSliderRow.swift */; };
 		998F96DB3CEB95EECADAC5BC /* AncientMonumentGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9357AA1A2986DDFEBFEC021C /* AncientMonumentGenerators.swift */; };
 		99960F90AA06A593629F5B53 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
 		99A453E602C6C243023A3461 /* PhysicsJointControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D3CF19025F7A49F05DE5F9B /* PhysicsJointControls.swift */; };
@@ -2273,6 +2274,7 @@
 		74CE1ABA770FD1345F389AC3 /* SolidPoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidPoints.swift; sourceTree = "<group>"; };
 		7512B2F3C11E590BA9D52F0E /* NodesFixSourceExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodesFixSourceExportTests.swift; sourceTree = "<group>"; };
 		752410DA1F7A4603B5B8A174 /* SolidSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidSolverTests.swift; sourceTree = "<group>"; };
+		7572BD6894825CD0C7920D24 /* FaceSliderRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceSliderRow.swift; sourceTree = "<group>"; };
 		757D6688E223938AFF6580E6 /* BlendMeshWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendMeshWriter.swift; sourceTree = "<group>"; };
 		758BEBB550396C2AA49757AE /* ResourceBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceBroker.swift; sourceTree = "<group>"; };
 		75A191A5EDBAB4EAF1414700 /* ShaderAOV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderAOV.swift; sourceTree = "<group>"; };
@@ -3158,6 +3160,7 @@
 				0B5B2CA31073789DDF2EE244 /* ExtensionManagerView.swift */,
 				7B6E56347CB5041D31AC7B77 /* FaceControlOverlay.swift */,
 				4C672137310D7005A7A86FF1 /* FaceMergeSheet.swift */,
+				7572BD6894825CD0C7920D24 /* FaceSliderRow.swift */,
 				06074B824CDEDBBDBCC50FDC /* FieldEditorView.swift */,
 				7FA1945C0DE2EE8B847F7276 /* FileDrop.swift */,
 				E544542FDEF02C001FD87D6A /* FilmSettingsView.swift */,
@@ -6058,6 +6061,7 @@
 				34F5EB62EBBF68774D669D2C /* ExtensionManagerView.swift in Sources */,
 				F8C47C35ECF1347924098EE6 /* FaceControlOverlay.swift in Sources */,
 				8A179398D760F63881820B16 /* FaceMergeSheet.swift in Sources */,
+				9910CA7CA1C7ECA349BC7E8C /* FaceSliderRow.swift in Sources */,
 				70E62D7BD8D0568FB0406ED8 /* FieldEditorView.swift in Sources */,
 				72839EE544CDAE0916A1CDDA /* FileDrop.swift in Sources */,
 				4CC07C51D6331E3BBF24DF0F /* FilmSettingsView.swift in Sources */,

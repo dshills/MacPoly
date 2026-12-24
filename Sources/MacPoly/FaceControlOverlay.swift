@@ -10,14 +10,14 @@ struct FaceControlOverlay: View {
         let shown = editor.shapes.shown(editor)
         GeometryReader { geo in
             if let camera = editor.currentPacket?.activeCamera {
-                let size = SIMD2(Double(geo.size.width), Double(geo.size.height))
+                let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), aside = Self.aside(shown, editor, camera.viewProjMatrix, size)
                 ZStack {
                     ForEach(shown) { item in
                         let place = editor.shapes.place(item, editor: editor)
                         if let point = CameraMath.project(worldPoint: place, viewProjection: camera.viewProjMatrix, viewportSize: size),
                            point.z >= 0, point.z <= 1, point.x > -60, point.y > -60, point.x < size.x + 60, point.y < size.y + 60 {
                             FaceSlider(editor: editor, item: item, matrix: camera.viewProjMatrix, depth: point.z, canvas: size)
-                                .position(x: point.x, y: point.y)
+                                .position(x: point.x - aside, y: point.y)
                         }
                     }
                 }
@@ -27,6 +27,18 @@ struct FaceControlOverlay: View {
         .clipped()
         .accessibilityElement(children: .contain).accessibilityLabel("Face Sliders")
         .accessibilityIdentifier("macpoly.viewport.faceSliders")
+    }
+
+    /// How far all sliders step to the left, so that none is hidden behind the view controls in the corner.
+    private static func aside(_ shown: [ShapeKeyTool.Shown], _ editor: DocumentEditorState, _ matrix: simd_double4x4, _ size: SIMD2<Double>) -> Double {
+        let wide = size.x >= 800 && size.y >= 560
+        let edge = size.x - (wide ? 128 : 78) - 18, bottom = wide ? 256.0 : 182
+        return shown.reduce(0) { most, item in
+            guard let p = CameraMath.project(worldPoint: editor.shapes.place(item, editor: editor), viewProjection: matrix, viewportSize: size),
+                  p.z >= 0, p.z <= 1, p.x < size.x + 60, p.y > -60, p.y - 50 < bottom else { return most }
+            let sideways = item.control.reach.x, half = max(30, 9 + 16 * (sideways.upperBound - sideways.lowerBound))
+            return max(most, p.x + half - edge)
+        }
     }
 }
 

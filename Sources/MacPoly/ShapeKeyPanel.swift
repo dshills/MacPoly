@@ -305,7 +305,7 @@ struct ShapeKeyPanel: View {
             }
         }
         if controls.isEmpty { StudioHint("Put sliders beside the face and animate it right on the canvas.") }
-        ForEach(controls) { FaceSliderRow(editor: editor, objectID: object.id, control: $0, keys: keys) }
+        ForEach(controls) { FaceSliderSettings(editor: editor, objectID: object.id, control: $0, keys: keys) }
         let linked = Set(controls.flatMap { $0.links.map(\.shapeKeyID) })
         if keys.contains(where: { !linked.contains($0.id) }) {
             Button { tool.addSliders(for: keys.map(\.id), on: object.id, editor: editor) } label: {
@@ -336,7 +336,7 @@ struct KeyDiamond: View {
 }
 
 /// What one face slider moves in each direction.
-private struct FaceSliderRow: View {
+private struct FaceSliderSettings: View {
     let editor: DocumentEditorState
     let objectID: ObjectID
     let control: FaceControl

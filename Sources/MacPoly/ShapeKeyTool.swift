@@ -211,6 +211,16 @@ final class ShapeKeyTool {
         }
     }
 
+    func removeKey(of slider: UUID, on objectID: ObjectID, clip: ClipID, tick: Int64, editor: DocumentEditorState) {
+        guard !editor.hasActivePreview, var animation = editor.committedSnapshot.propertyAnimation else { return }
+        for i in animation.curves.indices where animation.curves[i].clipID == clip && animation.curves[i].target.channel.isFaceControl
+            && animation.curves[i].target.element == slider && animation.curves[i].target.owner == objectID.rawValue {
+            animation.curves[i].keys.removeAll { $0.tick == tick }
+        }
+        animation.curves.removeAll { $0.target.channel.isFaceControl && $0.keys.isEmpty }
+        apply("Delete Face Slider Key", editor) { .setPropertyAnimation(animation.isEmpty ? nil : animation) }
+    }
+
     func isKeyed(_ shown: Shown, here: Bool, editor: DocumentEditorState) -> Bool {
         guard let clip = editor.activeClip else { return false }
         return editor.snapshot.isFaceControlKeyed(shown.id, of: shown.object.id, clip: clip.id, tick: here ? clip.tick(atFrame: editor.currentFrame) : nil)

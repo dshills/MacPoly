@@ -319,9 +319,14 @@ public struct TimelineWorkspaceView: View {
 
             Divider()
 
-            if let clip, !clip.tracks.isEmpty {
+            let faces = FaceSliderRow.rows(editorState, clip)
+            if let clip, !clip.tracks.isEmpty || !faces.isEmpty {
                 ScrollView {
                     VStack(spacing: 0) {
+                        ForEach(faces) { row in
+                            FaceSliderRow(editor: editorState, row: row, clip: clip, startF: startF, endF: endF)
+                            Divider()
+                        }
                         ForEach(clip.tracks, id: \.id) { track in
                             dopeSheetTrackRow(track: track, clip: clip, startF: startF, endF: endF)
                             Divider()
