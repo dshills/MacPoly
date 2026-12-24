@@ -55,7 +55,10 @@ final class StageRefiner {
         guard let pipeline = preparePipeline(), let sum = target(like: frame) else { count = Self.frames; key = nil; return frame }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = sum
-        pass.colorAttachments[0].loadAction = count == 0 ? .dontCare : .load
+        // Blending reads the old picture even at a weight of zero, and leftover memory may hold "not a number", which
+        // survives that. So the first frame starts from a cleared picture.
+        pass.colorAttachments[0].loadAction = count == 0 ? .clear : .load
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { reset(); return frame }
         encoder.label = "MacPoly.StageRefiner"
