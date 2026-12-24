@@ -713,6 +713,7 @@ struct BevelShape {
     bool carry = false;    // keep textures, seams and creases in place
     std::vector<PGVertexSource>* sources = nullptr;
     bool weighted = false; // each edge uses the width times its bevel weight
+    bool exact = true;     // strips of different widths cross where they really do
     const std::unordered_map<uint64_t, float>* shares = nullptr; // used in place of the bevel weights, by edge ID
     bool custom(uint32_t segments) const { return vertices || profile != 0.5 || corner != PG_BEVEL_CORNER_SMOOTH || segments > 8; }
 };

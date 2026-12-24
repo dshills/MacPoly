@@ -95,7 +95,7 @@ class Tools:
         """Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.
 
         object: Mesh object name or UUID.
-        steps: Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+        steps: Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
         remove_keys: Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
         """
         return self._run('geo_nodes_edit_graph', {"object": object, "steps": steps, "removeKeys": remove_keys})
@@ -127,6 +127,56 @@ class Tools:
         value: Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value.
         """
         return self._run('geo_nodes_key_input', {"frame": frame, "input": input, "object": object, "clip": clip, "value": value})
+
+    def geo_group_list(self) -> Any:
+        """List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+
+        """
+        return self._run('geo_group_list', {})
+
+    def geo_group_get(self, *, group: str) -> Any:
+        """Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+
+        group: Group name or UUID, from geo_group_list.
+        """
+        return self._run('geo_group_get', {"group": group})
+
+    def geo_group_create(self, *, name: str, nodes: Sequence[str], object: str) -> Any:
+        """Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+
+        name: Name of the group.
+        nodes: The nodes to put in the group. The input and output of the graph stay outside.
+        object: Mesh object name or UUID.
+        """
+        return self._run('geo_group_create', {"name": name, "nodes": nodes, "object": object})
+
+    def geo_group_edit(self, *, group: str, name: str | None = None, remove_keys: bool | None = None, steps: Sequence[Mapping[str, Any]] | None = None) -> Any:
+        """Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+
+        group: Group name or UUID, from geo_group_list.
+        name: New name for the group.
+        remove_keys: Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused.
+        steps: Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}.
+        """
+        return self._run('geo_group_edit', {"group": group, "name": name, "removeKeys": remove_keys, "steps": steps})
+
+    def geo_group_use(self, *, group: str, objects: Sequence[str], placement: Literal["through", "add", "replace"] | None = None, values: Mapping[str, Any] | None = None) -> Any:
+        """Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+
+        group: Group name or UUID, from geo_group_list.
+        objects: The objects that get the group.
+        placement: through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve.
+        values: Setting ID or name to value, the same for every object listed.
+        """
+        return self._run('geo_group_use', {"group": group, "objects": objects, "placement": placement, "values": values})
+
+    def geo_group_ungroup(self, *, node: str, object: str) -> Any:
+        """Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+
+        node: Name or UUID of the group's node in the graph.
+        object: Mesh object name or UUID.
+        """
+        return self._run('geo_group_ungroup', {"node": node, "object": object})
 
     def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
