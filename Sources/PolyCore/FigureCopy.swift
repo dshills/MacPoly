@@ -53,6 +53,7 @@ extension DocumentSnapshot {
             }
         }
         skeletons[new] = rig
+        let shown = renderSettings.activeClipID.flatMap { clips[$0] }, playing = shown?.moves(old, in: self) == true ? shown?.id : carrier.clipID
 
         // The way of the figure itself stays with the first one. Otherwise both would walk in the same place.
         func target(_ target: TrackTarget) -> TrackTarget? {
@@ -97,6 +98,8 @@ extension DocumentSnapshot {
             titles.insert(title)
             let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
             clips[made.id] = made
+            // The copy goes on with what the first one is playing.
+            if clip.id == playing { skeletons[new]?.carrier?.clipID = made.id }
         }
     }
 }

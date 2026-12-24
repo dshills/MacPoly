@@ -12,10 +12,14 @@ public struct RigCarrier: Sendable, Hashable, Codable {
     public var objectID: ObjectID
     /// The inverse of the object's world matrix at the moment it took the armature.
     public var inverse: ChildOfInverse
+    /// The clip that the figure plays by itself, over and over, while the scene shows a clip without a part for its bones.
+    /// It is the last one that was shown for this figure.
+    public var clipID: ClipID?
 
-    public init(objectID: ObjectID, inverse: ChildOfInverse = .identity) {
+    public init(objectID: ObjectID, inverse: ChildOfInverse = .identity, clipID: ClipID? = nil) {
         self.objectID = objectID
         self.inverse = inverse
+        self.clipID = clipID
     }
 }
 
@@ -37,7 +41,52 @@ public extension SkeletonResource {
     }
 }
 
+public extension AnimationClip {
+    /// Whether the clip has keys for a bone of this armature. Clips made of strips play the keys of others.
+    func moves(_ rig: SkeletonID, in scene: DocumentSnapshot) -> Bool {
+        func isBone(_ target: TrackTarget) -> Bool {
+            switch target {
+            case .jointTranslation(rig, _), .jointRotation(rig, _), .jointScale(rig, _): true
+            default: false
+            }
+        }
+        guard action?.layers.isEmpty ?? true else { return actionTargets(in: scene).contains(where: isBone) }
+        return tracks.contains { !$0.keyframes.isEmpty && isBone($0.target) }
+    }
+}
+
 public extension DocumentSnapshot {
+    /// What the other figures play by themselves while `shown` is on: every figure that it leaves alone, with its own last clip.
+    func companions(of shown: AnimationClip) -> [(rig: SkeletonResource, clip: AnimationClip)] {
+        var found = [(rig: SkeletonResource, clip: AnimationClip)]()
+        for rig in skeletons.values {
+            guard let carrier = rig.carrier, objects[carrier.objectID] != nil, let id = carrier.clipID, id != shown.id, let clip = clips[id],
+                  !shown.moves(rig.id, in: self) else { continue }
+            found.append((rig, clip))
+        }
+        return found.sorted { $0.rig.id < $1.rig.id }
+    }
+
+    /// The same scene where every clip moves only what it has keys for. Files hold their clips this way.
+    func withoutCompanions() -> DocumentSnapshot {
+        guard skeletons.values.contains(where: { $0.carrier?.clipID != nil }) else { return self }
+        var result = self
+        for id in skeletons.keys { result.skeletons[id]?.carrier?.clipID = nil }
+        return result
+    }
+
+    /// Figures remember the clip that is shown for them.
+    internal mutating func rememberClip(_ id: ClipID?) {
+        guard let clip = id.flatMap({ clips[$0] }) else { return }
+        for (key, rig) in skeletons where rig.carrier != nil && rig.carrier?.clipID != clip.id && clip.moves(key, in: self) { skeletons[key]?.carrier?.clipID = clip.id }
+    }
+
+    /// The first clip with keys for a figure is its own until another one is shown.
+    internal mutating func offerClip(_ clip: AnimationClip, to rig: SkeletonID) {
+        guard let carrier = skeletons[rig]?.carrier, carrier.clipID.flatMap({ clips[$0] }) == nil else { return }
+        skeletons[rig]?.carrier?.clipID = clip.id
+    }
+
     /// From the armature's own space to the world. `objects` holds the evaluated world matrices, where they are known.
     func rigPlace(of rig: SkeletonResource, objects placed: [ObjectID: simd_double4x4] = [:]) -> simd_double4x4? {
         guard let id = rig.carrier?.objectID, objects[id] != nil else { return nil }
@@ -103,7 +152,7 @@ public extension DocumentSnapshot {
             guard deleted.contains(carrier.objectID) else { continue }
             let next = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == key }.map(\.id).min()
             let heir = next.flatMap { id in
-                (try? ChildOfInverse(affine: worldMatrix(objectID: id).inverse * place)).map { RigCarrier(objectID: id, inverse: $0) }
+                (try? ChildOfInverse(affine: worldMatrix(objectID: id).inverse * place)).map { RigCarrier(objectID: id, inverse: $0, clipID: carrier.clipID) }
             }
             skeletons[key]?.carrier = heir
         }

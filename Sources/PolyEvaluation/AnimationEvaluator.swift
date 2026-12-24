@@ -212,7 +212,13 @@ public struct AnimationEvaluator: Sendable {
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
-        for sample in clip.actionSamples(at: tick) {
+        // Figures that this clip leaves alone go on with their own, each repeating at its own length.
+        var samples = clip.actionSamples(at: tick).map { (sample: $0, part: Companion?.none) }
+        for (rig, own) in snapshot.companions(of: clip) {
+            let part = Companion(rig, in: snapshot)
+            samples += own.actionSamples(at: own.repeated(tick - clip.startTick)).map { ($0, part) }
+        }
+        for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
                 diagnostics.append(DiagnosticItem(code: "ANIM_ACTION_MISSING", severity: .error,
                     message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
@@ -229,6 +235,7 @@ public struct AnimationEvaluator: Sendable {
                     guard let remapped = slot.remap(track.target) else { continue }
                     target = remapped
                 } else { target = track.target }
+                if let part, !part.contains(target) { continue }
                 switch target {
                 case .objectTranslation(let oid):
                     guard let object = snapshot.objects[oid] else { continue }
@@ -1504,5 +1511,36 @@ enum ConstraintEvaluator {
         case .negY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: 90.0)
         }
         return (camQuat * axisCorrection).normalized() ?? camQuat
+    }
+}
+
+/// What a figure moves by itself: its bones, its goals and its shapes, but not its way through the scene.
+private struct Companion {
+    let rig: SkeletonID, figure: ObjectID?, goals: Set<ObjectID>
+
+    init(_ rig: SkeletonResource, in scene: DocumentSnapshot) {
+        self.rig = rig.id
+        figure = rig.carrier?.objectID
+        let figure = figure
+        goals = Set(rig.ikConstraints.flatMap(\.objectIDs).filter { scene.objects[$0]?.parentID == figure })
+    }
+
+    func contains(_ target: TrackTarget) -> Bool {
+        switch target {
+        case .jointTranslation(rig, _), .jointRotation(rig, _), .jointScale(rig, _): true
+        case .shapeKeyWeight(let id, _): id == figure
+        case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): goals.contains(id)
+        default: false
+        }
+    }
+}
+
+private extension AnimationClip {
+    /// The tick of this clip after `time` has passed, when it plays over and over.
+    func repeated(_ time: Int64) -> Int64 {
+        let length = (terminalKeyTick ?? tick(atFrame: endFrame + 1)) - startTick
+        guard length > 0 else { return startTick }
+        let rest = time % length
+        return startTick + (rest < 0 ? rest + length : rest)
     }
 }

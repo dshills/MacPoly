@@ -102,6 +102,30 @@ final class MovedCharacterExportTests: XCTestCase {
         }
     }
 
+    /// In the scene every figure goes on with its own move. A clip in a file holds the figure it was made for.
+    func testClipsInAFileDoNotPickUpOtherFigures() throws {
+        let (first, id, clip) = try moved(spots[0]), tall = ObjectID()
+        let more = try first.characterCommand(.init(.tall), name: "Tall", objectID: tall, at: [2, 0, 0], moves: .init(moves: [.run]))
+        let scene = try DocumentReducer.apply(command: more.command, to: first, selection: .init()).get().snapshot
+        for format in [ExchangeFormat.glb, .fbx] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: SelectionState(selectedObjectIDs: [id, tall]), approved: Set(ExchangeLossCode.allCases))
+            let copy = try ExchangeRegistry.read(format, from: file).snapshot
+            for made in copy.clips.values {
+                let moving = copy.skeletons.values.filter { rig in
+                    made.tracks.contains { track in
+                        guard case .jointRotation(rig.id, _) = track.target, let first = track.keyframes.first else { return false }
+                        return track.keyframes.contains { $0.value != first.value }
+                    }
+                }
+                XCTAssertEqual(moving.count, 1, "\(format) \(made.name): \(moving.map(\.name))")
+            }
+            XCTAssertEqual(copy.clips.count, 2)
+        }
+        _ = clip
+    }
+
     func testAStretchedFigureIsRefusedInPlainWords() throws {
         let (scene, id, _) = try moved(Transform(scale: [1, 1.5, 1]))
         for format in [ExchangeFormat.glb, .fbx] {
