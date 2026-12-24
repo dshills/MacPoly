@@ -1596,16 +1596,20 @@ export interface CameraEditTool {
 }
 
 export interface ShapeKeyEditTool {
-  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
-  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "limit" | "copy" | "clear" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
   /** Share to blend. Default 1. */
   readonly amount?: number;
-  /** For move_points without points: middle of the area, in the object's space. */
+  /** For move_points without points, or limit without group: middle of the area, in the object's space. */
   readonly center?: Vector;
+  /** For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge. */
+  readonly group?: string;
+  /** For limit: true to work everywhere but in the area. Default false. */
+  readonly inverted?: boolean;
   /** Highest weight for range, up to 10. Default: as it is. */
   readonly maximum?: number;
   /** Lowest weight for range, from -10. Default: as it is. */
@@ -1614,7 +1618,7 @@ export interface ShapeKeyEditTool {
   readonly name?: string;
   /** How far the middle of the area moves. */
   readonly offset?: Vector;
-  /** For mute and solo. Default true. */
+  /** For mute, solo and limit. Default true. With limit, false lets the key work everywhere again. */
   readonly on?: boolean;
   /** Other shape key for build_on and blend. Leave out for the base shape. */
   readonly other?: string;
@@ -1622,7 +1626,7 @@ export interface ShapeKeyEditTool {
   readonly place?: number;
   /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
   readonly points?: Json;
-  /** Size of that area. The move fades out toward its edge. */
+  /** Size of that area. It fades out toward its edge. limit makes a vertex group from it. */
   readonly radius?: number;
   /** Objects that get the key with copy. They need the same points. */
   readonly targets?: readonly string[];
@@ -2089,8 +2093,8 @@ export interface ModifierCopyTool {
 }
 
 export interface GroupEditTool {
-  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
-  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. */
+  readonly action: "list" | "assign" | "fill" | "soften" | "rename" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** fill: what to measure. */
@@ -2119,6 +2123,8 @@ export interface GroupEditTool {
   readonly vertexIDs?: readonly number[];
   /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
   readonly weight?: number;
+  /** soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it. */
+  readonly width?: number;
 }
 
 export interface MeshBudgetTool {
@@ -7479,7 +7485,7 @@ export class Tools {
     return this.session.tool("modifier_copy", settings);
   }
 
-  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  /** List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
   }

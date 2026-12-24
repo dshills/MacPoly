@@ -5818,7 +5818,7 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.",
+            "description" : "move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only.",
             "enum" : [
               "move_points",
               "rename",
@@ -5830,6 +5830,7 @@
               "mirror",
               "blend",
               "build_on",
+              "limit",
               "copy",
               "clear",
               "remove"
@@ -5841,13 +5842,21 @@
             "type" : "number"
           },
           "center" : {
-            "description" : "For move_points without points: middle of the area, in the object's space.",
+            "description" : "For move_points without points, or limit without group: middle of the area, in the object's space.",
             "items" : {
               "type" : "number"
             },
             "maxItems" : 3,
             "minItems" : 3,
             "type" : "array"
+          },
+          "group" : {
+            "description" : "For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.",
+            "type" : "string"
+          },
+          "inverted" : {
+            "description" : "For limit: true to work everywhere but in the area. Default false.",
+            "type" : "boolean"
           },
           "maximum" : {
             "description" : "Highest weight for range, up to 10. Default: as it is.",
@@ -5875,7 +5884,7 @@
             "type" : "array"
           },
           "on" : {
-            "description" : "For mute and solo. Default true.",
+            "description" : "For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.",
             "type" : "boolean"
           },
           "other" : {
@@ -5891,7 +5900,7 @@
             "type" : "object"
           },
           "radius" : {
-            "description" : "Size of that area. The move fades out toward its edge.",
+            "description" : "Size of that area. It fades out toward its edge. limit makes a vertex group from it.",
             "type" : "number"
           },
           "shapeKey" : {
@@ -7425,11 +7434,12 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.",
+            "description" : "assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge.",
             "enum" : [
               "list",
               "assign",
               "fill",
+              "soften",
               "rename",
               "remove"
             ],
@@ -7503,6 +7513,10 @@
           "weight" : {
             "description" : "assign: from 0 to 1 (default 1). 0 takes vertices out.",
             "type" : "number"
+          },
+          "width" : {
+            "description" : "soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.",
+            "type" : "number"
           }
         },
         "required" : [
@@ -7511,7 +7525,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
+      "summary" : "List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
     },
     {
       "changes" : true,

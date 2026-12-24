@@ -1140,26 +1140,28 @@ class Tools:
         """
         return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
-    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
+    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "limit", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, group: str | None = None, inverted: bool | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
         """Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
 
-        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.
+        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only.
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
         amount: Share to blend. Default 1.
-        center: For move_points without points: middle of the area, in the object's space.
+        center: For move_points without points, or limit without group: middle of the area, in the object's space.
+        group: For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+        inverted: For limit: true to work everywhere but in the area. Default false.
         maximum: Highest weight for range, up to 10. Default: as it is.
         minimum: Lowest weight for range, from -10. Default: as it is.
         name: New name for rename.
         offset: How far the middle of the area moves.
-        on: For mute and solo. Default true.
+        on: For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
         other: Other shape key for build_on and blend. Leave out for the base shape.
         place: Position in the list for reorder, from 0.
         points: For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
-        radius: Size of that area. The move fades out toward its edge.
+        radius: Size of that area. It fades out toward its edge. limit makes a vertex group from it.
         targets: Objects that get the key with copy. They need the same points.
         """
-        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
+        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "group": group, "inverted": inverted, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
 
     def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
@@ -1481,10 +1483,10 @@ class Tools:
         """
         return self._run('modifier_copy', {"from": from_, "to": to, "modifiers": modifiers, "replace": replace})
 
-    def group_edit(self, *, action: Literal["list", "assign", "fill", "rename", "remove"], object: str, area: Literal["height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, image: str | None = None, name: str | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None, vertex_i_ds: Sequence[int] | None = None, weight: float | None = None) -> Any:
-        """List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    def group_edit(self, *, action: Literal["list", "assign", "fill", "soften", "rename", "remove"], object: str, area: Literal["height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, image: str | None = None, name: str | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None, vertex_i_ds: Sequence[int] | None = None, weight: float | None = None, width: float | None = None) -> Any:
+        """List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 
-        action: assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.
+        action: assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge.
         object: Mesh object name or UUID.
         area: fill: what to measure.
         axis: height: the object axis that points up (default y).
@@ -1499,8 +1501,9 @@ class Tools:
         uv_layer: picture: UV map ID. Omit for the main map.
         vertex_i_ds: assign: the vertices. Without IDs the current selection is used.
         weight: assign: from 0 to 1 (default 1). 0 takes vertices out.
+        width: soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
         """
-        return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
+        return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.

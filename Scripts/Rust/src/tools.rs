@@ -2725,7 +2725,7 @@ impl Fields for CameraEditTool<'_> {
 /// The settings of `Tools::shape_key_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct ShapeKeyEditTool<'a> {
-    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -2733,8 +2733,12 @@ pub struct ShapeKeyEditTool<'a> {
     pub shape_key: &'a str,
     /// Share to blend. Default 1.
     pub amount: Option<f64>,
-    /// For move_points without points: middle of the area, in the object's space.
+    /// For move_points without points, or limit without group: middle of the area, in the object's space.
     pub center: Option<Vector>,
+    /// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+    pub group: Option<&'a str>,
+    /// For limit: true to work everywhere but in the area. Default false.
+    pub inverted: Option<bool>,
     /// Highest weight for range, up to 10. Default: as it is.
     pub maximum: Option<f64>,
     /// Lowest weight for range, from -10. Default: as it is.
@@ -2743,7 +2747,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub name: Option<&'a str>,
     /// How far the middle of the area moves.
     pub offset: Option<Vector>,
-    /// For mute and solo. Default true.
+    /// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
     pub on: Option<bool>,
     /// Other shape key for build_on and blend. Leave out for the base shape.
     pub other: Option<&'a str>,
@@ -2751,7 +2755,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub place: Option<i64>,
     /// For move_points: offsets by vertex ID, as {"12": \[0, 0.1, 0\]}.
     pub points: Option<&'a Json>,
-    /// Size of that area. The move fades out toward its edge.
+    /// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
     pub radius: Option<f64>,
     /// Objects that get the key with copy. They need the same points.
     pub targets: Option<&'a [&'a str]>,
@@ -2763,6 +2767,8 @@ impl Fields for ShapeKeyEditTool<'_> {
         out.field("shapeKey", &self.shape_key);
         out.optional("amount", &self.amount);
         out.optional("center", &self.center);
+        out.optional("group", &self.group);
+        out.optional("inverted", &self.inverted);
         out.optional("maximum", &self.maximum);
         out.optional("minimum", &self.minimum);
         out.optional("name", &self.name);
@@ -3559,7 +3565,7 @@ impl Fields for ModifierCopyTool<'_> {
 /// The settings of `Tools::group_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct GroupEditTool<'a> {
-    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -3589,6 +3595,8 @@ pub struct GroupEditTool<'a> {
     pub vertex_i_ds: Option<&'a [usize]>,
     /// assign: from 0 to 1 (default 1). 0 takes vertices out.
     pub weight: Option<f64>,
+    /// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+    pub width: Option<f64>,
 }
 impl Fields for GroupEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3607,6 +3615,7 @@ impl Fields for GroupEditTool<'_> {
         out.optional("uvLayer", &self.uv_layer);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("weight", &self.weight);
+        out.optional("width", &self.width);
     }
 }
 
@@ -12610,7 +12619,7 @@ impl Tools<'_> {
         self.0.tool("modifier_copy", &settings)
     }
 
-    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
     }
