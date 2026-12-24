@@ -339,7 +339,7 @@ extension DocumentSnapshot {
 
     /// Drop the files of removed pictures unless a material, the sky, another picture or an image link needs them.
     mutating func releaseImages(of old: [ReferencePicture]) {
-        let gone = Set(old.map(\.imageID)).subtracting(referencePictureImageIDs).subtracting(referencedImages()).subtracting(cameraBackdropImageIDs)
+        let gone = Set(old.map(\.imageID)).subtracting(usedImageIDs)
         guard !gone.isEmpty, unknownOptionalJSON["manifest:sourceInventory"] == nil else { return }
         for id in gone {
             images[id] = nil

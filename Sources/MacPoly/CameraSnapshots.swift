@@ -190,6 +190,24 @@ extension InterfacePicture {
         state.setWorkspace(.render)
         try check(!state.buildOverlayContext().showsCameraBlur, "the Quick shot stays as sharp as it renders")
         state.setWorkspace(.model)
+
+        // The menu bar leaves the final shot alone. The Render stage takes it. Both look through the new camera, in one undo step.
+        for takesShot in [false, true] {
+            try await pause()
+            let before = state.committedSnapshot, steps = state.history.undoCount
+            if takesShot { state.setWorkspace(.render); state.addCameraHere(takingShot: true) } else { controller.addCameraAction(nil) }
+            let added = Set(state.committedSnapshot.objects.keys).subtracting(before.objects.keys)
+            guard added.count == 1, let camera = added.first else { throw CheckFailure(description: "Check failed: one camera is added") }
+            try check(state.editorCamera.activeSceneCameraID == camera, "the added camera is in view")
+            try check(before.renderSettings.activeCameraID != nil, "a camera already takes the final shot")
+            try check(state.committedSnapshot.renderSettings.activeCameraID == (takesShot ? camera : before.renderSettings.activeCameraID),
+                      takesShot ? "the Render stage's camera takes the final shot" : "the menu bar keeps the final shot")
+            try check(state.history.undoCount == steps + 1, "adding a camera is one undo step")
+            try await pause()
+            state.performUndo()
+            try check(state.committedSnapshot.semanticHash() == before.semanticHash(), "one undo takes it back")
+            state.setWorkspace(.model)
+        }
         print("CAMERA CHECKS PASSED")
     }
 }

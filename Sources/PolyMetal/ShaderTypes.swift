@@ -355,6 +355,10 @@ public struct ViewportOverlayContext: Sendable {
     public var sceneIcons: [SceneIconOverlayItem]
     public var weightHeatmapPoints: [WeightHeatmapPoint]
     public var sketch: SketchOverlayState?
+    /// Opacity of mask and face sets on the active object while sculpting.
+    public var sculptTint: SIMD2<Float>?
+    /// The skin in weight colors while weights are painted.
+    public var weights: WeightSurfaceOverlay?
     public var show3DCursor: Bool
     public var highContrast: Bool
 

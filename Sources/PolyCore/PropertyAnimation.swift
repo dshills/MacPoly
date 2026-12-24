@@ -104,6 +104,8 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
         case .geometryInput:
             if let node = host?.kind.meshData?.geometryGraph?.nodes.first(where: { $0.id.rawValue == element }),
                let key, case .float(let value) = node.parameters[key] { return value }
+            if let graph = host?.kind.meshData?.geometryGraph, graph.id.rawValue == element, let key,
+               let value = graph.animatedValue(key) { return value }
         case .shaderInput:
             if let program = material?.shaderGraph?.program, !program.baked,
                let node = program.nodes.first(where: { $0.id == key && $0.op == .constant }),

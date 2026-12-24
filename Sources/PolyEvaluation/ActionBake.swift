@@ -107,6 +107,15 @@ public extension AnimationEvaluator {
                     if let position = pose.jointTranslations[joint.id] {
                         try append(.jointTranslation(skeleton.id, joint.id), .vec3(position))
                     }
+                    // The size track starts when a size first differs from rest, with rest on the frames before.
+                    let size = TrackTarget.jointScale(skeleton.id, joint.id), rest = joint.restLocalTransform.scale
+                    let known = trackIndices[size] != nil
+                    guard known || pose.jointScales[joint.id] != nil else { continue }
+                    try append(size, .vec3(pose.jointScales[joint.id] ?? rest))
+                    if !known, frame > clip.startFrame, let index = trackIndices[size] {
+                        let before = (clip.startFrame..<frame).map { Keyframe(tick: clip.tick(atFrame: $0), value: .vec3(rest)) }
+                        baked.tracks[index].keyframes.insert(contentsOf: before, at: 0)
+                    }
                 }
             }
         }

@@ -434,8 +434,8 @@ extension DocumentEditorState {
         }
     }
 
-    /// A camera that sees what the canvas shows now.
-    func addCameraHere() {
+    /// A camera that sees what the canvas shows now. It takes the final shot when asked to, or when no camera does yet.
+    func addCameraHere(takingShot: Bool = false) {
         var data = editorCamera.cameraData
         if editorCamera.isOrthographic { data.projection = .perspective(focalLengthMM: 50) }
         var place = editorCamera.toWorldTransform()
@@ -447,7 +447,7 @@ extension DocumentEditorState {
         let object = SceneObject(name: makeUniqueName("Camera"), collectionID: snapshot.rootCollectionID,
                                  transform: place, kind: .camera(data))
         var commands: [DocumentCommand] = [.addObject(object: object), .selectObjects(ids: [object.id])]
-        if snapshot.renderSettings.activeCameraID == nil { commands.append(.setActiveCamera(object.id)) }
+        if takingShot || snapshot.renderSettings.activeCameraID == nil { commands.append(.setActiveCamera(object.id)) }
         guard commit(.batch(commands: commands, label: "Add Camera")) else { return }
         lookThrough(object.id)
     }

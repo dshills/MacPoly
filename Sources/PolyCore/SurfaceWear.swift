@@ -275,7 +275,7 @@ extension DocumentSnapshot {
             } ?? false
             if !animated && !shaderAOVs.contains(where: { $0.materialID == worn }) { materials[worn] = nil }
         }
-        let usedImages = referencedImages().union(cameraBackdropImageIDs)
+        let usedImages = usedImageIDs
         for image in old.slots.flatMap(\.images) where !usedImages.contains(image) { images[image] = nil }
     }
 }

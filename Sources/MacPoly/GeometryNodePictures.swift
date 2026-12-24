@@ -1,0 +1,70 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import PolyEvaluation
+import SwiftUI
+
+extension InterfacePicture {
+    /// A winding path, a floor and a boulder, with a ready graph on the floor.
+    private static func stage(_ state: DocumentEditorState, _ starter: GeometryStarter) -> ObjectID {
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let floor = MeshHandle.plane(width: 8, depth: 6, segX: 24, segZ: 18), rock = MeshHandle.uvSphere(radius: 0.9)
+        let root = state.snapshot.rootCollectionID, skin = state.snapshot.materials.keys.sorted().first
+        let path = SceneObject(name: "Garden Path", collectionID: root, renderVisible: false, kind: .mesh(.init(meshID: MeshID())))
+        let boulder = SceneObject(name: "Boulder", collectionID: root, transform: Transform(translation: [0.6, 0.3, 0.2]),
+                                  kind: .mesh(.init(meshID: rock.meshID, materialSlots: [skin])))
+        let host = SceneObject(name: "Garden", collectionID: root, kind: .mesh(.init(meshID: floor.meshID, materialSlots: [skin])))
+        let points: [SIMD3<Double>] = [[-3.5, 0, 1.5], [-1.5, 0.3, -1.5], [1.2, 0.2, 1.4], [3.5, 0.6, -1]]
+        var graph = starter.graph(path: .object(path.id), avoiding: boulder.id)
+        if starter == .scatterAvoiding { graph.inputValues["clearance"] = .float(0.5) }
+        _ = state.commit(.batch(commands: [
+            .deleteObjects(objectIDs: old, keepChildren: false), .addObject(object: boulder, mesh: rock), .addObject(object: host, mesh: floor),
+            .addGeometry(object: path, source: .curve(.init(points: points.map { CurvePoint($0) }, basis: .nurbs))),
+            .setGeometryGraph(objectID: host.id, graph: graph), .selectObjects(ids: [host.id])], label: "Set Up Picture"))
+        state.frameVisibleScene()
+        return host.id
+    }
+
+    /// One view in a window of its own. A real popover or sheet needs a visible anchor, which nothing off screen has.
+    private static func alone(_ name: String, _ size: NSSize, light: Bool, starter: GeometryStarter = .vine,
+                              _ view: @escaping @MainActor (DocumentEditorState, SceneObject) -> AnyView?) -> InterfacePicture {
+        InterfacePicture(name + (light ? "-light" : ""), size: NSSize(width: 1100, height: 800), appearance: light ? .light : .dark, settle: 2500) { controller in
+            let state = controller.macPolyDocument.editorState
+            let id = stage(state, starter)
+            guard let object = state.snapshot.objects[id], let content = view(state, object) else { return }
+            let host = NSHostingController(rootView: content.frame(width: size.width, height: size.height, alignment: .top)
+                .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(origin: NSPoint(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20), size: size), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    static let geometry: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
+        GeometryStarter.allCases.map { starter in
+            InterfacePicture("nodes-\(starter.rawValue)" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 2500) { controller in
+                let state = controller.macPolyDocument.editorState
+                _ = stage(state, starter)
+                state.shadingMode = .materialPreview
+                state.openNodeEditor(mode: .geometry)
+            }
+        } + [
+            alone("nodes-menu", NSSize(width: 330, height: 440), light: light) { _, _ in AnyView(GeometryNodeMenu { _ in }) },
+            alone("nodes-inputs", NSSize(width: 330, height: 420), light: light) { state, object in
+                AnyView(GeometryGraphInspector(editor: state, object: object, graph: object.kind.meshData?.geometryGraph).padding(12))
+            },
+            alone("nodes-ready", NSSize(width: 330, height: 260), light: light) { state, object in
+                AnyView(GeometryGraphInspector(editor: state, object: object, graph: nil).padding(12))
+            },
+            alone("nodes-fields", NSSize(width: 1020, height: 660), light: light, starter: .scatterAvoiding) { state, object in
+                guard let data = object.kind.meshData, let graph = data.geometryGraph, let mesh = state.snapshot.meshes[data.meshID],
+                      let node = graph.nodes.first(where: { $0.fields?.nodes.contains { $0.op.looksUpObject } == true }) else { return nil }
+                return AnyView(FieldEditorView(editor: state, objectID: object.id, graph: graph, node: node, mesh: mesh))
+            }
+        ]
+    }
+}
+#endif

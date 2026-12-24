@@ -132,7 +132,7 @@ struct RenderWorkspaceView: View {
                 }
             } else {
                 Button("Add a Camera Here", systemImage: "video.badge.plus") {
-                    editorState.createCameraFromView()
+                    editorState.addCameraHere(takingShot: true)
                 }
                 .accessibilityIdentifier("macpoly.render.createCamera")
             }

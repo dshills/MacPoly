@@ -372,6 +372,7 @@
       "properties": {
         "activeLevel": { "type": "integer", "minimum": 0, "maximum": 6 },
         "topology": { "type": "string", "contentEncoding": "base64", "minLength": 44, "maxLength": 44 },
+        "folded": { "type": "boolean", "description": "Faces of a level are folded over themselves. Requires the sculpt-tools.v1 package feature. Omitted otherwise." },
         "levels": {
           "type": "array", "minItems": 1, "maxItems": 6,
           "items": {
@@ -395,7 +396,8 @@
                   "properties": {
                     "name": { "type": "string", "minLength": 1 },
                     "faces": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 } },
-                    "hidden": { "type": "boolean" }
+                    "hidden": { "type": "boolean" },
+                    "number": { "type": "integer", "minimum": 1, "maximum": 65535 }
                   }
                 }
               }
@@ -407,12 +409,34 @@
           "additionalProperties": {
             "type": "object", "required": ["kind", "radius", "strength", "symmetryX", "invert", "frontFaceOnly"],
             "properties": {
-              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"] },
+              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold", "layer", "blob", "fill", "nudge", "slideRelax", "multiplaneScrape", "pose", "faceSet"] },
               "radius": { "type": "number", "exclusiveMinimum": 0 },
               "strength": { "type": "number", "minimum": 0, "maximum": 1 },
               "symmetryX": { "type": "boolean" },
               "invert": { "type": "boolean" },
-              "frontFaceOnly": { "type": "boolean" }
+              "frontFaceOnly": { "type": "boolean" },
+              "options": {
+                "type": "object",
+                "description": "Automatic protection, stamp and settings of the newer brushes. Requires the sculpt-tools.v1 package feature. Omitted on ordinary brushes.",
+                "required": ["autoMask", "creaseAmount", "layerHeight", "planeAngle"],
+                "properties": {
+                  "autoMask": { "type": "integer", "minimum": 0, "maximum": 31 },
+                  "creaseAmount": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "spacing": { "type": "number", "minimum": 0.05, "maximum": 4 },
+                  "layerHeight": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                  "planeAngle": { "type": "number", "minimum": 1, "maximum": 170 },
+                  "stamp": {
+                    "type": "object", "required": ["pattern", "placement", "scale", "angle", "randomTurn"],
+                    "properties": {
+                      "pattern": { "enum": ["pores", "cracks", "scales", "fabric", "rock", "skin"] },
+                      "placement": { "enum": ["upright", "along", "rolled", "drag"] },
+                      "scale": { "type": "number", "minimum": 0.05, "maximum": 20 },
+                      "angle": { "type": "number", "minimum": -360, "maximum": 360 },
+                      "randomTurn": { "type": "number", "minimum": 0, "maximum": 1 }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -1070,7 +1094,34 @@
             "attribute",
             "group",
             "repeatZone",
-            "simulationZone"
+            "simulationZone",
+            "sine",
+            "cosine",
+            "power",
+            "modulo",
+            "floor",
+            "absolute",
+            "clamp",
+            "mapRange",
+            "dot",
+            "cross",
+            "normalize",
+            "scaleVector",
+            "addVectors",
+            "subtractVectors",
+            "combine",
+            "noise",
+            "voronoi",
+            "curveParameter",
+            "curveTangent",
+            "nearestPosition",
+            "nearestNormal",
+            "nearestDistance",
+            "raycastPosition",
+            "raycastNormal",
+            "raycastDistance",
+            "raycastHit",
+            "sampleNearest"
           ]
         },
         "inputs": {
@@ -1238,7 +1289,30 @@
             "joinGeometry",
             "booleanOp",
             "subdivide",
-            "setMaterial"
+            "setMaterial",
+            "curveLine",
+            "curveCircle",
+            "objectCurve",
+            "resampleCurve",
+            "trimCurve",
+            "setCurveRadius",
+            "curveToPoints",
+            "curveToMesh",
+            "meshEdgesToCurve",
+            "objectInfo",
+            "collectionInfo",
+            "setPosition",
+            "deleteGeometry",
+            "separateGeometry",
+            "switchGeometry",
+            "translateInstances",
+            "rotateInstances",
+            "scaleInstances",
+            "boundingBox",
+            "convexHull",
+            "triangulate",
+            "flipFaces",
+            "shadeSmooth"
           ]
         },
         "canvasPosition": {
@@ -1342,6 +1416,33 @@
             "$ref": "#/$defs/geometryLink"
           },
           "maxItems": 65536
+        },
+        "inputs": {
+          "description": "Settings the graph shows on every object that uses it. Requires the geometry-scene.v1 package feature. Omitted when there are none.",
+          "type": "array", "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "kind", "value", "targets"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "name": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["float", "int", "bool", "vec3", "color", "object", "collection"] },
+              "value": { "type": "object" },
+              "minimum": { "type": "number" },
+              "maximum": { "type": "number" },
+              "targets": {
+                "type": "array", "maxItems": 64,
+                "items": {
+                  "type": "object", "required": ["nodeID", "place", "key"],
+                  "properties": { "nodeID": { "$ref": "#/$defs/uuid" }, "place": { "enum": ["setting", "field", "lookup"] }, "key": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "inputValues": {
+          "description": "What this object chose, by input ID. A missing entry uses the default.",
+          "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
         }
       },
       "required": [
