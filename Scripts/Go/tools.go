@@ -947,7 +947,7 @@ type ObjectsJoinTool struct {
 	NewName *string `json:"newName,omitempty"`
 }
 
-// ObjectsJoin: Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+// ObjectsJoin: Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
 func (t Tools) ObjectsJoin(settings ObjectsJoinTool) (*ToolReply, error) {
 	return t.scene.Tool("objects_join", settings)
 }

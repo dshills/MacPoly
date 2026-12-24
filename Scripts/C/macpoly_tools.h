@@ -896,7 +896,7 @@ typedef struct {
     mp_texts objects; /* Required. Two or more mesh objects. The others go into the first one. */
     const char *new_name; /* Name for the joined object. Default: the name of the first one. */
 } mp_tool_objects_join_settings;
-/* Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+/* Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
 static inline mp_tool_reply mp_tool_objects_join(mp_scene *scene, mp_tool_objects_join_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);

@@ -90,6 +90,7 @@ final class BuildStepsTests: XCTestCase {
         for (steps, words) in [
             (#"[{"op":"object.transform","id":"Mast","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
             (#"[{"op":"object.transform","id":"\#(mast)","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
+            (#"[{"op":"object.transform","id":"\#(mast.uppercased())","scale":[1,1]}]"#, "Step 1, object.transform of 'Mast'"),
             (#"[{"op":"object.add","name":"Sail","primitive":"cube"},{"op":"object.transform","id":"Sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Sail'"),
             (#"[{"op":"object.add","id":"sail","name":"Top Sail","primitive":"cube"},{"op":"object.transform","id":"sail","scale":[1,1]}]"#, "Step 2, object.transform of 'Top Sail'"),
             (#"[{"op":"object.rename","id":"Mast"}]"#, "Step 1, object.rename of 'Mast'"),
@@ -141,7 +142,11 @@ final class BuildStepsTests: XCTestCase {
     }
 
     func testTwoThingsWithOneNameAreNotGuessed() async throws {
-        for _ in 0..<2 { _ = try await build(#"[{"op":"object.add","name":"Twin","primitive":"cube"}]"#) }
+        // New things count on, but a person or an agent can still give a name that is taken.
+        let made = try await build(#"[{"op":"object.add","name":"Twin","primitive":"cube"},{"op":"object.add","name":"Other","primitive":"cube"},{"op":"object.rename","id":"Other","name":"Twin"}]"#)
+        XCTAssertFalse(made.failed, "\(made.reply)")
+        let scene = await host.readSnapshot()
+        XCTAssertEqual(scene.objects.values.filter { $0.name == "Twin" }.count, 2)
         let answer = try await build(#"[{"op":"object.rename","id":"Twin","name":"One"}]"#)
         XCTAssertEqual(answer.reply["code"]?.stringValue, "AMBIGUOUS_NAME")
     }
