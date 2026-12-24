@@ -82,7 +82,7 @@ extension MCPToolRegistry {
             return await callTool(name: call.tool, arguments: call.settings)
         }
         do {
-            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool),
+            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool, call.settings),
                                            text: MCPToolGuide.doing(call.tool, call.settings)))
         } catch { return Self.refusal(error) }
         let result = await callTool(name: call.tool, arguments: call.settings)

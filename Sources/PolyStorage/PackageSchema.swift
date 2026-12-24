@@ -407,7 +407,7 @@ public enum PackageCodec {
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
                 (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || PaintMember.materialID(path) != nil ||
-                MotionMember.isMember(path) ||
+                MotionMember.isMember(path) || VolumeMember.isMember(path) ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(
@@ -438,7 +438,7 @@ public enum PackageCodec {
     private static let renderKnownKeys: Set<String> = [
         "width", "height", "samples", "transparentBackground",
         "activeCameraID", "activeClipID", "frameRange", "filePrefix",
-        "imageFormat", "colorSpace", "bitDepth"
+        "imageFormat", "colorSpace", "bitDepth", "realistic"
     ]
 
     private static let forbiddenRenderPathKeys: Set<String> = [
@@ -467,6 +467,8 @@ public enum PackageCodec {
             "colorSpace": .string("sRGB"),
             "bitDepth": .int64(8)
         ]
+
+        if let realistic = settings.realistic { obj["realistic"] = encodeRealistic(realistic) }
 
         try mergeUnknownKeys(prefix: "render:", from: unknownOptionalJSON, into: &obj, limits: limits)
 
@@ -545,7 +547,8 @@ public enum PackageCodec {
             samplesPerPixel: samples,
             transparentBackground: transparent,
             activeCameraID: activeCameraID,
-            activeClipID: activeClipID
+            activeClipID: activeClipID,
+            realistic: try decodeRealistic(dict["realistic"], member: member)
         )
         return (settings, lossless)
     }
@@ -1351,8 +1354,14 @@ public enum PackageCodec {
                 ))
             }
 
-            let extrapStr = cObj["extrapolation"]?.stringValue
-            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            var extrap = TrackExtrapolation.constant
+            if let stored = cObj["extrapolation"], !stored.isNull {
+                guard let known = stored.stringValue.flatMap(TrackExtrapolation.init(rawValue:)),
+                      known.worksOnRotation || target.expectedComponentCount != 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported extrapolation in channel \(trackID.uuidString).")
+                }
+                extrap = known
+            }
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
@@ -1389,7 +1398,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches",
+        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1404,7 +1413,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1508,6 +1517,7 @@ public enum PackageCodec {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+            if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
             case .empty:
@@ -1529,7 +1539,7 @@ public enum PackageCodec {
             case .camera(let cam):
                 oObj["kind"] = .string("camera")
                 var camObj: [String: CanonicalJSONValue] = [
-                    "sensorWidthMM": .double(36.0),
+                    "sensorWidthMM": .double(cam.optics.sensorWidthMM),
                     "nearClip": .double(cam.nearClip),
                     "farClip": .double(cam.farClip),
                     "showSafeFrame": .bool(cam.showSafeFrame),
@@ -1545,6 +1555,8 @@ public enum PackageCodec {
                     camObj["focalLengthMM"] = .double(36.0)
                     camObj["orthographicWidth"] = .double(w)
                 }
+                if cam.optics != .standard { camObj["optics"] = encodeOptics(cam.optics) }
+                if cam.viewfinder != .standard { camObj["viewfinder"] = encodeViewfinder(cam.viewfinder) }
                 oObj["camera"] = .object(camObj)
             case .light(let light):
                 oObj["kind"] = .string("light")
@@ -1711,6 +1723,7 @@ public enum PackageCodec {
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshCaches.isEmpty { sceneObj["meshCaches"] = try encodeMeshCaches(snapshot.meshCaches, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
+        if !snapshot.volumeBakes.isEmpty { sceneObj["volumeBakes"] = encodeVolumeIndex(snapshot.volumeBakes) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1794,6 +1807,8 @@ public enum PackageCodec {
         /// The digest of each stored mesh motion.
         let motionDigests: [ObjectID: String]
         let meshCacheRecords: [ObjectID: MeshCacheRecord]
+        /// The digest of each stored bake of smoke or fire.
+        let volumeDigests: [ObjectID: String]
         let losslessUnknowns: Bool
     }
 
@@ -2071,7 +2086,9 @@ public enum PackageCodec {
                     nearClip: nearClip,
                     farClip: farClip,
                     showSafeFrame: showSafeFrame,
-                    lockedToView: lockToView
+                    lockedToView: lockToView,
+                    optics: try decodeOptics(camObj, member: member),
+                    viewfinder: try decodeViewfinder(camObj["viewfinder"], member: member)
                 ))
             case "light":
                 guard let lightObj = oObj["light"]?.objectValue else {
@@ -2173,6 +2190,11 @@ public enum PackageCodec {
             let physics = try oObj["physics"].map {
                 try decodePhysics(ObjectPhysics.self, from: $0, name: oName, member: member, lossless: &lossless, limits: limits)
             }
+            let volume = try oObj["volume"].map { value in
+                do { return try decodePhysics(SceneVolume.self, from: value, name: oName, member: member, lossless: &lossless, limits: limits) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed smoke, fire or fog settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2188,7 +2210,8 @@ public enum PackageCodec {
                 constraints: decodedConstraints,
                 gameAsset: gameAsset,
                 surfaceWear: surfaceWear,
-                physics: physics
+                physics: physics,
+                volume: volume
             )
             objectOrder.append(oid)
 
@@ -2570,6 +2593,7 @@ public enum PackageCodec {
             physics: physics,
             motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
             meshCacheRecords: try decodeMeshCaches(dict["meshCaches"], objects: objects, member: member, limits: limits),
+            volumeDigests: try decodeVolumeIndex(dict["volumeBakes"], objects: objects, member: member),
             losslessUnknowns: lossless
         )
     }
@@ -2597,12 +2621,15 @@ public enum PackageCodec {
             obj["offset"] = .vec3(offset)
             obj["rotationRadians"] = .vec3(rotationDegrees * degToRad)
             obj["scale"] = .vec3(scale)
-        case .bevel(let width, let segments, let filter, let angleDegrees):
+        case .bevel(let width, let segments, let filter, let angleDegrees, let shape):
             obj["type"] = .string("bevel")
             obj["width"] = .double(width)
             obj["segments"] = .int64(Int64(segments))
             obj["filter"] = .string(filter.rawValue)
             obj["angleDegrees"] = .double(angleDegrees)
+            if shape != .earlier {
+                obj["shape"] = .object(["points": .bool(shape.points), "profile": .double(shape.profile), "corner": .string(shape.corner.rawValue)])
+            }
         case .solidify(let thickness, let offset, let createRim):
             obj["type"] = .string("solidify")
             obj["thickness"] = .double(thickness)
@@ -2736,12 +2763,23 @@ public enum PackageCodec {
             kind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
         case "bevel":
             guard let width = obj["width"]?.doubleValue, width > 0,
-                  let segs = obj["segments"]?.intValue, (1...8).contains(segs),
+                  let segs = obj["segments"]?.intValue, BevelShape.segmentRange.contains(segs),
                   let filterStr = obj["filter"]?.stringValue, let filter = BevelFilter(rawValue: filterStr) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel modifier \(id.uuidString).")
             }
             let angle = obj["angleDegrees"]?.doubleValue ?? 30.0
-            kind = .bevel(width: width, segments: segs, filter: filter, angleDegrees: angle)
+            var shape = BevelShape.earlier
+            if let stored = obj["shape"] {
+                guard let points = stored.objectValue?["points"]?.boolValue, let profile = stored.objectValue?["profile"]?.doubleValue,
+                      let corner = stored.objectValue?["corner"]?.stringValue.flatMap(MeshBevelCorner.init(rawValue:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel shape in modifier \(id.uuidString).")
+                }
+                shape = BevelShape(points: points, profile: profile, corner: corner)
+                guard shape.isValid else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Bevel profile outside 0 to 1 in modifier \(id.uuidString).")
+                }
+            }
+            kind = .bevel(width: width, segments: segs, filter: filter, angleDegrees: angle, shape: shape)
         case "solidify":
             guard let thickness = obj["thickness"]?.doubleValue,
                   let createRim = obj["createRim"]?.boolValue else {

@@ -392,12 +392,15 @@ public final class SceneEvaluator: Sendable {
     /// The caller must request a new evaluation for *any* change to the scene,
     /// time, quality or selection. Never infer that from a document revision.
     public func reproject(_ packet: RenderPacket, cameraOverride: CameraOverride) -> RenderPacket {
+        reproject(packet, camera: Self.editorCamera(cameraOverride))
+    }
+
+    public func reproject(_ packet: RenderPacket, camera: EvaluatedCamera) -> RenderPacket {
         let start = CFAbsoluteTimeGetCurrent()
         let serial = state.withLock { state in
             state.packetSerial &+= 1
             return state.packetSerial
         }
-        let camera = Self.editorCamera(cameraOverride)
         // Derive relative coordinates from double-precision world matrices on
         // every orbit step. Accumulating Float deltas would drift at large offsets.
         func rebased(_ source: RenderInstance) -> RenderInstance {
@@ -432,7 +435,7 @@ public final class SceneEvaluator: Sendable {
             sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
             diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
             worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
-            realizedSources: packet.realizedSources)
+            realizedSources: packet.realizedSources, volumes: packet.volumes)
         result.sceneIdentity = packet.sceneIdentity
         return result
     }
@@ -516,7 +519,7 @@ public final class SceneEvaluator: Sendable {
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
             diagnostics.append(diagnostic)
-            let camera = Self.resolveActiveCamera(snapshot: snapshot, pose: pose, worldMatrices: [:],
+            let camera = Self.resolveActiveCamera(snapshot: snapshot, clipID: clipID, tick: tick, pose: pose, worldMatrices: [:],
                 cameraOverride: cameraOverride, cameraObjectID: nil, aspectRatio: effectiveAspect)
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
@@ -530,9 +533,11 @@ public final class SceneEvaluator: Sendable {
 
         var hasBlockingErrors = animResult.hasErrors
 
-        // 2. Resolve active camera (editor override, explicit cameraObjectID, renderSettings active camera, or fallback)
+        // 2. Resolve active camera (editor override, explicit cameraObjectID, marker camera, renderSettings active camera, or fallback)
         let activeCamera = Self.resolveActiveCamera(
             snapshot: snapshot,
+            clipID: clipID,
+            tick: tick,
             pose: pose,
             worldMatrices: worldMatrices,
             cameraOverride: cameraOverride,
@@ -645,7 +650,7 @@ public final class SceneEvaluator: Sendable {
                              snapshot.collectionChainLocked(collection))
                     collections[collection] = flags
                 }
-                viewportVisible = obj.viewportVisible && flags.viewport
+                viewportVisible = obj.viewportVisible && flags.viewport && snapshot.isolatedObjectIDs?.contains(oid) != false
                 renderVisible = obj.renderVisible && flags.render
                 locked = obj.locked || flags.locked
             }
@@ -955,6 +960,12 @@ public final class SceneEvaluator: Sendable {
             ))
         }
 
+        // Smoke, fire and fog count for framing and shadows like the objects of this quality.
+        let volumes = EvaluatedVolume.all(in: snapshot, worlds: worldMatrices, clipID: clipID, tick: tick)
+        for volume in volumes where quality == .full ? volume.renderVisible : volume.viewportVisible {
+            sceneBounds = sceneBounds.union(volume.worldBounds)
+        }
+
         guard cancellation?.isCancelled != true else { return nil }
         // 5. Evict unreferenced derived cache entries if budget exceeded and snapshot residency stats
         let finalProtectedStackKeys = protectedStackKeys
@@ -1028,7 +1039,8 @@ public final class SceneEvaluator: Sendable {
             stats: stats,
             evaluatedPose: pose,
             worldMatrices: worldMatrices,
-            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources
+            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources,
+            volumes: volumes
         )
     }
 
@@ -1704,6 +1716,8 @@ public final class SceneEvaluator: Sendable {
 
     private static func resolveActiveCamera(
         snapshot: DocumentSnapshot,
+        clipID: ClipID?,
+        tick: Int64,
         pose: EvaluatedPose,
         worldMatrices: [ObjectID: simd_double4x4],
         cameraOverride: CameraOverride?,
@@ -1720,7 +1734,7 @@ public final class SceneEvaluator: Sendable {
                snapshot.objects[explicit]?.kind.cameraData != nil {
                 return explicit
             }
-            if let active = snapshot.renderSettings.activeCameraID, snapshot.belongsToSelectedScene(active),
+            if let active = snapshot.shotCamera(clipID: clipID, tick: tick), snapshot.belongsToSelectedScene(active),
                snapshot.objects[active]?.kind.cameraData != nil {
                 return active
             }
@@ -1748,6 +1762,8 @@ public final class SceneEvaluator: Sendable {
                 SIMD4<Double>(-simd_dot(xAxis, pos), -simd_dot(yAxis, pos), -simd_dot(back, pos), 1.0)
             ))
 
+            let optics = CameraOptics.evaluated(camData.optics, of: camID, pose: pose, worldMatrices: worldMatrices)
+
             let evaluatedProjection: CameraProjection
             switch camData.projection {
             case .perspective(let restFL):
@@ -1760,9 +1776,9 @@ public final class SceneEvaluator: Sendable {
             let projMatrix: simd_double4x4
             switch evaluatedProjection {
             case .perspective(let fl):
-                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             case .orthographic(let width):
-                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             }
 
             return EvaluatedCamera(
@@ -1777,7 +1793,8 @@ public final class SceneEvaluator: Sendable {
                 near: camData.nearClip,
                 far: camData.farClip,
                 aspectRatio: safeAspect,
-                showSafeFrame: camData.showSafeFrame
+                showSafeFrame: camData.showSafeFrame,
+                optics: optics
             )
         }
 
@@ -1865,7 +1882,8 @@ public final class SceneEvaluator: Sendable {
                 areaWidth: areaW,
                 areaHeight: areaH,
                 castsShadows: lightData.castsShadows,
-                viewportVisible: snapshot.effectiveViewportVisible(objectID: oid),
+                // The lights of the scene keep shining on isolated objects.
+                viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
                 renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
             ))
         }
@@ -1891,6 +1909,7 @@ public extension RenderPacket {
         if materials != reference.materials || images != reference.images { failures.append("materials or images") }
         if realizedSources != reference.realizedSources || instances != reference.instances || instanceBatches != reference.instanceBatches || sceneBounds != reference.sceneBounds ||
             pickIDToObjectID != reference.pickIDToObjectID { failures.append("instances") }
+        if volumes != reference.volumes { failures.append("volumes") }
         if hasBlockingErrors != reference.hasBlockingErrors ||
             !diagnostics.elementsEqual(reference.diagnostics, by: {
                 $0.code == $1.code && $0.severity == $1.severity && $0.message == $1.message &&

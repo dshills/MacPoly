@@ -51,7 +51,7 @@ struct PhysicsSetup {
     // MARK: Dependencies
 
     /// What decides where an object is, one step away.
-    private func holders(of id: ObjectID) -> [ObjectID] {
+    func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
@@ -98,7 +98,7 @@ struct PhysicsSetup {
         return try sampler.sample(tick(world.startFrame)).worlds
     }
 
-    private func shapers(of id: ObjectID) -> [ObjectID] {
+    func shapers(of id: ObjectID) -> [ObjectID] {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
         return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
@@ -304,7 +304,11 @@ struct PhysicsSetup {
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
-                if let action = clip.action { try feed(action) }
+                if var action = clip.action {
+                    // Markers name times and cameras and move nothing. A clip that holds nothing else counts as one without settings.
+                    action.markers = []
+                    if action != ActionSettings() { try feed(action) }
+                }
                 for track in clip.tracks {
                     try feed(track.target)
                     feed(track.id.uuidString + track.extrapolation.rawValue)
