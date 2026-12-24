@@ -159,16 +159,17 @@ public struct GLBExportOptions: Sendable {
 }
 
 public struct GLBImportOptions: Sendable, Hashable, Codable {
-    public var defaultFPS: Int
+    /// glTF keeps time in seconds. Without a rate, the importer finds the one that the keys were made for.
+    public var defaultFPS: Int?
     public var allowPartialPreview: Bool
     public var allowSkinsAndMorphs: Bool
 
     public init(
-        defaultFPS: Int = 24,
+        defaultFPS: Int? = nil,
         allowPartialPreview: Bool = false,
         allowSkinsAndMorphs: Bool = true
     ) {
-        self.defaultFPS = min(max(defaultFPS, TimeClock.minFPS), TimeClock.maxFPS)
+        self.defaultFPS = defaultFPS.map { min(max($0, TimeClock.minFPS), TimeClock.maxFPS) }
         self.allowPartialPreview = allowPartialPreview
         self.allowSkinsAndMorphs = allowSkinsAndMorphs
     }
