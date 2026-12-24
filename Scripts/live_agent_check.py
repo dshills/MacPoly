@@ -128,10 +128,9 @@ def restarted_agent_joins_nothing(agent, folder):
             answer = call("object_add_light", refused=True, kind="point", name="Lost")
             assert answer["code"] == "PROJECT_CLOSED", answer
         assert call("scene_new", template="empty", name="Fresh")["name"] == "Fresh"
-        folder.action("front", "new Front")
     with agent_program("cursor", folder) as call:
         status = call("session_status")
-        assert status["project"] == "Front", status
+        assert status["project"] and status["mayBuild"], status
 
 
 def cabin_at_sunset(agent, folder):
