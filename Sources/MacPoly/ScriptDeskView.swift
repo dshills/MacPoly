@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyMetal
 import PolyMCP
 
 /// Write a script, run it, and see what it did, beside the scene it changes.
@@ -283,7 +284,7 @@ final class ScriptWindow: NSPanel {
     let desk: ScriptDesk
 
     init(editor: DocumentEditorState) {
-        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults, tools: { MCPScriptTools(folder: $0) })
+        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults, services: .traced(), tools: { MCPScriptTools(folder: $0) })
         super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled, .closable, .resizable],
                    backing: .buffered, defer: false)
         title = "Scripts"
