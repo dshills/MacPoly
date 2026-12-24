@@ -2946,15 +2946,162 @@ inline void ptAreaFrame(float3 normal, float roll, thread float3& right, thread 
     up = -t * s + b * c;
 }
 
+// ---- Light size, outline, patterns, reach and long lists of lights. Scenes without them use a kernel without this code.
+constant bool kShapedLights [[function_constant(1)]];
+
+// Matches LightShapes.swift (20 words)
+struct PTLightShape {
+    float size;      // point and spot: radius in meters. Sun: 1 - cosine of half its width
+    uint outline;    // 1 = ellipse
+    uint pattern;    // 0 = none, 1 = lamp profile, 2 = picture
+    uint start;      // first word of the pattern
+    uint columns;
+    uint rows;
+    uint group;
+    float spread;    // spot: tangent of the outer angle, which a picture fills
+    packed_float3 ahead, across, above;
+    float pad[3];
+};
+
+// lightExtra starts with: words in a mask row, first word of the masks, first word of the shapes, lights to choose for each point.
+inline device const PTLightShape& ptLightShape(device const uint* extra, uint light) {
+    return ((device const PTLightShape*)(extra + extra[2]))[light];
+}
+
+// `row` counts from 1. 0 receives no light.
+inline bool ptReceives(device const uint* extra, uint row, uint light) {
+    return row != 0u && (extra[extra[1] + (row - 1u) * extra[0] + (light >> 5u)] & (1u << (light & 31u))) != 0u;
+}
+
+inline float ptPanelShare(device const PTLightShape& shape) { return shape.outline == 1u ? 0.25f * M_PI_F : 1.0f; }
+
+// `at` runs from -0.5 to 0.5 across the panel.
+inline bool ptOnPanel(device const PTLightShape& shape, float2 at) { return shape.outline != 1u || dot(at, at) <= 0.25f; }
+
+inline float2 ptPanelPoint(device const PTLightShape& shape, float2 draw) {
+    if (shape.outline != 1u) return draw - 0.5f;
+    float turn = 2.0f * M_PI_F * draw.y;
+    return 0.5f * sqrt(draw.x) * float2(cos(turn), sin(turn));
+}
+
+// `away` points from the light. `at` is the place on a panel.
+inline float3 ptLightPattern(device const uint* extra, device const PTLightShape& shape, uint kind, float3 away, float2 at) {
+    if (shape.pattern == 0u) return float3(1.0f);
+    float along = dot(away, float3(shape.ahead));
+    float2 side = float2(dot(away, float3(shape.across)), dot(away, float3(shape.above)));
+    device const uint* cells = extra + shape.start;
+    int columns = int(shape.columns), rows = int(shape.rows);
+    if (shape.pattern == 1u) {
+        float down = acos(clamp(along, -1.0f, 1.0f)) * (float(rows - 1) / M_PI_F);
+        float turn = fract(atan2(side.y, side.x) / (2.0f * M_PI_F) + 1.0f) * float(columns);
+        int row = min(int(down), rows - 2), column = int(turn) % columns, next = (column + 1) % columns;
+        float a = down - float(row), b = columns == 1 ? 0.0f : fract(turn);
+        float top = mix(as_type<float>(cells[row * columns + column]), as_type<float>(cells[row * columns + next]), b);
+        float low = mix(as_type<float>(cells[(row + 1) * columns + column]), as_type<float>(cells[(row + 1) * columns + next]), b);
+        return float3(mix(top, low, a));
+    }
+    float2 uv;
+    if (kind == 3u) {
+        uv = 0.5f - at; // Seen from the side it shines to
+    } else {
+        if (along <= 1e-4f) return float3(0.0f);
+        float2 q = side / (along * shape.spread);
+        if (columns > rows) q.x *= float(rows) / float(columns); else q.y *= float(columns) / float(rows);
+        if (any(abs(q) > 1.0f)) return float3(0.0f);
+        uv = float2(0.5f + 0.5f * q.x, 0.5f - 0.5f * q.y);
+    }
+    float2 place = uv * float2(columns, rows) - 0.5f, corner = floor(place), part = place - corner;
+    int2 last = int2(columns, rows) - 1, low = clamp(int2(corner), int2(0), last), high = clamp(int2(corner) + 1, int2(0), last);
+    float3 top = mix(unpack_unorm4x8_srgb_to_float(cells[low.y * columns + low.x]).rgb, unpack_unorm4x8_srgb_to_float(cells[low.y * columns + high.x]).rgb, part.x);
+    float3 base = mix(unpack_unorm4x8_srgb_to_float(cells[high.y * columns + low.x]).rgb, unpack_unorm4x8_srgb_to_float(cells[high.y * columns + high.x]).rgb, part.x);
+    return mix(top, base, part.y);
+}
+
+// Turns L to a point of a round light that covers `cap` = 1 - cosine of half its width. The returned factor keeps
+// the light on a surface that faces the middle the same for every size.
+inline float ptAimInCone(thread float3& L, float cap, float2 draw) {
+    float3 t, b;
+    ptMakeOrthoBasis(L, t, b);
+    float low = draw.x * cap, side = sqrt(max(low * (2.0f - low), 0.0f)), turn = 2.0f * M_PI_F * draw.y;
+    L = normalize(t * (side * cos(turn)) + b * (side * sin(turn)) + L * (1.0f - low));
+    return 2.0f / (2.0f - cap);
+}
+
+// Turns L from the middle of a ball to a point on it. Changes the distance to that of its surface.
+inline float ptAimAtBall(thread float3& L, thread float& distance, float radius, float2 draw) {
+    float share = min(radius * radius / (distance * distance), 0.9999f);
+    float3 middle = L;
+    float factor = ptAimInCone(L, share / (1.0f + sqrt(1.0f - share)), draw);
+    float along = distance * dot(L, middle);
+    distance = max(along - sqrt(max(radius * radius - distance * distance + along * along, 0.0f)), 0.0f);
+    return factor;
+}
+
+// Rough brightness at a place, to choose lights by. Never 0 for a light that can reach it.
+inline float ptLightGuess(PTLightUniform light, device const PTLightShape& shape, bool calibrated, float3 place, float3 normal) {
+    uint kind = uint(light.positionAndKind.w + 0.5f);
+    float power = max(light.colorAndIntensity.w, 0.0f);
+    if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
+    power *= max(light.colorAndIntensity.x, max(light.colorAndIntensity.y, light.colorAndIntensity.z));
+    if (kind == 0u) return power * (0.1f + saturate(-dot(normal, light.directionAndRange.xyz)));
+    float3 offset = light.positionAndKind.xyz - place;
+    float square = max(dot(offset, offset), 1e-4f), away = sqrt(square);
+    float3 L = offset / away;
+    float facing = -dot(L, light.directionAndRange.xyz);
+    power *= 0.1f + saturate(dot(normal, L));
+    if (light.directionAndRange.w > 0.0f) {
+        float q = away / light.directionAndRange.w, w = saturate(1.0f - q * q * q * q);
+        power *= w * w + 1e-3f;
+    }
+    if (kind == 2u) power *= 0.02f + smoothstep(light.spotParams.y, max(light.spotParams.x, light.spotParams.y + 1e-5f), facing);
+    if (kind != 3u) return power / max(square, shape.size * shape.size);
+    float2 size = light.spotParams.xy;
+    return power * size.x * size.y * (0.1f + saturate(facing)) / (square + 0.25f * dot(size, size));
+}
+
+// Goes through the lights of a point and says how much each one counts. With a long list only some do, brighter ones more
+// often, and those count for the others too. The average stays exact.
+struct PTLightChoice {
+    bool some;
+    float step, next, sum;
+};
+
+inline PTLightChoice ptChooseLights(device const uint* extra, device const PTLightUniform* lights, uint count, uint row,
+                                    bool calibrated, float3 place, float3 normal, uint wanted, float draw) {
+    PTLightChoice choice;
+    choice.some = count > extra[3];
+    choice.step = choice.next = choice.sum = 0.0f;
+    if (!choice.some) return choice;
+    float total = 0.0f;
+    for (uint i = 0u; i < count; ++i) {
+        if (ptReceives(extra, row, i)) total += ptLightGuess(lights[i], ptLightShape(extra, i), calibrated, place, normal);
+    }
+    choice.step = total / float(wanted);
+    choice.next = draw * choice.step;
+    return choice;
+}
+
+inline float ptLightShare(thread PTLightChoice& choice, device const uint* extra, PTLightUniform light, uint index,
+                          bool calibrated, float3 place, float3 normal) {
+    if (!choice.some) return 1.0f;
+    float guess = ptLightGuess(light, ptLightShape(extra, index), calibrated, place, normal);
+    if (guess <= 0.0f || choice.step <= 0.0f) return 0.0f;
+    choice.sum += guess;
+    float times = ceil((choice.sum - choice.next) / choice.step);
+    if (times <= 0.0f) return 0.0f;
+    choice.next += times * choice.step;
+    return times * choice.step / guess;
+}
+
 // A transmitted ray can see an analytic emitter even though it is absent
 // from the triangle acceleration structure. Its sampling density and BSDF
 // are already in throughput. A rectangle contributes its radiance, with
 // no additional cosine, inverse square or solid-angle factors.
 inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float firstHit,
-    device const PTLightUniform* lights, uint count, uint mask) {
+    device const PTLightUniform* lights, device const uint* lightExtra, uint count, uint mask) {
     float3 sum = 0.0f;
     for (uint i = 0; i < count; ++i) {
-        if ((mask & (1u << i)) == 0u) continue;
+        if (kShapedLights ? !ptReceives(lightExtra, mask, i) : (mask & (1u << i)) == 0u) continue;
         PTLightUniform light = lights[i];
         if (uint(light.positionAndKind.w + 0.5f) != 3u) continue;
         float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0, -1, 0));
@@ -2969,6 +3116,13 @@ inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float first
         float2 xy = float2(dot(rel, right), dot(rel, up));
         if (any(abs(xy) * 2.0f > light.spotParams.xy)) continue;
         float le = radiantIntensity(3u, light.colorAndIntensity.w, light.spotParams.xy);
+        if (kShapedLights) {
+            device const PTLightShape& shape = ptLightShape(lightExtra, i);
+            float2 at = xy / light.spotParams.xy;
+            if (!ptOnPanel(shape, at)) continue;
+            le /= ptPanelShare(shape);
+            light.colorAndIntensity.rgb *= ptLightPattern(lightExtra, shape, 3u, -direction, at);
+        }
         if (light.directionAndRange.w > 0.0f) {
             float q = t / light.directionAndRange.w;
             float w = saturate(1.0f - q*q*q*q);
@@ -3124,28 +3278,43 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                            float nearRay, constant PTFrameUniforms& params, instance_acceleration_structure tlas,
                            device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
                            device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
-                           device const float2* coordinates, device const uint2* tiles,
+                           device const uint* lightExtra, device const float2* coordinates, device const uint2* tiles,
                            texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random) {
     intersector<triangle_data, instancing> inter;
     inter.assume_geometry_type(geometry_type::triangle);
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(params.hasAlphaMask == 0u);
     float3 sum = float3(0.0f);
-    for (uint li = 0u; li < min(params.lightCount, 16u); ++li) {
-        if ((set.volumes[index].mask.x & (1u << li)) == 0u) continue;
+    PTLightChoice choice;
+    if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, set.volumes[index].mask.x, calibrated, position, float3(0.0f), 4u, smokeRandom(random));
+    for (uint li = 0u; li < (kShapedLights ? params.lightCount : min(params.lightCount, 16u)); ++li) {
+        if (kShapedLights ? !ptReceives(lightExtra, set.volumes[index].mask.x, li) : (set.volumes[index].mask.x & (1u << li)) == 0u) continue;
         PTLightUniform light = lights[li];
+        if (kShapedLights) {
+            float share = ptLightShare(choice, lightExtra, light, li, calibrated, position, float3(0.0f));
+            if (share <= 0.0f) continue;
+            light.colorAndIntensity.rgb *= share;
+        }
         uint kind = uint(light.positionAndKind.w + 0.5f);
         float power = light.colorAndIntensity.w;
         if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
         if (power <= 0.0f) continue;
         float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f)), L = -axis;
         float reach = 1e5f;
+        if (kShapedLights && kind == 0u && ptLightShape(lightExtra, li).size > 0.0f)
+            power *= ptAimInCone(L, ptLightShape(lightExtra, li).size, float2(smokeRandom(random), smokeRandom(random)));
         if (kind != 0u) {
+            float2 panel = float2(0.0f);
             float3 target = light.positionAndKind.xyz;
             if (kind == 3u) {
                 float3 right, up;
                 ptAreaFrame(axis, light.spotParams.w, right, up);
-                float2 at = float2(smokeRandom(random), smokeRandom(random)) - 0.5f;
+                float2 at = float2(smokeRandom(random), smokeRandom(random));
+                if (kShapedLights) {
+                    device const PTLightShape& shape = ptLightShape(lightExtra, li);
+                    panel = at = ptPanelPoint(shape, at);
+                    if (!calibrated) power *= ptPanelShare(shape);
+                } else at -= 0.5f;
                 target += right * (at.x * light.spotParams.x) + up * (at.y * light.spotParams.y);
             }
             float3 offset = target - position;
@@ -3162,6 +3331,16 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
             if (light.directionAndRange.w > 0.0f) {
                 float q = away / light.directionAndRange.w, w = saturate(1.0f - q * q * q * q);
                 power *= w * w;
+            }
+            if (kShapedLights) {
+                device const PTLightShape& shape = ptLightShape(lightExtra, li);
+                light.colorAndIntensity.rgb *= ptLightPattern(lightExtra, shape, kind, -L, panel);
+                if (kind != 3u && shape.size > 0.0f) {
+                    float distance = away;
+                    if (away < shape.size) power *= square / (shape.size * shape.size);
+                    power *= ptAimAtBall(L, distance, shape.size, float2(smokeRandom(random), smokeRandom(random)));
+                    reach = max(distance - 2.0f * nearRay, nearRay);
+                }
             }
         }
         if (power <= 1e-7f) continue;
@@ -3223,6 +3402,7 @@ kernel void pathtrace_rows_kernel(
     device const PTInstanceMeta* instances [[buffer(5)]],
     device const PTMaterial* materials [[buffer(6)]],
     device const PTLightUniform* lights [[buffer(7)]],
+    device const uint* lightExtra [[buffer(15)]],
     texture2d<float, access::read_write> accumBeauty [[texture(0)]],
     texture2d<float, access::read_write> aovAlbedo [[texture(1)]],
     texture2d<float, access::read_write> aovNormal [[texture(2)]],
@@ -3481,10 +3661,10 @@ kernel void pathtrace_rows_kernel(
             // Only score refraction here. Reflection and diffuse are already
             // estimated by the next-event sampler at the previous surface.
 #if MACPOLY_VOLUMES
-            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, params.lightCount, transmissionMask);
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, lightExtra, params.lightCount, transmissionMask);
 #else
             float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
-                                                   lights, params.lightCount, transmissionMask);
+                                                   lights, lightExtra, params.lightCount, transmissionMask);
 #endif
             float3 value = throughput * incoming;
             radiance += bounce == 1u ? value : ptIndirect(value, indirectLimit, survival);
@@ -3543,7 +3723,7 @@ kernel void pathtrace_rows_kernel(
                 survival = min(survival, sqrt(survival * peak * rouletteEta)); \
             } \
             float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, calibrated, nearRay, params, tlas, \
-                vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, texSampler, smokeState); \
+                vertices, indices, submeshes, instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, texSampler, smokeState); \
             radiance += ptIndirect(lit, limit, survival); \
             if (bounce == 0u) layers.volume += lit; \
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta; \
@@ -3862,13 +4042,23 @@ kernel void pathtrace_rows_kernel(
         float3 shadowOrigin = worldP + Ng * offset;
         bool allowNEE = frontFace && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
         if (allowNEE && params.lightCount > 0u) {
+            PTLightChoice choice;
+            if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, calibrated, worldP, N, bounce == 0u ? 8u : 4u, rngNextFloat(rng));
             for (uint li = 0u; li < params.lightCount; ++li) {
-                if ((sm.lightMask & (1u << li)) == 0u) continue;
+                if (kShapedLights ? !ptReceives(lightExtra, sm.lightMask, li) : (sm.lightMask & (1u << li)) == 0u) continue;
                 PTLightUniform light = lights[li];
                 uint kind = uint(light.positionAndKind.w + 0.5f);
                 float3 lightColor = light.colorAndIntensity.rgb;
                 float intensity = light.colorAndIntensity.w;
                 if (calibrated) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
+                float panelShare = 1.0f;
+                if (kShapedLights) {
+                    float share = ptLightShare(choice, lightExtra, light, li, calibrated, worldP, N);
+                    if (share <= 0.0f) continue;
+                    lightColor *= share;
+                    if (kind == 3u) panelShare = ptPanelShare(ptLightShape(lightExtra, li));
+                    if (calibrated) intensity /= panelShare;
+                }
                 if (intensity <= 0.0f) {
                     continue;
                 }
@@ -3885,6 +4075,8 @@ kernel void pathtrace_rows_kernel(
 
                 if (kind == 0u) {
                     L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                    if (kShapedLights && ptLightShape(lightExtra, li).size > 0.0f)
+                        attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
                 } else if (kind == 3u) {
                     // V1.8 Physical Rectangular Softbox Area Light (Monte Carlo emitter sampling -> soft penumbra shadows)
                     float areaW = max(light.spotParams.x, calibrated ? 1e-4f : 1e-3f);
@@ -3907,7 +4099,8 @@ kernel void pathtrace_rows_kernel(
                             float t = dot(worldP - light.positionAndKind.xyz,areaDir) / incidence;
                             float3 rel = worldP + t * R - light.positionAndKind.xyz;
                             if (t > 3.0f * nearRay && abs(dot(rel,areaRight)) < areaW * 0.5f &&
-                                abs(dot(rel,areaUp)) < areaH * 0.5f) {
+                                abs(dot(rel,areaUp)) < areaH * 0.5f &&
+                                (!kShapedLights || ptOnPanel(ptLightShape(lightExtra, li), float2(dot(rel,areaRight) / areaW, dot(rel,areaUp) / areaH)))) {
                                 float3 F = ptSurfaceFresnel(saturate(dot(V,H)), baseColor, metallic, ior);
                                 if (transmission > 1e-3f) {
                                     float glassF = ptInterfaceReflectance(dot(V,H), 1.0f / ior);
@@ -3915,13 +4108,15 @@ kernel void pathtrace_rows_kernel(
                                 }
                                 float weight = ptGGXG2OverG1(nv,nl,a);
                                 float pdf = ptGlossPDF(dot(N,H), nv, a);
-                                weight *= ptPowerWeight(pdf, t*t/(areaW*areaH*incidence));
+                                weight *= ptPowerWeight(pdf, t*t/(areaW*areaH*panelShare*incidence));
                                 if (light.directionAndRange.w > 0.0f) {
                                     float q = t / light.directionAndRange.w;
                                     float w = saturate(1.0f - q*q*q*q);
                                     weight *= w*w;
                                 }
                                 float3 reflected = throughput * lightColor * intensity * F * energy.rgb * weight;
+                                if (kShapedLights)
+                                    reflected *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -R, float2(dot(rel,areaRight) / areaW, dot(rel,areaUp) / areaH));
                                 ray testRay;
                                 testRay.origin = shadowOrigin;
                                 testRay.direction = R;
@@ -3940,7 +4135,8 @@ kernel void pathtrace_rows_kernel(
                             }
                         }
                     }
-                    float2 uvLight = ptSamplePair(rng, dimension, sequence, calibrated) - 0.5f;
+                    float2 uvLight = ptSamplePair(rng, dimension, sequence, calibrated);
+                    uvLight = kShapedLights ? ptPanelPoint(ptLightShape(lightExtra, li), uvLight) : uvLight - 0.5f;
                     float su = uvLight.x, sv = uvLight.y;
                     float3 samplePos = light.positionAndKind.xyz + areaRight * (su * areaW) + areaUp * (sv * areaH);
                     float3 toLight = samplePos - worldP;
@@ -3952,9 +4148,9 @@ kernel void pathtrace_rows_kernel(
                     if (cosLight <= 1e-4f) {
                         continue;
                     }
-                    areaPDF = distSq/(cosLight*areaW*areaH);
+                    areaPDF = distSq/(cosLight*areaW*areaH*panelShare);
                     // Solid-angle weighted radiance with physical area scaling
-                    attenuation = (cosLight * areaW * areaH) / (calibrated ? distSq : max(distSq, 1e-3f));
+                    attenuation = (cosLight * areaW * areaH * panelShare) / (calibrated ? distSq : max(distSq, 1e-3f));
                     float range = light.directionAndRange.w;
                     if (range > 0.0f) {
                         float ratio = dist / range;
@@ -3962,6 +4158,7 @@ kernel void pathtrace_rows_kernel(
                         float w = saturate(1.0f - r2 * r2);
                         attenuation *= w * w;
                     }
+                    if (kShapedLights) lightColor *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -L, uvLight);
                 } else {
                     float3 toLight = light.positionAndKind.xyz - worldP;
                     float distSq = max(dot(toLight, toLight), 1e-4f);
@@ -3986,6 +4183,15 @@ kernel void pathtrace_rows_kernel(
                             ? smoothstep(outerCos, innerCos, cosAngle)
                             : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
                         attenuation *= cone;
+                    }
+                    if (kShapedLights) {
+                        device const PTLightShape& shape = ptLightShape(lightExtra, li);
+                        lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
+                        if (shape.size > 0.0f) {
+                            if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                        }
                     }
                 }
 

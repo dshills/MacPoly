@@ -299,6 +299,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hdriTexture: any MTLTexture
         let maps: SurfaceMaps
         let baseColorSampler: any MTLSamplerState
+        /// Nil when every light is plain and there are few. The unchanged kernel then runs.
+        var lightShapes: (any MTLBuffer)?
         /// Nil without visible smoke, fire or fog. The unchanged kernel then runs.
         var volumes: VolumeBinding?
 
@@ -749,7 +751,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // outstanding write before releasing the buffers and their leases.
         let pixelCount = max(width * height, 1)
         // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
-        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: Int(prepared.lightCount))) } ?? pixelBudget
+        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? pixelBudget
         let maxBatch = 4
         // A successful command buffer can still have lost primary hits. Pass
         // exports record up to 32 accepted-surface bits per pixel and check
@@ -1255,7 +1257,11 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Resolve scene lights (preserving ray-traced shadows for ALL light kinds)
         let lights = buildLights(packet: packet, forRender: forRender)
-        let lightMasks = transport.receiverMasks(packet)
+        let shapes = LightShapes(packet.environment.studioPreviewOverride ? [] : LightShapes.used(in: packet, forRender: forRender), images: packet.images)
+        let (shapeWords, lightMasks) = shapes.packed(for: packet.instances.map(\.objectID) + packet.instanceBatches.map(\.prototype.objectID)
+                                                         + packet.volumes.map(\.objectID), transport: transport)
+        // The kernel for shaped lights counts mask rows from 1, and the first one holds every light.
+        let everyLight: UInt32 = shapeWords == nil ? .max : 1
         let lightBuffer = try makeSharedBuffer(array: lights.isEmpty ? [LightUniform()] : lights, label: "MacPoly.PT.Lights")
 
         // Gather visible instances and deduplicate BLAS/geometry per evaluatedMeshHash
@@ -1395,7 +1401,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     materialIndex: matIdx,
                     pad0: Int(sm.materialSlot) < instance.materialSlots.count
                         ? instance.materialSlots[Int(sm.materialSlot)].flatMap { materialIDs[$0] } ?? 0 : 0,
-                    lightMask: lightMasks[instance.objectID] ?? .max
+                    lightMask: lightMasks[instance.objectID] ?? everyLight
                 ))
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
@@ -1533,8 +1539,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             maps: maps,
             baseColorSampler: baseColorSampler
         )
+        if let shapeWords { scene.lightShapes = try makeSharedBuffer(array: shapeWords, label: "MacPoly.PT.LightShapes") }
         if !packet.volumes.isEmpty {
-            scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { transport.volumeMask($0, packet: packet) }
+            scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { lightMasks[$0] ?? everyLight }
         }
         return scene
     }
@@ -1643,11 +1650,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return gpuLights
         }
 
-        for light in packet.lights {
-            let visible = forRender ? light.renderVisible : light.viewportVisible
-            guard visible, light.intensity > 0.0 else { continue }
-            guard gpuLights.count < ShaderConstants.maxLights else { break }
-
+        for light in LightShapes.used(in: packet, forRender: forRender) {
             let kindCode: UInt32
             var innerOrWidth = Float(light.innerCosine)
             var outerOrHeight = Float(light.outerCosine)
@@ -1855,7 +1858,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
-        let pipeline = try prepared.hasOverlaps ? rows.settlingTies() : rows.plain
+        var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
+        if prepared.lightShapes != nil { needs.insert(.shapedLights) }
+        let pipeline = try rows.pipeline(for: needs)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
         }
@@ -1876,6 +1881,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+        encoder.setBuffer(prepared.lightShapes ?? dummyPasses.buffer, offset: 0, index: 15)
         encoder.setBuffer(passes?.program ?? dummyPasses.buffer, offset: 0, index: 14)
         encoder.setBuffer((passes ?? dummyPasses).buffer, offset: 0, index: 25)
         var visibilityMode: UInt32 = audit == nil ? 0 : (verifySamples > 0 ? 2 : 1)
@@ -1909,7 +1915,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
         if let volumes = prepared.volumes {
-            var set = volumes.set(interactive: interactive, lights: Int(prepared.lightCount))
+            var set = volumes.set(interactive: interactive, lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))
             encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 26)
             encoder.setTextures(volumes.density, range: 13..<29)
             encoder.setTextures(volumes.heat, range: 29..<45)
