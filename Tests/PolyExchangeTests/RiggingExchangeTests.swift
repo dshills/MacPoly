@@ -723,6 +723,23 @@ final class RiggingExchangeTests: XCTestCase {
         }
 
         func readVec3Float(accessorIndex: Int) throws -> [SIMD3<Float>] {
+            // Shapes that move few points are written as a list of those points.
+            let accessor = try XCTUnwrap(json["accessors"] as? [[String: Any]])[accessorIndex]
+            if accessor["bufferView"] == nil, let sparse = accessor["sparse"] as? [String: Any] {
+                let views = try XCTUnwrap(json["bufferViews"] as? [[String: Any]])
+                let ids = try XCTUnwrap(sparse["indices"] as? [String: Any]), values = try XCTUnwrap(sparse["values"] as? [String: Any])
+                func start(_ part: [String: Any]) throws -> Int {
+                    (views[try XCTUnwrap(part["bufferView"] as? Int)]["byteOffset"] as? Int ?? 0) + (part["byteOffset"] as? Int ?? 0)
+                }
+                let places = try start(ids), changes = try start(values)
+                XCTAssertEqual(ids["componentType"] as? Int, 5123)
+                var result = [SIMD3<Float>](repeating: .zero, count: try XCTUnwrap(accessor["count"] as? Int))
+                for i in 0..<(try XCTUnwrap(sparse["count"] as? Int)) {
+                    let at = bin.startIndex + places + i * 2, place = Int(bin[at]) | Int(bin[at + 1]) << 8
+                    result[place] = SIMD3((0..<3).map { Float(bitPattern: readUInt32LE(bin, at: changes + i * 12 + $0 * 4)) })
+                }
+                return result
+            }
             let (base, count, stride) = try layout(accessorIndex, expectedType: "VEC3", expectedComp: 5126, elemBytes: 12)
             return (0..<count).map { i in
                 let p = base + i * stride

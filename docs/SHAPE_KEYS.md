@@ -40,6 +40,14 @@ Drag a knob to pose the face. The diamond beside a slider writes a keyframe at t
 
 A slider adds to the strength that a shape already has, and the sum stays inside the range of the shape.
 
+## Characters that are ready to smile
+
+New characters have a face that already moves. Select one, and four sliders appear beside its head: **Brows**, **Blink**, **Smile** and **Open Mouth**. Pull Blink or Smile sideways to move one side only.
+
+The shapes have the names that ARKit uses, so game engines and face trackers can find them: `eyeBlinkLeft`, `eyeBlinkRight`, `jawOpen`, `mouthSmileLeft`, `mouthSmileRight`, `browInnerUp`, `browOuterUpLeft`, `browOuterUpRight`, `browDownLeft` and `browDownRight`. Left and right are those of the character. You can edit them like any shape of your own.
+
+Brows, lips and the inside of the mouth have materials of their own. Characters that you made before stay as they are.
+
 ## Files
 
 - GLB and FBX keep names, order and strength. Shapes that are turned off or shown alone arrive as they look, and slider motion becomes keyframes of the shapes. The sliders themselves stay in the MacPoly project.
