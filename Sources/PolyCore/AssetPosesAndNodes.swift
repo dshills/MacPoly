@@ -70,7 +70,7 @@ extension AssetImport {
         var arriving: [GeometryNodeGroup] = []
         if source.documentID != destination.documentID, destination.arrived(own) == nil {
             arriving = own
-            let user = GeometryNodeGraph(formatVersion: 2, groups: own)
+            let user = GeometryNodeGraph(using: own)
             if source.readsHelpers(user) {
                 let worn = try source.wearing(group: id, dressed: false)
                 let arrival = try Self.bringingHelpers(of: worn.graph, on: worn.host, from: worn.scene, path: path, into: destination)

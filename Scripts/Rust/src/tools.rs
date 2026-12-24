@@ -2987,6 +2987,8 @@ pub struct AssetLibraryTool<'a> {
     pub catalog: Option<&'a str>,
     /// mark and unmark: name or ID of a collection.
     pub collection: Option<&'a str>,
+    /// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
+    pub group: Option<&'a str>,
     /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
     pub library: Option<&'a str>,
     /// mark and unmark: name or ID of a material.
@@ -2997,7 +2999,7 @@ pub struct AssetLibraryTool<'a> {
     pub nodes: Option<&'a str>,
     /// use: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
-    /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+    /// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
@@ -3023,6 +3025,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("author", &self.author);
         out.optional("catalog", &self.catalog);
         out.optional("collection", &self.collection);
+        out.optional("group", &self.group);
         out.optional("library", &self.library);
         out.optional("material", &self.material);
         out.optional("method", &self.method);
@@ -12267,7 +12270,7 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_key_input", &settings)
     }
 
-    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    /// List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
     pub fn geo_group_list(&self) -> Result<ToolReply> {
         self.0.tool("geo_group_list", &NoFields)
     }
@@ -12607,7 +12610,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

@@ -419,7 +419,7 @@
         },
         "type" : "object"
       },
-      "summary" : "List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof."
+      "summary" : "List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof."
     },
     {
       "changes" : true,
@@ -6305,6 +6305,10 @@
             "description" : "mark and unmark: name or ID of a collection.",
             "type" : "string"
           },
+          "group" : {
+            "description" : "mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.",
+            "type" : "string"
+          },
           "library" : {
             "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
             "type" : "string"
@@ -6336,7 +6340,7 @@
             "type" : "array"
           },
           "object" : {
-            "description" : "use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.",
+            "description" : "use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.",
             "type" : "string"
           },
           "pose" : {
@@ -6386,7 +6390,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
+      "summary" : "Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
     },
     {
       "changes" : true,

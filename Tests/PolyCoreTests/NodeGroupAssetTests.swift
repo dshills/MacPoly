@@ -120,9 +120,10 @@ final class NodeGroupAssetTests: XCTestCase {
 
     func testDeletingWhatAGroupReadsClearsItEverywhere() throws {
         let shop = try shop()
+        XCTAssertEqual(GeometryNodeGraph(using: shop.scene.nodeGroups).referencedObjects, [shop.tree])
         let outcome = try DocumentReducer.apply(command: .deleteObjects(objectIDs: [shop.tree], keepChildren: false), to: shop.scene, selection: .init()).get()
         let kept = try XCTUnwrap(outcome.snapshot.nodeGroups.first)
-        XCTAssertTrue(GeometryNodeGraph(groups: [kept]).referencedObjects.isEmpty)
+        XCTAssertTrue(GeometryNodeGraph(using: [kept]).referencedObjects.isEmpty)
         XCTAssertEqual(try graph(shop.post, outcome.snapshot).group(shop.group), kept, "Both are still the same version.")
         XCTAssertTrue(outcome.diagnostics.contains { $0.code == LostObjectLink.code })
     }
@@ -178,7 +179,7 @@ final class NodeGroupAssetTests: XCTestCase {
         let made = try AssetImport(.group(shop.group), from: library, path: "Shop.macpoly", method: .link, into: room, slot: .init(objectID: first, index: 0))
         XCTAssertEqual(made.notes, ["Groups of nodes always come in as a copy."])
         room = try applied(made.command, to: room)
-        let used = try XCTUnwrap(graph(first, room).group(shop.group)), read = try XCTUnwrap(GeometryNodeGraph(groups: [used]).referencedObjects.first)
+        let used = try XCTUnwrap(graph(first, room).group(shop.group)), read = try XCTUnwrap(GeometryNodeGraph(using: [used]).referencedObjects.first)
         XCTAssertEqual(room.objects[read]?.name, "Tree")
         XCTAssertNotEqual(read, shop.tree)
         XCTAssertTrue(room.libraryLinks.isEmpty)

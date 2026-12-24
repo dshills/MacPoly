@@ -66,7 +66,7 @@ public extension DocumentSnapshot {
         for id in marked {
             let groups = all.groupsNeeded(by: id)
             guard let group = groups.last else { throw fail("A group in the library is incomplete.") }
-            do { try GeometryNodeGraph(name: group.name, nodes: [Self.user(of: group)], formatVersion: 2, groups: groups).validateGroups() } catch let error as PolyCoreError {
+            do { try GeometryNodeGraph(using: groups).validateGroups() } catch let error as PolyCoreError {
                 throw fail("“\(group.name)” in the library cannot work this way. \(error.errorDescription ?? "\(error)")")
             }
             needed.formUnion(groups.map(\.id))
@@ -75,15 +75,23 @@ public extension DocumentSnapshot {
     }
 }
 
-extension DocumentSnapshot {
-    private static func user(of group: GeometryNodeGroup) -> GeometryNode {
+extension GeometryNodeGraph {
+    /// One node that uses the last of these groups. Without it a graph does not see what its groups read.
+    init(using groups: [GeometryNodeGroup]) {
+        self.init(name: groups.last?.name ?? "", nodes: groups.last.map { [Self.user(of: $0)] } ?? [], formatVersion: 2, groups: groups)
+    }
+
+    static func user(of group: GeometryNodeGroup) -> GeometryNode {
         GeometryNode(id: .init(rawValue: group.id.rawValue), name: group.name, kind: .group, group: group.id)
     }
+}
+
+extension DocumentSnapshot {
 
     /// The groups of the library as a graph with one node for each marked group. What works on the groups of an object works on it too.
     var groupLibrary: GeometryNodeGraph {
         let marked = Set(markedGroupIDs)
-        return GeometryNodeGraph(name: "Library", nodes: nodeGroups.filter { marked.contains($0.id) }.map(Self.user), formatVersion: 2, groups: nodeGroups)
+        return GeometryNodeGraph(name: "Library", nodes: nodeGroups.filter { marked.contains($0.id) }.map(GeometryNodeGraph.user), formatVersion: 2, groups: nodeGroups)
     }
 
     /// Gives every marked group its place, and forgets those that no mark needs anymore.
@@ -177,8 +185,7 @@ extension DocumentSnapshot {
 
     /// Groups from another project, with new identities where this project has another version.
     func separating(_ groups: [GeometryNodeGroup]) -> (id: NodeGroupID, groups: [GeometryNodeGroup])? {
-        guard let group = groups.last else { return nil }
-        let made = separatingGroups(of: [GeometryNodeGraph(name: group.name, nodes: [Self.user(of: group)], formatVersion: 2, groups: groups)], from: objectOrder)[0]
+        let made = separatingGroups(of: [GeometryNodeGraph(using: groups)], from: objectOrder)[0]
         return made.nodes.first?.group.map { ($0, made.groups) }
     }
 }
