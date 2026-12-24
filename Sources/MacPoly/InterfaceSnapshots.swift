@@ -155,8 +155,10 @@ enum InterfaceSnapshots {
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
                     case "allowScripts": UserPreferences.shared.agentScripts = words[1] == "on"
-                    case "runScript": agent?.answerScript(true)
-                    case "declineScript": agent?.answerScript(false)
+                    case "runScript": agent?.answerScript(.once)
+                    case "allowScript": agent?.answerScript(.always)
+                    case "forgetScripts": LiveAgents.approvals.removeAll()
+                    case "declineScript": agent?.answerScript(.no)
                     case "stopScript": agent?.stopScript()
                     case "look":
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
@@ -304,7 +306,7 @@ enum InterfaceSnapshots {
                         }
                     case "settings":
                         let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
-                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
+                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 760)))
                         window.setFrameOrigin(origin)
                         window.orderFrontRegardless()
                         try? await Task.sleep(for: .milliseconds(800))

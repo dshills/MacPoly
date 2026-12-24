@@ -31,6 +31,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// The project the script was written for. The answer counts for no other.
     @ObservationIgnored private weak var scriptProject: MacPolyDocument?
     nonisolated var scripts: AgentScripts? { LiveAgents.scripts }
+    enum ScriptAnswer { case no, once, always }
+    var approvals: ApprovedScripts { LiveAgents.approvals }
 
     /// How long a request waits for the person before the agent is told to use session_wait. Agents give up on slower tools.
     private static let patience: Double = 20
@@ -102,16 +104,23 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         try refuseWhileScripting()
         // The person may have closed it while the agent waited.
         guard try self.project() === project else { throw Self.projectClosed }
-        script = AgentScriptRun(asked)
         scriptProject = project
+        // A tool that is open in Build Together has to end first, so the question waits for that.
+        if let known = approvals.approval(for: asked), !project.editorState.hasActivePreview {
+            script = AgentScriptRun(AgentScript(text: asked.text, language: asked.language, label: known.label), isApproved: true)
+            approvals.didRun(known.id)
+            return answerScript(.once)
+        }
+        script = AgentScriptRun(asked)
         // The person may be in the agent's own window. This bounces the Dock icon once and takes nothing from them.
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
     }
 
     /// Only the buttons under the script lead here. No tool does.
-    func answerScript(_ yes: Bool) {
+    func answerScript(_ answer: ScriptAnswer) {
         guard let run = script, run.stage == .asking else { return }
-        guard yes, let document, document === scriptProject, NSDocumentController.shared.documents.contains(document) else { return run.decline() }
+        guard answer != .no, let document, document === scriptProject, NSDocumentController.shared.documents.contains(document) else { return run.decline() }
+        if answer == .always { approvals.allow(run.script, from: session.name) }
         if session.control == .paused { session.handBack() }
         let editor = document.editorState, name = session.name
         run.draftChanged = { [weak self, weak run, weak editor] in
@@ -132,7 +141,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         }
     }
 
-    func stopScript() { script?.stop() }
+    func stopScript() {
+        if let script, script.stage == .running { approvals.askAgain(about: script.script) }
+        script?.stop()
+    }
 
     func scriptReport(within seconds: Double) async -> AgentScriptReport? {
         guard let run = script else { return nil }
@@ -527,6 +539,7 @@ final class LiveAgents {
         let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
         return AgentScripts(libraries: resources.appending(path: "Scripting"), examples: resources.appending(path: "Examples/Scripting"))
     }()
+    static let approvals = ApprovedScripts(defaults: UserPreferences.shared.defaults)
     private(set) var all: [LiveAgent] = []
     @ObservationIgnored private var exits: [Int32: any DispatchSourceProcess] = [:]
     /// Agents that left lately, with their project. Their program may only be starting again.

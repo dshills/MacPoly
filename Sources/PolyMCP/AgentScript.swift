@@ -19,6 +19,9 @@ public struct AgentScript: Sendable, Equatable {
         self.label = label
     }
 
+    /// A person's yes to a script never covers these. The sandbox has none of them to offer.
+    static let refusedPermissions: [ExtensionPermission] = [.file, .network, .image, .export]
+
     /// Longer than this, nobody reads it.
     static let longest = 64 << 10
 
@@ -61,6 +64,8 @@ public final class AgentScriptRun: Identifiable {
     public enum Stage: Equatable { case asking, running, over(AgentScriptReport) }
 
     public let script: AgentScript
+    /// The person allowed exactly this script before, so nobody is asked.
+    public let isApproved: Bool
     public private(set) var stage = Stage.asking
     /// The copy as the script last left it. Nil before its first change and after the end.
     @ObservationIgnored public private(set) var draft: DocumentSnapshot?
@@ -69,7 +74,10 @@ public final class AgentScriptRun: Identifiable {
     @ObservationIgnored public var ended: (AgentScriptReport) -> Void = { _ in }
     private let signals = Signals()
 
-    public init(_ script: AgentScript) { self.script = script }
+    public init(_ script: AgentScript, isApproved: Bool = false) {
+        self.script = script
+        self.isApproved = isApproved
+    }
 
     /// Flags and news that cross between the script's thread and the app.
     private final class Signals: Sendable {
@@ -120,8 +128,8 @@ public final class AgentScriptRun: Identifiable {
                 try ScriptRunner.runConfined(
                     text: script.text, language: script.language, label: script.label, snapshot: snapshot, selection: selection, services: services,
                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: libraries, environment: environment,
-                    // The person agreed to this script and its text. The sandbox has no files to offer.
-                    approve: { if case .permissions(let wanted) = $0 { Set(wanted).isDisjoint(with: [.file, .network, .image, .export]) } else { false } },
+                    // The person agreed to this script and its text.
+                    approve: { if case .permissions(let wanted) = $0 { Set(wanted).isDisjoint(with: AgentScript.refusedPermissions) } else { false } },
                     progress: { copy, _ in signals.state.withLockUnchecked { $0.draft = copy } },
                     isHeld: { signals.isHeld }, cancelled: { signals.isStopped })
             }
@@ -189,7 +197,7 @@ extension MCPToolRegistry {
         return [
             MCPToolSchema(
                 name: "script_run",
-                description: "Run a script you wrote, for work with loops, math or many parts. Read script_guide first. MacPoly shows the whole script to the person and asks them before every run, so keep it short and clear. "
+                description: "Run a script you wrote, for work with loops, math or many parts. Read script_guide first. MacPoly shows the whole script to the person and asks them first, so keep it short and clear. "
                     + "The script works on a copy without files or network, for up to two minutes, and becomes one undo step when it finishes. An error changes nothing. "
                     + "If the reply says asking, running or held, call script_wait.",
                 inputSchema: S.object(properties: [
@@ -274,6 +282,7 @@ extension MCPToolRegistry {
                 "Ask for tools.run plus the permissions your commands need, as the examples do.",
                 "Every tool that tools_find returns is a typed function with the same settings, except tools that open, save or step through projects or touch files.",
                 "Distances are in meters, Y points up and Z points toward the viewer.",
+                "The person can allow a script for good. It then runs without a question until its text changes, so send the same text again when you need the same work.",
                 "Print what you want to know afterwards. The reply holds the last 64 KB.",
                 "There are no files, network or other programs. Everything has to be in the one script."
             ].map { .string($0) })

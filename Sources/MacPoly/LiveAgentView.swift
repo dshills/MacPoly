@@ -94,7 +94,7 @@ struct LiveAgentCaption: View {
 
     private var detail: String {
         if agent.asksAboutScript { return "Waiting for your answer" }
-        if let run = agent.script, agent.runsScript { return run.script.label }
+        if let run = agent.script, agent.runsScript { return run.isApproved ? "You allowed this script: \(run.script.label)" : run.script.label }
         if let bake {
             if editor.volumes.isHeld { return "\(bake) is baked and waits until \(session.name) goes on" }
             return "Baking \(bake), \(Int(((editor.volumes.progress ?? 0) * 100).rounded()))%"

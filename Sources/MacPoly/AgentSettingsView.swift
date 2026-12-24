@@ -13,6 +13,7 @@ struct AgentSettingsView: View {
     @State private var problem: String?
     @State private var changes = 0
 
+    private var approvals: ApprovedScripts { LiveAgents.approvals }
     private var helper: String { LiveMCPBridgeCoordinator.resolvedCLIBinaryPath() }
 
     var body: some View {
@@ -39,7 +40,38 @@ struct AgentSettingsView: View {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             } footer: {
-                Text("Only programs you run on this Mac can connect. You can pause an agent or take over at any time. MacPoly shows you every script and asks before it runs. Scripts can\u{2019}t use your files or the internet.")
+                Text("Only programs you run on this Mac can connect. You can pause an agent or take over at any time. MacPoly shows you every script and asks before it runs, unless you allowed exactly that script. Scripts can\u{2019}t use your files or the internet.")
+            }
+
+            if !approvals.all.isEmpty {
+                Section {
+                    ForEach(approvals.all) { script in
+                        DisclosureGroup {
+                            ScrollView {
+                                Text(script.text).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxHeight: 180)
+                        } label: {
+                            LabeledContent {
+                                Button("Remove") { approvals.remove(script.id) }
+                                    .help("Ask again the next time an agent sends this script")
+                                    .accessibilityLabel("Remove \(script.label)")
+                            } label: {
+                                Text(script.label)
+                                Text("\(script.language.title) from \(script.agent), allowed \(script.allowed.formatted(date: .abbreviated, time: .omitted))")
+                            }
+                        }
+                    }
+                    if approvals.all.count > 1 {
+                        Button("Remove All") { approvals.removeAll() }.accessibilityIdentifier("macpoly.settings.scripts.removeAll")
+                    }
+                } header: {
+                    Text("Scripts You Allowed")
+                } footer: {
+                    Text("These run without asking, for any agent, until they change. They stay on this Mac and are never saved in a project.")
+                }
+                .accessibilityIdentifier("macpoly.settings.scripts")
             }
 
             Section {

@@ -372,6 +372,15 @@ private struct Toolchain {
     }
 }
 
+extension ScriptRunner {
+    /// Everything a confined script may do, as one text. When a later MacPoly allows more, it reads differently.
+    public static func confinedReach(_ limits: ScriptLimits = .init()) -> String {
+        let nowhere = Sandbox(folder: URL(filePath: "/"), libraries: URL(filePath: "/"), roots: [])
+        return [nowhere.rules(.building), nowhere.rules(.running(socket: "")), "\(limits.seconds) \(limits.outputBytes) \(limits.folderBytes) \(limits.memoryBytes)"]
+            .joined(separator: "\n")
+    }
+}
+
 // MARK: - Sandbox
 
 /// What macOS lets a confined program do. Everything that is not named is refused.
@@ -383,6 +392,7 @@ private struct Sandbox {
 
     let folder: URL
     let libraries: URL
+    let roots: [URL]
 
     /// macOS compares the real path, such as /private/var, and Foundation can leave out /private.
     static func real(_ place: URL) -> URL {
@@ -390,7 +400,6 @@ private struct Sandbox {
         defer { free(path) }
         return URL(filePath: String(cString: path))
     }
-    let roots: [URL]
 
     /// The environment starts empty, because MacPoly's own can hold keys.
     func program(_ step: Step, for purpose: Purpose) throws -> ScriptProgram {
@@ -415,7 +424,7 @@ private struct Sandbox {
     }
 
     /// Neither sysctl nor process-info is open, because each shows the environment of other programs, and keys often live there.
-    private func rules(_ purpose: Purpose) -> String {
+    fileprivate func rules(_ purpose: Purpose) -> String {
         let installed = roots.indices.map { "(subpath (param \"ROOT\($0)\"))" }.joined(separator: " ")
         let places = (["FOLDER", "LIBRARIES"] + roots.indices.map { "ROOT\($0)" }).map { "(path-ancestors (param \"\($0)\"))" }.joined(separator: " ")
         let common = """

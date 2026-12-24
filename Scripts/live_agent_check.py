@@ -444,7 +444,92 @@ def scripts_ask_first(agent, folder):
     assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
 
 
-CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first]
+def allowed_scripts_run_until_they_change(agent, folder):
+    """An allowed script runs without a question, and the smallest change brings the question back."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    agent.call("scene_new", template="empty", name="Allowed")
+    folder.action("allow2", "allowScripts on")
+    text, count = STAIRS.replace("PAUSE", "0"), 0
+
+    def send(text, answer=None, label="Build a spiral staircase"):
+        """Without an answer nobody is there, so a script that asks stays asking."""
+        nonlocal count
+        count += 1
+        later = threading.Timer(2, folder.action, (f"reply{count}", answer)) if answer else None
+        if later:
+            later.start()
+        reply = agent.call("script_run", script=text, language="py", label=label)
+        if later:
+            later.join()
+        return reply
+
+    def asks(text, picture=None):
+        """Whether MacPoly asks, answered with no."""
+        nonlocal count
+        count += 1
+        steps = [threading.Timer(3, folder.action, (picture, "picture"))] if picture else []
+        steps.append(threading.Timer(6 if picture else 2, folder.action, (f"no{count}", "declineScript")))
+        for step in steps:
+            step.start()
+        state = agent.call("script_run", script=text, language="py", label="Build a spiral staircase")["state"]
+        for step in steps:
+            step.join()
+        return state == "declined"
+
+    # Running it once is no permission for the next time.
+    assert send(text, "runScript")["state"] == "done"
+    agent.call("scene_undo")
+    assert asks(text)
+    assert send(text, "allowScript")["state"] == "done"
+    agent.call("scene_undo")
+    started = time.time()
+    assert send(text, label="Something else")["state"] == "done", "an allowed script has to run by itself"
+    assert time.time() - started < 40 and len(names(agent)) == 17
+    history = agent.call("scene_history")
+    assert history["undoCount"] == 1 and history["undoActionName"] == "Claude: Build a spiral staircase", f"the agent renamed an allowed script: {history}"
+    agent.call("scene_undo")
+
+    # One character, and a line that looks the same.
+    assert asks(text.replace("0.55", "0.56"), "changed")
+    assert asks(text + " ") and asks(text.replace("\n", "\r\n"))
+    # The file of a project says nothing about it, wherever the project goes.
+    kept = folder / "Shared.macpoly"
+    agent.call("scene_save", path=str(kept))
+    for file in [kept, *kept.rglob("*")] if kept.is_dir() else [kept]:
+        data = file.read_bytes() if file.is_file() else b""
+        assert b"approvedScripts" not in data and b"spiral" not in data, file
+    # An allowed script stays in its sandbox.
+    nosy = "import macpoly, socket, pathlib\n" + """
+for name, way in [("network", lambda: socket.create_connection(("1.1.1.1", 443), 3)), ("files", lambda: list(pathlib.Path("/Users").iterdir()))]:
+    try:
+        way()
+        print(name, "open")
+    except OSError:
+        print(name, "closed")
+"""
+    send(nosy, "allowScript", label="Look around")
+    output = send(nosy, label="Look around")["output"]
+    assert "network closed" in output and "files closed" in output, output
+    folder.action("allowedList", "settings")
+
+    # After the person's own Stop it asks again, and Run Once does not change that.
+    slow = STAIRS.replace("PAUSE", "0.4")
+    assert send(slow, "allowScript")["state"] == "done"
+    agent.call("scene_undo")
+    replies = []
+    runs = threading.Thread(target=lambda: replies.append(send(slow)))
+    runs.start()
+    time.sleep(2)
+    folder.action("allowedRun", "picture")
+    folder.action("enough", "stopScript")
+    runs.join()
+    assert replies[0]["state"] == "stopped", replies
+    assert asks(slow), "a script that the person stopped has to ask"
+    folder.action("forget", "forgetScripts")
+    assert asks(text)
+
+
+CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
 
 
 class App:

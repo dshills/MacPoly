@@ -178,7 +178,7 @@ public final class UserPreferences {
         didSet { defaults.set(mcpBridgeEnabled, forKey: Keys.mcpBridgeEnabled) }
     }
 
-    /// Whether agents may send scripts. Off until the person turns it on, and every script still asks.
+    /// Whether agents may send scripts. Off until the person turns it on. A script still asks, unless the person allowed exactly that one.
     public var agentScripts: Bool {
         didSet { defaults.set(agentScripts, forKey: Keys.agentScripts) }
     }
