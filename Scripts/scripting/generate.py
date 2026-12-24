@@ -256,6 +256,13 @@ def c_edit(operation):
     return f"void mp_{name}(mp_object object" + ("" if whole else ", mp_parts parts") + (f", {settings} settings" if settings else "") + ")", settings, whole
 
 
+def c_modifier(kind):
+    """The signature and the type of the settings. Standard C has no empty struct, so a modifier without settings takes none."""
+    name = snake(kind["name"])
+    settings = f"mp_{name}_modifier" if kind["settings"] else None
+    return f"mp_modifier mp_add_{name}(mp_object object" + (f", {settings} settings" if settings else "") + ")", settings
+
+
 def c_header():
     out = [f"/* {NOTE} */", "#ifndef MACPOLY_COMMANDS_H", "#define MACPOLY_COMMANDS_H", "", "#ifdef __cplusplus", 'extern "C" {', "#endif", "",
            f"#define MP_PROTOCOL {API['protocol']}", f"#define MP_BATCH {API['limits']['batchCommands']} /* The most steps of one mp_batch. */", "",
@@ -268,9 +275,9 @@ def c_header():
         out += [f"/* {operation['summary']} */", signature + ";", ""]
     out += ["/* Modifiers. Settings that are left out use the values MacPoly starts with. */", ""]
     for kind in API["modifiers"]:
-        name = snake(kind["name"])
-        out += c_struct(f"mp_{name}_modifier", kind["settings"])
-        out += [f"/* {kind['summary']} */", f"mp_modifier mp_add_{name}(mp_object object, mp_{name}_modifier settings);", ""]
+        signature, settings = c_modifier(kind)
+        out += c_struct(settings, kind["settings"]) if settings else []
+        out += [f"/* {kind['summary']} */", signature + ";", ""]
     out += ["/* Materials. Settings that are left out keep their values. */", *c_struct("mp_material_settings", API["materialSettings"]),
             "mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings);",
             "void mp_change_material(mp_material material, mp_material_settings settings);", "",
@@ -316,8 +323,7 @@ def c_source():
             "    mp_cmd_modifier_add(object.scene, (mp_modifier_add_fields){.id = object.id, .modifier_id = made.id, .kind = kind, .settings = settings});",
             "    return made;", "}", ""]
     for kind in API["modifiers"]:
-        name = snake(kind["name"])
-        out += [f"mp_modifier mp_add_{name}(mp_object object, mp_{name}_modifier settings) {{", "    mp_scene *scene = object.scene;",
+        out += [c_modifier(kind)[0] + " {", "    mp_scene *scene = object.scene;",
                 *settings_json(kind["settings"]), f'    return modifier(object, "{kind["name"]}", mp_end(&w));', "}", ""]
     out += ["static const char *surface(mp_scene *scene, mp_material_settings settings) {", *settings_json(API["materialSettings"]), "    return mp_end(&w);", "}", "",
             "mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings) {",
@@ -362,8 +368,10 @@ def cpp():
     out.append("")
     for kind in API["modifiers"]:
         name = snake(kind["name"])
-        optional = " = {}" if not any(f["required"] for f in kind["settings"]) else ""
-        out += [f"    /// {kind['summary']}", f"    Modifier add_{name}(mp_{name}_modifier settings{optional}) const {{ Modifier made{{mp_add_{name}(raw, settings)}}; check(raw.scene); return made; }}"]
+        _, settings = c_modifier(kind)
+        parameter = settings + " settings" + ("" if any(f["required"] for f in kind["settings"]) else " = {}") if settings else ""
+        passed = "raw, settings" if settings else "raw"
+        out += [f"    /// {kind['summary']}", f"    Modifier add_{name}({parameter}) const {{ Modifier made{{mp_add_{name}({passed})}}; check(raw.scene); return made; }}"]
     return "\n".join(out + ["};", ""])
 
 

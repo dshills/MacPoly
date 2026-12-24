@@ -26,6 +26,8 @@ enum {
 typedef struct {
     double width;
     mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
 } mp_bevel_settings;
 /* Rounds or cuts off edges. */
 void mp_bevel(mp_object object, mp_parts parts, mp_bevel_settings settings);
@@ -195,6 +197,98 @@ typedef struct {
 /* Merges points that are close together. */
 void mp_weld(mp_object object, mp_parts parts, mp_weld_settings settings);
 
+typedef struct {
+    mp_number width; /* optional */
+    mp_integer segments; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, optional */
+} mp_bevel_vertices_settings;
+/* Cut the points off, or round them. */
+void mp_bevel_vertices(mp_object object, mp_parts parts, mp_bevel_vertices_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+    mp_integer direction; /* optional */
+    mp_flag fill; /* optional */
+} mp_rip_settings;
+/* Tear the surface open along the edges, or at the points. */
+void mp_rip(mp_object object, mp_parts parts, mp_rip_settings settings);
+
+/* Shrink each connected group of edges or faces to one point. */
+void mp_collapse(mp_object object, mp_parts parts);
+
+typedef struct {
+    mp_flag whole; /* optional */
+} mp_delete_loop_settings;
+/* Remove edge loops and join the faces on both sides. */
+void mp_delete_loop(mp_object object, mp_parts parts, mp_delete_loop_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    mp_flag keep_borders; /* optional */
+} mp_dissolve_flat_settings;
+/* Remove edges and points where the surface is nearly flat. */
+void mp_dissolve_flat(mp_object object, mp_parts parts, mp_dissolve_flat_settings settings);
+
+typedef struct {
+    mp_number face_angle; /* optional */
+    mp_number shape_angle; /* optional */
+    mp_flag compare_uvs; /* optional */
+    mp_flag compare_colors; /* optional */
+    mp_flag compare_seams; /* optional */
+    mp_flag compare_sharp; /* optional */
+    mp_flag compare_materials; /* optional */
+} mp_triangles_to_quads_settings;
+/* Pair adjoining triangles into quads. */
+void mp_triangles_to_quads(mp_object object, mp_parts parts, mp_triangles_to_quads_settings settings);
+
+typedef struct {
+    mp_integer levels; /* optional */
+} mp_reduce_subdivision_settings;
+/* Undo even subdivision to get a coarser mesh. */
+void mp_reduce_subdivision(mp_object object, mp_parts parts, mp_reduce_subdivision_settings settings);
+
+typedef struct {
+    mp_number distance; /* optional */
+} mp_push_pull_settings;
+/* Move the selection the same distance away from its center, or toward it. */
+void mp_push_pull(mp_object object, mp_parts parts, mp_push_pull_settings settings);
+
+typedef struct {
+    mp_number angle; /* optional */
+    const char *axis; /* x, y, z, optional */
+    const char *across; /* x, y, z, optional */
+} mp_shear_settings;
+/* Slant the selection along one axis. */
+void mp_shear(mp_object object, mp_parts parts, mp_shear_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+} mp_offset_edge_loops_settings;
+/* Add an edge loop on both sides of the edges. */
+void mp_offset_edge_loops(mp_object object, mp_parts parts, mp_offset_edge_loops_settings settings);
+
+typedef struct {
+    mp_number thickness; /* optional */
+} mp_solidify_faces_settings;
+/* Turn the faces into a panel with thickness. */
+void mp_solidify_faces(mp_object object, mp_parts parts, mp_solidify_faces_settings settings);
+
+typedef struct {
+    mp_number width; /* optional */
+    mp_number thickness; /* optional */
+} mp_wireframe_faces_settings;
+/* Turn the faces into bars along their edges. */
+void mp_wireframe_faces(mp_object object, mp_parts parts, mp_wireframe_faces_settings settings);
+
+typedef struct {
+    const char *keep; /* cut, combine, subtract, keep overlap, optional */
+    mp_flag within; /* optional */
+    mp_flag separate; /* optional */
+} mp_intersect_settings;
+/* Cut the faces where they cross the rest of the mesh, or join the two. */
+void mp_intersect(mp_object object, mp_parts parts, mp_intersect_settings settings);
+
 /* Modifiers. Settings that are left out use the values MacPoly starts with. */
 
 typedef struct {
@@ -209,11 +303,22 @@ mp_modifier mp_add_array(mp_object object, mp_array_modifier settings);
 typedef struct {
     mp_number width; /* optional */
     mp_integer segments; /* optional */
-    const char *filter; /* all, angle, sharp, optional */
+    const char *filter; /* all, angle, sharp, weight, optional */
     mp_number angle_degrees; /* optional */
+    mp_flag points; /* optional */
+    mp_number profile; /* optional */
+    const char *corner; /* smooth, flat, point, optional */
 } mp_bevel_modifier;
-/* Rounds edges. */
+/* Rounds edges or corners. */
 mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings);
+
+typedef struct {
+    mp_number radius; /* optional */
+    mp_integer detail; /* optional */
+    mp_integer smoothing; /* optional */
+} mp_body_modifier;
+/* Builds a round body around the edges. */
+mp_modifier mp_add_body(mp_object object, mp_body_modifier settings);
 
 typedef struct {
     const char *target_object;
@@ -221,6 +326,19 @@ typedef struct {
 } mp_boolean_modifier;
 /* Adds, cuts out or keeps the overlap with another object. */
 mp_modifier mp_add_boolean(mp_object object, mp_boolean_modifier settings);
+
+typedef struct {
+    mp_number progress; /* optional */
+    mp_number seconds; /* optional */
+    mp_number start; /* optional */
+    const char *order; /* rise, scatter, asMade, optional */
+    const char *axis; /* x, y, z, optional */
+    mp_flag reversed; /* optional */
+    mp_flag whole_parts; /* optional */
+    mp_integer seed; /* optional */
+} mp_build_modifier;
+/* Lets the faces appear one after another. */
+mp_modifier mp_add_build(mp_object object, mp_build_modifier settings);
 
 typedef struct {
     const char *target_object;
@@ -262,6 +380,20 @@ typedef struct {
 mp_modifier mp_add_displace(mp_object object, mp_displace_modifier settings);
 
 typedef struct {
+    const char *target_object; /* optional */
+    const char *manner; /* surface, cage, object, optional */
+    mp_integer smoothing; /* optional */
+    mp_number strength; /* optional */
+    mp_number reach; /* optional */
+    const char *fit; /* optional */
+} mp_follow_modifier;
+/* Moves with another object, such as clothing with a body. */
+mp_modifier mp_add_follow(mp_object object, mp_follow_modifier settings);
+
+/* Leaves out part of the mesh. */
+mp_modifier mp_add_hide(mp_object object);
+
+typedef struct {
     const char *axis; /* x, y, z, optional */
     mp_flag weld_center; /* optional */
     mp_number weld_tolerance; /* optional */
@@ -269,6 +401,27 @@ typedef struct {
 } mp_mirror_modifier;
 /* Mirrors the object. */
 mp_modifier mp_add_mirror(mp_object object, mp_mirror_modifier settings);
+
+typedef struct {
+    const char *source; /* optional */
+    mp_number width; /* optional */
+    mp_number aspect; /* optional */
+    mp_number roll; /* optional */
+    mp_integer uv_layer; /* optional */
+} mp_project_modifier;
+/* Places pictures on the object as a projector would. */
+mp_modifier mp_add_project(mp_object object, mp_project_modifier settings);
+
+typedef struct {
+    const char *image; /* optional */
+    mp_number height; /* optional */
+    mp_number level; /* optional */
+    mp_number repeats; /* optional */
+    const char *direction; /* outward, x, y, z, optional */
+    mp_integer uv_layer; /* optional */
+} mp_relief_modifier;
+/* Raises the surface by the brightness of a picture. */
+mp_modifier mp_add_relief(mp_object object, mp_relief_modifier settings);
 
 typedef struct {
     mp_number voxel_size; /* optional */
@@ -323,6 +476,20 @@ typedef struct {
 mp_modifier mp_add_solidify(mp_object object, mp_solidify_modifier settings);
 
 typedef struct {
+    const char *from_; /* optional */
+    const char *to; /* optional */
+    const char *axis; /* x, y, z, optional */
+    const char *leaving; /* -Z, +Z, +X, -X, +Y, -Y, optional */
+    const char *arriving; /* -Z, +Z, +X, -X, +Y, -Y, optional */
+    mp_flag stretch; /* optional */
+    mp_number bend; /* optional */
+    mp_number sag; /* optional */
+    mp_number roll; /* optional */
+} mp_span_modifier;
+/* Bends the object between two others, like a cable. */
+mp_modifier mp_add_span(mp_object object, mp_span_modifier settings);
+
+typedef struct {
     mp_integer levels; /* optional */
     mp_integer viewport_levels; /* optional */
     mp_flag preserve_boundaries; /* optional */
@@ -338,6 +505,23 @@ typedef struct {
 } mp_transfer_modifier;
 /* Copies surface data from another object. */
 mp_modifier mp_add_transfer(mp_object object, mp_transfer_modifier settings);
+
+/* Splits faces into triangles. */
+mp_modifier mp_add_triangulate(mp_object object);
+
+typedef struct {
+    const char *shape; /* rows, rings, optional */
+    const char *up; /* x, y, z, optional */
+    const char *center; /* optional */
+    mp_number height; /* optional */
+    mp_number length; /* optional */
+    mp_number speed; /* optional */
+    mp_number shift; /* optional */
+    mp_number angle; /* optional */
+    mp_number fade; /* optional */
+} mp_waves_modifier;
+/* Makes waves or ripples that move with time. */
+mp_modifier mp_add_waves(mp_object object, mp_waves_modifier settings);
 
 typedef struct {
     const char *normal_mode; /* faceArea, cornerAngle, faceAreaAndAngle, optional */

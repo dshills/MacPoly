@@ -527,6 +527,8 @@ void mp_bevel(mp_object object, mp_parts parts, mp_bevel_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_put_double(&w, "width", settings.width);
     if (settings.segments.set) mp_put_long(&w, "segments", settings.segments.value);
+    if (settings.profile.set) mp_put_double(&w, "profile", settings.profile.value);
+    mp_put_text(&w, "corner", settings.corner, false);
     edit(object, parts, "bevel", mp_end(&w));
 }
 
@@ -744,6 +746,123 @@ void mp_weld(mp_object object, mp_parts parts, mp_weld_settings settings) {
     edit(object, parts, "weld", mp_end(&w));
 }
 
+void mp_bevel_vertices(mp_object object, mp_parts parts, mp_bevel_vertices_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.width.set) mp_put_double(&w, "width", settings.width.value);
+    if (settings.segments.set) mp_put_long(&w, "segments", settings.segments.value);
+    if (settings.profile.set) mp_put_double(&w, "profile", settings.profile.value);
+    mp_put_text(&w, "corner", settings.corner, false);
+    edit(object, parts, "bevelVertices", mp_end(&w));
+}
+
+void mp_rip(mp_object object, mp_parts parts, mp_rip_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.distance.set) mp_put_double(&w, "distance", settings.distance.value);
+    if (settings.direction.set) mp_put_long(&w, "direction", settings.direction.value);
+    if (settings.fill.set) mp_put_bool(&w, "fill", settings.fill.value);
+    edit(object, parts, "rip", mp_end(&w));
+}
+
+void mp_collapse(mp_object object, mp_parts parts) {
+    edit(object, parts, "collapse", NULL);
+}
+
+void mp_delete_loop(mp_object object, mp_parts parts, mp_delete_loop_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.whole.set) mp_put_bool(&w, "whole", settings.whole.value);
+    edit(object, parts, "deleteLoop", mp_end(&w));
+}
+
+void mp_dissolve_flat(mp_object object, mp_parts parts, mp_dissolve_flat_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.angle.set) mp_put_double(&w, "angle", settings.angle.value);
+    if (settings.keep_borders.set) mp_put_bool(&w, "keepBorders", settings.keep_borders.value);
+    edit(object, parts, "dissolveFlat", mp_end(&w));
+}
+
+void mp_triangles_to_quads(mp_object object, mp_parts parts, mp_triangles_to_quads_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.face_angle.set) mp_put_double(&w, "faceAngle", settings.face_angle.value);
+    if (settings.shape_angle.set) mp_put_double(&w, "shapeAngle", settings.shape_angle.value);
+    if (settings.compare_uvs.set) mp_put_bool(&w, "compareUVs", settings.compare_uvs.value);
+    if (settings.compare_colors.set) mp_put_bool(&w, "compareColors", settings.compare_colors.value);
+    if (settings.compare_seams.set) mp_put_bool(&w, "compareSeams", settings.compare_seams.value);
+    if (settings.compare_sharp.set) mp_put_bool(&w, "compareSharp", settings.compare_sharp.value);
+    if (settings.compare_materials.set) mp_put_bool(&w, "compareMaterials", settings.compare_materials.value);
+    edit(object, parts, "trianglesToQuads", mp_end(&w));
+}
+
+void mp_reduce_subdivision(mp_object object, mp_parts parts, mp_reduce_subdivision_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.levels.set) mp_put_long(&w, "levels", settings.levels.value);
+    edit(object, parts, "reduceSubdivision", mp_end(&w));
+}
+
+void mp_push_pull(mp_object object, mp_parts parts, mp_push_pull_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.distance.set) mp_put_double(&w, "distance", settings.distance.value);
+    edit(object, parts, "pushPull", mp_end(&w));
+}
+
+void mp_shear(mp_object object, mp_parts parts, mp_shear_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.angle.set) mp_put_double(&w, "angle", settings.angle.value);
+    mp_put_text(&w, "axis", settings.axis, false);
+    mp_put_text(&w, "across", settings.across, false);
+    edit(object, parts, "shear", mp_end(&w));
+}
+
+void mp_offset_edge_loops(mp_object object, mp_parts parts, mp_offset_edge_loops_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.width.set) mp_put_double(&w, "width", settings.width.value);
+    edit(object, parts, "offsetEdgeLoops", mp_end(&w));
+}
+
+void mp_solidify_faces(mp_object object, mp_parts parts, mp_solidify_faces_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.thickness.set) mp_put_double(&w, "thickness", settings.thickness.value);
+    edit(object, parts, "solidifyFaces", mp_end(&w));
+}
+
+void mp_wireframe_faces(mp_object object, mp_parts parts, mp_wireframe_faces_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.width.set) mp_put_double(&w, "width", settings.width.value);
+    if (settings.thickness.set) mp_put_double(&w, "thickness", settings.thickness.value);
+    edit(object, parts, "wireframeFaces", mp_end(&w));
+}
+
+void mp_intersect(mp_object object, mp_parts parts, mp_intersect_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "keep", settings.keep, false);
+    if (settings.within.set) mp_put_bool(&w, "within", settings.within.value);
+    if (settings.separate.set) mp_put_bool(&w, "separate", settings.separate.value);
+    edit(object, parts, "intersect", mp_end(&w));
+}
+
 static mp_modifier modifier(mp_object object, const char *kind, const char *settings) {
     mp_modifier made = {.object = object};
     mp_new_id(made.id);
@@ -768,7 +887,19 @@ mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings) {
     if (settings.segments.set) mp_put_long(&w, "segments", settings.segments.value);
     mp_put_text(&w, "filter", settings.filter, false);
     if (settings.angle_degrees.set) mp_put_double(&w, "angleDegrees", settings.angle_degrees.value);
+    if (settings.points.set) mp_put_bool(&w, "points", settings.points.value);
+    if (settings.profile.set) mp_put_double(&w, "profile", settings.profile.value);
+    mp_put_text(&w, "corner", settings.corner, false);
     return modifier(object, "bevel", mp_end(&w));
+}
+
+mp_modifier mp_add_body(mp_object object, mp_body_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    if (settings.radius.set) mp_put_double(&w, "radius", settings.radius.value);
+    if (settings.detail.set) mp_put_long(&w, "detail", settings.detail.value);
+    if (settings.smoothing.set) mp_put_long(&w, "smoothing", settings.smoothing.value);
+    return modifier(object, "body", mp_end(&w));
 }
 
 mp_modifier mp_add_boolean(mp_object object, mp_boolean_modifier settings) {
@@ -777,6 +908,20 @@ mp_modifier mp_add_boolean(mp_object object, mp_boolean_modifier settings) {
     mp_put_text(&w, "targetObject", settings.target_object, true);
     mp_put_text(&w, "booleanOp", settings.boolean_op, false);
     return modifier(object, "boolean", mp_end(&w));
+}
+
+mp_modifier mp_add_build(mp_object object, mp_build_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    if (settings.progress.set) mp_put_double(&w, "progress", settings.progress.value);
+    if (settings.seconds.set) mp_put_double(&w, "seconds", settings.seconds.value);
+    if (settings.start.set) mp_put_double(&w, "start", settings.start.value);
+    mp_put_text(&w, "order", settings.order, false);
+    mp_put_text(&w, "axis", settings.axis, false);
+    if (settings.reversed.set) mp_put_bool(&w, "reversed", settings.reversed.value);
+    if (settings.whole_parts.set) mp_put_bool(&w, "wholeParts", settings.whole_parts.value);
+    if (settings.seed.set) mp_put_long(&w, "seed", settings.seed.value);
+    return modifier(object, "build", mp_end(&w));
 }
 
 mp_modifier mp_add_curve(mp_object object, mp_curve_modifier settings) {
@@ -822,6 +967,24 @@ mp_modifier mp_add_displace(mp_object object, mp_displace_modifier settings) {
     return modifier(object, "displace", mp_end(&w));
 }
 
+mp_modifier mp_add_follow(mp_object object, mp_follow_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "targetObject", settings.target_object, false);
+    mp_put_text(&w, "manner", settings.manner, false);
+    if (settings.smoothing.set) mp_put_long(&w, "smoothing", settings.smoothing.value);
+    if (settings.strength.set) mp_put_double(&w, "strength", settings.strength.value);
+    if (settings.reach.set) mp_put_double(&w, "reach", settings.reach.value);
+    mp_put_text(&w, "fit", settings.fit, false);
+    return modifier(object, "follow", mp_end(&w));
+}
+
+mp_modifier mp_add_hide(mp_object object) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    return modifier(object, "hide", mp_end(&w));
+}
+
 mp_modifier mp_add_mirror(mp_object object, mp_mirror_modifier settings) {
     mp_scene *scene = object.scene;
     mp_writer w = mp_begin(scene);
@@ -830,6 +993,29 @@ mp_modifier mp_add_mirror(mp_object object, mp_mirror_modifier settings) {
     if (settings.weld_tolerance.set) mp_put_double(&w, "weldTolerance", settings.weld_tolerance.value);
     if (settings.bisect.set) mp_put_bool(&w, "bisect", settings.bisect.value);
     return modifier(object, "mirror", mp_end(&w));
+}
+
+mp_modifier mp_add_project(mp_object object, mp_project_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "source", settings.source, false);
+    if (settings.width.set) mp_put_double(&w, "width", settings.width.value);
+    if (settings.aspect.set) mp_put_double(&w, "aspect", settings.aspect.value);
+    if (settings.roll.set) mp_put_double(&w, "roll", settings.roll.value);
+    if (settings.uv_layer.set) mp_put_long(&w, "uvLayer", settings.uv_layer.value);
+    return modifier(object, "project", mp_end(&w));
+}
+
+mp_modifier mp_add_relief(mp_object object, mp_relief_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "image", settings.image, false);
+    if (settings.height.set) mp_put_double(&w, "height", settings.height.value);
+    if (settings.level.set) mp_put_double(&w, "level", settings.level.value);
+    if (settings.repeats.set) mp_put_double(&w, "repeats", settings.repeats.value);
+    mp_put_text(&w, "direction", settings.direction, false);
+    if (settings.uv_layer.set) mp_put_long(&w, "uvLayer", settings.uv_layer.value);
+    return modifier(object, "relief", mp_end(&w));
 }
 
 mp_modifier mp_add_remesh(mp_object object, mp_remesh_modifier settings) {
@@ -890,6 +1076,21 @@ mp_modifier mp_add_solidify(mp_object object, mp_solidify_modifier settings) {
     return modifier(object, "solidify", mp_end(&w));
 }
 
+mp_modifier mp_add_span(mp_object object, mp_span_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "from", settings.from_, false);
+    mp_put_text(&w, "to", settings.to, false);
+    mp_put_text(&w, "axis", settings.axis, false);
+    mp_put_text(&w, "leaving", settings.leaving, false);
+    mp_put_text(&w, "arriving", settings.arriving, false);
+    if (settings.stretch.set) mp_put_bool(&w, "stretch", settings.stretch.value);
+    if (settings.bend.set) mp_put_double(&w, "bend", settings.bend.value);
+    if (settings.sag.set) mp_put_double(&w, "sag", settings.sag.value);
+    if (settings.roll.set) mp_put_double(&w, "roll", settings.roll.value);
+    return modifier(object, "span", mp_end(&w));
+}
+
 mp_modifier mp_add_subdivide(mp_object object, mp_subdivide_modifier settings) {
     mp_scene *scene = object.scene;
     mp_writer w = mp_begin(scene);
@@ -907,6 +1108,27 @@ mp_modifier mp_add_transfer(mp_object object, mp_transfer_modifier settings) {
     mp_put_text(&w, "transferChannel", settings.transfer_channel, false);
     if (settings.max_distance.set) mp_put_double(&w, "maxDistance", settings.max_distance.value);
     return modifier(object, "transfer", mp_end(&w));
+}
+
+mp_modifier mp_add_triangulate(mp_object object) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    return modifier(object, "triangulate", mp_end(&w));
+}
+
+mp_modifier mp_add_waves(mp_object object, mp_waves_modifier settings) {
+    mp_scene *scene = object.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "shape", settings.shape, false);
+    mp_put_text(&w, "up", settings.up, false);
+    mp_put_text(&w, "center", settings.center, false);
+    if (settings.height.set) mp_put_double(&w, "height", settings.height.value);
+    if (settings.length.set) mp_put_double(&w, "length", settings.length.value);
+    if (settings.speed.set) mp_put_double(&w, "speed", settings.speed.value);
+    if (settings.shift.set) mp_put_double(&w, "shift", settings.shift.value);
+    if (settings.angle.set) mp_put_double(&w, "angle", settings.angle.value);
+    if (settings.fade.set) mp_put_double(&w, "fade", settings.fade.value);
+    return modifier(object, "waves", mp_end(&w));
 }
 
 mp_modifier mp_add_weighted_normal(mp_object object, mp_weighted_normal_modifier settings) {
