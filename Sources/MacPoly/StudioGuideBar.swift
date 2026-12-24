@@ -42,13 +42,16 @@ struct StudioGuideBar: View {
         now.shortcut = { editor.shortcut($0) }
         now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
         now.hasPhysics = editor.activeObject?.physics != nil
+        if let id = editor.activeVolume?.id, !editor.volumes.isRunning {
+            now.volumeRun = editor.volumes.state(of: id, in: editor.snapshot)?.bakeTitle.map { $0 == "Try Again" ? "Bake" : $0 }
+        }
         now.canPin = editor.activeObject?.physics?.isDeformable == true
         if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
             now.subject = switch object.kind {
             case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
-            default: .other
+            default: object.volume.map { $0.needsBake ? .smoke : .fog } ?? .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
@@ -71,7 +74,10 @@ struct StudioGuideBar: View {
         .frame(height: AppleStudioMetrics.statusHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
-        .task(id: editor.snapshot.revision) { editor.physics.refresh(from: editor) }
+        .task(id: editor.snapshot.revision) {
+            editor.physics.refresh(from: editor)
+            editor.volumes.refresh(from: editor)
+        }
     }
 
     @ViewBuilder private var next: some View {

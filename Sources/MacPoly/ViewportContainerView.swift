@@ -128,6 +128,7 @@ struct ViewportContainerView: View {
                         if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                         if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
                             CameraViewfinderBar(editor: editorState, id: id, camera: camera)
                         }

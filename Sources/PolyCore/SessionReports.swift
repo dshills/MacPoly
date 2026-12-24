@@ -330,6 +330,8 @@ private extension DocumentCommand {
         case .setScenePhysics: return "Edit Physics Scene"
         case .setMeshCaches: return "Set Motion Cache"
         case .setPhysicsResult: return "Simulate Physics"
+        case .setVolume: return "Edit Volume"
+        case .setVolumeBake: return "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton: return "Create Armature"

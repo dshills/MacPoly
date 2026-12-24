@@ -640,6 +640,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = state.createTwoBoneArmature()
     }
 
+    @objc func addSmokeAction(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String, let kind = SceneVolume.Kind(rawValue: name) else { return }
+        state.addVolume(kind)
+    }
+
     @objc public func addEmptyAction(_ sender: Any?) {
         let obj = SceneObject(name: state.makeUniqueName("Empty"), collectionID: state.snapshot.rootCollectionID, kind: .empty)
         _ = state.commit(.addObject(object: obj))

@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Copied objects with everything that gives them their look and motion: children, meshes, modifiers and what those
-/// point at, materials with paint and images, rigs, grooms, and the animation of all of these.
+/// point at, materials with paint and images, rigs, grooms, recorded motion, baked smoke, joints, and the animation of all of these.
 public struct ObjectClip: Sendable {
     /// The objects that were copied, with their children.
     public let objects: [ObjectID]
@@ -35,6 +35,7 @@ public extension DocumentSnapshot {
         clip.objects = [:]; clip.objectOrder = []; clip.meshes = [:]; clip.meshNames = [:]; clip.sculpts = [:]; clip.geometrySources = [:]
         clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
         clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
+        clip.meshMotions = [:]
 
         // Follow every reference, whichever field holds it, until nothing new turns up.
         var open = Array(copied), seen = copied
@@ -72,6 +73,11 @@ public extension DocumentSnapshot {
             }
         }
         clip.objectOrder = objectOrder.filter { clip.objects[$0] != nil }
+        clip.meshCaches = meshCaches.filter { clip.objects[$0.key] != nil }
+        clip.volumeBakes = volumeBakes.filter { clip.objects[$0.key] != nil }
+        // A joint is copied when everything it holds is copied.
+        let joints = (physics?.joints ?? []).filter { copied.contains($0.first) && $0.second.map(copied.contains) != false }
+        clip.physics = joints.isEmpty ? nil : ScenePhysics(joints: joints)
 
         func owns(_ target: TrackTarget) -> Bool {
             switch target {
@@ -220,6 +226,21 @@ public extension DocumentSnapshot {
             }
         }
 
+        var withoutBake: [String] = [], room = VolumeBake.maximumBytes - next.volumeBytes
+        for id in added {
+            let new = ns.map(id)
+            next.meshCaches[new] = source.meshCaches[id]
+            guard let bake = source.volumeBakes[id] else { continue }
+            if bake.byteCount <= room { next.volumeBakes[new] = bake; room -= bake.byteCount } else { withoutBake.append(next.objects[new]?.name ?? "") }
+        }
+        for var joint in source.physics?.joints ?? [] {
+            joint.id = UUID()
+            joint.first = ns.map(joint.first)
+            joint.second = joint.second.map(ns.map)
+            if next.physics == nil { next.physics = ScenePhysics() }
+            next.physics?.joints.append(joint)
+        }
+
         // Motion joins the action that is there. Another document gets the action itself.
         let addedObjects = Set(added)
         func arrives(_ target: TrackTarget) -> Bool {
@@ -271,6 +292,9 @@ public extension DocumentSnapshot {
         var notes: [String] = []
         if !home, clip.looseDrivers > 0 {
             notes.append("\(clip.looseDrivers) driver\(clip.looseDrivers == 1 ? "" : "s") stayed behind, because what they read is not part of the copy.")
+        }
+        if !withoutBake.isEmpty {
+            notes.append("\(withoutBake.sorted().quotedList) came without the baked smoke, because this project would hold more than 1 GB of it. Bake it here with less detail.")
         }
         let made = clip.objects.map(ns.map)
         let label = made.count == 1 ? "Paste \(clip.names.first ?? "Object")" : "Paste \(made.count) Objects"

@@ -131,6 +131,7 @@ public struct DocumentChangeSet: Sendable {
             if a?.constraints != b?.constraints { record(.object, id.rawValue, .constraints, .transforms) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
@@ -192,6 +193,10 @@ public struct DocumentChangeSet: Sendable {
         if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
         if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
         if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
+        for id in changes(old.volumeBakes, new.volumeBakes) {
+            objects.insert(id)
+            record(.object, id.rawValue, .metadata, .time)
+        }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)
             record(.object, id.rawValue, .geometry, .topology)

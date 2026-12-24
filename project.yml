@@ -411,6 +411,9 @@ targets:
       - path: Tests/PolyEvaluationTests
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeCanvas.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift
@@ -425,6 +428,7 @@ targets:
       - path: Sources/MacPoly/TextStudioBuffer.swift
     dependencies:
       - target: PolyEvaluation
+      - target: PolyStorage
       - target: PolyCore
       - target: PolyGeometry
     settings:
@@ -492,6 +496,10 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMCPTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeAgentBakes.swift
     dependencies:
       - target: PolyMCP
       - target: PolyJobs

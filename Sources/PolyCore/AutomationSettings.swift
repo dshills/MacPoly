@@ -1,12 +1,13 @@
 import Foundation
 
-/// One setting of a mesh, material or modifier command. Objects and nulls have
+/// One setting of a mesh, material, modifier or volume command. Objects and nulls have
 /// no meaning here, so they fail while decoding instead of being ignored.
 enum AutomationValue: Decodable, Equatable, Sendable {
     case flag(Bool)
     case number(Double)
     case text(String)
     case numbers([Double])
+    case texts([String])
 
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
@@ -14,7 +15,8 @@ enum AutomationValue: Decodable, Equatable, Sendable {
         else if let number = try? value.decode(Double.self) { self = .number(number) }
         else if let text = try? value.decode(String.self) { self = .text(text) }
         else if let numbers = try? value.decode([Double].self) { self = .numbers(numbers) }
-        else { throw AutomationError("Settings accept a boolean, number, string or array of numbers.") }
+        else if let texts = try? value.decode([String].self) { self = .texts(texts) }
+        else { throw AutomationError("Settings accept a boolean, number, string, array of numbers or array of strings.") }
     }
 
     var json: Any {
@@ -23,6 +25,7 @@ enum AutomationValue: Decodable, Equatable, Sendable {
         case .number(let value): value
         case .text(let value): value
         case .numbers(let value): value
+        case .texts(let value): value
         }
     }
 

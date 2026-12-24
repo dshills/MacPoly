@@ -137,6 +137,26 @@ class Commands:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
 
+    def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
+        return self.command('volume.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "settings": settings})
+
+    def volume_set(self, *, id: str, kind: Literal["smoke", "fire", "fog"] | None = None, keep: Sequence[str] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place."""
+        return self.command('volume.set', **{"id": id, "kind": kind, "keep": keep, "settings": settings})
+
+    def volume_emitter(self, *, id: str, source_id: str, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off smoke or fire, or changes how it does."""
+        return self.command('volume.emitter', **{"id": id, "sourceID": source_id, "enabled": enabled, "settings": settings})
+
+    def volume_obstacle(self, *, id: str, source_id: str, enabled: bool | None = None) -> dict:
+        """Lets smoke or fire flow around a mesh."""
+        return self.command('volume.obstacle', **{"id": id, "sourceID": source_id, "enabled": enabled})
+
+    def volume_remove_source(self, *, id: str, source_id: str) -> dict:
+        """Takes a mesh out of the emitters and obstacles of smoke or fire."""
+        return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
+
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})

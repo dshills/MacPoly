@@ -913,6 +913,7 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerCurveCommands(requireEditable: requireEditable)
         reg.registerSceneFiles()
         reg.registerPhysics()
+        reg.registerVolumes()
         reg.registerCameras()
 
         // Render
