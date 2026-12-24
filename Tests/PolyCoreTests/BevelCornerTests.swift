@@ -101,7 +101,7 @@ final class BevelCornerTests: XCTestCase {
     func testOtherCornersStayInsideAndSmooth() throws {
         for (name, start) in [("slanted", try box { $0 + [0.5 * $0.y, 0, 0.3 * $0.y] }), ("tetra", try pyramid(3, height: 1.4)),
                               ("pyramid4", try pyramid(4, height: 1)), ("pyramid6", try pyramid(6, height: 1.5))] {
-            for corner in MeshBevelCorner.allCases { for profile in [0.4, 0.5, 0.75, 0.9] { for segments: UInt32 in [2, 3, 4, 5, 8] { for width in [0.2] {
+            for corner in MeshBevelCorner.allCases { for profile in [0.4, 0.5, 0.6, 0.7, 0.75, 0.9] { for segments: UInt32 in [2, 3, 4, 5, 8] { for width in [0.2] {
                 let what = "\(name) \(corner) \(profile) \(segments) \(width)"
                 guard let made = try? bevel(start, width, segments, profile, corner) else { XCTFail("\(what) is refused"); continue }
                 let look = look(made, from: start)
@@ -146,5 +146,22 @@ final class BevelCornerTests: XCTestCase {
         shape.profile = 0.6
         XCTAssertFalse(shape.earlierCorners)
         for shape in [BevelShape(), .earlier] { XCTAssertEqual(try JSONDecoder().decode(BevelShape.self, from: JSONEncoder().encode(shape)), shape) }
+    }
+
+    /// Nobody should have to guess why a corner looks different from the choice.
+    func testCornersThatDifferFromTheChoiceSaySo() throws {
+        func notes(_ mesh: MeshHandle, _ profile: Double, _ corner: MeshBevelCorner) throws -> [String] {
+            try mesh.bevel(.edge, ids: mesh.edges.map(\.id), width: 0.2, segments: 8, profile: profile, corner: corner).result.notes
+        }
+        for corner in MeshBevelCorner.allCases { for profile in [0.1, 0.5, 0.9, 1] {
+            XCTAssertEqual(try notes(.cube(), profile, corner), [], "\(corner) \(profile)")
+        } }
+        let tetra = try pyramid(3, height: 1.4)
+        XCTAssertEqual(try notes(tetra, 0.5, .smooth), [])
+        XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.9, .smooth).first).hasPrefix("4 corners are cut straight"))
+        XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.1, .flat).first).contains("one flat face does not fit"))
+        XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.1, .point).first).contains("do not meet in one clean point"))
+        let modifier = try tetra.applyBevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)).get()
+        XCTAssertEqual(modifier.diagnostics.map(\.severity), [.info])
     }
 }

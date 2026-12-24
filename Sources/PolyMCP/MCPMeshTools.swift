@@ -147,7 +147,8 @@ extension MCPToolRegistry {
             "maxFeasibleWidth": .double(editResult.remap.maxFeasibleWidth),
             "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
             "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
-            "faceCount": .int(Int64(editResult.mesh.faceCount))
+            "faceCount": .int(Int64(editResult.mesh.faceCount)),
+            "notes": .array(editResult.notes.map(JSONValue.string))
         ]))
     }
 
@@ -211,6 +212,7 @@ extension MCPToolRegistry {
             "edgeCount": .int(Int64(edited.edgeCount)),
             "faceCount": .int(Int64(edited.faceCount)),
             "resultCount": .int(Int64(result.count)),
+            "notes": .array(output.notes.map(JSONValue.string)),
             Self.idsKey(domain): .array(result.prefix(1000).map { .int(Int64($0)) })
         ]))
     }

@@ -3555,6 +3555,13 @@ PGStatus bevelAttempt(
         // 4. Corners of four or more edges. A flat single-segment corner is one
         // face. Otherwise one triangular grid per side meets at a center point,
         // on a dome that is a sphere where the corner is even.
+        // Corners that had to be made in another way than the one chosen.
+        struct Others {
+            std::array<size_t, 3> count{};
+            uint64_t first = 0;
+            void add(int kind, uint64_t vertex) { ++count[kind]; if (!first) first = vertex; }
+        } other;
+        enum { cutStraight, noFlatFace, noPoint };
         for (const auto& cp : cornerPatchesN) {
             workingOn = mesh->vertices[cp.vi].id;
             const size_t n = cp.sectors.size();
@@ -3773,8 +3780,12 @@ PGStatus bevelAttempt(
                     }
                 }
                 // A nearly square curve can be too tight for a slanted corner. Cut
-                // straight, it looks almost the same.
-                if (shape.profile > 0.5 && !pointed && !flat && (runOn(true) || runOn(false))) continue;
+                // straight, it looks almost the same. The dome over four or more edges
+                // gets notches a little later.
+                if (shape.profile > (n == 3 ? 0.5 : 0.65) && !pointed && !flat && (runOn(true) || runOn(false))) {
+                    other.add(cutStraight, vertexID);
+                    continue;
+                }
             }
             if (shape.corner == PG_BEVEL_CORNER_FLAT) {
                 // One face across the corner, and one that closes each curve.
@@ -3971,6 +3982,10 @@ PGStatus bevelAttempt(
                 break;
             }
             if (!placed) return refuse(PG_DOMAIN_VERTEX, vertexID);
+            if (shape.carry && segments > 1 && !square) {
+                if (shape.corner == PG_BEVEL_CORNER_FLAT) other.add(noFlatFace, vertexID);
+                else if (shape.corner == PG_BEVEL_CORNER_POINT && !shape.vertices) other.add(noPoint, vertexID);
+            }
         }
 
         for (auto& ef : extraCapFaces) {
@@ -4112,8 +4127,19 @@ PGStatus bevelAttempt(
             candidate->layers = std::move(layers);
         }
         PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
-        if (st == PG_OK) remap.flush(outRemap);
-        else probe.tooWide = st != PG_ERR_OUT_OF_MEMORY;
+        if (st == PG_OK) {
+            remap.flush(outRemap);
+            DiagBuilder notes;
+            auto note = [&](int kind, const char* one, const char* many) {
+                const size_t count = other.count[kind];
+                if (count) notes.add(PG_OK, PG_DOMAIN_VERTEX, other.first, count == 1 ? std::string(one) : std::to_string(count) + many);
+            };
+            note(cutStraight, "1 corner is cut straight, because this profile is too square to round it. Lower the profile toward 0.5 to round it.",
+                 " corners are cut straight, because this profile is too square to round them. Lower the profile toward 0.5 to round them.");
+            note(noFlatFace, "1 corner is rounded, because one flat face does not fit there.", " corners are rounded, because one flat face does not fit there.");
+            note(noPoint, "1 corner is rounded, because its edges do not meet in one clean point.", " corners are rounded, because their edges do not meet in one clean point.");
+            if (!notes.items.empty() && outDiagnostics) { pg_diagnostic_list_free(outDiagnostics); notes.flush(outDiagnostics); }
+        } else probe.tooWide = st != PG_ERR_OUT_OF_MEMORY;
         return st;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);

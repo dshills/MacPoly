@@ -72,4 +72,20 @@ final class BevelModifierShapeTests: XCTestCase {
         }
         XCTAssertEqual(counts.count, 3, "Each choice must reach the evaluated mesh.")
     }
+
+    /// A corner too tight for the profile is no error, and the note names its modifier.
+    func testANoteAboutOtherCornersNamesTheModifier() throws {
+        let cone = MeshHandle.cone(segments: 3)
+        let modifier = ModifierSpec(kind: .bevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)))
+        let made = ModifierStackEvaluator.evaluate(baseMesh: cone, modifiers: [modifier], quality: .full)
+        XCTAssertTrue(made.isValid)
+        let note = try XCTUnwrap(made.allDiagnostics.first)
+        XCTAssertEqual(made.allDiagnostics.count, 1)
+        XCTAssertEqual(note.severity, .info)
+        XCTAssertEqual(note.code, ModifierStackEvaluator.bevelNoteCode)
+        XCTAssertEqual(note.targetEntity, modifier.id.uuidString)
+        XCTAssertTrue(note.message.contains("cut straight"), note.message)
+        let round = ModifierSpec(kind: .bevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30))
+        XCTAssertEqual(ModifierStackEvaluator.evaluate(baseMesh: cone, modifiers: [round], quality: .full).allDiagnostics, [])
+    }
 }
