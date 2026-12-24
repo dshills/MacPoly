@@ -1460,6 +1460,8 @@
             "flipFaces",
             "shadeSmooth",
             "storeValue",
+            "storeOnPoints",
+            "storeOnCurve",
             "group"
           ]
         },

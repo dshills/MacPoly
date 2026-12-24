@@ -172,7 +172,7 @@ public enum GeometryNodeEvaluator {
         }
 
         let flow = StoredValueFlow(nodes: nodeByID, links: incomingByNode, rests: restOutputs, given: given,
-            mesh: { meshOutputs[$0] }, sets: { instanceOutputs[$0] ?? [] }, points: { pointOutputs[$0] ?? [] })
+            mesh: { meshOutputs[$0] }, sets: { instanceOutputs[$0] ?? [] }, points: { pointOutputs[$0] ?? [] }, curves: { curveOutputs[$0] })
 
         for nodeID in order {
             guard let node = nodeByID[nodeID] else { continue }
@@ -191,6 +191,11 @@ public enum GeometryNodeEvaluator {
             }
             if node.muted, node.kind.bypassSocket == "Curve" {
                 curveOutputs[nodeID] = curve("Curve")
+                continue
+            }
+            if node.muted, node.kind.bypassSocket == "Points" {
+                pointOutputs[nodeID] = resolveInputPoints(for: nodeID, socketNames: ["Points"])
+                latestDistributedPoints = pointOutputs[nodeID] ?? latestDistributedPoints
                 continue
             }
             if node.muted, let port = node.kind.bypassSocket {
@@ -227,6 +232,19 @@ public enum GeometryNodeEvaluator {
                 meshOutputs[nodeID] = output.mesh
                 instanceOutputs[nodeID] = output.sets
                 flow.record(output.held, for: nodeID)
+                continue
+            }
+            if node.kind == .storeOnPoints {
+                let points = resolveInputPoints(for: nodeID, socketNames: ["Points"]) ?? []
+                try flow.store(node, points: points, fields: sceneNodes)
+                pointOutputs[nodeID] = points
+                latestDistributedPoints = points
+                continue
+            }
+            if node.kind == .storeOnCurve {
+                guard let source = curve("Curve") else { throw PolyCoreError.invalidOperation("Connect a curve to “\(node.name)”.") }
+                try flow.store(node, curve: source, fields: sceneNodes)
+                curveOutputs[nodeID] = source
                 continue
             }
             if node.kind == .storeValue {
@@ -705,7 +723,7 @@ public enum GeometryNodeEvaluator {
         )
         result.instanceSets = finalSets
         result.realizedSources = realized
-        result.held = try last.flatMap { try flow.output($0) }
+        result.held = try (inspectionNodeID ?? last).flatMap { try flow.output($0) }
         return .success(result)
     }
 

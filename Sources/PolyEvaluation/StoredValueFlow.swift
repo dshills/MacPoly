@@ -10,10 +10,12 @@ final class StoredValueFlow {
         var mesh: StoredMeshValues?
         /// On scattered points or on copies.
         var rows = StoredRowValues()
+        /// Along curves.
+        var curve = StoredCurveValues()
         /// On the meshes that copies share.
         var shared: [ObjectIdentifier: StoredMeshValues] = [:]
 
-        var names: [String] { Set(mesh?.layers.keys.map { $0 } ?? []).union(rows.layers.keys).sorted() }
+        var names: [String] { Set(mesh?.layers.keys.map { $0 } ?? []).union(rows.layers.keys).union(curve.layers.keys).sorted() }
     }
 
     private let nodes: [NodeID: GeometryNode]
@@ -22,27 +24,30 @@ final class StoredValueFlow {
     private let mesh: (NodeID) -> MeshHandle?
     private let sets: (NodeID) -> [GeometryInstanceSet]
     private let points: (NodeID) -> [EvaluatedPointInstance]
+    private let curves: (NodeID) -> GeometryCurveSet?
     private let given: Held
     private let active: Bool
     private var known: [NodeID: Held] = [:]
 
     init(nodes: [NodeID: GeometryNode], links: [NodeID: [NodeLink]], rests: [NodeID: NodeID], given: Held = .init(), mesh: @escaping (NodeID) -> MeshHandle?,
-         sets: @escaping (NodeID) -> [GeometryInstanceSet], points: @escaping (NodeID) -> [EvaluatedPointInstance]) {
+         sets: @escaping (NodeID) -> [GeometryInstanceSet], points: @escaping (NodeID) -> [EvaluatedPointInstance],
+         curves: @escaping (NodeID) -> GeometryCurveSet? = { _ in nil }) {
         self.nodes = nodes
         self.links = links
         main = Dictionary(uniqueKeysWithValues: rests.map { ($1, $0) })
         self.mesh = mesh
         self.sets = sets
         self.points = points
+        self.curves = curves
         self.given = given
-        active = nodes.values.contains { $0.kind == .storeValue || $0.each != nil } || !given.names.isEmpty || !given.shared.isEmpty
+        active = nodes.values.contains { $0.kind.storesValue || $0.each != nil } || !given.names.isEmpty || !given.shared.isEmpty
     }
 
     // MARK: Reading and storing
 
     /// What the fields of a node can read.
     func input(of node: GeometryNode) throws -> Held {
-        try upstream(node, node.kind == .instanceOnPoints ? ["Points"] : ["Geometry", "GeometryA"])
+        try upstream(node, node.kind.inputSockets["Points"] != nil ? ["Points"] : node.kind.inputSockets["Curve"] != nil ? ["Curve"] : ["Geometry", "GeometryA"])
     }
 
     /// Works out the value of one Store Value node. Gives back the mesh, with point colors when they are wanted.
@@ -50,12 +55,6 @@ final class StoredValueFlow {
         var held = try input(of: node)
         let name = node.setting("name").stringValue ?? ""
         let domain = GeometryFieldDomain(rawValue: node.setting("on").stringValue ?? "") ?? .face
-        func value(_ result: GeometryFieldResult?, _ count: Int, old: FieldColumn?) throws -> FieldColumn {
-            let new = result?.columns["value"] ?? .uniform(node.setting("value"))
-            guard let chosen = result?.selection, !chosen.allSatisfy({ $0 }) else { return new }
-            guard let type = new.type else { return new }
-            return try .make(type, count: count) { chosen[$0] ? new[$0] : old?[$0].converted(to: type) ?? .nothing(type) }
-        }
         guard held.names.contains(name) || held.names.count < GeometryStoredValue.limit else {
             throw PolyCoreError.invalidOperation("“\(node.name)” is one stored value too many. Use at most \(GeometryStoredValue.limit) names.")
         }
@@ -67,7 +66,7 @@ final class StoredValueFlow {
             let ids = sets.flatMap { $0.placements.map(\.stableID) }
             let result = try node.fields.map { try fields.fields($0, copies: sets) }
             let old = try held.rows.layers[name]?.column(for: ids)
-            held.rows.layers[name] = .init(rows: .init(ids), column: try value(result, ids.count, old: old))
+            held.rows.layers[name] = .init(rows: .init(ids), column: try Self.value(of: node, result, ids.count, old: old))
             known[node.id] = held
             return source
         }
@@ -79,7 +78,7 @@ final class StoredValueFlow {
         let context = GeometryFieldContext(mesh: source)
         let result = try node.fields.map { try fields.fields($0, mesh: source, domain: domain) }
         let old = try values.layers[name].map { try context.adapt($0.column, from: $0.domain, to: domain) }
-        let column = try value(result, StoredMeshValues.count(domain, source), old: old)
+        let column = try Self.value(of: node, result, StoredMeshValues.count(domain, source), old: old)
         values.layers[name] = .init(domain: domain, column: column)
         var output = source
         if node.setting("pointColors") == .bool(true) {
@@ -120,6 +119,27 @@ final class StoredValueFlow {
         switch node.kind {
         case .groupInput: return given
         case .storeValue: return Held()
+        case .storeOnPoints: return try upstream(node, ["Points"])
+        case .storeOnCurve, .resampleCurve, .setCurveRadius: return Held(curve: try upstream(node, ["Curve"]).curve)
+        case .trimCurve:
+            let before = try upstream(node, ["Curve"]).curve
+            guard !before.layers.isEmpty, let source = curve(node, "Curve") else { return Held() }
+            return Held(curve: try before.trimmed(source.pieces(start: node.setting("start").floatValue ?? 0, end: node.setting("end").floatValue ?? 1,
+                                                               meters: node.setting("mode") == .string("length"))))
+        case .curveToPoints:
+            let before = try upstream(node, ["Curve"]).curve, made = points(id)
+            guard !before.layers.isEmpty else { return Held() }
+            let rows = StoredRowValues.Rows(made.map(\.stableID)), spots = made.curveSpots
+            return Held(rows: .init(layers: try before.layers.mapValues { .init(rows: rows, column: try $0.column(at: spots)) }))
+        case .curveToMesh:
+            let before = try upstream(node, ["Curve"]).curve
+            guard !before.layers.isEmpty, let source = curve(node, "Curve"), let target = mesh(id), target.vertexCount > 0 else { return Held() }
+            let spots = try source.sweepSpots(profile: curve(node, "Profile"), sides: node.setting("sides").intValue ?? 12)
+            guard spots.count == target.vertexCount else { return Held() }
+            return Held(mesh: StoredMeshValues(mesh: target, layers: try before.layers.mapValues { .init(domain: .vertex, column: try $0.column(at: spots)) }))
+        case .meshEdgesToCurve:
+            guard let values = try upstream(node, ["Geometry"]).mesh, !values.layers.isEmpty, let made = curves(id) else { return Held() }
+            return Held(curve: try edgeCurves(values, made))
         case .switchGeometry:
             return try upstream(node, [node.setting("switch") == .bool(true) ? "GeometryB" : "GeometryA"])
         case .joinGeometry: return try join(node)
@@ -158,6 +178,10 @@ final class StoredValueFlow {
             }
             return result
         }
+    }
+
+    private func curve(_ node: GeometryNode, _ port: String) -> GeometryCurveSet? {
+        links[node.id]?.first { $0.toSocket == port }.flatMap { curves($0.fromNodeID) }
     }
 
     static func carry(_ layers: [String: StoredMeshValues.Layer], from sources: [MeshHandle], to target: MeshHandle,
@@ -339,10 +363,12 @@ extension GeometryFieldContext {
             if let layer = mesh.colorLayers.first(where: { $0.name == name }), let colors = mesh.cornerColors(layerID: layer.id) {
                 return try adapt(typed(.colors(colors.map { SIMD4<Double>($0) })), from: .corner, to: domain)
             }
-        } else if let layer = held.rows.layers[name] {
+        } else if let curveSpots, let layer = held.curve.layers[name] {
+            return try typed(layer.column(at: curveSpots))
+        } else if curveSpots == nil, let layer = held.rows.layers[name] {
             return try typed(layer.column(for: ids(domain)))
         }
-        let names = Set(mesh == nil ? Array(held.rows.layers.keys) : Array(held.mesh?.layers.keys ?? [:].keys) + (mesh?.colorLayers.map(\.name) ?? [])).sorted()
+        let names = Set(mesh == nil ? (curveSpots == nil ? Array(held.rows.layers.keys) : Array(held.curve.layers.keys)) : Array(held.mesh?.layers.keys ?? [:].keys) + (mesh?.colorLayers.map(\.name) ?? [])).sorted()
         throw PolyCoreError.invalidOperation(names.isEmpty
             ? "Nothing before this node stores a value named “\(name)”. Add a Store Value node before it."
             : "Nothing before this node stores a value named “\(name)”. Stored here: \(names.joined(separator: ", ")).")

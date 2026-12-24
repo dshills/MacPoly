@@ -74,11 +74,14 @@ public struct GeometrySpreadsheet: Sendable {
                         return values
                     }
                 }
-                return try page(ids: points.map(\.stableID), columns: ["position", "normal", "scale", "rotationY"],
+                let stored = evaluated.held?.rows.layers ?? [:], names = stored.keys.sorted()
+                return try page(ids: points.map(\.stableID), columns: ["position", "normal", "scale", "rotationY"] + names.map { "stored." + $0 },
                                 offset: offset, limit: limit, stableID: stableID) { index in
                     let point = points[index]
-                    return ["position": .vec3(point.position), "normal": .vec3(point.normal),
-                            "scale": .float(point.scale), "rotationY": .float(point.rotationY)]
+                    var values: [String: NodeValue] = ["position": .vec3(point.position), "normal": .vec3(point.normal),
+                                                      "scale": .float(point.scale), "rotationY": .float(point.rotationY)]
+                    for name in names { values["stored." + name] = stored[name]?.value(point.stableID) }
+                    return values
                 }
             }
             // Avoid copying all placement transforms for a page of at most 256 rows.
@@ -140,7 +143,7 @@ public struct GeometrySpreadsheet: Sendable {
     /// Nodes whose fields run on the faces, edges or points of the mesh that comes in.
     public static func readsMesh(_ node: GeometryNode) -> Bool {
         guard let domain = node.fieldDomain else { return false }
-        return domain != .instance
+        return domain != .instance && domain != .point
     }
 
     private static func surfaceInput(of node: GeometryNode, graph: GeometryNodeGraph,

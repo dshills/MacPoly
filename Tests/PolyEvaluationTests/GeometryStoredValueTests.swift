@@ -15,7 +15,9 @@ final class GeometryStoredValueTests: XCTestCase {
             var node = GeometryNode.fresh(kind)
             node.parameters.merge(parameters) { $1 }
             if let fields { node.fields = fields }
-            let sources = from ?? nodes.last.map { [($0.id, "Geometry", "Geometry")] } ?? []
+            let sources = from ?? nodes.last.map { last in
+                [(last.id, last.kind.outputSockets.keys.sorted().first ?? "Geometry", kind.inputSockets.keys.sorted().first ?? "Geometry")]
+            } ?? []
             for (id, output, input) in sources { links.append(NodeLink(fromNodeID: id, fromSocket: output, toNodeID: node.id, toSocket: input)) }
             nodes.append(node)
             return node.id
@@ -108,5 +110,70 @@ final class GeometryStoredValueTests: XCTestCase {
         chain.add(.joinGeometry, from: [(one, "Geometry", "GeometryA"), (two, "Geometry", "GeometryB")])
         chain.add(.deleteGeometry, ["domain": .string("face")], above(1.5, "Kind"))
         XCTAssertEqual(try chain.run().mesh.faceCount, 6)
+    }
+
+    /// Stores the place along the curve, from 0 to 1.
+    private let along = GeometryFieldProgram(nodes: [.init("t", .curveParameter)], outputs: ["value": "t"])
+
+    private func sheet(_ chain: Chain, _ node: GeometryNode, _ domain: GeometryFieldDomain) throws -> [[String: NodeValue]] {
+        var chain = chain
+        chain.add(.groupOutput, from: [])
+        let graph = GeometryNodeGraph(name: "Test", nodes: chain.nodes, links: chain.links, formatVersion: 2)
+        return try GeometrySpreadsheet.inspect(graph: graph, input: .cube(size: SIMD3(repeating: 1.0)), nodeID: node.id, domain: domain, limit: 256).rows.map(\.values)
+    }
+
+    func testAValueAlongACurveReachesTheTubeAndItsPoints() throws {
+        var tube = Chain()
+        tube.add(.curveLine, ["start": .vec3(.zero), "end": .vec3(SIMD3(10, 0, 0))])
+        tube.add(.storeOnCurve, ["name": .string("Along")], along)
+        tube.add(.resampleCurve, ["mode": .string("count"), "count": .int(11)])
+        tube.add(.setCurveRadius, ["radius": .float(0.1)])
+        tube.add(.curveToMesh, ["sides": .int(4)])
+        tube.add(.storeValue, ["name": .string("Read"), "on": .string("vertex")], .init(nodes: [.stored("v", "Along", .float)], outputs: ["value": "v"]))
+        let held = try XCTUnwrap(try tube.run().held?.mesh), column = try XCTUnwrap(held.layers["Read"]?.column)
+        XCTAssertEqual(held.mesh.vertexCount, 44)
+        withExtendedLifetime(held.mesh) {
+            for (i, vertex) in held.mesh.vertices.enumerated() {
+                XCTAssertEqual(column[i].floatValue ?? -1, SIMD3<Double>(pgVec3d: vertex.position).x / 10, accuracy: 1e-5)
+            }
+        }
+
+        var points = Chain()
+        points.add(.curveLine, ["start": .vec3(.zero), "end": .vec3(SIMD3(10, 0, 0))])
+        points.add(.storeOnCurve, ["name": .string("Along")], along)
+        points.add(.trimCurve, ["start": .float(0.5), "end": .float(1)])
+        points.add(.curveToPoints, ["mode": .string("count"), "count": .int(3)])
+        let rows = try sheet(points, points.nodes.last!, .point)
+        XCTAssertEqual(rows.compactMap { $0["stored.Along"]?.floatValue }.map { ($0 * 1000).rounded() / 1000 }.sorted(), [0.5, 0.75, 1], "Trimming keeps the value of each place")
+    }
+
+    func testAValueRunsAroundAClosedCurve() throws {
+        let layer = StoredCurveValues.Layer(rows: [0..<4], parameters: [0, 0.25, 0.5, 0.75], closed: [true], column: .floats([0, 1, 2, 3]))
+        let read = try layer.column(at: [0, 0.125, 0.75, 0.875, 1].map { CurveSpot(curve: 0, parameter: $0) })
+        XCTAssertEqual((0..<5).compactMap { read[$0].floatValue }, [0, 0.5, 3, 1.5, 0])
+        let whole = StoredCurveValues.Layer(rows: [0..<2, 2..<4], parameters: [0, 1, 0, 1], closed: [false, false], column: .bools([true, false, false, true]))
+        let chosen = try whole.column(at: [CurveSpot(curve: 0, parameter: 0.4), CurveSpot(curve: 1, parameter: 0.6), CurveSpot(curve: 5, parameter: 0)])
+        XCTAssertEqual((0..<3).map { chosen[$0] }, [.bool(true), .bool(true), .bool(false)])
+    }
+
+    func testAValueOnScatteredPointsReachesTheirCopies() throws {
+        var chain = Chain()
+        chain.add(.primitiveGrid, ["width": .float(4), "depth": .float(4)])
+        chain.add(.distributePointsOnFaces, ["count": .int(12)])
+        let number = chain.add(.storeOnPoints, ["name": .string("Number")], .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+        let store = chain.nodes.last!
+        XCTAssertEqual(store.id, number)
+        let stored = try sheet(chain, store, .point).compactMap { $0["stored.Number"]?.intValue }.sorted()
+        XCTAssertEqual(stored, Array(0..<stored.count))
+        XCTAssertGreaterThan(stored.count, 3)
+        let cube = chain.add(.primitiveCube, ["size": .float(0.1)], from: [])
+        var graph = GeometryNodeGraph(name: "Test", nodes: chain.nodes, links: chain.links, formatVersion: 2)
+        let copies = GeometryNode(name: "Copies", kind: .instanceOnPoints), end = GeometryNode(name: "End", kind: .groupOutput)
+        graph.nodes += [copies, end]
+        graph.links += [NodeLink(fromNodeID: number, fromSocket: "Points", toNodeID: copies.id, toSocket: "Points"),
+                        NodeLink(fromNodeID: cube, fromSocket: "Geometry", toNodeID: copies.id, toSocket: "Instance"),
+                        NodeLink(fromNodeID: copies.id, fromSocket: "Geometry", toNodeID: end.id, toSocket: "Geometry")]
+        let rows = try GeometrySpreadsheet.inspect(graph: graph, input: .cube(size: SIMD3(repeating: 1.0)), nodeID: copies.id, domain: .instance, limit: 256).rows
+        XCTAssertEqual(Set(rows.compactMap { $0.values["stored.Number"]?.intValue }), Set(stored))
     }
 }

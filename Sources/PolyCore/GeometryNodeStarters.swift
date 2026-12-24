@@ -99,6 +99,7 @@ public extension GeometryNode {
         case .storeValue: setting("on").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .deleteGeometry, .separateGeometry: setting("domain").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .instanceOnPoints, .translateInstances, .rotateInstances, .scaleInstances: .instance
+        case .storeOnPoints: .point
         default: nil
         }
     }

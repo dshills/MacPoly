@@ -61,6 +61,7 @@ The table lists fields on meshes, points and copies. Fields on a curve have no t
 A stored value is a number, yes or no, direction or color that you give a name. Every point, edge, face, corner or copy keeps its own, and a later node can read it.
 
 - **Store Value** saves the result of a field under a name. Choose what it is stored on, such as faces.
+- **Store Value on Curve** and **Store Value on Points** do the same for places along a curve and for scattered points. A tube, a trimmed curve or copies made later keep the values. A curve needs enough points for a smooth change, so use Resample Curve first.
 - **Stored Value** in the field editor reads it again. If no value has that name, the message lists the names there are.
 - A value stays with its part when the part is moved, extruded, subdivided, deleted or copied. A copy takes over the values of the point or face it stands on.
 - Subdivide, Convex Hull and Boolean make new faces. Each takes the values of the nearest place on the shape before. Bounding Box starts without any.

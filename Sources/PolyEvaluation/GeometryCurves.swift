@@ -54,15 +54,7 @@ struct GeometryCurveSet: Sendable {
 
     func trimmed(start: Double, end: Double, meters: Bool) throws -> Self {
         guard end > start else { throw PolyCoreError.invalidOperation("The end of a trimmed curve must come after its start.") }
-        var kept: [CurveSource] = []
-        for spline in splines {
-            try Task.checkCancellation()
-            let length = try meters ? spline.measuredLength() : 1
-            let a = start / length, b = min(1, end / length)
-            // A curve that ends before the start has nothing left to keep.
-            guard b - a > 1e-9 else { continue }
-            kept.append(try spline.trimmed(from: a, to: b))
-        }
+        let kept = try pieces(start: start, end: end, meters: meters).map { try splines[$0.curve].trimmed(from: $0.start, to: $0.end) }
         guard !kept.isEmpty else { throw PolyCoreError.invalidOperation("Trimming leaves nothing of the curve. Move the start or the end.") }
         return try Self(kept)
     }
@@ -73,6 +65,7 @@ struct GeometryCurveSet: Sendable {
         var ids: [UInt64] = []
         var tangents: [SIMD3<Double>] = []
         var parameters: [Double] = []
+        var spots: [CurveSpot] = []
     }
 
     func rows(namespace: UInt64) throws -> Rows {
@@ -86,6 +79,7 @@ struct GeometryCurveSet: Sendable {
                 rows.ids.append(RenderPlacement.child(UInt64(j), of: parent))
                 rows.tangents.append(frames[j].tangent)
                 rows.parameters.append(frames[j].distance / length)
+                rows.spots.append(.init(curve: i, parameter: frames[j].distance / length))
             }
         }
         return rows

@@ -173,7 +173,7 @@ struct FieldEditorView: View {
     private var domains: Set<GeometryFieldDomain> {
         var result: Set<GeometryFieldDomain> = [.instance]
         if GeometrySpreadsheet.readsMesh(node) { result.formUnion([.vertex, .edge, .face, .corner]) }
-        if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints { result.insert(.point) }
+        if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints || node.kind == .storeOnPoints { result.insert(.point) }
         return result
     }
 

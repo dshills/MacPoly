@@ -135,7 +135,7 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case translateInstances, rotateInstances, scaleInstances
     case boundingBox, convexHull, triangulate, flipFaces, shadeSmooth
     /// Gives parts a named value for later nodes. See GeometryStoredValue.swift.
-    case storeValue
+    case storeValue, storeOnPoints, storeOnCurve
     /// Other nodes as one. See GeometryNodeGroups.swift.
     case group
 }

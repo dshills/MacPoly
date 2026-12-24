@@ -160,7 +160,7 @@ struct GeometryNodeSettings: View {
         let mode = node.setting("mode").stringValue
         switch (node.kind, key) {
         case (.resampleCurve, "count"), (.curveToPoints, "count"): return mode == "count"
-        case (.storeValue, "value"): return node.fields?.outputs["value"] == nil
+        case (.storeValue, "value"), (.storeOnPoints, "value"), (.storeOnCurve, "value"): return node.fields?.outputs["value"] == nil
         case (.storeValue, "pointColors"): return node.setting("on") != .string("instance")
         case (.resampleCurve, "length"), (.curveToPoints, "length"): return mode == "length"
         default: return true
@@ -170,7 +170,7 @@ struct GeometryNodeSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
-                if node.kind == .storeValue, setting.key == "name" {
+                if node.kind.storesValue, setting.key == "name" {
                     StoredValueNameField(title: setting.label, name: node.setting("name").stringValue ?? "", names: []) { change("name", .string($0), false) }
                 } else {
                 GeometryValueControl(title: setting.label, value: graph?.setting(setting.key, of: node) ?? node.setting(setting.key), range: range(setting), choices: setting.choices,

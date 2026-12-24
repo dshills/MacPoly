@@ -32,6 +32,10 @@ public enum GeometryStoredValue {
     }
 }
 
+public extension GeometryNodeKind {
+    var storesValue: Bool { self == .storeValue || self == .storeOnPoints || self == .storeOnCurve }
+}
+
 public extension GeometryFieldNode {
     /// Reads a stored value of a known kind.
     static func stored(_ id: String, _ name: String, _ type: GeometryFieldType) -> GeometryFieldNode {
@@ -42,7 +46,7 @@ public extension GeometryFieldNode {
 public extension GeometryNodeGraph {
     var usesStoredValues: Bool {
         allNodes.contains { node in
-            node.kind == .storeValue || node.each != nil
+            node.kind.storesValue || node.each != nil
                 || (node.fields.map { $0.nodes + $0.groups.flatMap(\.nodes) } ?? []).contains { $0.op == .storedValue }
         }
     }
@@ -50,6 +54,6 @@ public extension GeometryNodeGraph {
     /// The names that nodes of this graph store, in order.
     var storedValueNames: [String] {
         var seen = Set<String>()
-        return allNodes.compactMap { $0.kind == .storeValue ? $0.setting("name").stringValue : nil }.filter { seen.insert($0).inserted }
+        return allNodes.compactMap { $0.kind.storesValue ? $0.setting("name").stringValue : nil }.filter { seen.insert($0).inserted }
     }
 }
