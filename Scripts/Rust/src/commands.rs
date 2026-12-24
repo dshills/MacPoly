@@ -765,6 +765,106 @@ impl FromJson for PhysicsRefineResult {
     }
 }
 
+/// The fields of volume.add.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// smoke, fire, fog
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What volume.add returns.
+#[derive(Clone, Debug)]
+pub struct VolumeAddResult {
+    pub id: String,
+}
+
+impl FromJson for VolumeAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(VolumeAddResult { id: needed(json, "id")? })
+    }
+}
+
+/// The fields of volume.set.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeSetFields<'a> {
+    pub id: &'a str,
+    /// smoke, fire, fog
+    pub kind: Option<&'a str>,
+    pub keep: Option<&'a [&'a str]>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("kind", &self.kind);
+        out.optional("keep", &self.keep);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.emitter.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeEmitterFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeEmitterFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.obstacle.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeObstacleFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for VolumeObstacleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// The fields of volume.removeSource.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeRemoveSourceFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+}
+
+impl Fields for VolumeRemoveSourceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+    }
+}
+
 /// What rigs.list returns.
 #[derive(Clone, Debug)]
 pub struct RigsListResult {
@@ -1547,6 +1647,31 @@ impl Scene {
     /// Splits the faces of cloth or a soft body that has too few to bend.
     pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
         self.command("physics.refine", &fields)
+    }
+
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    pub fn volume_add(&self, fields: VolumeAddFields) -> Result<VolumeAddResult> {
+        self.command("volume.add", &fields)
+    }
+
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    pub fn volume_set(&self, fields: VolumeSetFields) -> Result<()> {
+        self.command("volume.set", &fields).map(|_: Json| ())
+    }
+
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    pub fn volume_emitter(&self, fields: VolumeEmitterFields) -> Result<()> {
+        self.command("volume.emitter", &fields).map(|_: Json| ())
+    }
+
+    /// Lets smoke or fire flow around a mesh.
+    pub fn volume_obstacle(&self, fields: VolumeObstacleFields) -> Result<()> {
+        self.command("volume.obstacle", &fields).map(|_: Json| ())
+    }
+
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    pub fn volume_remove_source(&self, fields: VolumeRemoveSourceFields) -> Result<()> {
+        self.command("volume.removeSource", &fields).map(|_: Json| ())
     }
 
     /// Lists the armatures in the project.

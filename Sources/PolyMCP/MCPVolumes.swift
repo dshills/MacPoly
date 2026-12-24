@@ -80,6 +80,10 @@ extension MCPToolRegistry {
     // MARK: Settings
 
     func handleSceneVolume(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        do { return try await sceneVolume(args) } catch let refusal as VolumeRefusal { throw Self.volumeError(refusal.message) }
+    }
+
+    private func sceneVolume(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let input = try PhysicsArguments(args, tool: "scene_volume", schemas: Self.volumeSchemas, code: "INVALID_VOLUME"), snapshot = await host.readSnapshot()
         let command: DocumentCommand, focus: ObjectID
         switch try requireString("action", in: args) {
@@ -104,9 +108,8 @@ extension MCPToolRegistry {
                 break
             }
             let volume = try input.volume(from: SceneVolume(kind: kind), in: snapshot, resolve: resolveSource)
-            let place = try input.vector("position") ?? [0, volume.size.y / 2, 0]
-            let object = SceneObject(name: try input.text("name") ?? Self.freeVolumeName(kind.rawValue.capitalized, in: snapshot),
-                                     collectionID: snapshot.rootCollectionID, transform: Transform(translation: place), kind: .empty, volume: volume)
+            let name = try input.text("name") ?? Self.freeVolumeName(kind.rawValue.capitalized, in: snapshot)
+            let object = volume.object(name: name, at: try input.vector("position"), in: snapshot)
             command = .batch(commands: [.addObject(object: object, mesh: nil)], label: "Add \(kind.rawValue.capitalized)")
             focus = object.id
         case "update":
@@ -116,22 +119,7 @@ extension MCPToolRegistry {
             var next = old
             if let kind = try input.choice("kind", SceneVolume.Kind.self) { next = old.changed(to: kind) }
             next = try input.volume(from: next, in: snapshot, resolve: resolveSource)
-            var commands = [DocumentCommand.setVolume(objectID: object.id, next)]
-            if let kept = try input.sides("keep") {
-                guard input.has("size"), !input.has("position") else { throw Self.volumeError("'keep' needs a new 'size' and goes without 'position'.") }
-                guard Set(kept.map(\.axis)).count == kept.count else { throw Self.volumeError("'keep' names two sides across from each other. Keep one of them.") }
-                guard !VolumeResize.keepsMiddle(object.id, in: snapshot) else {
-                    throw Self.volumeError("An animation, a constraint or a locked child holds the middle of ‘\(object.name)’ in place. Leave out 'keep'.")
-                }
-                let moved = VolumeResize.transforms(object.id, to: next.size, keeping: kept, in: snapshot)
-                if !moved.isEmpty { commands.append(.transformObjects(transforms: moved, label: "Edit Volume")) }
-            }
-            if let place = try input.vector("position") {
-                var transform = object.transform
-                transform.translation = place
-                commands.append(.transformObjects(transforms: [object.id: transform], label: "Edit Volume"))
-            }
-            command = .batch(commands: commands, label: "Edit Volume")
+            command = try SceneVolume.edit(object.id, to: next, keeping: try input.sides("keep"), hasSize: input.has("size"), position: try input.vector("position"), in: snapshot)
             focus = object.id
         default: throw Self.volumeError("Use add, update, remove or inspect.", code: "INVALID_ACTION")
         }
@@ -271,62 +259,14 @@ extension MCPToolRegistry {
     }
 }
 
+extension PhysicsArguments: VolumeSettingsSource {}
+
 private extension PhysicsArguments {
     func fail(_ message: String) -> MCPToolError { Self.fail(message, code: "INVALID_VOLUME") }
 
     func volume(from old: SceneVolume, in snapshot: DocumentSnapshot, resolve: (String, DocumentSnapshot) throws -> ObjectID) throws -> SceneVolume {
-        var v = old
-        v.size = try vector("size") ?? v.size
-        v.look.density = try number("density") ?? v.look.density
-        v.look.color = try vector("color") ?? v.look.color
-        v.look.anisotropy = try number("anisotropy") ?? v.look.anisotropy
-        v.look.glow = try number("glow") ?? v.look.glow
-        v.look.temperature = try number("temperature") ?? v.look.temperature
-        if let detail = try number("flameDetail") {
-            guard v.kind == .fire else { throw fail("Only fire has 'flameDetail'.") }
-            v.look.flameDetail = detail
-        }
-        let gasOnly = ["emitters", "obstacles", "detail", "cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "openSides"]
-        let fogOnly = ["falloff", "height", "edge", "noise", "noiseSize", "drift"]
-        if let stray = (v.kind == .fog ? gasOnly : fogOnly).first(where: has) {
-            throw fail(v.kind == .fog ? "Fog has no '\(stray)'. Use smoke or fire." : "Only fog has '\(stray)'.")
-        }
-        let seed = try whole("seed").map { value -> UInt32 in
-            guard let seed = UInt32(exactly: value) else { throw fail("Give 'seed' as a whole number from 0 to 4294967295.") }
-            return seed
-        }
-        if var fog = v.fog {
-            fog.falloff = try choice("falloff", FogShape.Falloff.self) ?? fog.falloff
-            fog.height = try number("height") ?? fog.height
-            fog.edge = try number("edge") ?? fog.edge
-            fog.noise = try number("noise") ?? fog.noise
-            fog.noiseSize = try number("noiseSize") ?? fog.noiseSize
-            fog.drift = try vector("drift") ?? fog.drift
-            fog.seed = seed ?? fog.seed
-            v.fog = fog
-        }
+        var v = try old.applying(self)
         guard var gas = v.simulation else { return v }
-        if let detail = try choice("detail", VolumeDetail.self) {
-            guard !has("cells") else { throw fail("Give 'detail' or 'cells', not both.") }
-            gas.cells = detail.cells(for: v.size)
-        } else if let cells = try whole("cells") {
-            gas.cells = cells
-        } else if has("size") {
-            gas.cells = min(gas.cells, VolumeDetail.largestCells(for: v.size))
-        }
-        gas.startFrame = try whole("startFrame") ?? gas.startFrame
-        gas.endFrame = try whole("endFrame") ?? gas.endFrame
-        // Whole numbers near the limits of Int would overflow the frame count before the document can refuse them.
-        guard (-1_000_000...1_000_000).contains(gas.startFrame), (-2_000_000...2_000_000).contains(gas.endFrame) else { throw fail("Choose from 1 to 2,000 frames.") }
-        gas.buoyancy = try number("buoyancy") ?? gas.buoyancy
-        gas.weight = try number("weight") ?? gas.weight
-        gas.swirl = try number("swirl") ?? gas.swirl
-        gas.turbulence = try number("turbulence") ?? gas.turbulence
-        gas.fade = try number("fade") ?? gas.fade
-        gas.cooling = try number("cooling") ?? gas.cooling
-        gas.burn = try number("burn") ?? gas.burn
-        gas.seed = seed ?? gas.seed
-        gas.openSides = try sides("openSides") ?? gas.openSides
         if has("emitters") {
             guard let list = args["emitters"]?.arrayValue else { throw fail("Give 'emitters' as a list of names or objects.") }
             gas.emitters = try list.map { item in
@@ -334,17 +274,7 @@ private extension PhysicsArguments {
                 guard let fields = item.objectValue, let name = fields["object"]?.stringValue else { throw fail("Each emitter is a name, or an object with 'object' and its settings.") }
                 let known: Set = ["object", "enabled", "smoke", "heat", "fuel", "speed", "inheritsMotion", "startFrame", "endFrame"]
                 if let stray = fields.keys.sorted().first(where: { !known.contains($0) }) { throw fail("An emitter has no field '\(stray)'. Its fields are \(known.sorted().joined(separator: ", ")).") }
-                var e = try emitter(name, old: gas.emitters, kind: v.kind, in: snapshot, resolve: resolve)
-                let own = PhysicsArguments(unchecked: fields, code: "INVALID_VOLUME")
-                e.isEnabled = try own.flag("enabled") ?? e.isEnabled
-                e.smoke = try own.number("smoke") ?? e.smoke
-                e.heat = try own.number("heat") ?? e.heat
-                e.fuel = try own.number("fuel") ?? e.fuel
-                e.speed = try own.number("speed") ?? e.speed
-                e.inheritsMotion = try own.number("inheritsMotion") ?? e.inheritsMotion
-                e.startFrame = own.isNull("startFrame") ? nil : try own.whole("startFrame") ?? e.startFrame
-                e.endFrame = own.isNull("endFrame") ? nil : try own.whole("endFrame") ?? e.endFrame
-                return e
+                return try emitter(name, old: gas.emitters, kind: v.kind, in: snapshot, resolve: resolve).applying(PhysicsArguments(unchecked: fields, code: "INVALID_VOLUME"))
             }
         }
         if has("obstacles") {
@@ -361,15 +291,6 @@ private extension PhysicsArguments {
         }
         v.simulation = gas
         return v
-    }
-
-    func sides(_ key: String) throws -> Set<GasSettings.Side>? {
-        try texts(key).map { names in
-            Set(try names.map { name in
-                guard let side = GasSettings.Side(rawValue: name) else { throw fail("'\(name)' is not a side. Use left, right, bottom, top, back or front.") }
-                return side
-            })
-        }
     }
 
     private func emitter(_ name: String, old: [GasEmitter], kind: SceneVolume.Kind, in snapshot: DocumentSnapshot,

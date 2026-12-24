@@ -496,6 +496,76 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// VolumeAddFields are the fields of volume.add.
+type VolumeAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // smoke, fire, fog
+	Translation *Vector `json:"translation,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// VolumeAddResult is what volume.add returns.
+type VolumeAddResult struct {
+	ID string `json:"id"`
+}
+
+// VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+func (s *Scene) VolumeAdd(fields VolumeAddFields) (VolumeAddResult, error) {
+	var result VolumeAddResult
+	err := s.Command("volume.add", fields, &result)
+	return result, err
+}
+
+// VolumeSetFields are the fields of volume.set.
+type VolumeSetFields struct {
+	ID       string   `json:"id"`
+	Kind     *string  `json:"kind,omitempty"` // smoke, fire, fog
+	Keep     []string `json:"keep,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// VolumeSet: Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+func (s *Scene) VolumeSet(fields VolumeSetFields) error {
+	return s.Command("volume.set", fields, nil)
+}
+
+// VolumeEmitterFields are the fields of volume.emitter.
+type VolumeEmitterFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// VolumeEmitter: Lets a mesh give off smoke or fire, or changes how it does.
+func (s *Scene) VolumeEmitter(fields VolumeEmitterFields) error {
+	return s.Command("volume.emitter", fields, nil)
+}
+
+// VolumeObstacleFields are the fields of volume.obstacle.
+type VolumeObstacleFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+}
+
+// VolumeObstacle: Lets smoke or fire flow around a mesh.
+func (s *Scene) VolumeObstacle(fields VolumeObstacleFields) error {
+	return s.Command("volume.obstacle", fields, nil)
+}
+
+// VolumeRemoveSourceFields are the fields of volume.removeSource.
+type VolumeRemoveSourceFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+}
+
+// VolumeRemoveSource: Takes a mesh out of the emitters and obstacles of smoke or fire.
+func (s *Scene) VolumeRemoveSource(fields VolumeRemoveSourceFields) error {
+	return s.Command("volume.removeSource", fields, nil)
+}
+
 // RigsListResult is what rigs.list returns.
 type RigsListResult struct {
 	Rigs []map[string]any `json:"rigs"`

@@ -694,6 +694,52 @@ typedef struct {
 mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *name;
+    const char *kind; /* smoke, fire, fog */
+    mp_vector translation; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_add_fields;
+typedef struct {
+    const char *id;
+} mp_volume_add_result;
+/* Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
+mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *kind; /* smoke, fire, fog, optional */
+    mp_texts keep; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_set_fields;
+/* Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place. */
+void mp_cmd_volume_set(mp_scene *scene, mp_volume_set_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+    mp_flag enabled; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_volume_emitter_fields;
+/* Lets a mesh give off smoke or fire, or changes how it does. */
+void mp_cmd_volume_emitter(mp_scene *scene, mp_volume_emitter_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+    mp_flag enabled; /* optional */
+} mp_volume_obstacle_fields;
+/* Lets smoke or fire flow around a mesh. */
+void mp_cmd_volume_obstacle(mp_scene *scene, mp_volume_obstacle_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *source_id;
+} mp_volume_remove_source_fields;
+/* Takes a mesh out of the emitters and obstacles of smoke or fire. */
+void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields);
+
+typedef struct {
     const mp_json *rigs;
 } mp_rigs_list_result;
 /* Lists the armatures in the project. */

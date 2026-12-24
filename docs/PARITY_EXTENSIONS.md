@@ -84,6 +84,11 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `modifier.set` | `id`, `modifierID`, [`name`, `enabled`, `settings`] |
 | `modifier.move` | `id`, `modifierID`, `index` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
+| `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |
+| `volume.set` | `id`, [`kind`, `settings`], and [`keep`] with a new size: sides of the box that stay in place |
+| `volume.emitter` | `id`, `sourceID`, [`enabled`, `settings`] |
+| `volume.obstacle` | `id`, `sourceID`, [`enabled`] |
+| `volume.removeSource` | `id`, `sourceID` |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.
@@ -101,6 +106,8 @@ Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and
 `translate`, `rotate` and `scale` also accept a `pivot`, which defaults to the object origin. Their offsets, axes and pivots are in world space. Distances, widths and positions elsewhere are in the object's own space.
 
 Material settings are `baseColor` (RGBA), `metallic`, `roughness`, `normalScale`, `occlusionStrength`, `emissive`, `doubleSided`, `clearcoat`, `clearcoatRoughness`, `sheenColor`, `sheenRoughness`, `transmission`, `ior`, `dispersion`, `iridescence`, `iridescenceThicknessNM`, `surfacePattern`, `patternScale`, `subsurface`, `subsurfaceColor`, `alphaMode` (`opaque`, `mask`, `blend`) and `alphaCutoff` (mask only).
+
+Settings of smoke, fire and fog have the names of the MCP `scene_volume` tool, and the app checks both in the same place. An emitter takes `smoke`, `heat`, `fuel`, `speed`, `inheritsMotion`, `startFrame` and `endFrame`. Smoke and fire show after a bake, which only the tool `volume_bake` makes.
 
 Modifier kinds and settings use the names of the MCP `modifier_add` tool.
 

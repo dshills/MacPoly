@@ -141,6 +141,10 @@ extension InterfacePicture {
         ]) + [StudioAppearance.dark, .light].flatMap { look in [
             volumeWindow("window", look, .smoke) { state, id in try store(state, id); state.currentFrame = 20 },
             volumeWindow("fire", look, .fire) { state, id in try store(state, id, outOfDate: true); state.currentFrame = 20 },
+            volumeWindow("offer", look, .fire) { state, id in
+                state.editVolume(id) { $0.simulation?.endFrame = 23 }
+                try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
+            },
             volumeWindow("pick", look, .smoke) { state, id in state.volumeCanvas.startPicking(.obstacles, for: id) },
             InterfacePicture("volumes-add" + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 900), appearance: look, settle: 5000) { controller in
                 let state = controller.macPolyDocument.editorState

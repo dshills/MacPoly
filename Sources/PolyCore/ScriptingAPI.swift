@@ -170,6 +170,13 @@ public enum ScriptingAPI {
               "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
         .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
         .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
+        .init("volume.add", .edit, "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.",
+              "id:id! name:text! kind:\(choice(SceneVolume.Kind.self))! translation:vector3 settings:settings", returns: "id:id!"),
+        .init("volume.set", .edit, "Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.",
+              "id:id! kind:\(choice(SceneVolume.Kind.self)) keep:texts settings:settings"),
+        .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
+        .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
+        .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
         .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
@@ -287,6 +294,16 @@ public enum ScriptingAPI {
         """)
     static let textureSettings = Field.list("wrap:\(choice(SamplerWrap.self)) filter:\(choice(SamplerFilter.self))")
 
+    /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
+    static let volumeSettings = Field.list("""
+        size:vector3 density:number color:vector3 anisotropy:number glow:number temperature:number flameDetail:number seed:integer \
+        detail:\(choice(VolumeDetail.self)) cells:integer startFrame:integer endFrame:integer \
+        buoyancy:number weight:number swirl:number turbulence:number fade:number cooling:number burn:number \
+        openSides:texts \
+        falloff:\(choice(FogShape.Falloff.self)) height:number edge:number noise:number noiseSize:number drift:vector3
+        """)
+    static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
+
     private static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -294,7 +311,7 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -319,6 +336,8 @@ public enum ScriptingAPI {
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
+            "volumeSettings": volumeSettings.map(\.json),
+            "emitterSettings": emitterSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
             "errors": ScriptError.Code.allCases.map(\.rawValue),
             "types": types,
